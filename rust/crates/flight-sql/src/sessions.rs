@@ -15,7 +15,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_session::{connection::{Caller, CallerOwner}, session::Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
-use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
+use rtdb_session::portable::SessionStateKeyring;
 use sha2::Sha256;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
@@ -24,8 +24,9 @@ use uuid::Uuid;
 use rtdb_native_api::flight::error::status;
 use crate::state::{ConnectionResource, placement_changed};
 
-/// Pool-scoped sealing keyring for Flight SQL tickets and session credential MACs,
-/// replacing `ClientSessionKeys`'s per-listener random keys.
+/// The node's pool-scoped session-state keyring (its `SessionHost`'s), which seals Flight SQL tickets, and the key
+/// that fingerprints the credentials a session was authenticated with. Sessions are leased on one server and never
+/// hand off, so the credential key is the server's own, drawn when it is built.
 #[derive(Clone)]
 pub struct FlightSessionKeyring {
     keyring: Arc<SessionStateKeyring>,
@@ -33,12 +34,10 @@ pub struct FlightSessionKeyring {
 }
 
 impl FlightSessionKeyring {
-    pub fn from_pool_key(id: u32, key_bytes: [u8; 32]) -> Self {
-        let keyring = Arc::new(SessionStateKeyring::new(SessionStateKey::new(id, key_bytes)));
-        Self::new(keyring, key_bytes)
-    }
-
-    pub fn new(keyring: Arc<SessionStateKeyring>, mac_key: [u8; 32]) -> Self {
+    pub fn new(keyring: Arc<SessionStateKeyring>) -> Self {
+        let mut mac_key = [0u8; 32];
+        mac_key[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+        mac_key[16..].copy_from_slice(Uuid::new_v4().as_bytes());
         Self { keyring, mac_key }
     }
 
@@ -51,15 +50,6 @@ impl FlightSessionKeyring {
         mac.update(b"rtdb/flight-credential-mac/v1\0");
         mac.update(raw.as_bytes());
         mac.finalize().into_bytes().into()
-    }
-}
-
-impl Default for FlightSessionKeyring {
-    fn default() -> Self {
-        let mut key = [0u8; 32];
-        key[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-        key[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-        Self::from_pool_key(1, key)
     }
 }
 

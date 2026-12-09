@@ -28,6 +28,7 @@ use rtdb_effects::{Monotonic, WallClock};
 use rtdb_session::admission::grpc::{self as admission, AdmittedRoutes, Route};
 use rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
+use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementRead};
 use rtdb_value::{error::{Anomaly, Code, Kind, Result as ValueResult}, logical::LogicalType};
@@ -200,20 +201,26 @@ fn prepare_read(
 /// behind its admission ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
 #[derive(Clone)]
 pub struct NativeService {
-    pub(crate) node: Node,
+    pub(crate) sessions: SessionHost,
     pub(crate) plans: Arc<ReadPlanCache>,
     pub(crate) page_token_ttl: Duration,
     pub(crate) exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
 }
 
 impl NativeService {
-    pub fn new(node: Node, page_token_ttl: Duration) -> Self {
+    /// The service over `sessions`, the node's session host.
+    pub fn new(sessions: SessionHost, page_token_ttl: Duration) -> Self {
         Self {
-            node,
+            sessions,
             plans: Arc::new(ReadPlanCache::default()),
             page_token_ttl,
             exact_replicas: None,
         }
+    }
+
+    /// The node whose sessions this service serves.
+    pub(crate) fn node(&self) -> &Node {
+        self.sessions.node()
     }
 
     /// Reads a database this node does not write on the exact replica `resolver` enrolls under its name.
@@ -280,7 +287,7 @@ impl NativeService {
         if call.caller.principal.capability().is_none() {
             call.caller.principal.authorize_right(&call.database, right).map_err(error::anomaly)?;
         }
-        let database = self.node.catalog().database(&call.database).map_err(error::anomaly)?;
+        let database = self.node().catalog().database(&call.database).map_err(error::anomaly)?;
         self.admit_attached(call, &database, right)?;
         Ok(database)
     }
@@ -291,12 +298,12 @@ impl NativeService {
         database: &'a Arc<Database>,
         right: Right,
     ) -> Result<Admitted<'a>, Status> {
-        rtdb_session::admit(&call.caller, database, right, &self.node, &call.cancellation)
+        rtdb_session::admit(&call.caller, database, right, self.node(), &call.cancellation)
             .map_err(error::anomaly)
     }
 
     pub(crate) fn check_attachment(&self, call: &NativeCall, database: &Arc<Database>) -> Result<(), Status> {
-        rtdb_session::check_attachment(&call.caller.principal, database, &self.node, &call.cancellation)
+        rtdb_session::check_attachment(&call.caller.principal, database, self.node(), &call.cancellation)
             .map_err(error::anomaly)
     }
 
@@ -309,7 +316,7 @@ impl NativeService {
     }
 
     fn call(&self, admitted: admission::Admitted, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
-        NativeCall::new(admitted, database, request_bytes, &self.node)
+        NativeCall::new(admitted, database, request_bytes, self.node())
     }
 
     async fn query(&self, request: Request<proto::QueryRequest>) -> Result<Response<Output<proto::QueryFrame>>, Status> {

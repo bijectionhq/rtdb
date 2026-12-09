@@ -259,7 +259,7 @@ impl ServerDriver {
             };
             #[cfg(feature = "multi")]
             let maximum_concurrent_calls = transport.maximum_concurrent_calls;
-            let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, node.clone(), auth.clone())?;
+            let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, sessions.clone(), auth.clone())?;
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
             // listener, routed by path, behind the shared gRPC admission.
             #[cfg(feature = "multi")]
@@ -277,7 +277,7 @@ impl ServerDriver {
                     admission.chains().cloned(),
                     Arc::clone(effects.wall()),
                 );
-                let native = rtdb_native_api::grpc::NativeService::new(node.clone(), settings.page_token_ttl);
+                let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);
                 let native = match exact_replicas {
                     Some(resolver) => native.with_exact_replicas(resolver),
                     None => native,

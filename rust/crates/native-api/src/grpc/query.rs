@@ -259,7 +259,7 @@ impl NativeService {
 
     fn page_token_expiry(&self) -> Timestamp {
         let ttl = i64::try_from(self.page_token_ttl.as_micros()).unwrap_or(i64::MAX);
-        Timestamp(self.node.now().0.saturating_add(ttl))
+        Timestamp(self.node().now().0.saturating_add(ttl))
     }
 
     pub(crate) async fn check_query_delivery(
@@ -324,7 +324,7 @@ impl NativeService {
         let (continuation, issuer) = match authority {
             Some(authority) if !after.is_empty() => {
                 let (page, issuer) = authority
-                    .resume_page_in(after, None, self.node.now())
+                    .resume_page_in(after, None, self.node().now())
                     .await
                     .map_err(error::anomaly)?;
                 if page.request != request_hash {
@@ -335,7 +335,7 @@ impl NativeService {
             Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
             None => (None, None),
         };
-        let now = self.node.now();
+        let now = self.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let AdmittedQuery { read, cut: read_cut, key_generation, .. } = replica
@@ -353,7 +353,7 @@ impl NativeService {
             Arc::clone(&replica.memory),
             clock,
             ReaderScope::Unrestricted,
-            self.node.wire_observation(replica.cpu.as_ref()),
+            self.node().wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
         .map_err(error::anomaly)?;
@@ -404,7 +404,7 @@ impl NativeService {
         request: proto::QueryRequest,
     ) -> Result<OpenedQuery, Status> {
         // A database this node does not write is read on the exact replica enrolled under its name.
-        if self.node.catalog().database(&call.database).is_err()
+        if self.node().catalog().database(&call.database).is_err()
             && let Ok(replica) = self.exact_replica(call)
         {
             return self.open_exact_replica_query(call, request, replica).await;
@@ -466,7 +466,7 @@ impl NativeService {
                     .resume_page_in(
                         after,
                         admitted.scope().map(|scope| &scope.labels),
-                        self.node.now(),
+                        self.node().now(),
                     )
                     .await
                     .map_err(error::anomaly)?;
@@ -478,7 +478,7 @@ impl NativeService {
             Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
             None => (None, None),
         };
-        let now = self.node.now();
+        let now = self.node().now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope, key_generation } =
@@ -495,20 +495,20 @@ impl NativeService {
                 Arc::clone(call.memory()),
                 clock,
                 reader_scope,
-                self.node.wire_observation(None),
+                self.node().wire_observation(None),
                 &call.cancellation,
             )
             .map_err(error::anomaly)?;
             (context, clock)
         } else {
             let clock = if exact { cut } else { clock };
-            shared_plans = Some(self.node.shared_plans().clone());
+            shared_plans = Some(self.node().shared_plans().clone());
             if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
                 return Err(error::unsupported(ROW_VISIBILITY));
             }
             let context = call
                 .cancellation
-                .run_until_cancelled(self.node.wire_query_context_at_read(
+                .run_until_cancelled(self.node().wire_query_context_at_read(
                     &call.database,
                     call.caller.principal.as_ref(),
                     read,

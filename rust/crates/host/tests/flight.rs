@@ -20,7 +20,7 @@ mod adapter;
 
 #[path = "flight_support/multi.rs"]
 mod support;
-use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Running, TickClock};
+use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Running, TickClock, pool_sessions};
 
 #[path = "flight_support/client.rs"]
 mod flight_client;
@@ -1268,10 +1268,10 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     let inspection = client.info("SHOW search_path", None).await;
     client.update("INSERT INTO docs (_id) VALUES (2)", None).await;
 
-    // A second server on the node has a fresh ticket key and no sessions, as a restarted one does.
+    // A second server on the node has no sessions, as a restarted one does, and seals under the pool's one key.
     let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), Arc::new(NoHttp)).await.unwrap();
     let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
-    let (restarted, driver) = ServerDriver::bind_with_clock(config, FlightPorts::default(), running.node.clone(), auth, Arc::new(ManualClock(AtomicI64::new(0)))).await.unwrap();
+    let (restarted, driver) = ServerDriver::bind_with_clock(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0)))).await.unwrap();
     let restarted_task = tokio::spawn(driver.run());
     let mut later = Client::connect(&restarted, None).await;
     assert_eq!(integer(&later.redeem(&run).await[0], 0, 0), 1, "the run ticket reads at the basis it was described at");

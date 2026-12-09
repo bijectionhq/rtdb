@@ -6,7 +6,7 @@ use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::node_runtime::Node;
+use rtdb_session::{host::SessionHost, node_runtime::Node};
 use rtdb_auth::Right;
 use rtdb_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -18,7 +18,7 @@ use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
 use rtdb_session::admission::{ServiceAdmission, chain::ChainAdmission, login};
 use rtdb_session::connection::{Caller, CallerOwner};
-use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::ServerStatus, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
+use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::ServerStatus, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -139,13 +139,17 @@ impl Call {
     }
 }
 impl Service {
-    pub fn new(node: Node, auth: Arc<Authenticator>, transport: FlightTransport, ports: FlightPorts, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>) -> rtdb_value::error::Result<Self> {
+    /// The Flight SQL service over `sessions`, the node's session host: its node serves the sessions, and its pool's
+    /// keyring seals the service's tickets.
+    pub fn new(sessions: SessionHost, auth: Arc<Authenticator>, transport: FlightTransport, ports: FlightPorts, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>) -> rtdb_value::error::Result<Self> {
+        let node = sessions.node().clone();
+        let keyring = FlightSessionKeyring::new(Arc::clone(sessions.keyring()));
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
         let FlightPorts { forwarded_peer, chains } = ports;
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, chains, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)

@@ -89,6 +89,12 @@ struct Placed { id: Uuid, serving: Arc<Attachment> }
 #[derive(Default)]
 struct Names(BTreeMap<String, (u64, Option<Placed>)>);
 
+/// The node's session host over the test pool's one session-state keyring, which a restart keeps.
+pub fn pool_sessions(node: &Node) -> rtdb_session::host::SessionHost {
+    let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x46; 32]));
+    rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring))
+}
+
 pub struct Running {
     pub node: Node,
     node_task: JoinHandle<Result<()>>,
@@ -162,7 +168,8 @@ impl Running {
         if let Some(roots) = setup.grpc.as_ref().and_then(|grpc| grpc.trust_roots.clone()) {
             ports.chains = Some(rtdb_session::admission::chain::ChainAdmission::new(auth.clone(), roots));
         }
-        let (server, driver) = ServerDriver::bind_with_clock(transport, ports, node.clone(), auth.clone(), clock.clone()).await.unwrap();
+        let sessions = pool_sessions(&node);
+        let (server, driver) = ServerDriver::bind_with_clock(transport, ports, sessions.clone(), auth.clone(), clock.clone()).await.unwrap();
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
         // listener, routed by path, behind the shared gRPC admission.
         let driver = match setup.grpc.clone() {
@@ -176,7 +183,7 @@ impl Running {
                     admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
                 });
                 let native = grpc.native.map(|native| {
-                    let service = NativeService::new(node.clone(), transport.page_token_ttl);
+                    let service = NativeService::new(sessions.clone(), transport.page_token_ttl);
                     admission.admit(match native.exact_replicas {
                         Some(resolver) => service.with_exact_replicas(resolver),
                         None => service,

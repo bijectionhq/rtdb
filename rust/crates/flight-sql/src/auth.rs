@@ -18,8 +18,8 @@ pub(crate) struct Authentication {
     pub keyring: FlightSessionKeyring,
 }
 impl Authentication {
-    pub fn new(authenticator: Arc<Authenticator>) -> Self {
-        Self { authenticator, keyring: FlightSessionKeyring::default() }
+    pub fn new(authenticator: Arc<Authenticator>, keyring: FlightSessionKeyring) -> Self {
+        Self { authenticator, keyring }
     }
 
     pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
@@ -36,6 +36,12 @@ mod tests {
     use zeroize::Zeroizing;
 
     use super::*;
+
+    fn keyring() -> FlightSessionKeyring {
+        FlightSessionKeyring::new(Arc::new(rtdb_session::portable::SessionStateKeyring::new(
+            rtdb_session::portable::SessionStateKey::new(1, [0x46; 32]),
+        )))
+    }
 
     #[tokio::test]
     async fn oidc_client_credentials_ignore_custom_claims_and_authenticate_account() {
@@ -74,7 +80,7 @@ mod tests {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
-        let caller = Authentication::new(authenticator).authenticate(&credentials, None).await.unwrap();
+        let caller = Authentication::new(authenticator, keyring()).authenticate(&credentials, None).await.unwrap();
         assert_eq!(caller.principal.user_id(), Some("client"));
         assert!(caller.principal.configured_account().is_some());
         assert!(caller.principal.capability().is_none());
@@ -93,7 +99,7 @@ mod tests {
         for password in [None, Some(Secret::new("secret"))] {
             let http = Arc::new(NativeHttp::new(memory.clone(), Duration::from_secs(1), 1024).unwrap());
             let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_effects::system::wall(), http).await.unwrap();
-            let caller = Authentication::new(auth).authenticate(&credentials, None).await.unwrap();
+            let caller = Authentication::new(auth, keyring()).authenticate(&credentials, None).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("xtdb"));
             assert!(caller.principal.capability().is_none());
             assert!(caller.principal.configured_account().is_some());
@@ -192,7 +198,7 @@ mod tests {
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
         }), memory.clone(), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
-        let auth = Authentication::new(authenticator);
+        let auth = Authentication::new(authenticator, keyring());
 
         let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "authentication required"));
@@ -275,7 +281,7 @@ mod tests {
                     client_secret: Secret::new("configured"),
                     rules,
                 }), Arc::clone(&memory), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
-                Authentication::new(authenticator)
+                Authentication::new(authenticator, keyring())
             }
         };
 
