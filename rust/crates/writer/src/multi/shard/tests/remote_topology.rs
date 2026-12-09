@@ -9,9 +9,21 @@ use uuid::Uuid;
 use super::stage2b::parts_on;
 use super::*;
 use crate::multi::shard::{
-    DropReplies, HomeEndpoint, HomeSide, LossyHome, ReadTail, Resending, adopt_over, complete_registration, fail_over_remote,
-    prepare_own, Seat, split_remote,
+    DropReplies, HomeEndpoint, HomeSide, LossyHome, ParticipantHead, ParticipantHeads, ReadTail, Resending, adopt_over,
+    complete_registration, fail_over_remote, give_back_remote, merge_remote, prepare_own, Seat, split_remote,
 };
+
+/// The giver's durable head as a follower would read it: an empty one, since the giver's tests write no file.
+struct EmptyHeads {
+    head: rtdb_fold_persisted::head::HeadState,
+}
+
+#[async_trait::async_trait]
+impl ParticipantHeads for EmptyHeads {
+    async fn durable_head(&self, _shard: ShardId) -> Result<ParticipantHead> {
+        Ok(ParticipantHead { head: self.head.clone(), applied: Version(0), epoch: 1 })
+    }
+}
 
 fn database_of(shard: u32) -> Uuid { Uuid::from_u128(0x9_0000 + u128::from(shard)) }
 
@@ -98,17 +110,17 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
     let receiver = ShardId(2);
     let side = loopback.side(&loopback.database.home);
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), database_of(2)).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
-    let again = split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
+    let again = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
     assert_eq!(handoff, again, "asked again, home answers the Place it appended");
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == receiver)), 1);
-    assert!(split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x50)], "node-b").await.is_err(),
+    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x50)], "node-b").await.is_err(),
         "the receiver is not new to a different split");
-    assert!(split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)], "node-c").await.is_err(),
+    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-c").await.is_err(),
         "a repeat that names another seat is not the Place appended");
     assert_eq!(loopback.database.home.placement().seat_of(receiver), Some("node-b"),
         "the Place that gave the receiver its ranges seated its writer, in one record");
-    assert!(split_remote(&loopback.database.home, giver, ShardId::HOME, vec![prefixes(0x40, 0x60)], "node-b").await.is_err());
+    assert!(split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, ShardId::HOME, vec![prefixes(0x40, 0x60)], "node-b").await.is_err());
 
     one.catch_up().await.unwrap();
     let receiver_port = loopback.node_of(2, Arc::clone(&side)).await;
@@ -183,4 +195,135 @@ async fn the_registration_round_fails_over_the_silent_remote_shard_once() {
     let repeated = complete_registration(&new_home, &*loopback.shards(), Duration::from_millis(50), &nodes, &seats).await.unwrap();
     assert!(repeated.is_empty(), "a repeated round fails nobody twice");
     assert_eq!(new_home.placement().epoch(ShardId(2)), Some(2));
+}
+
+/// A split asked again after home restarted answers the same `Place`, from home's own stream (the placement trail of the
+/// new home is its replay's, and a map restored from a root has none).
+#[tokio::test]
+async fn a_split_repeated_after_a_home_restart_answers_the_same_place() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let receiver = ShardId(2);
+    prepare_own(&loopback.database.home, receiver, &*loopback.shards(), database_of(2)).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
+    drop(ports);
+
+    let reseated = reseat_in_memory_home(&loopback.database.home, &loopback.database.log, DbHead::genesis([1; 16])).unwrap();
+    let again = split_remote(&reseated, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
+    assert_eq!(again, handoff, "the restarted home answers the Place it appended");
+    assert_eq!(reseated.placement().seat_of(receiver), Some("node-b"), "the seat is in the persisted map");
+    assert!(split_remote(&reseated, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-c").await.is_err());
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == receiver)), 1);
+    assert!(split_remote(&reseated, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x50)], "node-b").await.is_err());
+}
+
+/// The repeat rests on records, not on the trail: a placement map restored from a root holds none, and home's stream
+/// still names the `Place`; where a root trimmed the record too, the version is not known and the split is not made again.
+#[tokio::test]
+async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_stream_or_refused_trimmed() {
+    use rtdb_format::schema::Schema;
+    let loopback = Loopback::new();
+    let _ports = loopback.staged(2).await;
+    let (giver, receiver) = (ShardId(1), ShardId(2));
+    prepare_own(&loopback.database.home, receiver, &*loopback.shards(), database_of(2)).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
+
+    let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&loopback.database.home.placement().encode().unwrap()).unwrap();
+    assert!(restored.changes(0, restored.version()).is_empty(), "a restored map holds no placement trail");
+    let named = [rtdb_fold_persisted::history::PlacedRange::from(&prefixes(0x40, 0x60))];
+    let found = crate::multi::shard::repeated_split_for_tests(&restored, loopback.database.log.as_ref(), giver, receiver, &named).await.unwrap();
+    assert_eq!(found, Some(handoff.place), "home's stream names the Place");
+
+    let trimmed = MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1));
+    let refused = crate::multi::shard::repeated_split_for_tests(&restored, &trimmed, giver, receiver, &named).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED.name, "a Place no record holds is never answered by a second one");
+}
+
+/// The Place back is made once: asked again, before or after the rest of the merge, home answers the `Place` it appended.
+#[tokio::test]
+async fn a_shard_is_given_back_once_and_a_repeat_answers_the_same_place() {
+    let loopback = Loopback::new();
+    let _ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let first = give_back_remote(&loopback.database.home, loopback.database.log.as_ref(), giver).await.unwrap();
+    let again = give_back_remote(&loopback.database.home, loopback.database.log.as_ref(), giver).await.unwrap();
+    assert_eq!(first, again);
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == ShardId::HOME)), 1);
+
+    let reseated = reseat_in_memory_home(&loopback.database.home, &loopback.database.log, DbHead::genesis([1; 16])).unwrap();
+    assert_eq!(give_back_remote(&reseated, loopback.database.log.as_ref(), giver).await.unwrap(), first, "and after a restart");
+    assert!(give_back_remote(&reseated, loopback.database.log.as_ref(), ShardId::HOME).await.is_err());
+}
+
+/// A merge driven from home: the giver's writer runs elsewhere and is never called. Home places its ranges back, waits for
+/// it to be complete, fences its database, adopts its tail copied, ends its stream and disposes of its database; asked again
+/// at every point it finishes what is left and answers the same `Place`.
+#[tokio::test]
+async fn a_remote_shard_is_merged_into_home_once_and_a_repeat_finds_each_step_done() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let mut home = loopback.database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
+    let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
+    let heads = EmptyHeads { head: parts_on(&loopback.database, giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).durable.head().clone() };
+    let log = loopback.database.log.as_ref();
+
+    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, database_of(1), u64::MAX).await.unwrap();
+    assert_eq!(home.applied_through(), Version(written), "home's state holds the giver's tail");
+    assert!(home.adopted(merged.handoff.place));
+    assert!(merged.adopted.is_some());
+    assert_eq!(loopback.database.home.route(ONE).shard, ShardId::HOME);
+    assert!(loopback.database.home.placement().stream_of(giver).is_none(), "the stream is back in home's log");
+    assert!(!loopback.databases.live(database_of(1)), "the giver's database is disposed of");
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Stream { shard, database } if *shard == giver && database.is_nil())), 1);
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
+
+    let again = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, database_of(1), u64::MAX).await.unwrap();
+    assert_eq!(again.handoff, merged.handoff, "a repeat answers the same Place");
+    assert!(again.adopted.is_none(), "and adopts nothing again");
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == ShardId::HOME)), 1);
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Stream { shard, database } if *shard == giver && database.is_nil())), 1);
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
+}
+
+/// A merge asked while the giver still owes a version is refused and appends no `Adopted`; once it is complete the same
+/// call finishes, and the `Place` is the one the first call made.
+#[tokio::test]
+async fn a_merge_before_the_giver_is_complete_is_refused_and_finishes_when_asked_again() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let mut home = loopback.database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let owed = ports[&giver].grant(ask(giver, 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let heads = EmptyHeads { head: parts_on(&loopback.database, giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).durable.head().clone() };
+    let log = loopback.database.log.as_ref();
+
+    let refused = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, database_of(1), u64::MAX).await.unwrap_err();
+    assert_eq!(refused.code, crate::multi::shard::errors::GIVER_INCOMPLETE.name);
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { .. })), 0);
+    assert!(loopback.databases.live(database_of(1)), "nothing is disposed of while the giver is incomplete");
+
+    ports[&giver].submit(FrameBatch {
+        terms: Default::default(), shard: giver, epoch: 1, home_epoch: HOME_EPOCH, released: vec![owed], frames: Vec::new(),
+    }).await.unwrap();
+    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, database_of(1), u64::MAX).await.unwrap();
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == ShardId::HOME)), 1, "one Place for both calls");
+    assert!(!loopback.databases.live(database_of(1)));
+    assert!(merged.handoff.place >= owed);
+}
+
+/// A failover repeated after home restarted answers the epoch the persisted map holds, without a second fence.
+#[tokio::test]
+async fn a_failover_repeated_after_a_home_restart_answers_the_epoch_it_holds() {
+    let loopback = Loopback::new();
+    let _ports = loopback.staged(2).await;
+    let shard = ShardId(1);
+    let nodes = vec!["a".to_owned(), "b".to_owned()];
+    let first = fail_over_remote(&loopback.database.home, &*loopback.shards(), database_of(1), shard, 1, &nodes, "a").await.unwrap();
+    let reseated = reseat_in_memory_home(&loopback.database.home, &loopback.database.log, DbHead::genesis([1; 16])).unwrap();
+    let again = fail_over_remote(&reseated, &*loopback.shards(), database_of(1), shard, 1, &nodes, "a").await.unwrap();
+    assert_eq!(again, first);
+    assert_eq!(reseated.placement().epoch(shard), Some(first.epoch));
 }

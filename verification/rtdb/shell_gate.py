@@ -2859,6 +2859,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_remote_merge_finds_each_step_done_and_repeats_none(self):
+        shell = "remote-port"
+        for law, original, replacement in (
+            ("a merge adopts once, keyed by the Place", "if !home_writer.adopted(handoff.place) {", "if true {"),
+            ("a merge waits for the giver to be complete through the Place",
+             "if !home.complete_through(giver, handoff.place) {", "if false {"),
+            ("a merge fences the giver's seat before it reads its tail",
+             "let log = databases.take_over(database).await?;\n            let listed", "let log = databases.reader(database).await?;\n            let listed"),
+            ("a tail over U is refused before anything is adopted",
+             "let tail = copied_within(&frames, unpublished)?;", "let tail = crate::multi::shard::copied(&frames)?;"),
+            ("a merge ends the stream once, only while the map still names it",
+             "let mut adopted = None;\n    if home.placement().stream_of(giver).is_some() {", "let mut adopted = None;\n    if true {"),
+            ("a database already gone is disposed of",
+             "Err(error) if super::is_database_gone(&error) => {}", "Err(error) if false => {}"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_cross_shard_decision_asks_x2_through_home_s_mark_and_completeness(self):
+        self.check_rejected_replacements(
+            "remote-port", "a cross-shard decision asks X2 through home's Mark and completeness, as for a participant on another machine",
+            "while !super::super::remote_peers::answers(self.port.as_ref(), shard, self.before).await? {",
+            ("while !self.port.completeness(shard, self.before).await? {",))
+
     def test_every_remote_topology_step_is_idempotent(self):
         shell = "remote-port"
         for law, original, replacement in (
@@ -2872,8 +2895,14 @@ class ShellTests(unittest.TestCase):
              "if own.database() == database {\n            return Ok(());\n        }",
              "if false {\n            return Ok(());\n        }"),
             ("a split asked again answers the Place already appended",
-             "if change.places == named && change.from.len() == 1 && change.from.contains(&giver) {",
-             "if false {"),
+             "if placed.places == named && same_giver {", "if false {"),
+            ("a repeat is found in home's own stream, not only in the placement trail",
+             "for frame in home_log.tail(ShardId::HOME, after, Version(u64::MAX)).await? {",
+             "for frame in Vec::<CommittedFrame>::new() {"),
+            ("a receiver the map holds with no record naming its Place is never split again",
+             "if placement.epoch(receiver).is_some() {\n        return Err(place_trimmed", "if false {\n        return Err(place_trimmed"),
+            ("a shard is given back once: the Place is made only while it owns places",
+             "let ranges = placement.ranges_of(giver);\n    if !ranges.is_empty() {", "let ranges = placement.ranges_of(giver);\n    if true {"),
             ("an adopt over the wire is keyed by the Place",
              "if receiver.adopted(handoff.place) {\n        return Ok(None);\n    }\n    let complete",
              "let complete"),
@@ -2896,9 +2925,9 @@ class ShellTests(unittest.TestCase):
             ("a remote participant is read through its own database's read seat, not through a call to it",
              "self.databases.reader(stream.database()).await?", "self.databases.take_over(stream.database()).await?"),
             ("a remote participant is read at its durable end, above its root's frontier",
-             "own_tail(log.as_ref(), shard, listed.frontier, Version(u64::MAX))", "own_tail(log.as_ref(), shard, Version(0), Version(u64::MAX))"),
+             "own_tail(log, shard, listed.frontier, limit)", "own_tail(log, shard, Version(0), limit)"),
             ("the X2 answer for a remote participant is home's, after home's Mark",
-             "self.port.mark(v).await?;\n        self.port.completeness(shard, v).await", "self.port.completeness(shard, v).await"),
+             "    port.mark(v).await?;\n    port.completeness(shard, v).await", "    port.completeness(shard, v).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -3691,7 +3720,7 @@ class ShellTests(unittest.TestCase):
         admitted = "a committed Xact is admitted only with every participant's hold acknowledged and writes for participants only"
         for law, original, replacement in (
             ("a peer is read only once it is complete through the version below the decision",
-             "self.port.completeness(shard, self.before)", "self.port.completeness(shard, Version(0))"),
+             "answers(self.port.as_ref(), shard, self.before)", "answers(self.port.as_ref(), shard, Version(0))"),
             ("a peer's forwarded frames are folded through the version below only under the head they were read above",
              "now.cut() != head.cut()", "false"),
             ("a peer's forwarded frames are folded through the version below only under the head they were read above",

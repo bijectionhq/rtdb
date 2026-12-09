@@ -10,24 +10,31 @@
 //! | `Prepare`, the receiver's database, `Stream` | home | [`prepare_own`]: each of the three is skipped once done |
 //! | `Place` | home | [`split_remote`]: the giver's node applies it from the globals it pulls; a second ask answers the first `Place` |
 //! | `Adopted` | the receiver's node | [`adopt_over`]: reads the giver's and home's databases, asks home only completeness; keyed by the `Place` |
+//! | `Place` back, the receiver's adoption, re-admission, `Stream -> nil`, disposal | home | [`merge_remote`]: each step rests on durable state and is skipped once done |
 //! | fence a dead writer, seat its successor | home | [`fail_over_remote`]: the head CAS ([`ShardDatabases::take_over`]) fences the seat, home's fence bumps the epoch once per failed epoch; the successor's node builds its port with [`super::OwnLogPort::over`] |
 //! | the §7 registration round | home and every shard | [`complete_registration`]: shards register through [`super::HomeSide::registered`]; the stragglers are failed over |
+//!
+//! A repeat is recognised from durable records, never from what one process happened to fold: the placement map the
+//! database persists (ranges, epochs, streams), and the `Place` records of home's own stream, which hold each `Place`'s
+//! version until a root of home trims them. The placement trail ([`ShardPlacement::changes`]) is a cache of those, empty
+//! in a process that restored its map from a root, so it is consulted first and never alone.
 //!
 //! Nothing here reads a clock to decide anything: [`complete_registration`]'s detection interval only bounds how long
 //! home waits before it fails a silent shard over, and the failover itself is decided by the head CAS.
 
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
-use rtdb_fold_persisted::history::PlacedRange;
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use super::home_log::HomeLog;
 use super::home_side::HomeSide;
-use super::own_log::{ShardDatabases, adopt_tail};
+use super::own_log::{ShardDatabases, adopt_tail, copied_within, own_tail};
 use super::port::CommittedFrame;
-use super::topology::{FailedOver, Handoff, StreamTail, invalid, owns, successor_node};
+use super::remote_peers::ParticipantHeads;
+use super::topology::{FailedOver, Handoff, StreamTail, drop_shard_root, invalid, owns, place_range, successor_node};
 use super::{Bound, Home, ShardWriter};
 
 /// A database's log read through its read-only seat, as a [`StreamTail`]: how a node that holds neither home nor the
@@ -68,36 +75,199 @@ pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn Shard
     Ok(())
 }
 
-/// Gives `places`, which `giver` owns, to the new shard `receiver` (SHARD-v1 §9 steps 3 and 4) when the giver's writer is
-/// on another machine: home appends the `Place`, and the giver's node applies it from the globals it pulls, so it answers
-/// `Moved` for the moved places from the `Place`'s version on. Asked again for the same places and receiver it answers the
-/// `Place` already appended, so a lost reply costs no second `Place`.
-///
-/// The same `Place` records `seat`, the node that holds the receiver's writer, so the placement map and the seat change in
-/// one frame (SHARD-v2 R4): a node that claims the shard is checked against it, and the node starts the shard from it.
-pub async fn split_remote(home: &Arc<Home>, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, seat: &str) -> Result<Handoff> {
-    let placement = home.placement();
-    let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
-    let epoch = 1;
-    let appended = placement.changes(0, placement.version()).into_iter()
-        .find(|change| change.to.shard == receiver && change.to.epoch == Some(epoch));
-    if let Some(change) = appended {
-        if change.places == named && change.from.len() == 1 && change.from.contains(&giver) {
-            if placement.seat_of(receiver) != Some(seat) {
-                return Err(invalid("A repeated split names the seat its Place recorded"));
+/// A `Place` as durable records name it.
+struct Placed {
+    version: Version,
+    places: Vec<PlacedRange>,
+    /// The shards that owned the places just below it, where the placement trail still holds them.
+    from: Option<BTreeSet<ShardId>>,
+}
+
+/// Every `Place` above `after` that gave places to `to` (under `epoch`, for a shard other than home), in version order,
+/// from the placement trail where this process folded it and from home's own stream, which holds the record until a root
+/// of home trims it. A `Place` both name is listed once.
+async fn places_to(
+    placement: &ShardPlacement, home_log: &dyn StreamTail, to: ShardId, epoch: u64, after: Version,
+) -> Result<Vec<Placed>> {
+    let mut found: BTreeMap<Version, Placed> = BTreeMap::new();
+    for change in placement.changes(after.0, placement.version()) {
+        if change.to.shard == to && (to == ShardId::HOME || change.to.epoch == Some(epoch)) {
+            found.insert(Version(change.version), Placed { version: Version(change.version), places: change.places, from: Some(change.from) });
+        }
+    }
+    for frame in home_log.tail(ShardId::HOME, after, Version(u64::MAX)).await? {
+        if let Record::Shard(ShardRecord::Place { places, shard, epoch: placed, .. }) = &frame.record {
+            if *shard == to && (to == ShardId::HOME || *placed == epoch) {
+                found.entry(frame.version).or_insert_with(|| Placed {
+                    version: frame.version, places: places.iter().map(PlacedRange::from).collect(), from: None,
+                });
             }
-            return Ok(Handoff { giver, receiver, places, epoch, place: Version(change.version) });
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
+fn place_trimmed(message: &str) -> Anomaly { Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_TRIMMED, message.to_owned()) }
+
+/// Whether a split of `named` from `giver` to `receiver` was already made, from durable state (SHARD-v2 §2, R4): the
+/// receiver's `Place`, found in the placement trail or in home's stream, answers its version. A receiver the persisted map
+/// holds with no record naming its `Place` (a root trimmed it) is [`PLACEMENT_TRIMMED`](rtdb_fold_persisted::errors::PLACEMENT_TRIMMED),
+/// never a new split. `None`: the receiver is new. A record does not name its giver, so a repeat found in the stream is
+/// judged by the places and the epoch, and by the giver only where the trail still holds it.
+async fn repeated_split(
+    placement: &ShardPlacement, home_log: &dyn StreamTail, giver: ShardId, receiver: ShardId, named: &[PlacedRange], epoch: u64,
+) -> Result<Option<Version>> {
+    if receiver == ShardId::HOME {
+        return Err(invalid("A split gives places to a new shard"));
+    }
+    if let Some(placed) = places_to(placement, home_log, receiver, epoch, Version(0)).await?.into_iter().next() {
+        let same_giver = placed.from.as_ref().is_none_or(|from| from.len() == 1 && from.contains(&giver));
+        if placed.places == named && same_giver {
+            return Ok(Some(placed.version));
         }
         return Err(invalid("A split gives places to a new shard"));
     }
-    if receiver == ShardId::HOME || placement.epoch(receiver).is_some() {
-        return Err(invalid("A split gives places to a new shard"));
+    if placement.epoch(receiver).is_some() {
+        return Err(place_trimmed("The receiver was placed by a Place no record holds any more, so its version is not known"));
+    }
+    Ok(None)
+}
+
+/// [`repeated_split`] over a placement map and a home stream a test supplies, at the split's first epoch.
+#[cfg(test)]
+pub(crate) async fn repeated_split_for_tests(
+    placement: &ShardPlacement, home_log: &dyn StreamTail, giver: ShardId, receiver: ShardId, named: &[PlacedRange],
+) -> Result<Option<Version>> {
+    repeated_split(placement, home_log, giver, receiver, named, 1).await
+}
+
+/// Gives `places`, which `giver` owns, to the new shard `receiver` (SHARD-v1 §9 steps 3 and 4) when the giver's writer is
+/// on another machine: home appends the `Place`, and the giver's node applies it from the globals it pulls, so it answers
+/// `Moved` for the moved places from the `Place`'s version on. Asked again for the same places and receiver it answers the
+/// `Place` already appended, from durable state ([`repeated_split`]), so a lost reply costs no second `Place`, and neither
+/// does a home that restarted in between.
+///
+/// The same `Place` records `seat`, the node that holds the receiver's writer, so the placement map and the seat change in
+/// one frame (SHARD-v2 R4): a node that claims the shard is checked against it, and the node starts the shard from it. A
+/// repeat answers only when the persisted map holds the seat the `Place` recorded.
+pub async fn split_remote(
+    home: &Arc<Home>, home_log: &dyn StreamTail, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, seat: &str,
+) -> Result<Handoff> {
+    let placement = home.placement();
+    let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+    let epoch = 1;
+    if let Some(place) = repeated_split(&placement, home_log, giver, receiver, &named, epoch).await? {
+        if placement.seat_of(receiver) != Some(seat) {
+            return Err(invalid("A repeated split names the seat its Place recorded"));
+        }
+        return Ok(Handoff { giver, receiver, places, epoch, place });
     }
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver, range)) {
         return Err(invalid("A split gives only prefix ranges its giver owns"));
     }
     let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;
     Ok(Handoff { giver, receiver, places, epoch, place: through })
+}
+
+/// Gives every place `giver` owns back to home (SHARD-v1 §8 step 1, SHARD-v2 §2) when the giver's writer is on another
+/// machine: home appends `Place{R_B -> H}` under its own epoch, and the giver's node applies it from the globals it pulls.
+/// While the giver owns places the `Place` is not made yet; once it owns none it was, and the answer is the `Place` already
+/// appended: found in the placement trail, or, with the trail empty, the one `Place` to home in home's stream above the
+/// giver's `Stream` ([`PLACEMENT_TRIMMED`](rtdb_fold_persisted::errors::PLACEMENT_TRIMMED) where it is ambiguous or trimmed).
+pub async fn give_back_remote(home: &Arc<Home>, home_log: &dyn StreamTail, giver: ShardId) -> Result<Handoff> {
+    if giver == ShardId::HOME {
+        return Err(invalid("Home never merges into another shard, and no shard merges into itself"));
+    }
+    let placement = home.placement();
+    let epoch = home.home_epoch().0;
+    let ranges = placement.ranges_of(giver);
+    if !ranges.is_empty() {
+        let places: Vec<PlaceRange> = ranges.iter().map(place_range).collect();
+        let Bound { through, .. } = home.place(places.clone(), ShardId::HOME, epoch).await?;
+        return Ok(Handoff { giver, receiver: ShardId::HOME, places, epoch, place: through });
+    }
+    // The giver owns nothing: it was given back, or it never owned anything and has nothing to merge.
+    if placement.stream_of(giver).is_none() && placement.epoch(giver).is_none() {
+        return Err(invalid("A merging shard owns some place"));
+    }
+    let after = placement.stream_of(giver).map_or(Version(0), |own| Version(own.since));
+    let given: Vec<Placed> = places_to(&placement, home_log, ShardId::HOME, epoch, after).await?.into_iter()
+        .filter(|placed| placed.from.as_ref().is_none_or(|from| from.len() == 1 && from.contains(&giver))).collect();
+    let [placed] = given.as_slice() else {
+        return Err(place_trimmed("No single Place gave the giver's places back to home, so its version is not known"));
+    };
+    Ok(Handoff { giver, receiver: ShardId::HOME, places: placed.places.iter().map(place_range).collect(), epoch, place: placed.version })
+}
+
+/// A shard merged into home from another machine.
+#[derive(Debug)]
+pub struct RemoteMerged {
+    pub handoff: Handoff,
+    /// Where home's `Adopted` landed by this call; `None` where an earlier call adopted already.
+    pub adopted: Option<Bound>,
+}
+
+/// Merges `giver`, whose writer is on another machine and whose stream lives in `database`, into home (SHARD-v1 §8, SHARD-v2
+/// §2), driven from home through the pulled-mail model: nothing here calls the giver.
+///
+/// 1. [`give_back_remote`]: home appends `Place{R_B -> H}`; the giver's node applies it from the globals it pulls and
+///    answers `Moved` from it on.
+/// 2. Home waits for the giver to be complete through the `Place` ([`GIVER_INCOMPLETE`](super::GIVER_INCOMPLETE) until it
+///    is; the caller asks again), and **fences** the giver by taking its database over, so its seat appends nothing more.
+///    A giver that flushed lists a root home reads its tail above: a tail over `U` is refused [`SHARD_TAIL_OVER_U`], and the
+///    giver's node, which flushes on its own gate, flushes and the merge is asked again.
+/// 3. Home's writer adopts the tail, at most `U` bytes of it, copied, and re-admits the giver's files by `Place` without
+///    copy from the giver's head, read as a follower reads it (`heads`).
+/// 4. The giver's root leaves the root of roots, home appends `Stream{giver -> nil}`, and the giver's database is disposed of.
+///
+/// Every step is skipped once done, from durable state: the giver owns no place (1), home's writer holds the `Adopted`
+/// keyed by the `Place` (3), the placement map names no stream for the giver (4), and a disposal of a database already
+/// gone is done. A call repeated after a lost reply, or after home restarted between the steps, finishes what is left and
+/// answers the same `Place`.
+pub async fn merge_remote(
+    home: &Arc<Home>, home_log: &dyn StreamTail, home_writer: &mut ShardWriter, databases: &dyn ShardDatabases,
+    heads: &dyn ParticipantHeads, giver: ShardId, database: Uuid, unpublished: u64,
+) -> Result<RemoteMerged> {
+    if home_writer.shard() != ShardId::HOME {
+        return Err(invalid("A merge moves a shard's own stream into home's"));
+    }
+    if let Some(own) = home.placement().stream_of(giver) {
+        if own.database() != database {
+            return Err(invalid("The shard's stream does not live in that database"));
+        }
+    }
+    let handoff = give_back_remote(home, home_log, giver).await?;
+    let mut adopted = None;
+    if home.placement().stream_of(giver).is_some() {
+        if !home.complete_through(giver, handoff.place) {
+            return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
+                "The giver holds a version below the Place it has not written; merge once it is complete"));
+        }
+        if !home_writer.adopted(handoff.place) {
+            let log = databases.take_over(database).await?;
+            let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
+            let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
+            let frames = own_tail(log.as_ref(), giver, frontier, handoff.place).await?;
+            let tail = copied_within(&frames, unpublished)?;
+            let giver_head = heads.durable_head(giver).await?.head;
+            let before = home_writer.head().meta.census_fold().clone();
+            home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
+            let root = listed.as_ref().map(|root| root.root.digest);
+            adopted = home_writer.append_adopted(handoff.place, giver, root, tail).await?;
+            let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
+            let mut merged_census = before;
+            merged_census.readmit(giver_head.meta.census_fold())?;
+            home_writer.readmit_with_census(at, &giver_head, merged_census).await?;
+        }
+        drop_shard_root(home_writer, giver)?;
+        home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;
+    }
+    match databases.dispose(database).await {
+        Ok(()) => {}
+        Err(error) if super::is_database_gone(&error) => {}
+        Err(error) => return Err(error),
+    }
+    Ok(RemoteMerged { handoff, adopted })
 }
 
 /// The receiving side of a split, on the receiver's node (SHARD-v1 §9 steps 2 and 5, SHARD-v2 §2): [`super::adopt_own`]

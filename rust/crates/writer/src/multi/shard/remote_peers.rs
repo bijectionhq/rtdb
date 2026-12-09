@@ -19,12 +19,14 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::TransactState;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
 
 use super::exact::fold_exact;
+use super::home_log::HomeLog;
 use super::own_log::{ShardDatabases, own_tail};
 use super::read::{ShardProgress, ShardReader};
 use super::topology::{StreamTail, global_records};
@@ -58,12 +60,30 @@ pub struct DatabaseHeads {
     databases: Arc<dyn ShardDatabases>,
     home: Arc<dyn HomeView>,
     memory: Arc<MemoryBudget>,
+    buffers: Arc<BufferPool>,
 }
 
 impl DatabaseHeads {
-    pub fn new(databases: Arc<dyn ShardDatabases>, home: Arc<dyn HomeView>, memory: Arc<MemoryBudget>) -> Self {
-        Self { databases, home, memory }
+    pub fn new(databases: Arc<dyn ShardDatabases>, home: Arc<dyn HomeView>, memory: Arc<MemoryBudget>, buffers: Arc<BufferPool>) -> Self {
+        Self { databases, home, memory, buffers }
     }
+}
+
+/// `shard`'s state through `limit`, as a follower builds it: the head of the root `listed` in `home`, plus the frames of
+/// the shard's stream above that root's frontier read from `log`, folded with home's global records over the same
+/// versions read from `home_tail`. Answers the head and the last version it holds (the root's frontier where no frame
+/// lies above it). The one read of a participant that [`DatabaseHeads`] and a merge driven from home share.
+pub(super) async fn fold_participant(
+    home: &HeadState, home_tail: &dyn StreamTail, log: &dyn HomeLog, shard: ShardId, listed: &ShardRoot, limit: Version,
+    memory: &Arc<MemoryBudget>, buffers: &Arc<BufferPool>,
+) -> Result<(HeadState, Version)> {
+    let head = home.shard_root_head(listed).await?;
+    let frames = own_tail(log, shard, listed.frontier, limit).await?;
+    let through = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
+    let globals = global_records(home_tail, listed.frontier, through).await?;
+    let mut state = TransactState::new(head, Arc::clone(memory));
+    fold_exact(&mut state, buffers, &frames, &globals, through, shard).await?;
+    Ok((state.head().clone(), through))
 }
 
 #[async_trait::async_trait]
@@ -76,15 +96,12 @@ impl ParticipantHeads for DatabaseHeads {
         let epoch = placement.epoch(shard).unwrap_or(0);
         let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard)
             .ok_or_else(|| Anomaly::from_code(crate::multi::shard::errors::SHARD_EXACT_ROOT_MISSING, "Home lists no root for the participant yet"))?;
-        let head = home.shard_root_head(listed).await?;
         // The participant's database through a seat that appends nothing, at its durable end.
         let log = self.databases.reader(stream.database()).await?;
-        let frames = own_tail(log.as_ref(), shard, listed.frontier, Version(u64::MAX)).await?;
-        let through = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
-        let globals = global_records(home_tail.as_ref(), listed.frontier, through).await?;
-        let mut state = TransactState::new(head, Arc::clone(&self.memory));
-        fold_exact(&mut state, &frames, &globals, through, shard).await?;
-        Ok(ParticipantHead { head: state.head().clone(), applied: through, epoch })
+        let (head, applied) = fold_participant(
+            &home, home_tail.as_ref(), log.as_ref(), shard, listed, Version(u64::MAX), &self.memory, &self.buffers,
+        ).await?;
+        Ok(ParticipantHead { head, applied, epoch })
     }
 }
 
@@ -126,10 +143,15 @@ impl RemotePeers {
     /// X2: whether `shard` is complete through `v`, which a coordinator needs before it reads the participant at `v`. It
     /// is home's answer, taken after home's Mark through `v` is durable: no frame the participant owes at or below `v` is
     /// unwritten, so its durable stream holds all it will hold there.
-    pub async fn answers(&self, shard: ShardId, v: Version) -> Result<bool> {
-        self.port.mark(v).await?;
-        self.port.completeness(shard, v).await
-    }
+    pub async fn answers(&self, shard: ShardId, v: Version) -> Result<bool> { answers(self.port.as_ref(), shard, v).await }
+}
+
+/// X2 (SHARD-v2 §4): whether `shard` is complete through `v`, as home answers it once home's Mark through `v` is durable.
+/// The one path a coordinator takes to ask it, for a participant in process or on another machine
+/// ([`RemotePeers::answers`], and a cross-shard decision's read of a participant).
+pub async fn answers(port: &dyn ShardPort, shard: ShardId, v: Version) -> Result<bool> {
+    port.mark(v).await?;
+    port.completeness(shard, v).await
 }
 
 impl PeerReads for RemotePeers {

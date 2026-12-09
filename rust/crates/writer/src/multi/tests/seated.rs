@@ -3248,3 +3248,78 @@ async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recover
     assert_ne!(unknown.code, crate::errors::SPECULATIVE_WRITE_WITHDRAWN, "an unknown outcome is never withdrawn: {unknown:?}");
     handle.transact(put(2, 2, "after")).await.unwrap();
 }
+
+/// A participant on another machine is read through its own database over a root the shard really flushed (SHARD-v2 §4 X2,
+/// R4): [`DatabaseHeads`] takes the root home's root of roots lists for it, folds its stream above that root, and
+/// [`RemotePeers`] publishes the head as the participant's read side; a write after the flush moves the head on, and home
+/// answers the prefix complete.
+#[tokio::test]
+async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_frames_above_it() {
+    use crate::multi::shard::{
+        CatalogFlush, DatabaseHeads, HomeView, ParticipantHeads, PeerReads, RemotePeers, SegmentHomeLog, ShardFlush, ShardPort,
+        ShardWriter, StreamTail,
+    };
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::replay::Committed;
+    use rtdb_value::{id::Place, coord::Version};
+
+    struct ViewOfHome {
+        head: rtdb_fold_persisted::head::HeadState,
+        tail: Arc<dyn StreamTail>,
+    }
+
+    #[async_trait::async_trait]
+    impl HomeView for ViewOfHome {
+        async fn view(&self) -> rtdb_value::error::Result<(rtdb_fold_persisted::head::HeadState, Arc<dyn StreamTail>)> {
+            Ok((self.head.clone(), Arc::clone(&self.tail)))
+        }
+    }
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let databases: Arc<dyn crate::multi::shard::ShardDatabases> = writer.shard_databases().unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let port = own_shard_port(&runtime.home, Arc::clone(&databases), ShardId(1)).await;
+    let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
+    let mut one = ShardWriter::open(crate::multi::shard::ShardWriterParts { port: port as Arc<dyn crate::multi::shard::ShardPort>, ..parts }).await.unwrap();
+    let flushed = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    let root = flush.flush(&mut one, Version(flushed)).await.unwrap();
+    flush.publish_roots(&mut runtime.home_writer, vec![root.clone()]).await.unwrap();
+    // A write after the flush lies above the root, in the shard's own database only.
+    let above = one.transact(&[shard_delete(b"b", Place::At([0x51, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+    assert!(above > flushed);
+
+    let end = writer.db_log.head().await.unwrap();
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's log replays from scratch");
+    };
+    let tail = Arc::new(SegmentHomeLog::new(writer.db_log.clone(), rtdb_value::coord::WriterEpoch(0), end).unwrap()) as Arc<dyn StreamTail>;
+    let view = Arc::new(ViewOfHome { head: reopened.transactions.head().clone(), tail });
+    let heads = Arc::new(DatabaseHeads::new(Arc::clone(&databases), view, Arc::clone(&writer.options.memory), Arc::clone(&writer.buffers)));
+
+    let read = heads.durable_head(ShardId(1)).await.unwrap();
+    assert_eq!(read.epoch, 1);
+    assert_eq!(read.applied, Version(above), "the head holds the root and the frame above it");
+    assert_eq!(read.head.cut().basis.position(), above);
+    assert_eq!(read.head.catalog().database_id(), root.root.name.database_id, "its files are the shard's own root's");
+    assert!(heads.durable_head(ShardId(2)).await.is_err(), "a shard home lists no root or stream for is refused");
+
+    let home_port = Arc::clone(&runtime.home) as Arc<dyn ShardPort>;
+    let peers = RemotePeers::new(runtime.home.home_epoch(), home_port, heads);
+    assert!(peers.peer(ShardId(1)).is_none());
+    peers.refresh(ShardId(1)).await.unwrap();
+    let reader = peers.peer(ShardId(1)).expect("an opened participant has its read side");
+    assert_eq!((reader.applied(), reader.epoch()), (Version(above), 1));
+    assert!(peers.answers(ShardId(1), Version(above)).await.unwrap(), "home answers the durable prefix complete");
+}

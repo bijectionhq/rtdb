@@ -130,6 +130,13 @@ pub fn retire(giver: ShardWriter, roots: &mut ShardWriter) -> Result<TransactSta
         return Err(invalid("A shard other than home ends once it owns no place"));
     }
     let shard = giver.shard();
+    drop_shard_root(roots, shard)?;
+    Ok(giver.end())
+}
+
+/// Drops `shard`'s entry from the root of roots that `roots`, home's writer, keeps in its catalog; nothing where it holds
+/// none, so it is safe to repeat.
+pub(super) fn drop_shard_root(roots: &mut ShardWriter, shard: ShardId) -> Result<()> {
     let dropped = {
         let catalog = roots.head().catalog();
         catalog.shard_roots().iter().any(|root| root.shard == shard).then(|| {
@@ -139,7 +146,7 @@ pub fn retire(giver: ShardWriter, roots: &mut ShardWriter) -> Result<TransactSta
     if let Some(catalog) = dropped {
         roots.rebase_catalog(catalog?)?;
     }
-    Ok(giver.end())
+    Ok(())
 }
 
 /// A shard merged into home.

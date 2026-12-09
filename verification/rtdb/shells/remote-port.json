@@ -41,11 +41,20 @@
         "Prepare is appended only while the shard is not already prepared": "if !placement\\.prepared\\(\\)\\.any\\(\\|\\(prepared, own\\)\\| prepared == shard && own\\.database\\(\\) == database\\)",
         "a database that opens for reading is not created again": "if databases\\.reader\\(database\\)\\.await\\.is_err\\(\\) \\{\\s*databases\\.create\\(database\\)",
         "a stream already named in the database is a prepare done": "if own\\.database\\(\\) == database \\{\\s*return Ok\\(\\(\\)\\);",
-        "a split asked again answers the Place already appended": "change\\.places == named && change\\.from\\.len\\(\\) == 1 && change\\.from\\.contains\\(&giver\\)",
         "an adopt over the wire is keyed by the Place": "if receiver\\.adopted\\(handoff\\.place\\) \\{\\s*return Ok\\(None\\);",
         "a failover is keyed by the failed epoch": "Some\\(epoch\\) if epoch > failed_epoch => return Ok\\(FailedOver",
         "a failover fences only the epoch it was asked to fail": "Some\\(epoch\\) if epoch == failed_epoch => \\{\\}",
-        "a registration round fails over only the shards that did not register": "for shard in home\\.await_registration\\(detection\\)\\.await\\?"
+        "a registration round fails over only the shards that did not register": "for shard in home\\.await_registration\\(detection\\)\\.await\\?",
+        "a split asked again answers the Place already appended": "if placed\\.places == named && same_giver \\{\\s*return Ok\\(Some\\(placed\\.version\\)\\);",
+        "a repeat is found in home's own stream, not only in the placement trail": "for frame in home_log\\.tail\\(ShardId::HOME, after, Version\\(u64::MAX\\)\\)\\.await\\? \\{",
+        "a receiver the map holds with no record naming its Place is never split again": "if placement\\.epoch\\(receiver\\)\\.is_some\\(\\) \\{\\s*return Err\\(place_trimmed",
+        "a shard is given back once: the Place is made only while it owns places": "let ranges = placement\\.ranges_of\\(giver\\);\\s*if !ranges\\.is_empty\\(\\) \\{",
+        "a merge adopts once, keyed by the Place": "if !home_writer\\.adopted\\(handoff\\.place\\) \\{",
+        "a merge waits for the giver to be complete through the Place": "if !home\\.complete_through\\(giver, handoff\\.place\\) \\{",
+        "a merge fences the giver's seat before it reads its tail": "let log = databases\\.take_over\\(database\\)\\.await\\?;\\s*let listed",
+        "a tail over U is refused before anything is adopted": "copied_within\\(&frames, unpublished\\)\\?;\\s*let giver_head",
+        "a merge ends the stream once, only while the map still names it": "let mut adopted = None;\\s*if home\\.placement\\(\\)\\.stream_of\\(giver\\)\\.is_some\\(\\) \\{",
+        "a database already gone is disposed of": "Err\\(error\\) if super::is_database_gone\\(&error\\) => \\{\\}"
       },
       "forbid": {
         "remote topology decides on no clock": "Instant::now|SystemTime|tokio::time::timeout|tokio::time::sleep"
@@ -56,9 +65,9 @@
         "rust/crates/writer/src/multi/shard/remote_peers.rs"
       ],
       "require": {
-        "a remote participant is read through its own database's read seat, not through a call to it": "self\\.databases\\.reader\\(stream\\.database\\(\\)\\)\\.await\\?",
-        "a remote participant is read at its durable end, above its root's frontier": "own_tail\\(log\\.as_ref\\(\\), shard, listed\\.frontier, Version\\(u64::MAX\\)\\)",
-        "the X2 answer for a remote participant is home's, after home's Mark": "self\\.port\\.mark\\(v\\)\\.await\\?;\\s*self\\.port\\.completeness\\(shard, v\\)\\.await"
+        "a remote participant is read at its durable end, above its root's frontier": "own_tail\\(log, shard, listed\\.frontier, limit\\)",
+        "the X2 answer for a remote participant is home's, after home's Mark": "port\\.mark\\(v\\)\\.await\\?;\\s*port\\.completeness\\(shard, v\\)\\.await",
+        "a remote participant is read through its own database's read seat, not through a call to it": "self\\.databases\\.reader\\(stream\\.database\\(\\)\\)\\.await\\?"
       },
       "forbid": {
         "a coordinator's reads of a remote participant grant and submit nothing": "\\.grant\\(|\\.grant_xact\\(|\\.submit\\(|\\.admit\\(",
@@ -150,6 +159,14 @@
       },
       "forbid": {
         "the shard runtime builds no peer endpoint": "HomeEndpoint|ShardService|serve_connection"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a cross-shard decision asks X2 through home's Mark and completeness, as for a participant on another machine": "while !super::super::remote_peers::answers\\(self\\.port\\.as_ref\\(\\), shard, self\\.before\\)\\.await\\?"
       }
     }
   ]

@@ -46,6 +46,7 @@ mod park;
 mod pinned;
 mod index_read;
 mod read_pins;
+mod remote_peers;
 mod remote_topology;
 mod port;
 mod read;
@@ -68,7 +69,10 @@ pub use own_log::{
     merge_own_into_home, own_tail,
 };
 pub use own_db::LogShardDatabases;
-pub use remote_topology::{ReadTail, Seat, adopt_over, complete_registration, fail_over_remote, prepare_own, split_remote};
+pub use remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
+#[cfg(test)]
+pub(crate) use remote_topology::repeated_split_for_tests;
+pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, complete_registration, fail_over_remote, give_back_remote, merge_remote, prepare_own, split_remote};
 pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{

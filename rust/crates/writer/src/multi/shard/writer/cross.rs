@@ -92,7 +92,9 @@ impl PeerContext<'_> {
         let reader = self.peers.peer(shard).ok_or_else(|| not_running(shard))?;
         let complete = async {
             let mut pause = FIRST_PAUSE;
-            while !self.port.completeness(shard, self.before).await? {
+            // X2: home's Mark through `before`, then its completeness answer, as a participant on another machine is
+            // asked ([`super::super::remote_peers::answers`]).
+            while !super::super::remote_peers::answers(self.port.as_ref(), shard, self.before).await? {
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(LONGEST_PAUSE);
             }
