@@ -5,21 +5,34 @@ use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use crate::error::{cancelled, network, protocol};
+use rtdb_cell::database_handle::delivery::{DeliveryGrant, DeliveryHandoff};
+use crate::error::{Failure, Step, cancelled, delivery, network, protocol};
 
+/// Runs `send` until `token` is cancelled; a cancelled send is a delivery failure, since it can leave a partial frame
+/// or bytes pending in the transport.
 pub(crate) async fn while_sending<T>(
-    token: &tokio_util::sync::CancellationToken, send: impl std::future::Future<Output = Result<T>>,
-) -> Result<T> {
-    if token.is_cancelled() { return Err(cancelled()); }
-    // A cancelled write can leave a partial frame or bytes pending in the transport.
-    token.run_until_cancelled(send).await.ok_or_else(|| network("Result delivery was interrupted"))?
+    token: &tokio_util::sync::CancellationToken, send: impl std::future::Future<Output = Step<T>>,
+) -> Step<T> {
+    if token.is_cancelled() { return Err(cancelled().into()); }
+    token.run_until_cancelled(send).await.unwrap_or_else(|| Err(delivery("Result delivery was interrupted")))
 }
 
-pub(crate) fn delivery_error(error: Anomaly) -> Anomaly {
-    if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired)) {
-        network(error.message.as_deref().unwrap_or("The plaintext delivery grant expired"))
+/// Delivers `send` under `grant`, until `token` is cancelled.
+pub(crate) async fn deliver<T>(
+    grant: &DeliveryGrant, handoff: &DeliveryHandoff, token: &tokio_util::sync::CancellationToken,
+    send: impl std::future::Future<Output = Step<T>>,
+) -> Step<T> {
+    grant.deliver(handoff, async { Ok(while_sending(token, send).await) }).await
+        .unwrap_or_else(|error| Err(grant_failure(error)))
+}
+
+/// A grant that expired while its answer was being sent ends the connection, since part of the answer may be out;
+/// any other grant refusal is reported.
+fn grant_failure(error: Anomaly) -> Failure {
+    if error.is(&Kind::Conflict(ConflictKind::ReadExpired)) {
+        delivery(error.message.as_deref().unwrap_or("The plaintext delivery grant expired"))
     } else {
-        error
+        error.into()
     }
 }
 
@@ -52,7 +65,7 @@ pub(crate) struct Writer<W> {
     output: W,
     memory: Arc<MemoryBudget>,
     gateway: bool,
-    handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
+    handoff: DeliveryHandoff,
 }
 impl<W: AsyncWrite + Unpin> Writer<W> {
     pub fn new(output: W, memory: Arc<MemoryBudget>) -> Self {
@@ -60,57 +73,57 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
             output,
             memory,
             gateway: false,
-            handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff::new(),
+            handoff: DeliveryHandoff::new(),
         }
     }
     pub fn through_gateway(mut self, enabled: bool) -> Self { self.gateway = enabled; self }
     pub fn with_handoff(
         mut self,
-        handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
+        handoff: DeliveryHandoff,
     ) -> Self {
         self.handoff = handoff;
         self
     }
-    pub fn handoff(&self) -> &rtdb_cell::database_handle::delivery::DeliveryHandoff {
+    pub fn handoff(&self) -> &DeliveryHandoff {
         &self.handoff
     }
-    pub async fn raw(&mut self, bytes: &[u8]) -> Result<()> { self.output.write_all(bytes).await.map_err(network)?; self.flush().await }
-    pub async fn flush(&mut self) -> Result<()> {
-        self.output.flush().await.map_err(network)
+    pub async fn raw(&mut self, bytes: &[u8]) -> Step<()> { self.output.write_all(bytes).await.map_err(delivery)?; self.flush().await }
+    pub async fn flush(&mut self) -> Step<()> {
+        self.output.flush().await.map_err(delivery)
     }
-    pub async fn send(&mut self, tag: u8, body: &[u8]) -> Result<()> {
+    pub async fn send(&mut self, tag: u8, body: &[u8]) -> Step<()> {
         self.send_header(tag, body.len()).await?;
-        self.output.write_all(body).await.map_err(network)
+        self.output.write_all(body).await.map_err(delivery)
     }
-    pub async fn copy_data_parts<'a>(&mut self, body_len: usize, parts: impl Iterator<Item = &'a [u8]> + Send) -> Result<()> {
+    pub async fn copy_data_parts<'a>(&mut self, body_len: usize, parts: impl Iterator<Item = &'a [u8]> + Send) -> Step<()> {
         self.send_header(b'd', body_len).await?;
         for part in parts {
-            self.output.write_all(part).await.map_err(network)?;
+            self.output.write_all(part).await.map_err(delivery)?;
         }
         Ok(())
     }
-    async fn send_header(&mut self, tag: u8, body_len: usize) -> Result<()> {
+    async fn send_header(&mut self, tag: u8, body_len: usize) -> Step<()> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
         if self.gateway && let Some(deadline) = self.handoff.current_cutoff() {
             let cutoff = i64::try_from(
-                deadline.wire_nanos().ok_or_else(|| network("The answer deadline cannot be relayed"))?,
-            ).map_err(|_| network("The answer deadline overflows the wire frame"))?;
+                deadline.wire_nanos().ok_or_else(|| delivery("The answer deadline cannot be relayed"))?,
+            ).map_err(|_| delivery("The answer deadline overflows the wire frame"))?;
             let frame = crate::handoff::encode_answer_deadline(cutoff);
             let frame_len = i32::try_from(frame.len().checked_add(4).ok_or_else(|| protocol("Gateway deadline frame too large"))?)
                 .map_err(|_| protocol("Gateway deadline frame too large"))?;
             self.packet_header(crate::GATEWAY_SESSION_STATE_TAG, frame_len).await?;
-            self.output.write_all(&frame).await.map_err(network)?;
+            self.output.write_all(&frame).await.map_err(delivery)?;
         }
         self.packet_header(tag, length).await
     }
-    async fn packet_header(&mut self, tag: u8, length: i32) -> Result<()> {
-        self.output.write_u8(tag).await.map_err(network)?;
-        self.output.write_i32(length).await.map_err(network)
+    async fn packet_header(&mut self, tag: u8, length: i32) -> Step<()> {
+        self.output.write_u8(tag).await.map_err(delivery)?;
+        self.output.write_i32(length).await.map_err(delivery)
     }
-    pub async fn empty(&mut self, tag: u8) -> Result<()> { self.send(tag, &[]).await }
-    pub async fn string(&mut self, tag: u8, text: &str) -> Result<()> { self.record(tag, text.len() + 1, |bytes| cstring(bytes, text)).await }
+    pub async fn empty(&mut self, tag: u8) -> Step<()> { self.send(tag, &[]).await }
+    pub async fn string(&mut self, tag: u8, text: &str) -> Step<()> { self.record(tag, text.len() + 1, |bytes| cstring(bytes, text)).await }
     /// Writes the `CommandComplete` that `string(b'C', &format!("{command} {rows}"))` would.
-    pub async fn command_rows(&mut self, command: &str, rows: u64) -> Result<()> {
+    pub async fn command_rows(&mut self, command: &str, rows: u64) -> Step<()> {
         let digits = rows.checked_ilog10().map_or(1, |digits| digits as usize + 1);
         self.record(b'C', command.len() + digits + 2, |bytes| {
             if command.contains('\0') { return Err(protocol("PostgreSQL string contains a zero byte")); }
@@ -122,29 +135,29 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
             Ok(())
         }).await
     }
-    pub async fn auth(&mut self, method: i32) -> Result<()> { self.send(b'R', &method.to_be_bytes()).await?; self.flush().await }
-    pub async fn parameter(&mut self, key: &str, value: &str) -> Result<()> { self.record(b'S', key.len() + value.len() + 2, |bytes| { cstring(bytes, key)?; cstring(bytes, value) }).await?; self.flush().await }
-    pub async fn gateway_state(&mut self, sealed: &rtdb_session::portable::Sealed<crate::handoff::PgHandoff>) -> Result<()> {
+    pub async fn auth(&mut self, method: i32) -> Step<()> { self.send(b'R', &method.to_be_bytes()).await?; self.flush().await }
+    pub async fn parameter(&mut self, key: &str, value: &str) -> Step<()> { self.record(b'S', key.len() + value.len() + 2, |bytes| { cstring(bytes, key)?; cstring(bytes, value) }).await?; self.flush().await }
+    pub async fn gateway_state(&mut self, sealed: &rtdb_session::portable::Sealed<crate::handoff::PgHandoff>) -> Step<()> {
         let encoded = crate::handoff::encode_node_state(sealed);
         self.send(crate::GATEWAY_SESSION_STATE_TAG, &encoded).await
     }
-    pub async fn ready(&mut self, status: u8) -> Result<()> { self.send(b'Z', &[status]).await?; self.flush().await }
-    pub async fn backend_key(&mut self, process: i32) -> Result<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&0i32.to_be_bytes()); Ok(()) }).await }
-    pub async fn parameters(&mut self, oids: &[i32]) -> Result<()> { self.record(b't', 2 + oids.len() * 4, |bytes| { count(bytes, oids.len())?; for oid in oids { bytes.extend_from_slice(&(if *oid == 0 { 25 } else { *oid }).to_be_bytes()); } Ok(()) }).await }
-    pub async fn columns(&mut self, columns: &[Column], fallback: PgType) -> Result<()> {
+    pub async fn ready(&mut self, status: u8) -> Step<()> { self.send(b'Z', &[status]).await?; self.flush().await }
+    pub async fn backend_key(&mut self, process: i32) -> Step<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&0i32.to_be_bytes()); Ok(()) }).await }
+    pub async fn parameters(&mut self, oids: &[i32]) -> Step<()> { self.record(b't', 2 + oids.len() * 4, |bytes| { count(bytes, oids.len())?; for oid in oids { bytes.extend_from_slice(&(if *oid == 0 { 25 } else { *oid }).to_be_bytes()); } Ok(()) }).await }
+    pub async fn columns(&mut self, columns: &[Column], fallback: PgType) -> Step<()> {
         let bound = columns.iter().try_fold(2usize, |n, column| n.checked_add(column.name.len() + 19).ok_or_else(|| protocol("Column description too large")))?;
         self.record(b'T', bound, |bytes| { count(bytes, columns.len())?; for column in columns { let ty = if column.ty == PgType::Default { fallback } else { column.ty }; let descriptor = ty.descriptor(); cstring(bytes, &column.name)?; bytes.extend_from_slice(&0i32.to_be_bytes()); bytes.extend_from_slice(&0i16.to_be_bytes()); bytes.extend_from_slice(&descriptor.oid.to_be_bytes()); bytes.extend_from_slice(&descriptor.length.to_be_bytes()); bytes.extend_from_slice(&(-1i32).to_be_bytes()); bytes.extend_from_slice(&column.format.code().to_be_bytes()); } Ok(()) }).await
     }
     /// Writes a data row whose column count and cells, each a length then its bytes, `body` already holds.
-    pub async fn row_body(&mut self, body: &[u8]) -> Result<()> { self.send(b'D', body).await }
-    pub async fn row(&mut self, values: &[Option<EncodedValue>]) -> Result<()> {
+    pub async fn row_body(&mut self, body: &[u8]) -> Step<()> { self.send(b'D', body).await }
+    pub async fn row(&mut self, values: &[Option<EncodedValue>]) -> Step<()> {
         let length = values.iter().try_fold(6usize, |n, value| n.checked_add(4 + value.as_ref().map_or(0, |value| value.as_slice().len())).ok_or_else(|| protocol("Row message too large")))?;
-        self.output.write_u8(b'D').await.map_err(network)?; self.output.write_i32(i32::try_from(length).map_err(|_| protocol("Row message too large"))?).await.map_err(network)?;
-        self.output.write_u16(u16::try_from(values.len()).map_err(|_| protocol("Too many columns"))?).await.map_err(network)?;
-        for value in values { match value { None => self.output.write_i32(-1).await.map_err(network)?, Some(value) => { self.output.write_i32(i32::try_from(value.as_slice().len()).map_err(|_| protocol("Value too large"))?).await.map_err(network)?; self.output.write_all(value.as_slice()).await.map_err(network)?; } } }
+        self.output.write_u8(b'D').await.map_err(delivery)?; self.output.write_i32(i32::try_from(length).map_err(|_| protocol("Row message too large"))?).await.map_err(delivery)?;
+        self.output.write_u16(u16::try_from(values.len()).map_err(|_| protocol("Too many columns"))?).await.map_err(delivery)?;
+        for value in values { match value { None => self.output.write_i32(-1).await.map_err(delivery)?, Some(value) => { self.output.write_i32(i32::try_from(value.as_slice().len()).map_err(|_| protocol("Value too large"))?).await.map_err(delivery)?; self.output.write_all(value.as_slice()).await.map_err(delivery)?; } } }
         Ok(())
     }
-    pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Result<()> {
+    pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Step<()> {
         let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.code.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
         let retained = error.context.iter().try_fold(retained, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).ok_or_else(|| protocol("Error detail too large")))?;
         let _scratch = self.memory.reserve(retained.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("Error detail too large"))?)?;
@@ -162,10 +175,10 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         if matches!(error.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)) { fields.push((b'R', "RevalidateCachedQuery")); }
         self.fields(b'E', &fields).await
     }
-    pub async fn notice(&mut self, message: &str) -> Result<()> { self.fields(b'N', &[(b'S', "NOTICE"), (b'V', "NOTICE"), (b'C', "00000"), (b'M', message)]).await }
-    pub async fn planning_warning(&mut self, message: &str) -> Result<()> { self.fields(b'N', &[(b'S', "WARNING"), (b'V', "WARNING"), (b'C', "01000"), (b'M', message)]).await }
-    async fn fields(&mut self, tag: u8, fields: &[(u8, &str)]) -> Result<()> { let bound = fields.iter().try_fold(1usize, |n, (_, text)| n.checked_add(text.len() + 2).ok_or_else(|| protocol("Error fields too large")))?; self.record(tag, bound, |bytes| { for (tag, value) in fields { bytes.push(*tag); cstring(bytes, value)?; } bytes.push(0); Ok(()) }).await?; self.flush().await }
-    async fn record(&mut self, tag: u8, length: usize, fill: impl FnOnce(&mut Vec<u8>) -> Result<()>) -> Result<()> { let _charge = self.memory.reserve(length + 256)?; let mut body = Vec::with_capacity(length); fill(&mut body)?; self.send(tag, &body).await }
+    pub async fn notice(&mut self, message: &str) -> Step<()> { self.fields(b'N', &[(b'S', "NOTICE"), (b'V', "NOTICE"), (b'C', "00000"), (b'M', message)]).await }
+    pub async fn planning_warning(&mut self, message: &str) -> Step<()> { self.fields(b'N', &[(b'S', "WARNING"), (b'V', "WARNING"), (b'C', "01000"), (b'M', message)]).await }
+    async fn fields(&mut self, tag: u8, fields: &[(u8, &str)]) -> Step<()> { let bound = fields.iter().try_fold(1usize, |n, (_, text)| n.checked_add(text.len() + 2).ok_or_else(|| protocol("Error fields too large")))?; self.record(tag, bound, |bytes| { for (tag, value) in fields { bytes.push(*tag); cstring(bytes, value)?; } bytes.push(0); Ok(()) }).await?; self.flush().await }
+    async fn record(&mut self, tag: u8, length: usize, fill: impl FnOnce(&mut Vec<u8>) -> Result<()>) -> Step<()> { let _charge = self.memory.reserve(length + 256)?; let mut body = Vec::with_capacity(length); fill(&mut body)?; self.send(tag, &body).await }
     #[cfg(test)] pub fn into_inner(self) -> W { self.output }
 }
 
@@ -193,13 +206,23 @@ mod tests {
     #[tokio::test]
     async fn cancellation_during_result_delivery_closes_the_connection() {
         let token = tokio_util::sync::CancellationToken::new();
-        let error = while_sending(&token, async {
+        let failure = while_sending(&token, async {
             token.cancel();
-            std::future::pending::<Result<()>>().await
+            std::future::pending::<Step<()>>().await
         }).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.pgwire/connection-error");
-        let error = while_sending::<()>(&token, async { panic!("already cancelled") }).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.pgwire/query-cancelled");
+        assert!(matches!(failure, Failure::Delivery(_)), "{failure:?}");
+        let failure = while_sending::<()>(&token, async { panic!("already cancelled") }).await.unwrap_err();
+        let Failure::Refused(error) = failure else { panic!("a query cancelled before delivery is refused: {failure:?}") };
+        assert_eq!(error.kind, cancelled().kind);
+    }
+
+    #[test]
+    fn an_expired_grant_ends_the_connection_and_any_other_grant_refusal_is_reported() {
+        use rtdb_value::error::{Code, UnavailableKind};
+        let expired = Anomaly::from_code(Code::new("test/expired", Kind::Conflict(ConflictKind::ReadExpired)), "grant expired");
+        assert!(matches!(grant_failure(expired), Failure::Delivery(_)));
+        let lost = Anomaly::from_code(Code::new("test/lease", Kind::Unavailable(UnavailableKind::Unavailable)), "lease lost");
+        assert!(matches!(grant_failure(lost), Failure::Refused(_)), "a refusal sharing the delivery kind is still a refusal");
     }
 
     #[tokio::test]

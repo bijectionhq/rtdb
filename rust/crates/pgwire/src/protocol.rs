@@ -13,15 +13,15 @@ use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
-use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, value::Value};
+use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementToPrepare};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{
     GATEWAY_SESSION_STATE_TAG, ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
     connection::{Startup, apply_startup, display_parameter},
-    error::{cancelled, protocol},
+    error::{Failure, Step, cancelled, protocol},
     handoff::{PgHandoff, PreparedPgStatement, decode_gateway_restore, open_handoff, seal_handoff},
     server::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
@@ -284,7 +284,7 @@ impl ProtocolSession {
         Ok(())
     }
     fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
-    async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Result<()> {
+    async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Step<()> {
         let status = self.ready();
         if status == b'I' && self.gateway_attached {
             let image = self.session.state().image()?;
@@ -347,13 +347,13 @@ impl ProtocolSession {
     }
     fn rollback(&mut self) -> Result<()> { self.session.state_mut().rollback_tx()?; self.end_transaction(); Ok(()) }
 
-    pub async fn handle<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Result<()> {
+    pub async fn handle<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Step<()> {
         let result = Box::pin(self.dispatch(frame, writer)).await;
         self.retired.clear();
         result
     }
 
-    async fn dispatch<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Result<()> {
+    async fn dispatch<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Step<()> {
         self.session.reopen_settled().await;
         if self.skip_until_sync && frame.tag != b'S' { return Ok(()); }
         if matches!(self.copy, CopyMode::Discarding) {
@@ -365,33 +365,36 @@ impl ProtocolSession {
         }
         let copying = self.copy.is_streaming();
         if copying && matches!(frame.tag, b'S' | b'H') { return Ok(()); }
-        let result = if frame.tag == b'd' {
+        let result: Step<()> = if frame.tag == b'd' {
             match &mut self.copy {
-                CopyMode::Streaming(copy) => copy.append(frame),
-                _ => Err(protocol("COPY IN not in progress, cannot write data")),
+                CopyMode::Streaming(copy) => copy.append(frame).map_err(Failure::from),
+                _ => Err(protocol("COPY IN not in progress, cannot write data").into()),
             }
         } else if copying && !matches!(frame.tag, b'c' | b'f') {
-            Err(protocol("Unexpected message during COPY IN"))
+            Err(protocol("Unexpected message during COPY IN").into())
         } else {
             Box::pin(self.message(&frame, writer)).await
         };
-        if let Err(error) = result {
-            if error.code == crate::error::CONNECTION_ERROR.name { return Err(error); }
-            if self.extended { self.skip_until_sync = true; }
-            self.session.state_mut().fail_transaction();
-            if copying {
-                self.copy = CopyMode::Discarding;
-            }
-            writer.error(&error, self.fallback(), false).await?;
-            if copying {
-                if self.extended { writer.flush().await?; }
-                else { self.report_ready(writer).await?; }
+        match result {
+            Ok(()) => Ok(()),
+            Err(Failure::Delivery(failure)) => Err(failure.into()),
+            Err(Failure::Refused(error)) => {
+                if self.extended { self.skip_until_sync = true; }
+                self.session.state_mut().fail_transaction();
+                if copying {
+                    self.copy = CopyMode::Discarding;
+                }
+                writer.error(&error, self.fallback(), false).await?;
+                if copying {
+                    if self.extended { writer.flush().await?; }
+                    else { self.report_ready(writer).await?; }
+                }
+                Ok(())
             }
         }
-        Ok(())
     }
 
-    async fn message<W: AsyncWrite + Unpin>(&mut self, frame: &Frame, writer: &mut Writer<W>) -> Result<()> {
+    async fn message<W: AsyncWrite + Unpin>(&mut self, frame: &Frame, writer: &mut Writer<W>) -> Step<()> {
         let was_first = !self.first_message_received;
         self.first_message_received = true;
         let mut input = Input::new(&frame.body);
@@ -414,7 +417,7 @@ impl ProtocolSession {
                 let prepared = Arc::clone(&self.statements.get(statement).ok_or_else(|| protocol("no prepared statement"))?.prepared);
                 let count = usize::from(input.short()?); let formats = (0..count).map(|_| Format::from_code(input.short()? as i16)).collect::<Result<Vec<_>>>()?;
                 let count = usize::from(input.short()?);
-                if matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) && count != prepared.oids.len() { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements")); }
+                if matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) && count != prepared.oids.len() { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements").into()); }
                 let charge_slots = count + 2;
                 let slot_bytes = std::mem::size_of::<arrow_schema::Field>() + std::mem::size_of::<arrow_array::ArrayRef>() + 32;
                 let bytes = count.checked_mul(slot_bytes)
@@ -450,7 +453,7 @@ impl ProtocolSession {
                             protocol("Argument count differs from parameter OIDs")
                         }
                     })?;
-                    if oid == 0 && matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements")); }
+                    if oid == 0 && matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements").into()); }
                     let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::from_code(crate::errors::UNSUPPORTED_PARAM_TYPE, format!("Unsupported param type OID {oid}")))?;
                     let format = item_format(&formats, count, index)?;
                     let (field, column, charge) = if ty == PgType::Transit {
@@ -466,9 +469,9 @@ impl ProtocolSession {
                 }
                 let requires_exact_arity = matches!(prepared.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::CopyOut(..)))
                     || matches!(prepared.control().map(SessionControl::kind), Some(ControlKind::Execute(_)));
-                if requires_exact_arity && count != prepared.oids.len() { return Err(protocol("Argument count differs from prepared statement")); }
+                if requires_exact_arity && count != prepared.oids.len() { return Err(protocol("Argument count differs from prepared statement").into()); }
                 let count = usize::from(input.short()?); let result_formats = (0..count).map(|_| Format::from_code(input.short()? as i16)).collect::<Result<Vec<_>>>()?; input.end()?;
-                if name.is_empty() { self.portals.remove(name); } else if self.portals.contains_key(name) { return Err(protocol("Named portals must be explicit closed before they can be redefined")); }
+                if name.is_empty() { self.portals.remove(name); } else if self.portals.contains_key(name) { return Err(protocol("Named portals must be explicit closed before they can be redefined").into()); }
                 let arguments = if columns.is_empty() { None } else {
                     let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns)
                         .map_err(|error| protocol(error.to_string()))?;
@@ -501,11 +504,11 @@ impl ProtocolSession {
                         }
                     },
                     b'P' => Self::description(self.portals.get(name).and_then(|portal| portal.columns.as_deref()), self.fallback(), writer).await?,
-                    _ => return Err(protocol("Invalid describe target")),
+                    _ => return Err(protocol("Invalid describe target").into()),
                 }
             }
             b'E' => {
-                let name = input.string()?.to_owned(); let limit = input.integer()?; input.end()?; if limit < 0 { return Err(protocol("Execute row limit cannot be negative")); }
+                let name = input.string()?.to_owned(); let limit = input.integer()?; input.end()?; if limit < 0 { return Err(protocol("Execute row limit cannot be negative").into()); }
                 let generation = self.transaction_generation;
                 let mut portal = self.portals.remove(&name).ok_or_else(|| protocol("no such portal"))?;
                 let result = Box::pin(self.execute(&mut portal, limit as usize, false, writer)).await;
@@ -524,7 +527,7 @@ impl ProtocolSession {
                             portal.binding.as_ref().is_none_or(|binding| !binding.statement.ptr_eq(&statement))
                         });
                     },
-                    _ => return Err(protocol("Invalid close target")),
+                    _ => return Err(protocol("Invalid close target").into()),
                 }
                 writer.empty(b'3').await?;
             }
@@ -533,7 +536,7 @@ impl ProtocolSession {
             b'c' => {
                 input.end()?;
                 let CopyMode::Streaming(copy) = std::mem::replace(&mut self.copy, CopyMode::Idle) else {
-                    return Err(protocol("COPY IN not in progress"));
+                    return Err(protocol("COPY IN not in progress").into());
                 };
                 let token = self.token();
                 let result = Box::pin(copy.finish(&mut self.session, &self.host, &token)).await;
@@ -544,15 +547,15 @@ impl ProtocolSession {
             }
             b'f' => {
                 self.copy = CopyMode::Idle;
-                if self.extended { return Err(protocol("COPY input was cancelled")); }
+                if self.extended { return Err(protocol("COPY input was cancelled").into()); }
                 self.report_ready(writer).await?;
             }
             GATEWAY_SESSION_STATE_TAG => {
                 if !self.startup.gateway_listener {
-                    return Err(protocol("Gateway frames are only accepted on a gateway listener"));
+                    return Err(protocol("Gateway frames are only accepted on a gateway listener").into());
                 }
                 if !was_first || self.copy.is_streaming() || self.ready() != b'I' {
-                    return Err(protocol("Gateway restore is only admitted as the first post-authentication message on an idle session"));
+                    return Err(protocol("Gateway restore is only admitted as the first post-authentication message on an idle session").into());
                 }
                 self.gateway_attached = true;
                 let Some(sealed) = decode_gateway_restore(&frame.body)? else {
@@ -570,7 +573,7 @@ impl ProtocolSession {
                 self.handoff_dirty = false;
             }
             b'p' => (),
-            _ => return Err(Anomaly::from_code(crate::errors::UNKNOWN_CLIENT_MSG, format!("unknown client message: {}", frame.tag))),
+            _ => return Err(Anomaly::from_code(crate::errors::UNKNOWN_CLIENT_MSG, format!("unknown client message: {}", frame.tag)).into()),
         }
         Ok(())
     }
@@ -593,9 +596,7 @@ impl ProtocolSession {
             ExtendedStatement::Empty => "",
             ExtendedStatement::Multiple => {
                 drop(input);
-                let memory = self.host.memory();
-                StatementBatch::parse(original, memory)
-                    .map_err(|error| extended_syntax_error(original, error, memory))?;
+                StatementBatch::parse(original, self.host.memory())?;
                 return Err(protocol("A prepared statement must contain exactly one statement"));
             }
             ExtendedStatement::Ordinary(source) => source,
@@ -605,8 +606,7 @@ impl ProtocolSession {
         if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
         let shape = if source.is_empty() {
             PreparedShape { kind: PreparedKind::Empty, columns: None, parameter_count: 0 }
-        } else if let Some(control) = options.parse_control(source, self.host.memory())
-            .map_err(|error| extended_syntax_error(original, error, self.host.memory()))? {
+        } else if let Some(control) = options.parse_control(source, self.host.memory())? {
             match control.statement().kind() {
                 ControlKind::CopyOut { query } => self.prepare_copy_out(query, options, &oids, settings).await?,
                 _ => control_shape(PreparedControl::Extended(control), oids.len())?,
@@ -615,7 +615,7 @@ impl ProtocolSession {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
             let (hints, dynamic_pg) = pg_parameter_hints(&oids);
             let prepared = context.prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans(),
-                |error| extended_syntax_error(original, error, context.memory()))?;
+                std::convert::identity)?;
             sql_shape(prepared, oids.len(), dynamic_pg)?
         };
         self.retain_prepared(source, oids, shape)
@@ -698,7 +698,7 @@ impl ProtocolSession {
         Ok(Arc::new(Prepared { body: PreparedBody::SqlPrepare(syntax), oids, columns: None, _reservation: reservation }))
     }
 
-    async fn install_sql_prepare<W: AsyncWrite + Unpin>(&mut self, name: Cow<'_, str>, _source: &str, prepared: Arc<Prepared>, writer: &mut Writer<W>) -> Result<()> {
+    async fn install_sql_prepare<W: AsyncWrite + Unpin>(&mut self, name: Cow<'_, str>, _source: &str, prepared: Arc<Prepared>, writer: &mut Writer<W>) -> Step<()> {
         Self::planning_warnings(&prepared, writer).await?;
         if self.startup.gateway_listener && !name.is_empty() {
             self.handoff_dirty = true;
@@ -707,7 +707,7 @@ impl ProtocolSession {
         writer.string(b'C', "PREPARE").await
     }
 
-    async fn planning_warnings<W: AsyncWrite + Unpin>(prepared: &Prepared, writer: &mut Writer<W>) -> Result<()> {
+    async fn planning_warnings<W: AsyncWrite + Unpin>(prepared: &Prepared, writer: &mut Writer<W>) -> Step<()> {
         if let Some(PreparedKind::Query(statement) | PreparedKind::CopyOut(statement) | PreparedKind::Dml(statement)) = prepared.ordinary_kind() {
             for notice in statement.notices() { writer.planning_warning(&notice.message).await?; }
         }
@@ -816,14 +816,14 @@ impl ProtocolSession {
 
     fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { implicit_transaction: self.implicit, allow_failed_inspection: false } }
     fn record_transaction_error(&self) { if let Some(observer) = self.host.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
-    async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Result<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
+    async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Step<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 
-    async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Result<()> {
+    async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Step<()> {
         Box::pin(async move {
         let prepared = Arc::clone(&portal.prepared);
         let failed = self.session.state().status() == TransactionStatus::Failed;
         let control = prepared.control();
-        if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received")); }
+        if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received").into()); }
         let (kind, source, command) = match &prepared.body {
             PreparedBody::Ordinary { kind, source, command } => (kind, source.as_str(), command.as_str()),
             PreparedBody::SqlPrepare(syntax) => return Box::pin(self.execute_sql_prepare(syntax, portal, writer)).await,
@@ -840,23 +840,23 @@ impl ProtocolSession {
                 }
                 let token = portal.cancellation.clone(); let _active = self.cancellations.enter(&token);
                 Box::pin(self.stream(portal, command, limit, writer)).await
-                    .map_err(|error| if token.is_cancelled() && error.code != crate::error::CONNECTION_ERROR.name { cancelled() } else { error })
+                    .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::CopyOut(_), _) => {
-                if limit != 0 { return Err(protocol("COPY TO cannot suspend a portal")); }
+                if limit != 0 { return Err(protocol("COPY TO cannot suspend a portal").into()); }
                 self.begin_implicit(Some(true))?;
                 let PortalState::Query(query) = std::mem::replace(&mut portal.state, PortalState::Ready) else {
-                    return Err(protocol("COPY TO portal has no cursor"));
+                    return Err(protocol("COPY TO portal has no cursor").into());
                 };
                 let memory = self.host.node().query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
                 Box::pin(crate::copy::write_arrow(query.cursor, query.batch, &memory, &token, writer)).await
-                    .map_err(|error| if token.is_cancelled() && error.code != crate::error::CONNECTION_ERROR.name { cancelled() } else { error })
+                    .map_err(|failure| cancellation_wins(&token, failure))
             }
             (PreparedKind::Dml(statement), _) => {
-                if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "DML is not allowed on the READ ONLY server")); }
-                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", source.into())); }
+                if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "DML is not allowed on the READ ONLY server").into()); }
+                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", source.into()).into()); }
                 self.begin_implicit(Some(false))?;
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
                 if commit_dml_before_reply { Box::pin(self.commit()).await?; }
@@ -881,7 +881,7 @@ impl ProtocolSession {
                         writer.string(b'C', &tag).await
                     }
                     ControlResult::CopyIn { target, format, allocation: _allocation } => {
-                        if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "COPY is not allowed on the READ ONLY server")); }
+                        if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "COPY is not allowed on the READ ONLY server").into()); }
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format)?;
                         let copy = crate::copy::CopyInput::new(
@@ -892,7 +892,7 @@ impl ProtocolSession {
                         writer.send(b'G', &[format, 0, 1, 0, format]).await?;
                         writer.flush().await
                     }
-                    _ => Err(protocol("Unexpected control execution result")),
+                    _ => Err(protocol("Unexpected control execution result").into()),
                 }
             }
         }
@@ -901,7 +901,7 @@ impl ProtocolSession {
 
     async fn execute_sql_prepare<W: AsyncWrite + Unpin>(
         &mut self, syntax: &StatementToPrepare, portal: &mut Portal, writer: &mut Writer<W>,
-    ) -> Result<()> {
+    ) -> Step<()> {
         let args = bind_control_arguments(portal.arguments.as_ref(), self.host.memory())?;
         let _allocation = self.session.admit_frontend_prepare_arrow(args.as_ref(), &portal.cancellation).await?;
         let memory = Arc::clone(self.host.memory());
@@ -916,10 +916,10 @@ impl ProtocolSession {
         }
     }
 
-    async fn stream<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, command: &str, limit: usize, writer: &mut Writer<W>) -> Result<()> {
+    async fn stream<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, command: &str, limit: usize, writer: &mut Writer<W>) -> Step<()> {
         let columns = portal.columns.as_deref().ok_or_else(|| protocol("Query portal has no column descriptors"))?;
         let token = &portal.cancellation;
-        let PortalState::Query(query) = &mut portal.state else { return Err(protocol("Query portal has no cursor")); };
+        let PortalState::Query(query) = &mut portal.state else { return Err(protocol("Query portal has no cursor").into()); };
         let environment = self.environment()?; let mut emitted = 0;
         let memory = self.host.node().query_memory();
         while limit == 0 || emitted < limit {
@@ -932,12 +932,12 @@ impl ProtocolSession {
             let rows = (batch.num_rows() - query.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = query.cursor.delivery_grant().await?;
-            let consumption: Result<()> = async {
+            let consumption: Step<()> = async {
                 let _scratch = memory.reserve(4096)?;
                 let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
                 let handoff = writer.handoff().clone();
-                grant.deliver(&handoff, crate::wire::while_sending(token, async {
-                    let result: Result<()> = async {
+                crate::wire::deliver(&grant, &handoff, token, async {
+                    let result: Step<()> = async {
                         let encoders: Vec<_> = columns.iter().enumerate()
                             .map(|(index, column)| CellEncoder::new(column.ty, column.format, &layout.types[index], &environment))
                             .collect();
@@ -954,20 +954,20 @@ impl ProtocolSession {
                         }
                         Ok(())
                     }.await;
-                    if grant.is_bounded() && !result.as_ref().is_err_and(|error| error.code == crate::error::CONNECTION_ERROR.name) {
+                    if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) {
                         writer.flush().await?;
                     }
                     result
-                })).await.map_err(crate::wire::delivery_error)
+                }).await
             }.await;
-            if let Err(error) = consumption { query.cursor.record_consumer_error(); return Err(error); }
+            if let Err(failure) = consumption { query.cursor.record_consumer_error(); return Err(failure); }
             query.row += rows;
             query.sent = query.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
             emitted += rows;
         }
         let grant = query.cursor.delivery_grant().await?;
         let handoff = writer.handoff().clone();
-        grant.deliver(&handoff, crate::wire::while_sending(token, async {
+        crate::wire::deliver(&grant, &handoff, token, async {
             if limit != 0 && emitted == limit {
                 writer.empty(b's').await?;
                 writer.flush().await
@@ -976,28 +976,28 @@ impl ProtocolSession {
                 if grant.is_bounded() { writer.flush().await?; }
                 Ok(())
             }
-        })).await.map_err(crate::wire::delivery_error)?;
+        }).await?;
         grant.observe_answer();
         Ok(())
     }
 
-    async fn simple<W: AsyncWrite + Unpin>(&mut self, source: &str, writer: &mut Writer<W>) -> Result<()> {
+    async fn simple<W: AsyncWrite + Unpin>(&mut self, source: &str, writer: &mut Writer<W>) -> Step<()> {
         self.extended = false; self.portals.remove("");
-        let result = Box::pin(self.simple_statements(source, writer)).await;
-        if let Err(error) = result {
-            if error.anomaly().code == crate::error::CONNECTION_ERROR.name { return Err(error.anomaly().clone()); }
-            writer.error(error.anomaly(), self.fallback(), false).await?;
+        match Box::pin(self.simple_statements(source, writer)).await {
+            Ok(()) => (),
+            Err(Failure::Delivery(failure)) => return Err(failure.into()),
+            Err(Failure::Refused(error)) => writer.error(&error, self.fallback(), false).await?,
         }
         if !self.copy.is_streaming() { self.report_ready(writer).await?; }
         Ok(())
     }
     async fn simple_statements<W: AsyncWrite + Unpin>(
         &mut self, original: &str, writer: &mut Writer<W>,
-    ) -> std::result::Result<(), SimpleQueryFailure> {
+    ) -> Step<()> {
         let normalized = normalized_simple_text(original);
         if let Some(marker) = simple_query_marker(normalized) {
             self.begin_implicit(None)?;
-            let result: Result<()> = async {
+            let result: Step<()> = async {
                 match marker {
                     SimpleQueryMarker::Empty => writer.empty(b'I').await,
                     SimpleQueryMarker::Semicolon => {
@@ -1017,8 +1017,7 @@ impl ProtocolSession {
             let allocation = memory.reserve(normalized.0.len() + normalized.1.len())?;
             (Cow::Owned([normalized.0, normalized.1].concat()), Some(allocation))
         };
-        let parsed = StatementBatch::parse(&source, &memory);
-        let mut batch = parsed.map_err(|error| SimpleQueryFailure::from_batch(error, &source, original, &memory))?;
+        let mut batch = StatementBatch::parse(&source, &memory)?;
         let single_autocommit = batch.is_single() && self.session.state().status() == TransactionStatus::Idle;
         while let Some(statement) = batch.next_for_execution() {
             let start_transaction = match &statement {
@@ -1034,12 +1033,12 @@ impl ProtocolSession {
         self.settle_simple_transaction().await.map_err(Into::into)
     }
 
-    async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Result<()> {
+    async fn run_simple_statement<W: AsyncWrite + Unpin>(&mut self, statement: BatchExecution<'_, '_>, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Step<()> {
         let command = match statement {
             BatchExecution::Command(command) => command,
             BatchExecution::Prepare(statement) => {
                 if self.session.state().status() == TransactionStatus::Failed {
-                    return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received"));
+                    return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received").into());
                 }
                 let token = self.token();
                 let _allocation = self.session.admit_frontend_prepare(&[], &token).await?;
@@ -1057,23 +1056,25 @@ impl ProtocolSession {
             prepared => prepared?,
         };
         Self::planning_warnings(&prepared, writer).await?;
-        if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries")); }
+        if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries").into()); }
         let mut portal = self.bind(prepared, None, Vec::new(), &[], read).await?;
         if portal.columns.is_some() { Self::description(portal.columns.as_deref(), self.fallback(), writer).await?; }
         self.execute(&mut portal, 0, commit_dml_before_reply, writer).await
     }
 
-    async fn simple_statement_result<W: AsyncWrite + Unpin>(&mut self, result: Result<()>, writer: &mut Writer<W>) -> Result<()> {
-        if let Err(error) = result {
-            if error.code == crate::error::CONNECTION_ERROR.name { return Err(error); }
-            if self.implicit {
-                self.rollback()?;
-            } else {
-                self.session.state_mut().fail_transaction();
+    async fn simple_statement_result<W: AsyncWrite + Unpin>(&mut self, result: Step<()>, writer: &mut Writer<W>) -> Step<()> {
+        match result {
+            Ok(()) => Ok(()),
+            Err(Failure::Delivery(failure)) => Err(failure.into()),
+            Err(Failure::Refused(error)) => {
+                if self.implicit {
+                    self.rollback()?;
+                } else {
+                    self.session.state_mut().fail_transaction();
+                }
+                writer.error(&error, self.fallback(), false).await
             }
-            writer.error(&error, self.fallback(), false).await?;
         }
-        Ok(())
     }
 
     async fn settle_simple_transaction(&mut self) -> Result<()> {
@@ -1142,51 +1143,11 @@ fn sql_shape(prepared: PreparedSql, declared_parameters: usize, dynamic_pg: bool
     }
 }
 
-/// Extended Parse reaches the reference's multi-statement grammar, as Simple Query does.
-fn extended_syntax_error(original: &str, error: Anomaly, memory: &Arc<MemoryBudget>) -> Anomaly {
-    if error.category() != AnomalyCategory::Incorrect || error.code != "rtdb.sql/sql-error" {
-        return error;
-    }
-    let (body, suffix) = normalized_simple_text(original);
-    let replay = |source: &str| {
-        StatementDiagnostic::from_batch(source, original, &error, memory)
-    };
-    let report = if suffix.is_empty() {
-        replay(body)
-    } else {
-        memory.reserve(body.len() + suffix.len()).and_then(|_allocation| replay(&[body, suffix].concat()))
-    };
-    match report {
-        Ok(Some(report)) => report.anomaly().clone(),
-        Ok(None) => error,
-        Err(admission) => admission,
-    }
-}
-
-enum SimpleQueryFailure {
-    Ordinary(Anomaly),
-    Statement(StatementDiagnostic),
-}
-
-impl From<Anomaly> for SimpleQueryFailure {
-    fn from(error: Anomaly) -> Self { Self::Ordinary(error) }
-}
-
-impl SimpleQueryFailure {
-    fn from_batch(legacy: Anomaly, source: &str, original: &str, memory: &Arc<MemoryBudget>) -> Self {
-        let diagnostic = StatementDiagnostic::from_batch(source, original, &legacy, memory);
-        match diagnostic {
-            Ok(Some(report)) => Self::Statement(report),
-            Ok(None) => Self::Ordinary(legacy),
-            Err(error) => Self::Ordinary(error),
-        }
-    }
-
-    fn anomaly(&self) -> &Anomaly {
-        match self {
-            Self::Ordinary(error) => error,
-            Self::Statement(report) => report.anomaly(),
-        }
+/// A failure after the portal was cancelled reports the cancellation, unless the answer could not be delivered.
+fn cancellation_wins(token: &CancellationToken, failure: Failure) -> Failure {
+    match failure {
+        Failure::Refused(_) if token.is_cancelled() => cancelled().into(),
+        failure => failure,
     }
 }
 
@@ -1382,6 +1343,25 @@ mod tests {
     use rtdb_columnar::ArrowCell;
     use rtdb_sql::{BatchStatement, ExecutableSyntax};
     use super::*;
+
+    fn refused(step: Step<()>) -> Anomaly {
+        match step {
+            Err(Failure::Refused(error)) => error,
+            other => panic!("expected a refusal: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_cancelled_portal_reports_its_cancellation_unless_delivery_failed() {
+        let token = CancellationToken::new();
+        let refusal = || Failure::from(Anomaly::from_code(crate::errors::POOL_CAPACITY, "pool full"));
+        let Failure::Refused(error) = cancellation_wins(&token, refusal()) else { panic!("a live portal keeps its refusal") };
+        assert_eq!(error.code, crate::errors::POOL_CAPACITY.name);
+        token.cancel();
+        let Failure::Refused(error) = cancellation_wins(&token, refusal()) else { panic!("a cancelled portal is refused") };
+        assert_eq!(error.kind, cancelled().kind);
+        assert!(matches!(cancellation_wins(&token, crate::error::delivery("broken pipe")), Failure::Delivery(_)));
+    }
 
     #[test]
     fn result_layout_reuses_equal_schemas_under_a_full_budget() {
@@ -2005,12 +1985,29 @@ mod tests {
         let mut reader = crate::wire::Reader::new(input.as_slice(), Arc::clone(&memory));
         let frame = reader.read(1024).await.unwrap().unwrap();
         let mut writer = Writer::new(PartialWriteFailure::default(), Arc::clone(&memory));
-        let error = frontend.handle(frame, &mut writer).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.pgwire/connection-error");
+        let failure = frontend.handle(frame, &mut writer).await.unwrap_err();
+        assert!(matches!(failure, Failure::Delivery(_)), "{failure:?}");
         let output = writer.into_inner();
         assert_eq!(output.writes, 2);
         assert_eq!(output.bytes, b"E");
         assert_eq!(memory.used_bytes(), baseline);
+        drop(frontend);
+        driver.close_without_run().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_refusal_sharing_the_delivery_kind_is_reported_and_a_delivery_failure_ends_the_connection() {
+        let (mut frontend, driver, _cell) = test_frontend().await;
+        let memory = Arc::clone(frontend.host.memory());
+        let refusal = Anomaly::from_code(crate::errors::POOL_CAPACITY, "pool full");
+        assert_eq!(refusal.kind, crate::error::CONNECTION_ERROR.kind);
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        frontend.simple_statement_result(Err(refusal.into()), &mut writer).await.unwrap();
+        assert_eq!(writer.into_inner().first(), Some(&b'E'));
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        let failure = frontend.simple_statement_result(Err(crate::error::delivery("broken pipe")), &mut writer).await.unwrap_err();
+        assert!(matches!(failure, Failure::Delivery(_)), "{failure:?}");
+        assert!(writer.into_inner().is_empty());
         drop(frontend);
         driver.close_without_run().await.unwrap();
     }
@@ -2057,7 +2054,7 @@ mod tests {
         let before = memory.used_bytes();
         let blocked = memory.reserve(memory.limit_bytes() - before - 1).unwrap();
         let mut writer = Writer::new(tokio::io::sink(), Arc::clone(&memory));
-        let error = frontend.message(&frame, &mut writer).await.unwrap_err();
+        let error = refused(frontend.message(&frame, &mut writer).await);
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert!(!frontend.portals.contains_key("candidate"));
         assert!(frontend.statements.contains_key("zone"));
@@ -2102,7 +2099,7 @@ mod tests {
         ] {
             let valid = bind_frame(format, valid);
             let blocked = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 4096).unwrap();
-            let error = frontend.message(&valid, &mut writer).await.unwrap_err();
+            let error = refused(frontend.message(&valid, &mut writer).await);
             assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
             assert_eq!(error.code, "rtdb/memory-budget-exceeded");
             assert_eq!(crate::error::state(&error), "XX000");
@@ -2110,7 +2107,7 @@ mod tests {
             drop(blocked);
 
             let malformed = bind_frame(format, malformed);
-            let error = frontend.message(&malformed, &mut writer).await.unwrap_err();
+            let error = refused(frontend.message(&malformed, &mut writer).await);
             assert_eq!(error.code, "rtdb.pgwire/invalid-arg-representation");
             assert_eq!(error.context["arg-idx"], 0);
             assert_eq!(crate::error::state(&error), sqlstate);
@@ -2236,7 +2233,7 @@ mod tests {
         let frame = parse_frame();
         let held = memory.reserve(memory.limit_bytes() - memory.used_bytes() - classification_bytes - short_bytes).unwrap();
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        let error = frontend.message(&frame, &mut writer).await.unwrap_err();
+        let error = refused(frontend.message(&frame, &mut writer).await);
         assert_eq!(error.code, expected.code);
         assert_eq!(error.message.as_deref().unwrap().split_once(" from budget ").unwrap().0, requested);
         assert!(writer.into_inner().is_empty());
@@ -2295,7 +2292,7 @@ mod tests {
 
         let held = memory.reserve(memory.limit_bytes() - retained - arguments).unwrap();
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        let error = frontend.execute(&mut portal, 0, false, &mut writer).await.unwrap_err();
+        let error = refused(frontend.execute(&mut portal, 0, false, &mut writer).await);
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(Arc::as_ptr(&frontend.statements["target"].prepared), old_statement.as_ptr());
         drop(held);

@@ -12,6 +12,50 @@ pub(crate) fn network(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(CONNECTION_ERROR, error.to_string())
 }
 
+/// The transport could not take a frame: the client can see nothing more on this connection, so the protocol loop
+/// ends it instead of reporting.
+#[derive(Debug)]
+pub(crate) struct DeliveryFailure(Anomaly);
+
+impl DeliveryFailure {
+    pub(crate) fn into_anomaly(self) -> Anomaly { self.0 }
+}
+
+/// How one protocol step fails.
+#[derive(Debug)]
+pub(crate) enum Failure {
+    /// The statement or message is refused: the client is told, and the connection goes on.
+    Refused(Anomaly),
+    /// The answer could not be delivered: the connection ends.
+    Delivery(DeliveryFailure),
+}
+
+impl Failure {
+    /// The anomaly the connection ends with, where nothing distinguishes the two any more.
+    pub(crate) fn into_anomaly(self) -> Anomaly {
+        match self {
+            Self::Refused(error) => error,
+            Self::Delivery(failure) => failure.into_anomaly(),
+        }
+    }
+}
+
+impl From<Anomaly> for Failure {
+    fn from(error: Anomaly) -> Self { Self::Refused(error) }
+}
+
+impl From<DeliveryFailure> for Failure {
+    fn from(failure: DeliveryFailure) -> Self { Self::Delivery(failure) }
+}
+
+/// A protocol step, which writes to the client.
+pub(crate) type Step<T> = std::result::Result<T, Failure>;
+
+/// The transport failed to take a frame.
+pub(crate) fn delivery(cause: impl std::fmt::Display) -> Failure {
+    Failure::Delivery(DeliveryFailure(network(cause)))
+}
+
 pub(crate) fn cancelled() -> Anomaly {
     Anomaly::from_code(QUERY_CANCELLED, "query cancelled during execution")
 }
@@ -44,6 +88,17 @@ mod tests {
         let cancel = cancelled();
         assert!(cancel.context.is_empty());
         assert_eq!(state(&cancel), "57014");
+    }
+
+    #[test]
+    fn a_delivery_failure_is_typed_apart_from_a_refusal_of_the_same_kind() {
+        let delivered = delivery("broken pipe");
+        assert!(matches!(delivered, Failure::Delivery(_)));
+        let refused = Failure::from(Anomaly::from_code(crate::errors::POOL_CAPACITY, "pool full"));
+        assert!(matches!(refused, Failure::Refused(_)));
+        let ended = delivered.into_anomaly();
+        assert_eq!(ended.code, CONNECTION_ERROR.name);
+        assert_eq!(ended.kind, refused.into_anomaly().kind);
     }
 
     #[test]

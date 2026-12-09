@@ -62,7 +62,7 @@ pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
         "Too many client connections",
     );
     let mut writer = crate::wire::Writer::new(stream, Arc::clone(memory));
-    writer.error(&error, rtdb_pg_codec::PgType::Json, true).await
+    writer.error(&error, rtdb_pg_codec::PgType::Json, true).await.map_err(crate::error::Failure::into_anomaly)
 }
 
 pub const SERVING_PROBE: [u8; 8] = *b"RTDB\0\0\0\x01";

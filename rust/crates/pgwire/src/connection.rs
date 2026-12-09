@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
-    error::{network, protocol},
+    error::{Failure, Step, network, protocol},
     server::CancellationRegistry,
     startup::PgStartup,
     wire::{Input, Reader, Writer, STARTUP_LIMIT},
@@ -182,7 +182,7 @@ impl ConnectionDriver {
             let result = tokio::select! { biased; _ = self.cancellation.cancelled() => None, result = work => Some(result) };
             match result {
                 None => break Ok(()),
-                Some(Err(error)) => break Err(error),
+                Some(Err(failure)) => break Err(failure.into_anomaly()),
                 Some(Ok(())) => (),
             }
         };
@@ -222,7 +222,8 @@ async fn startup(
                 let enabled = !encrypted && config.transport.is_tls();
                 Writer::new(&mut **stream, Arc::clone(host.memory()))
                     .raw(if enabled { b"S" } else { b"N" })
-                    .await?;
+                    .await
+                    .map_err(Failure::into_anomaly)?;
                 if enabled {
                     let stream = transport.take().ok_or_else(|| protocol("Missing TLS transport"))?;
                     let tls_config = config
@@ -282,7 +283,7 @@ async fn startup(
                     None => (MethodOutcome::NoRule, None),
                     Some(Method::Trust) => (auth.trust_outcome(user, Some(&remote))?, None),
                     Some(Method::Password) => {
-                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await?;
+                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
                         let password = Reader::new(&mut **stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
                             .await?
@@ -303,7 +304,7 @@ async fn startup(
                         (outcome, Some(principal))
                     }
                     Some(Method::ClientCredentials) => {
-                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await?;
+                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
                         let password = Reader::new(&mut **stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
                             .await?
@@ -327,10 +328,11 @@ async fn startup(
                     Some(Method::DeviceAuth) => {
                         let device = auth.start_device_auth(user.unwrap_or_default()).await?;
                         let mut writer = Writer::new(&mut **stream, Arc::clone(host.memory()));
-                        writer.auth(0).await?;
+                        writer.auth(0).await.map_err(Failure::into_anomaly)?;
                         writer
                             .notice(&format!("\nHello! Please head over here to authenticate:\n\n{}\n", device.url()))
-                            .await?;
+                            .await
+                            .map_err(Failure::into_anomaly)?;
                         let principal = device.await_principal(cancellation).await?;
                         device_auth_completed = true;
                         let outcome = principal
@@ -372,11 +374,11 @@ async fn startup(
                 }
                 let mut writer = Writer::new(&mut **stream, Arc::clone(host.memory()));
                 if !device_auth_completed {
-                    writer.auth(0).await?;
+                    writer.auth(0).await.map_err(Failure::into_anomaly)?;
                 }
-                apply_startup(&mut session, &parameters, &mut writer).await?;
-                writer.backend_key(process).await?;
-                writer.ready(b'I').await?;
+                apply_startup(&mut session, &parameters, &mut writer).await.map_err(Failure::into_anomaly)?;
+                writer.backend_key(process).await.map_err(Failure::into_anomaly)?;
+                writer.ready(b'I').await.map_err(Failure::into_anomaly)?;
                 return Ok(Some((
                     session,
                     Startup {
@@ -403,7 +405,7 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
     session: &mut Session,
     parameters: &BTreeMap<String, String>,
     writer: &mut Writer<W>,
-) -> Result<()> {
+) -> Step<()> {
     let preserve_application_name = session.state().settings().application_name().is_some();
     if !preserve_application_name && !parameters.contains_key("application_name") {
         session.state_mut().set_application_name("XTDB PGWire")?;

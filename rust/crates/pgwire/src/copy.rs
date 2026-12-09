@@ -17,7 +17,7 @@ use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use rtdb_value::error::{BusyKind, Kind};
 use tokio_util::sync::CancellationToken;
-use crate::error::{cancelled, protocol};
+use crate::error::{Step, cancelled, protocol};
 use crate::wire::{Frame, Writer};
 
 #[cfg(unix)]
@@ -67,7 +67,7 @@ struct CopyArrowPage {
 
 async fn send_copy_arrow<W: tokio::io::AsyncWrite + Unpin>(
     wire: &mut Writer<W>, messages: &[CopyArrowMessage], chunk_bytes: usize,
-) -> Result<()> {
+) -> Step<()> {
     let parts = || messages.iter().flat_map(CopyArrowMessage::parts);
     let mut remaining = parts().try_fold(0usize, |total, part| {
         total.checked_add(part.len()).ok_or_else(copy_output_size)
@@ -137,7 +137,7 @@ impl CopyArrowEncoder {
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     mut cursor: rtdb_session::ResultCursor, first: Option<FundedBatch>, memory: &Arc<MemoryBudget>,
     token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
-) -> Result<()> {
+) -> Step<()> {
     let schema = cursor.runtime_schema();
     let bound = schema.fields().iter().try_fold(8192usize, |bytes, field| {
         let field_bytes = field.data_type.retained_bytes()?.saturating_add(field.name.len());
@@ -151,12 +151,12 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     let (mut encoder, header) = CopyArrowEncoder::new(schema.schema())?;
     let grant = cursor.delivery_grant().await?;
     let handoff = wire.handoff().clone();
-    grant.deliver(&handoff, crate::wire::while_sending(token, async {
+    crate::wire::deliver(&grant, &handoff, token, async {
         wire.send(b'H', &[1, 0, 1, 0, 1]).await?;
         send_copy_arrow(wire, std::slice::from_ref(&header), usize::MAX).await?;
         drop(header);
         wire.flush().await
-    })).await.map_err(crate::wire::delivery_error)?;
+    }).await?;
     drop(grant);
     let mut count = 0u64;
     let mut first = Some(first);
@@ -183,21 +183,21 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
         count = count.checked_add(rows).ok_or_else(|| protocol("COPY TO row count overflow"))?;
         let grant = cursor.delivery_grant().await?;
         let handoff = wire.handoff().clone();
-        grant.deliver(&handoff, crate::wire::while_sending(token, async {
+        crate::wire::deliver(&grant, &handoff, token, async {
             send_copy_arrow(wire, &page.messages, COPY_CHUNK_BYTES).await?;
             drop(page);
             wire.flush().await
-        })).await.map_err(crate::wire::delivery_error)?;
+        }).await?;
     }
     let grant = cursor.delivery_grant().await?;
     let handoff = wire.handoff().clone();
-    grant.deliver(&handoff, crate::wire::while_sending(token, async {
+    crate::wire::deliver(&grant, &handoff, token, async {
         wire.send(b'd', &COPY_ARROW_END).await?;
         wire.empty(b'c').await?;
         wire.string(b'C', &format!("COPY {count}")).await?;
         if grant.is_bounded() { wire.flush().await?; }
         Ok(())
-    })).await.map_err(crate::wire::delivery_error)?;
+    }).await?;
     grant.observe_answer();
     Ok(())
 }
