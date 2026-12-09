@@ -15,7 +15,7 @@
 //!   returns `(current_head, current_version, suspension_identity)`.
 
 use bytes::Bytes;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -202,29 +202,13 @@ impl StandingRefusal {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::Ended(_) => Anomaly::gone("The database has already ended"),
-            Self::Quarantined => Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::WRITER_QUARANTINED,
-                "The database is quarantined and refuses this lifecycle transition",
-            ),
-            Self::InvalidState { expected } => Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/standing-state",
-                format!("Standing state does not admit this transition (expected {expected})"),
-            ),
-            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/head-moved",
-                "The suspended database head moved before this operation",
-            )
+            Self::Quarantined => Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "The database is quarantined and refuses this lifecycle transition"),
+            Self::InvalidState { expected } => Anomaly::from_code(crate::errors::STANDING_STATE, format!("Standing state does not admit this transition (expected {expected})")),
+            Self::HeadMismatch { current_head, current_version, suspension_identity } => Anomaly::from_code(crate::errors::MULTI_HEAD_MOVED, "The suspended database head moved before this operation")
             .with_context("current-head", current_head.into())
             .with_context("current-version", current_version.into())
             .with_context("suspension-epoch", suspension_identity.writer_epoch.into()),
-            Self::NonEraseObserved { position } => Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/suspension-non-erase-record",
-                format!("Non-erase record observed at position {position} past the suspension fence"),
-            ),
+            Self::NonEraseObserved { position } => Anomaly::from_code(crate::errors::STANDING_NON_ERASE_RECORD, format!("Non-erase record observed at position {position} past the suspension fence")),
             Self::EpochRetired { retired_through, attempted } => Anomaly::gone(format!(
                 "Writer epoch {attempted} is retired at or below {retired_through}"
             )),
@@ -441,7 +425,7 @@ impl Standing {
             return Ok(Bytes::new());
         }
         let body = serde_json::to_vec(self)
-            .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
         let mut out = Vec::with_capacity(STANDING_TAG.len() + body.len());
         out.extend_from_slice(STANDING_TAG);
         out.extend_from_slice(&body);
@@ -454,10 +438,10 @@ impl Standing {
             return Ok(Self::default());
         }
         let body = bytes.strip_prefix(STANDING_TAG).ok_or_else(|| {
-            Anomaly::incorrect("rtdb.directory/format-unsupported", "Unknown Standing control annex tag")
+            Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown Standing control annex tag")
         })?;
         serde_json::from_slice(body)
-            .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
+            .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))
     }
 }
 

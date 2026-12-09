@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use rtdb_read_tiers::peer_cache::{NodeId, ZonePeers};
 use rtdb_store::register::Pool;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::membership::Membership;
@@ -80,4 +80,4 @@ impl ZonePeers for RosterPeers {
     }
 }
 
-fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-cache", error.to_string()) }
+fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::PEER_CACHE, error.to_string()) }

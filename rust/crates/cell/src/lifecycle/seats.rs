@@ -37,7 +37,7 @@ use rtdb_store::fork_upload::staging::{WritingForkStaging, staging_pending};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{Roll, SeatGrant};
 use sha2::{Digest, Sha256};
@@ -66,12 +66,6 @@ const SEAL_ATTEMPTS: usize = 3;
 /// How long a fork's staging attempt may take before its due item collects what it left.
 const STAGING_BOUND: Duration = Duration::from_secs(300);
 
-/// A seat refused because the database's `Standing` admits no writer of that kind.
-pub const SEAT_REFUSED: &str = "rtdb.multi/seat-refused";
-
-/// A seat whose seal landed below the epoch the act retires through: the writer could serve nothing.
-pub const SEAT_EPOCH: &str = "rtdb.multi/seat-epoch";
-
 /// What a seat is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatKind {
@@ -93,23 +87,15 @@ pub fn seat_kind(standing: &Standing) -> SeatKind {
 /// `retired_through`.
 pub fn seat_grant(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
     let Standing::Live { service, quarantine } = standing else {
-        return Err(Anomaly::new(AnomalyCategory::Conflict, SEAT_REFUSED, "An ended database has no writer"));
+        return Err(Anomaly::from_code(crate::errors::SEAT_REFUSED, "An ended database has no writer"));
     };
     if quarantine.is_some() {
-        return Err(Anomaly::new(
-            AnomalyCategory::Conflict,
-            rtdb_value::error::WRITER_QUARANTINED,
-            "A quarantined database has no writer until its quarantine is cleared",
-        ));
+        return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared"));
     }
     let retired_through = service.retired_through();
     match (service, kind) {
         (Service::Serving { .. } | Service::Resuming { .. }, SeatKind::Serving) => Ok(SeatGrant::Serving { retired_through }),
-        (Service::Suspended { .. }, SeatKind::Serving) => Err(Anomaly::new(
-            AnomalyCategory::Conflict,
-            rtdb_value::error::SUSPENDED,
-            "A suspended database holds no idle seat; only a transient erase-only seat is admitted",
-        )),
+        (Service::Suspended { .. }, SeatKind::Serving) => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat; only a transient erase-only seat is admitted")),
         (Service::Suspending { identity, cut, .. } | Service::Suspended { identity, cut, .. }, _) => {
             Ok(SeatGrant::ErasureOnly { retired_through, scope: Some(suspension_scope(identity)), fence: Some(suspension_fence(cut)) })
         }
@@ -151,15 +137,15 @@ pub enum Rolled {
 }
 
 fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, HEAD_MOVED, format!("{db}'s head moved: {detail}"))
+    Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
 }
 
 fn not_held(db: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, format!("{db}: this node does not write it"))
+    Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
 }
 
 fn ended(db: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))
+    Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
 }
 
 /// The anomaly a definite refusal of a `Hot` seal answers. A moved or ended head is read again by the act; a
@@ -312,7 +298,7 @@ impl Seats {
             Err(refusal) => return Err(seat_refused(db, refusal)),
         };
         let Sealed::Hot { head: won, writer } = sealed else {
-            return Err(Anomaly::fault("rtdb.multi/seat", "A seat installed a head that is not Hot"));
+            return Err(Anomaly::from_code(crate::errors::SEAT, "A seat installed a head that is not Hot"));
         };
         let seat_version = won.version.0;
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
@@ -333,8 +319,7 @@ impl Seats {
             && *seated < writer_epoch
         {
             self.release(db).await;
-            return Err(Anomaly::fault(SEAT_EPOCH,
-                format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
+            return Err(Anomaly::from_code(crate::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
         }
         Ok(committed)
     }
@@ -394,7 +379,7 @@ impl Seats {
                 }
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name,
+        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
@@ -406,10 +391,10 @@ impl Seats {
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
     ) -> Result<(Arc<DatabaseHandle>, Opened)> {
         let Some(segment) = won.value.segment() else {
-            return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
+            return Err(Anomaly::from_code(crate::errors::OPEN, "A writer opens only on a Hot head"));
         };
         if segment.id != writer.segment().id {
-            return Err(Anomaly::fault("rtdb.multi/open", "The seal's writer does not write the segment its head names"));
+            return Err(Anomaly::from_code(crate::errors::OPEN, "The seal's writer does not write the segment its head names"));
         }
         rtdb_log::checked_head(&log, &previous)?;
         // The woken segment continues the parked end and chain.
@@ -421,19 +406,19 @@ impl Seats {
                 Predecessor::Segment { .. } => false,
             }
         {
-            return Err(Anomaly::fault("rtdb/root-mismatch", "The woken segment does not continue the parked head's end and chain"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The woken segment does not continue the parked head's end and chain"));
         }
         let won = match previous {
             cold @ Head::Cold(..) => Won {
                 log, writer, version: won.version,
-                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::fault("rtdb.multi/open", "A Cold head names no root"))?,
+                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::from_code(crate::errors::OPEN, "A Cold head names no root"))?,
                 tail: Vec::new(),
             },
             Head::Hot { .. } => {
                 let buffers = self.databases.opener().buffers();
                 Won::failover(log, writer, buffers.object_store().as_ref(), won).await?
             }
-            Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
+            Head::End { .. } => return Err(Anomaly::from_code(crate::errors::OPEN, "An ended head has no writer to open")),
         };
         self.open_won(db, won, grant).await
     }
@@ -523,7 +508,7 @@ impl Seats {
             Err(error) => match self.observe(db).await? {
                 Some(observed) if matches!(&observed.head.value, Head::Hot { writer, .. } if *writer == self.me) => {
                     let segment = observed.head.value.segment()
-                        .ok_or_else(|| Anomaly::fault("rtdb.multi/move", "A Hot head names no segment"))?;
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::MOVE_SEGMENT, "A Hot head names no segment"))?;
                     // Fencing is idempotent: an unknown outcome is this move's refusal, and its retry fences again.
                     self.own.maintenance.fence(&segment).await.map(drop).map_err(|fenced| {
                         tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "fence_for_move failed; fenced through the head");
@@ -600,7 +585,7 @@ impl Seats {
     }
 
     async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
-        let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
+        let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_SEAL, "A parked seal carries no seal"))?;
         keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
     }
 
@@ -610,7 +595,7 @@ impl Seats {
     async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
         let Head::Cold(..) = &parked.value else { return Ok(()) };
         let coverage = parked.value.checkpoint()
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
         let log = self.own.database(log_address::database(segment.db()));
         let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
         reader.puncture_parked_records(&log, segment, coverage).await?;
@@ -636,12 +621,12 @@ impl Seats {
             return Err(head_moved(db, format!("expected version {version}, found {}", observed.head.version.0)));
         }
         if !matches!(observed.head.value, Head::Cold(..)) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, format!("{db} is not parked; its writer parks it first")));
+            return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
         }
         let time_micros = self.cut_time(db, target_position).await?;
         let to = TerminalCut { position: target_position, time_micros };
         let successor_epoch = version.checked_add(1)
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
             database: db.0.into_bytes(),
             retry_digest,
@@ -674,7 +659,7 @@ impl Seats {
         let restore = recorded.restore;
         let scope = restore
             .scope_change
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no scope transition"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
         let scope_db = Db(uuid::Uuid::from_bytes(scope.database));
         let at = |writer_epoch| ServingScope {
             r#ref: ScopeRef { database_id: scope_db, writer_epoch },
@@ -683,7 +668,7 @@ impl Seats {
         };
         let proof = scope
             .proof
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no cut evidence"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
         let receipt = RestoreReceipt {
             predecessor: at(scope.predecessor_epoch),
             successor: at(scope.successor_epoch),
@@ -724,11 +709,7 @@ impl Seats {
     /// before sealing a birth.
     pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<Option<Vec<u8>>> {
         let conflict = || {
-            Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/fork-disposition",
-                "The disposal names another fork reservation",
-            )
+            Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
         };
         let log = self.log(child);
         let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
@@ -814,7 +795,7 @@ impl Seats {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             if floor.position > 0 {
                 let witness = self.kept_fork_seal(db, Lsn(floor.position)).await?.ok_or_else(|| {
-                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable", "The moved floor's Exact seal is unavailable")
+                    Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The moved floor's Exact seal is unavailable")
                 })?;
                 if !witness.genesis.db.same_database(&log.db)
                     || !witness.seal.is_some_and(|seal| seal.holds(Lsn(floor.position))
@@ -867,7 +848,7 @@ impl Seats {
     /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
     /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
     /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
-    /// [`decide::NOT_LOST`]; a retry that finds the loss sealed to `successor` answers it.
+    /// [`crate::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
     pub async fn declare_lost(&self, db: Db, version: u64, successor: Db, evidence: &LossEvidence) -> Result<SealOutcome> {
         decide::check_loss_evidence(evidence)?;
         let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
@@ -889,7 +870,7 @@ impl Seats {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
         let durable = self.durable(db).await?
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-durable", format!("{db} has a loss successor but no durable point")))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let continued = Continued {
             successor: log_address::successor_ref(crate::pool_id(&self.pool)?, successor.0),
             root: durable.1,
@@ -912,7 +893,7 @@ impl Seats {
         for _ in 0..SEAL_ATTEMPTS {
             match log.seal(expected, next.clone()).await {
                 Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
-                Ok(Sealed::Hot { .. }) => return Err(Anomaly::fault("rtdb.multi/seal", "An End seal installed a Hot head")),
+                Ok(Sealed::Hot { .. }) => return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head")),
                 Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;
@@ -929,7 +910,7 @@ impl Seats {
                 }
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name,
+        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
@@ -942,7 +923,7 @@ impl Seats {
     // ---------------------------------------------------------------------------------------------
     // Births
 
-    /// Refuses an id anything ever used, read fresh: a head (an ended one is [`decide::PLANNED_ENDED`]), a
+    /// Refuses an id anything ever used, read fresh: a head (an ended one is [`crate::errors::PLANNED_ENDED`]), a
     /// disposal tombstone, or a birth root that no head followed.
     pub async fn require_unclaimed(&self, db: Db) -> Result<()> {
         let name = db.to_string();
@@ -951,10 +932,10 @@ impl Seats {
         }
         let storage = self.databases.opener();
         if storage.disposed(db.0).await? {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{name} is disposed")));
+            return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{name} is disposed")));
         }
         if storage.newest_root(db.0).await?.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, format!("{name} has a birth root")));
+            return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{name} has a birth root")));
         }
         Ok(())
     }
@@ -965,7 +946,7 @@ impl Seats {
         use super::acts::BirthPlan;
         if let Some(existing) = self.observe(db).await? {
             if matches!(existing.head.value, Head::End { .. }) {
-                return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
+                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
             }
             return self.born(db, existing).await;
         }
@@ -1017,7 +998,7 @@ impl Seats {
             Some(filter) => {
                 super::admit_fork_filter(filter)?;
                 let time_micros = self.cut_time(parent, cut_position).await?
-                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-evidence", "A filtered fork requires an exact cut time"))?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
                 let cut = rtdb_value::coord::TimedCut {
                     basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), cut_position),
                     system_time: Timestamp(time_micros),
@@ -1065,7 +1046,7 @@ impl Seats {
                         }
                         Ok((published.root, published.basis))
                     }
-                    _ => Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
+                    _ => Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
                 }
             }
         }
@@ -1109,8 +1090,7 @@ impl Seats {
     /// successor of its birth basis.
     async fn loss_successor_root(&self, lost: Db, successor: Db) -> Result<(Bytes, RootBasis)> {
         let (durable, _) = self.durable(lost).await?
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/loss-durable",
-                format!("{lost} has no durable point a successor can continue; retry")))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(crate::due_runner::fresh_nonce()).await?.upper();
         let (cold, basis) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
@@ -1203,8 +1183,7 @@ impl Seats {
         let nonce = crate::due_runner::fresh_nonce();
         let witness = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
         let time = witness.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
-                format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
+            Anomaly::from_code(crate::errors::WITNESS_UNCHECKED, format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
         })?;
         Ok((time.lo, time.hi))
     }
@@ -1226,8 +1205,7 @@ impl Seats {
         match decide::place(&head, self.me) {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD,
-                    format!("{db}: another node writes it; its writer resolves its restore time")));
+                return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
             }
             Place::Here | Place::Parked { .. } => {}
         }
@@ -1326,16 +1304,13 @@ pub(crate) async fn keep_parked_fence(
 pub(crate) async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
     match registers.control_records().keep_parked_seal(cell, db, kept).await? {
         CasOutcome::Applied(_) => Ok(()),
-        CasOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
+        CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::PARKED_SEAL_MOVED, format!("{db}'s parked seal moved; park again"))),
     }
 }
 
 mod fork;
 mod quarantine;
 mod terminal;
-
-pub use quarantine::{QUARANTINE_EVIDENCE, QUARANTINE_OUTSIDE_BOUND};
-pub use terminal::{SPLIT_CHILD_NOT_RESERVED, SPLIT_CHILD_WRONG_CUT, SPLIT_CHILD_WRONG_FILTER};
 
 #[cfg(test)]
 mod tests {
@@ -1395,7 +1370,7 @@ mod tests {
         assert_eq!(seat_grant(&quarantined, SeatKind::Serving).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
         assert_eq!(seat_grant(&quarantined, SeatKind::Erasure).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
-        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, SEAT_REFUSED);
+        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, crate::errors::SEAT_REFUSED.name);
         assert_eq!(standing_floor(&ended), u64::MAX);
     }
 

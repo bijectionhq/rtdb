@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, AnomalyCategory, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{BindSource, LifecycleActs, SealOutcome, WriterSeat};
 use crate::decide::Outcome;
@@ -25,21 +25,13 @@ use crate::standing::Standing;
 /// Why an act on the writer did not run here: the wake answered something other than this node's writer.
 fn not_writing_here(db: Db, outcome: Outcome) -> Anomaly {
     match outcome {
-        Outcome::Redirect { .. } => Anomaly::new(
-            AnomalyCategory::Unavailable,
-            NOT_HELD,
-            format!("{db}: another node writes it; its writer acts on it"),
-        ),
-        Outcome::Elsewhere { pool } => Anomaly::new(
-            AnomalyCategory::Unavailable,
-            NOT_HELD,
-            format!("{db} lives in pool {pool}; a node of that pool acts on it"),
-        ),
+        Outcome::Redirect { .. } => Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it")),
+        Outcome::Elsewhere { pool } => Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db} lives in pool {pool}; a node of that pool acts on it")),
         Outcome::Gone => {
-            Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))
+            Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
         }
         Outcome::Done | Outcome::Created { .. } | Outcome::Writing { .. } => {
-            Anomaly::fault("rtdb.multi/wake-answer", format!("{db}: a wake answered no writer and no route"))
+            Anomaly::from_code(crate::errors::WAKE_ANSWER, format!("{db}: a wake answered no writer and no route"))
         }
     }
 }
@@ -114,11 +106,7 @@ impl LifecycleActs {
         let value = acted?;
         match parked? {
             SealOutcome::Sealed { .. } => Ok(value),
-            SealOutcome::Equivocated(_) => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::WRITER_QUARANTINED,
-                format!("{db}'s writer equivocated while parking after an act on it; database quarantined"),
-            )),
+            SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while parking after an act on it; database quarantined"))),
         }
     }
 }

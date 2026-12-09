@@ -11,7 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_effects::Monotonic;
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
@@ -49,8 +49,7 @@ impl NodeHeads {
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
         match self.seats.locate(db).await? {
             Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.version.0),
-            Some((_, Place::Writer(_))) => Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD,
-                format!("{db}: another node writes it; its writer acts on it"))),
+            Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))),
             _ => Ok(expected_version),
         }
     }
@@ -88,10 +87,9 @@ impl HeadAuthority for NodeHeads {
                 let parked = match self.seats.locate(db).await? {
                     Some((version, Place::Here)) if version == expected_version => self.seats.park(db).await?,
                     Some((version, _)) => {
-                        return Err(Anomaly::new(AnomalyCategory::Conflict, rtdb_value::error::HEAD_MOVED,
-                            format!("{db}: a park expected version {expected_version} of a head this node writes, found {version}")));
+                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}: a park expected version {expected_version} of a head this node writes, found {version}")));
                     }
-                    None => return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-database", format!("{db} does not exist"))),
+                    None => return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist"))),
                 };
                 let outcome = SealOutcome::Sealed {
                     version: parked.version.0,

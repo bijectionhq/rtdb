@@ -2,7 +2,7 @@ use rtdb_fold_persisted::history::DbHead;
 use std::sync::Arc;
 
 use super::read_capture::CapturedHead;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::DatabaseHandle;
 use super::read_progress::{self, InflightBasis};
@@ -71,12 +71,12 @@ impl DatabaseHandle {
 }
 
 fn follower_unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
+    Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
 }
 
 fn require_plain_follower(meta: &DbHead) -> Result<()> {
     if meta.has_visibility_history() {
-        return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
+        return Err(Anomaly::from_code(crate::errors::FOLLOWER_PLAIN, "The follower requires a plain Multi database"));
     }
     Ok(())
 }

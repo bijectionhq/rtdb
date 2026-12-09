@@ -20,7 +20,7 @@ use rtdb_store::directory::registers::terminal::{TerminalRecord};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
-use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_RETIRED, CUT_UNSEALABLE, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 
 use super::Seats;
@@ -33,11 +33,11 @@ use crate::records::ParkedSeal;
 const FORK_EDGE_BOUND: Duration = Duration::from_secs(300);
 
 fn evidence_mismatch() -> Anomaly {
-    Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut")
+    Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
 }
 
 fn unreadable_stream() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/stream-coordinates", "The parent's stream map is unreadable; retry")
+    Anomaly::from_code(crate::errors::STREAM_COORDINATES, "The parent's stream map is unreadable; retry")
 }
 
 impl Seats {
@@ -48,7 +48,7 @@ impl Seats {
     pub async fn prepare_fork(&self, child: Db, fork: &PreparedFork) -> Result<Born> {
         let parent = fork.parent;
         if parent == child {
-            return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
         let selection = fork
             .filter
@@ -56,7 +56,7 @@ impl Seats {
             .map(|filter| {
                 crate::lifecycle::admit_fork_filter(filter)?;
                 let time_micros = fork.cut.time_micros.ok_or_else(|| {
-                    Anomaly::incorrect("rtdb.multi/fork-evidence", "A filtered fork requires an exact cut time")
+                    Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
                 })?;
                 Ok::<_, Anomaly>((filter.clone(), fork.cut.position, time_micros))
             })
@@ -64,20 +64,12 @@ impl Seats {
 
         if let Some(existing) = self.observe(child).await? {
             if matches!(existing.head.value, Head::End { .. }) {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    decide::PLANNED_ENDED,
-                    format!("{child} ended; no database is born under it again"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended; no database is born under it again")));
             }
             if self.matches_existing_fork(parent, child, fork.cut, selection.as_ref(), &existing.head.value).await? {
                 return self.born(child, existing).await;
             }
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                decide::CLAIMED_ID_TAKEN,
-                "The child id already belongs to another birth",
-            ));
+            return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
 
         if let Some((filter, position, time_micros)) = &selection
@@ -89,14 +81,14 @@ impl Seats {
             }
             let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             if matches!(adopted.head.value, Head::End { .. }) {
-                return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{child} ended")));
+                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
             }
             return self.born(child, adopted).await;
         }
 
         let parent_log = self.log(parent);
         let observed = self.observe(parent).await?.ok_or_else(|| {
-            Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-database", format!("{parent} does not exist"))
+            Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
         let current = observed.head.clone();
         let place = decide::place(&current, self.me);
@@ -107,11 +99,7 @@ impl Seats {
                 }
             }
             Place::Writer(_) => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    NOT_HELD,
-                    format!("{parent}: another node writes it; its writer prepares its fork"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork")));
             }
             Place::Here | Place::Parked { .. } => {}
         }
@@ -206,7 +194,7 @@ impl Seats {
         }
         let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         if matches!(adopted.head.value, Head::End { .. }) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{child} ended")));
+            return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
         }
         self.born(child, adopted).await
     }
@@ -307,11 +295,7 @@ impl Seats {
             storage.parent_roots().remember_object(basis_parent.db.clone(), &image);
             return Ok(Some((cold.root, cold.basis)));
         }
-        Err(Anomaly::new(
-            AnomalyCategory::Forbidden,
-            decide::CLAIMED_ID_TAKEN,
-            "The child id already belongs to another birth",
-        ))
+        Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
     }
 
     async fn publish_staged_fork_birth(
@@ -359,11 +343,7 @@ impl Seats {
         if matches!(&record.record, TerminalRecord::Deciding(decision)
             if decision.retain_for > 0 && decision.matches_head(&head.value))
         {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb/terminal-undecided",
-                "The parent's terminal retention is still settling; retry the fork",
-            ));
+            return Err(Anomaly::from_code(crate::errors::TERMINAL_UNDECIDED, "The parent's terminal retention is still settling; retry the fork"));
         }
         let Some(until) = record
             .retain_until
@@ -376,27 +356,15 @@ impl Seats {
             return Ok(false);
         }
         if upper >= until.0 {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/terminal-retention",
-                "Keeper time overlaps the parent's terminal retention deadline; retry the fork",
-            ));
+            return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
         let at = self.parent_cut_lsn(parent, &head.value, cut.position).await?;
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;
         if at.0 < floor.position {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                CUT_RETIRED,
-                "The fork cut is below the sealed parent's restorable floor",
-            ));
+            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The fork cut is below the sealed parent's restorable floor"));
         }
         if at > *end {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                CUT_UNSEALABLE,
-                "The fork cut is past the parent's terminal end",
-            ));
+            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
         }
         Ok(true)
     }
@@ -420,7 +388,7 @@ impl Seats {
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
         if let Some(ParkedSeal::Exact { sealed, .. }) = self.records.parked_seal(&self.cell, db).await? {
             let kept = WriterSeal::decode(&sealed)
-                .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
+                .ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_SEAL, "A kept parked seal does not decode"))?;
             if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
                 return Ok(Some(kept));
             }

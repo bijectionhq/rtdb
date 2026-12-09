@@ -11,12 +11,6 @@ use super::Seats;
 use crate::decide::{self, Place};
 use crate::records::QuarantineEvidenceRecord;
 
-/// The code of a quarantine whose head Logkeeper cannot continue from the verified bound with an exact successor.
-pub const QUARANTINE_OUTSIDE_BOUND: &str = "rtdb.multi/quarantine-head-outside-bound";
-
-/// The code of quarantine evidence that does not decode, or names another database.
-pub const QUARANTINE_EVIDENCE: &str = "rtdb.multi/quarantine-evidence";
-
 impl Seats {
     /// The position through which the keepers' recovered seal reseals the held batch `seal` of `db`'s
     /// quarantined segment: the held batch's own last position, or the evidence is refused.
@@ -81,13 +75,10 @@ impl Seats {
 }
 
 fn corrupt() -> Anomaly {
-    Anomaly::fault(QUARANTINE_EVIDENCE, "The quarantine evidence is malformed")
+    Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, "The quarantine evidence is malformed")
 }
 
 fn outside_bound(db: Db, through: Lsn) -> Anomaly {
-    Anomaly::fault(
-        QUARANTINE_OUTSIDE_BOUND,
-        format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0),
-    )
+    Anomaly::from_code(crate::errors::QUARANTINE_OUTSIDE_BOUND, format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0))
     .with_context("through", through.0.into())
 }

@@ -177,7 +177,7 @@ impl DatabaseRead {
     pub(crate) fn sharded(cut: Cut, placement: ShardPlacement, parts: Vec<(ShardId, DatabaseRead)>) -> Result<Self> {
         let reads: Vec<(ShardId, Read)> = parts.into_iter().map(|(shard, part)| (shard, part.0)).collect();
         let first = reads.first().map(|(_, read)| read.clone())
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
         Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
     }
 
@@ -205,10 +205,10 @@ impl DatabaseRead {
         let Some(parts) = self.1 else { return Ok(Self(read, None)) };
         let ShardParts { cut, placement, mut reads } = Arc::unwrap_or_clone(parts);
         let part = reads.iter_mut().find(|(owner, _)| *owner == shard)
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part of the write's shard"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part of the write's shard"))?;
         part.1 = read;
         let first = reads.first().map(|(_, read)| read.clone())
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
         Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
     }
 
@@ -370,7 +370,7 @@ pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Dat
 
 fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
     if basis.database_id() != head.basis.database_id() {
-        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
     }
     Ok(())
 }

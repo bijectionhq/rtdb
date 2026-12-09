@@ -2,11 +2,10 @@
 //! that needs the folded head (restore points) or a head this node may seal (a restore's time) runs under the turn.
 
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
 use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use crate::lifecycle::pool_heads::TERMINAL_EVIDENCE_UNSETTLED;
 use crate::records::ControlFamily;
 use crate::standing::{Service, Standing, TerminalDecision};
 
@@ -61,17 +60,10 @@ impl LifecycleActs {
             .await?
             .map(|tagged| tagged.value)
             .ok_or_else(|| {
-                Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    TERMINAL_EVIDENCE_UNSETTLED,
-                    "The terminal decision's evidence is not readable yet; retry",
-                )
+                Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
             })?;
         if evidence.digest() != expected_digest {
-            return Err(Anomaly::fault(
-                "rtdb/terminal-seal",
-                "The terminal decision's kept evidence does not match the head's digest",
-            ));
+            return Err(Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
         }
         Ok(evidence)
     }
@@ -88,12 +80,8 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             let (_, _, standing) = self.heads.read_standing(db).await?;
             match standing {
-                Standing::Ended(_) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))),
-                Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. } => Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    rtdb_value::error::SUSPENDED,
-                    format!("{db} is suspended; it restores nothing until it resumes"),
-                )),
+                Standing::Ended(_) => Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))),
+                Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. } => Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes"))),
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,
             }
         };

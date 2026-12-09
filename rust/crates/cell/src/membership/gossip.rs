@@ -5,7 +5,7 @@ use rtdb_effects::WallClock;
 use rtdb_identity::{Trust, Usage, PeerPolicy};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Millis, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
@@ -121,7 +121,7 @@ pub(super) fn snapshot_size(bytes: usize) -> Result<u32> {
 }
 
 fn unavailable(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/membership-gossip", error.to_string())
+    Anomaly::from_code(crate::errors::MEMBERSHIP_GOSSIP, error.to_string())
 }
 
 #[cfg(test)]

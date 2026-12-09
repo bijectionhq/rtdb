@@ -4,7 +4,7 @@ use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
 
@@ -128,11 +128,11 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
             if position == current.basis.position() {
                 current
             } else if position > current.basis.position().max(head.fold().catalog().at().0) {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The requested cut is not applied here"));
             } else {
                 let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
                 if system_time < head.history_floor() {
-                    return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_RETIRED, "The requested cut is below the published history floor"));
+                    return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is below the published history floor"));
                 }
                 Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
             }

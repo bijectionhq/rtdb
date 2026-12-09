@@ -27,10 +27,7 @@ pub const MAX_FORK_FILTER_ENTRIES: usize = 64;
 
 pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
     if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {
-        return Err(Anomaly::incorrect(
-            "rtdb/fork-range",
-            format!("A fork filter admits at most {MAX_FORK_FILTER_ENTRIES} entries"),
-        ));
+        return Err(Anomaly::from_code(rtdb_history::errors::FORK_RANGE, format!("A fork filter admits at most {MAX_FORK_FILTER_ENTRIES} entries")));
     }
     Ok(())
 }

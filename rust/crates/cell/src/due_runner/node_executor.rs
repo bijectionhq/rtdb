@@ -11,7 +11,7 @@ use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
 use rtdb_store::directory::log_ended::{LogEnded, NOT_ENDED};
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use uuid::Uuid;
 
 use super::{
@@ -151,10 +151,10 @@ impl NodePoolDueWork {
             .iter()
             .map(|member| {
                 let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
-                    Anomaly::incorrect("rtdb.multi/timer", format!("Segment due names malformed keeper {}", member.keeper))
+                    Anomaly::from_code(crate::errors::TIMER, format!("Segment due names malformed keeper {}", member.keeper))
                 })?;
                 let zone = logkeeper_contract::Zone::new(member.zone.clone()).ok_or_else(|| {
-                    Anomaly::incorrect("rtdb.multi/timer", format!("Segment due names malformed keeper zone {}", member.zone))
+                    Anomaly::from_code(crate::errors::TIMER, format!("Segment due names malformed keeper zone {}", member.zone))
                 })?;
                 Ok(Member { keeper: KeeperId(keeper), zone })
             })
@@ -179,11 +179,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn reclaim(&self, db: Db) -> Result<()> {
         let Some(seated) = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()) else {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/sweep-unwritten",
-                format!("This node no longer writes {db}; the sweep fires again"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::SWEEP_UNWRITTEN, format!("This node no longer writes {db}; the sweep fires again")));
         };
         seated.writer.writer().reclaim_keys().await
     }
@@ -233,7 +229,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<bool> {
         let payload: SegmentDuePayload = serde_json::from_slice(segment).map_err(|error| {
-            Anomaly::incorrect("rtdb.multi/timer", format!("Malformed segment due payload: {error}"))
+            Anomaly::from_code(crate::errors::TIMER, format!("Malformed segment due payload: {error}"))
         })?;
         let id = SegmentId(payload.segment_id);
         let members = Self::decode_members(&payload.subject)?;
@@ -537,10 +533,7 @@ impl DueExecutor for NodeDueExecutor {
             },
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
             DuePurpose::LeaseRelease(_) | DuePurpose::RowDeadline(_) | DuePurpose::Source(_) => {
-                Err(Anomaly::fault(
-                    "rtdb.cell/due-executor",
-                    "LeaseRelease, RowDeadline, and Source purposes are dispatched directly by DueRunner",
-                ))
+                Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "LeaseRelease, RowDeadline, and Source purposes are dispatched directly by DueRunner"))
             }
         }
     }

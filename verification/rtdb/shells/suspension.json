@@ -158,7 +158,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the cold restore checks suspension against the head it will replace": "pub\\s+async\\s+fn\\s+restore\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?rtdb_value::error::SUSPENDED,[\\s\\S]*?SealOp::Restore\\s+\\{\\s+expected_version:\\s+version,\\s+target_position,\\s+next_standing:\\s+current,\\s+retry_digest,\\s+kept\\s+\\}"
+        "the cold restore checks suspension against the head it will replace": "pub\\s+async\\s+fn\\s+restore\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?Anomaly::from_code\\(rtdb_writer::errors::SUSPENDED,[\\s\\S]*?SealOp::Restore\\s+\\{\\s+expected_version:\\s+version,\\s+target_position,\\s+next_standing:\\s+current,\\s+retry_digest,\\s+kept\\s+\\}"
       }
     },
     {
@@ -218,7 +218,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "terminal order checks suspension after each candidate head and before its seal": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?rtdb_value::error::SUSPENDED,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+version,\\s+decision\\s+\\}",
+        "terminal order checks suspension after each candidate head and before its seal": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?Anomaly::from_code\\(rtdb_writer::errors::SUSPENDED,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+version,\\s+decision\\s+\\}",
         "a terminal seal checks admission after rereading the head": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?if\\s+matches!\\(current,\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+\\{[\\s\\S]*?self\\.heads\\.verify_terminal_children\\(db,\\s+&evidence\\)\\.await\\?;[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+version,\\s+decision\\s+\\}"
       }
     },
@@ -326,7 +326,8 @@
       ],
       "require": {
         "SUSPENSION_NON_ERASE_RECORD is declared rtdb.multi/suspension-non-erase-record with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+SUSPENSION_NON_ERASE_RECORD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/suspension\\-non\\-erase\\-record\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);",
-        "WRITER_EPOCH_STALE is declared WRITER_EPOCH_STALE with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+WRITER_EPOCH_STALE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::WRITER_EPOCH_STALE,\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
+        "WRITER_EPOCH_STALE is declared WRITER_EPOCH_STALE with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+WRITER_EPOCH_STALE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::WRITER_EPOCH_STALE,\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);",
+        "SUSPENDED is declared SUSPENDED with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+SUSPENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::SUSPENDED,\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
       }
     }
   ]

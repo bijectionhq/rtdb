@@ -145,7 +145,7 @@
         "rust/crates/cell/src/lifecycle.rs"
       ],
       "require": {
-        "cell admission bounds the entry count": "pub\\s+const\\s+MAX_FORK_FILTER_ENTRIES:\\s+usize\\s+=\\s+64;\\s+pub\\s+fn\\s+admit_fork_filter\\(filter:\\s+&ForkFilter\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+filter\\.entries\\(\\)\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_ENTRIES\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\("
+        "cell admission bounds the entry count": "pub\\s+const\\s+MAX_FORK_FILTER_ENTRIES:\\s+usize\\s+=\\s+64;\\s+pub\\s+fn\\s+admit_fork_filter\\(filter:\\s+&ForkFilter\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+filter\\.entries\\(\\)\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_ENTRIES\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_history::errors::FORK_RANGE,"
       }
     },
     {
@@ -202,6 +202,14 @@
       ],
       "require": {
         "the writer binds the derived fork digest to the signed birth": "let\\s+digest\\s+=\\s+payload\\.digest\\(\\);\\s+let\\s+\\(header,\\s+restore_opening\\)\\s+=\\s+match\\s+header\\s+\\{\\s+HeaderInput::Genesis\\s+\\{\\s+birth,\\s+filter\\s+\\}\\s+=>\\s+\\{\\s+let\\s+derived\\s+=\\s+filter\\.map\\(\\|filter\\|\\s+payload\\.fork_filter_digest\\(filter\\)\\)\\.transpose\\(\\)\\?\\.map\\(Into::into\\);\\s+if\\s+birth\\.filter_digest\\(\\)\\s+!=\\s+derived\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}\\s+\\(FrameHeader::Genesis\\s+\\{\\s+birth,\\s+coordinates,\\s+digest\\s+\\},\\s+None\\)\\s+\\}\\s+HeaderInput::Continuing\\(time\\)\\s+=>\\s+\\(\\s+FrameHeader::Continuing\\(ContinuingHeader\\s+\\{\\s+time,\\s+coordinates,\\s+digest,\\s+restore_digest:\\s+None\\s+\\}\\),\\s+None,\\s+\\),\\s+HeaderInput::Restored\\(fields\\)\\s+=>\\s+\\{\\s+let\\s+restored\\s+=\\s+payload\\.restored_opening\\(fields\\)\\?;\\s+let\\s+header\\s+=\\s+FrameHeader::Continuing\\(ContinuingHeader\\s+\\{\\s+time:\\s+ContinuingTime::Untimed,\\s+coordinates,\\s+digest,\\s+restore_digest:\\s+Some\\(restored\\.digest\\(\\)\\?\\),\\s+\\}\\);\\s+\\(header,\\s+Some\\(restored\\)\\)\\s+\\}\\s+\\};\\s+let\\s+opening\\s+=\\s+FrameOpening\\s+\\{\\s+header,\\s+record_leaf:\\s+payload\\.leaf\\(\\)\\s+\\};\\s+Ok\\(\\(opening,\\s+sealed,\\s+restore_opening\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/errors.rs"
+      ],
+      "require": {
+        "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/fork\\-range\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
 use parking_lot::RwLock;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
 
 /// The open databases of a set, by name.
@@ -104,7 +104,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn database(&self, name: &str) -> Result<Arc<A>> {
         match self.value.read().get(name) {
             Some(database) => Ok(Arc::clone(database)),
-            None => Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {name}")).with_context("db-name", name.into())),
+            None => Err(Anomaly::from_code(crate::errors::UNKNOWN_DB, format!("Unknown database: {name}")).with_context("db-name", name.into())),
         }
     }
     pub fn open_databases(&self) -> OpenDatabases<A> { self.open_database_map().as_ref().clone() }
@@ -114,7 +114,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     /// Returned database owners and the reservation remain live through every clone of the snapshot.
     pub fn open_database_snapshot(&self, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<Arc<A>>> {
         let value = self.value.read();
-        let bound = value.len().checked_mul(std::mem::size_of::<Arc<A>>() * 2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| Anomaly::incorrect("rtdb.node/catalog-allocation", "Database snapshot exceeds addressable memory"))?;
+        let bound = value.len().checked_mul(std::mem::size_of::<Arc<A>>() * 2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| Anomaly::from_code(crate::errors::CATALOG_ALLOCATION, "Database snapshot exceeds addressable memory"))?;
         let reservation = memory.reserve(bound)?;
         Ok(rtdb_observe::CatalogRows::new(value.values().cloned().collect(), reservation))
     }
@@ -167,7 +167,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     pub fn insert_open(&self, database: Arc<A>) -> Result<()> {
         let mut value = self.value.write();
         if value.contains_key(database.name()) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.cell/db-exists", "Database already exists").with_context("db-name", database.name().into()));
+            return Err(Anomaly::from_code(crate::errors::DB_EXISTS, "Database already exists").with_context("db-name", database.name().into()));
         }
         Arc::make_mut(&mut value).insert(database.name().to_owned(), database);
         Ok(())
@@ -189,8 +189,7 @@ impl<A: LocalAttachment> LocalCatalog<A> {
     }
 }
 
-fn no_database(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, "rtdb.cell/no-such-db", "Database does not exist").with_context("db-name", name.into()) }
-
+fn no_database(name: &str) -> Anomaly { Anomaly::from_code(crate::errors::NO_SUCH_DB, "Database does not exist").with_context("db-name", name.into()) }
 
 #[cfg(test)]
 mod placement_tests {

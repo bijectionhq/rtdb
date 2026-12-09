@@ -19,7 +19,7 @@ use rtdb_store::register::{
 };
 use rtdb_blob::{RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, TaggedRead};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -208,10 +208,7 @@ impl HistoryPolicy {
         if default_window.is_zero() || max_window.is_zero() || default_window > max_window
             || max_window > rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/history-window",
-                "Invalid pool HistoryPolicy bounds",
-            ));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "Invalid pool HistoryPolicy bounds"));
         }
         Ok(Self { default_window, max_window })
     }
@@ -219,14 +216,11 @@ impl HistoryPolicy {
     /// Validates an explicitly requested history window against this pool's policy.
     pub fn check(&self, window: Duration) -> Result<()> {
         if window.is_zero() || window > self.max_window {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/history-window",
-                format!(
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
                     "History window {} s is outside pool policy (1..={} s)",
                     window.as_secs(),
                     self.max_window.as_secs()
-                ),
-            ));
+                )));
         }
         Ok(())
     }
@@ -343,7 +337,7 @@ impl RetryId {
 
     pub fn fork_issued_at(&self) -> Result<rtdb_store::register::Millis> {
         self.key.get(..16).and_then(|prefix| i64::from_str_radix(prefix, 16).ok())
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-retry-time", "A fork retry key begins with a Unix millisecond timestamp"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key begins with a Unix millisecond timestamp"))
     }
 }
 
@@ -386,7 +380,7 @@ impl NamedRecord {
 ///
 /// A ledger database is never forked, restored, rewound or succeeded from
 /// surviving history: every lifecycle act that would re-create its state from an earlier cut refuses it
-/// [`LEDGER_CLASS`]. Erasure, reads, writes and capability admission treat it as any other database.
+/// [`crate::errors::LEDGER_CLASS`]. Erasure, reads, writes and capability admission treat it as any other database.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DatabaseClass {
@@ -398,20 +392,14 @@ pub enum DatabaseClass {
 impl DatabaseClass {
     pub fn is_data(&self) -> bool { matches!(self, Self::Data) }
 
-    /// Refuses [`LEDGER_CLASS`] an act that would re-create a ledger database's state from an earlier cut.
+    /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create a ledger database's state from an earlier cut.
     pub fn require_rebuildable(self, db: Db) -> Result<()> {
         match self {
             Self::Data => Ok(()),
-            Self::Ledger => Err(Anomaly::new(
-                AnomalyCategory::Forbidden, LEDGER_CLASS,
-                format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"),
-            )),
+            Self::Ledger => Err(Anomaly::from_code(crate::errors::LEDGER_CLASS, format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded"))),
         }
     }
 }
-
-/// The code a node refuses a fork, restore, rewind or declared loss of a ledger database with.
-pub const LEDGER_CLASS: &str = "rtdb.multi/ledger-class";
 
 /// A caller-reserved database and the decision that owns its birth.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -632,18 +620,12 @@ impl TerminalSealEvidenceRecord {
             || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&self.split_children.len())
             || self.split_children.iter().any(|(child, _)| *child == self.database || child.0.is_nil() || !ids.insert(*child))
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/seal-terminal",
-                "A split requires a positive timed cut and bounded distinct filtered children",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split requires a positive timed cut and bounded distinct filtered children"));
         }
         if self.split_source.is_some_and(|source| {
             source.database.0.is_nil() || source.cut.position == 0 || source.cut.time_micros.is_none()
         }) {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/seal-terminal",
-                "A split source requires a database and a positive timed cut",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split source requires a database and a positive timed cut"));
         }
         Ok(())
     }
@@ -762,11 +744,7 @@ impl QuarantineRecord {
 }
 
 pub fn quarantined(db: Db) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        rtdb_value::error::WRITER_QUARANTINED,
-        format!("Database {db} is quarantined after a writer equivocation"),
-    )
+    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Database {db} is quarantined after a writer equivocation"))
 }
 
 /// Sealed member role derived from the process's certificate (Pass C §2, §3.3, T24a, I13-02).
@@ -1079,17 +1057,10 @@ impl ReceiptKey {
     /// Admission skew check (T37): rejects keys too far in the future or already below the watermark.
     pub fn check_admission(&self, now_millis: i64, max_future_skew_millis: i64, expired_through: i64) -> Result<()> {
         if self.issued_at_millis <= expired_through {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/receipt-expired",
-                "Retry key issued_at is at or below the pool's expired_through watermark",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark"));
         }
         if self.issued_at_millis > now_millis.saturating_add(max_future_skew_millis) {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/receipt-skew",
-                "Retry key issued_at exceeds allowed clock skew",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
         }
         Ok(())
     }
@@ -1230,7 +1201,7 @@ impl ControlRecords {
                 .read(&key)
                 .await?
                 .map(|recorded| recorded.value)
-                .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, rtdb_store::register::OUTCOME_UNKNOWN, "A recorded drop vanished; retry")),
+                .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "A recorded drop vanished; retry")),
         }
     }
 
@@ -1282,7 +1253,7 @@ impl ControlRecords {
         Ok(self.named(cell, db).await?.map_or(DatabaseClass::Data, |named| named.value.class))
     }
 
-    /// Refuses [`LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
+    /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<()> {
         self.class(cell, db).await?.require_rebuildable(db)
     }
@@ -1350,7 +1321,7 @@ impl ControlRecords {
             record.feed_key = db.0.as_bytes().to_vec();
         }
         if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
-            return Err(Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
+            return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The feed key is too long"));
         }
         if let Some(expected) = observed {
             let Some(current) = self.named(cell, db).await? else { return Ok(CasOutcome::Conflict) };
@@ -1358,7 +1329,7 @@ impl ControlRecords {
                 return Ok(CasOutcome::Conflict);
             }
             if current.value.feed_key != record.feed_key {
-                return Err(Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
+                return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The birth feed key is immutable"));
             }
         }
         self.name_bindings().cas(&key, observed, &record).await
@@ -1421,17 +1392,9 @@ impl ControlRecords {
             {
                 Ok(())
             }
-            Some(route) => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb/name-taken",
-                format!("{name} routes to {}", route.value.pool),
-            )
+            Some(route) => Err(Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} routes to {}", route.value.pool))
             .with_context("name", name.to_owned().into())),
-            None => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/lifecycle-conflict",
-                format!("{name}'s route changed; retry"),
-            )),
+            None => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route changed; retry"))),
         }
     }
 
@@ -1520,10 +1483,7 @@ impl ControlRecords {
             _ => false,
         };
         if !legal {
-            return Err(Anomaly::incorrect(
-                "rtdb.directory/name-transition",
-                format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value)),
-            ));
+            return Err(Anomaly::from_code(crate::errors::NAME_TRANSITION, format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value))));
         }
         let key = self.name_key(pool, name)?;
         self.names().cas(&key, observed.map(|observed| &observed.tag), record).await
@@ -1567,11 +1527,7 @@ impl ControlRecords {
             UpdateOutcome::Applied(tagged) => Ok(tagged.value.as_of_micros),
             UpdateOutcome::Unchanged(Some(tagged)) => Ok(tagged.value.as_of_micros),
             UpdateOutcome::Unchanged(None) => Ok(at),
-            UpdateOutcome::Contended => Err(Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb.directory/census-fence-contended",
-                format!("{key} kept changing under its advance"),
-            )),
+            UpdateOutcome::Contended => Err(Anomaly::from_code(crate::errors::CENSUS_FENCE_CONTENDED, format!("{key} kept changing under its advance"))),
         }
     }
 
@@ -1788,15 +1744,8 @@ impl ControlRecords {
             CasOutcome::Applied(_) => Ok(()),
             CasOutcome::Conflict => match reg.read(&key).await? {
                 Some(Tagged { value, .. }) if value.domain == *domain => Ok(()),
-                Some(Tagged { value, .. }) => Err(Anomaly::incorrect(
-                    "rtdb.directory/pool-domain",
-                    format!("Pool {pool} serves storage domain {}, not {domain}", value.domain),
-                )),
-                None => Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    rtdb_store::register::OUTCOME_UNKNOWN,
-                    format!("{key} conflicted and then read as absent"),
-                )),
+                Some(Tagged { value, .. }) => Err(Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("Pool {pool} serves storage domain {}, not {domain}", value.domain))),
+                None => Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} conflicted and then read as absent"))),
             },
         }
     }
@@ -1865,11 +1814,7 @@ impl ControlRecords {
             CasOutcome::Applied(tag) => Ok(Ok(tag)),
             CasOutcome::Conflict => {
                 let existing = reg.read(&reg_key).await?.ok_or_else(|| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        rtdb_store::register::OUTCOME_UNKNOWN,
-                        "Receipt conflicted and then read as absent",
-                    )
+                    Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Receipt conflicted and then read as absent")
                 })?;
                 Ok(Err(existing))
             }

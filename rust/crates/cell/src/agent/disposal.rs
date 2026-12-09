@@ -108,7 +108,6 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     Ok(())
 }
 
-
 /// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
 /// its `dispose` marker fires again.
 pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
@@ -215,11 +214,10 @@ impl Registers {
     pub(crate) async fn fire_register_disposal(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<()> {
         let marker = DueMarker::parse(key)?;
         let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
-            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb.directory/register-disposal", "The invitation is outside the sender's pool"))?;
+            .ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, "The invitation is outside the sender's pool"))?;
         if !self.timers().armed(&marker).await? { return Ok(()); }
         if self.control_records().dropped(pool, db).await?.is_some() {
-            return Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.directory/register-disposal",
-                "The database's drop record is still retained"));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
         }
         self.dispose_registers(cell, pool, db).await
     }
@@ -232,7 +230,7 @@ impl Registers {
             if page.is_empty() { break; }
             for key in &page {
                 let (bound_pool, name) = key[prefix.as_str().len()..].split_once('/').ok_or_else(||
-                    rtdb_value::error::Anomaly::incorrect("rtdb.directory/register-disposal", format!("Invalid database binding: {key}")))?;
+                    rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, format!("Invalid database binding: {key}")))?;
                 let bound_pool = Pool::new(bound_pool);
                 self.dispose_name(cell, &bound_pool, db, name).await?;
                 records.forget_attached_fork(&bound_pool, db).await?;

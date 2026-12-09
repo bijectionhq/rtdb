@@ -3,7 +3,7 @@ use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::Db;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::WallClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
@@ -80,7 +80,7 @@ impl Mover {
 
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
         let (key, addr) = self.presence.member_named(node).await.ok_or_else(|| {
-            Anomaly::incorrect("rtdb.multi/move-to", format!("{node} advertises no member record"))
+            Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over(db_id, key, &addr).await
     }
@@ -92,8 +92,7 @@ impl Mover {
         match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/takeover",
-                format!("{addr} did not take {db_id} over ({other:?}); it fails over after q"))),
+            other => Err(Anomaly::from_code(crate::errors::TAKEOVER, format!("{addr} did not take {db_id} over ({other:?}); it fails over after q"))),
         }
     }
 

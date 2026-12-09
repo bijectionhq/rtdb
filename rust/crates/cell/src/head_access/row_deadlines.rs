@@ -3,7 +3,7 @@ use rtdb_fold_persisted::history::RestoreCoverage;
 use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow, RowAddress, RowDeadlineIndex};
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
 use crate::records::WriterAdmission;
-use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::lifecycle::restore_points::RestoreMark;
@@ -134,7 +134,7 @@ impl HeadAccess {
         selection: PendingRowSelection<'_>, resume: Option<PendingRowPosition>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
         if !(1..=128).contains(&limit) {
-            return Err(Anomaly::incorrect("rtdb.cell/pending-row-dues", "Invalid pending row due page size").into());
+            return Err(Anomaly::from_code(crate::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
         }
         let Some(read) = self.row_deadline_read(reader, pool, database, true).await? else {
             return Err(SealedChangesError::Gone(NameGone::Unknown).into());
@@ -228,7 +228,7 @@ impl HeadAccess {
         } else { None };
         let seal = if cut == 0 { None } else {
             let exact = read.handle.adapter_exact_seal(cut).await?;
-            Some(exact.ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The pending due cut has no Exact seal"))?)
+            Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
         };
         read.confirm().await?;
         if suspended && !is_suspended().await? { return Err(changed().into()); }
@@ -275,7 +275,7 @@ fn pending_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 
 }
 
 fn changed() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-read-moved", "The row deadline head changed during the read")
+    Anomaly::from_code(crate::errors::ROW_DEADLINE_READ_MOVED, "The row deadline head changed during the read")
 }
 
 const ROW_DEADLINE_VISIBILITY_READ_BYTES: u64 = 64 << 20;

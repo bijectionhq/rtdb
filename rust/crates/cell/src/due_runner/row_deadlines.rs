@@ -3,7 +3,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::due_queue::{DueMarker, pacing_millis};
 use crate::registers::Registers;
@@ -117,8 +117,7 @@ async fn fire_timer(
         };
         let now = KeeperTime::new(&log).bounded().await?.lower().0;
         if now < due.at_micros {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/row-deadline-early",
-                "The witnessed lower bound has not reached the row deadline"));
+            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
         }
         let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             return Ok(true);
@@ -142,7 +141,7 @@ async fn settle_moved_invitation(log: &DatabaseLog, destination: &DbRef, moved: 
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::fault("rtdb.cell/row-deadline-timer", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_PAYLOAD, message) }
 
 #[cfg(test)]
 mod tests {

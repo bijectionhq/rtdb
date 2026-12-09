@@ -9,7 +9,7 @@
 
 use logkeeper_contract::KeyDigest;
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};
@@ -19,9 +19,6 @@ use crate::residency::Tenancy;
 
 /// How many times a wake reads the head again after another seal moved it.
 const WAKE_ATTEMPTS: usize = 4;
-
-/// A wake whose head kept moving under it.
-pub const WAKE_CONTENDED: &str = "rtdb.multi/wake-contended";
 
 /// The pinned head an adapter handoff left: `Hot{last_writer}` at `handed`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,18 +129,14 @@ impl LifecycleActs {
                 SealOutcome::Sealed { version, lsn, .. } => (version, lsn),
                 SealOutcome::Equivocated(report) => {
                     self.record_equivocation_quarantine(db, tenancy, &report).await?;
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        rtdb_value::error::WRITER_QUARANTINED,
-                        format!("{db}'s writer equivocated while seating; database quarantined"),
-                    ));
+                    return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating; database quarantined")));
                 }
             };
             self.report_seat(db, seated, version, lsn).await?;
             self.heads.run_hygiene(db).await?;
             return Ok(Outcome::Writing { db });
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, WAKE_CONTENDED, format!("{db}'s head kept moving; retry")))
+        Err(Anomaly::from_code(crate::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")))
     }
 
     /// The seat report: the exact report of the seal that seated the writer. A writer whose report did not land

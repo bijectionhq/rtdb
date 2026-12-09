@@ -32,7 +32,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
-    rtdb_value::error::{Anomaly, AnomalyCategory, Kind, RouteRefusal, Result},
+    rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result},
     rtdb_source_state::{Cursor, SourceBinding},
 };
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
@@ -325,7 +325,7 @@ fn source_settled(receipt: &Receipt) -> Result<()> {
     match &receipt.outcome {
         Outcome::Then => Ok(()),
         Outcome::Refused { error } => Err(error.clone()),
-        other => Err(Anomaly::fault("rtdb/source-command", format!("A source command settled {other:?}"))),
+        other => Err(Anomaly::from_code(crate::errors::SOURCE_COMMAND, format!("A source command settled {other:?}"))),
     }
 }
 
@@ -336,12 +336,12 @@ struct RunningSource {
 }
 
 fn no_writer() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer epoch").with_kind(Kind::Route(RouteRefusal::NoWriter))
+    Anomaly::from_code(rtdb_log::errors::NO_WRITER, "This node has no active writer epoch")
 }
 
 fn not_held(error: Anomaly) -> Anomaly {
     if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
-        Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "This node no longer holds the database")
+        Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, "This node no longer holds the database")
     } else {
         error
     }

@@ -16,7 +16,7 @@ use std::{
 
 use futures::task::AtomicWaker;
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::{DeliveryCutoff, DeliveryGrant};
@@ -118,7 +118,7 @@ fn expired() -> io::Error {
 }
 
 fn transport(error: io::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/answer-egress", error.to_string())
+    Anomaly::from_code(crate::errors::ANSWER_EGRESS, error.to_string())
 }
 
 /// Guards the connection after HTTP/2 accepts a protected reply into its own queues.

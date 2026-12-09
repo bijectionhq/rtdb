@@ -11,7 +11,7 @@ use std::time::Duration;
 use rtdb_history::lineage::ForkFilter;
 use rtdb_store::register::{Db, Pool};
 use rtdb_store::register::CasOutcome;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
@@ -30,36 +30,28 @@ use crate::records::{
     TerminalSealEvidenceRecord,
 };
 use crate::lifecycle::pool_heads::RetireOutcome;
-use crate::lifecycle::seats::{QUARANTINE_EVIDENCE, SeatKind};
+use crate::lifecycle::seats::SeatKind;
 use crate::residency::{Tenancy, TenancyState};
 use crate::standing::{Service, Standing, StandingEvent, TerminalDecision};
 
 fn quarantined_during(verb: &str) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        rtdb_value::error::WRITER_QUARANTINED,
-        format!("Writer equivocated during {verb}; database quarantined"),
-    )
+    Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
 }
 
 fn ended(db: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended"))
+    Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
 }
 
 fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
     match fence {
         ForkDiscardFence::Unborn(bytes) => Ok(bytes.clone()),
         born @ ForkDiscardFence::Born { .. } => serde_json::to_vec(born)
-            .map_err(|error| Anomaly::fault("rtdb.multi/fork-discard-receipt", error.to_string())),
+            .map_err(|error| Anomaly::from_code(crate::errors::FORK_DISCARD_RECEIPT, error.to_string())),
     }
 }
 
 fn birth_conflict(db: Db) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        crate::decide::CLAIMED_ID_TAKEN,
-        format!("{db} is already bound to another name"),
-    )
+    Anomaly::from_code(crate::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
 /// What a create births: its history window, class and census register, and the source its own writer
@@ -262,15 +254,12 @@ impl LifecycleActs {
     /// parked exact set before returning.
     pub async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
         if fork.parent == child {
-            return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
         if let Some(filter) = &fork.filter {
             admit_fork_filter(filter)?;
             if fork.cut.time_micros.is_none() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.multi/fork-evidence",
-                    "A filtered fork requires an exact cut time",
-                ));
+                return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
             }
         }
         self.records.require_rebuildable(&self.cell, fork.parent).await?;
@@ -338,18 +327,10 @@ impl LifecycleActs {
         if self.records.fork_disposition(&self.pool, db).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/fork-discard-selected",
-                "Discard owns the reserved fork",
-            ));
+            return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
         }
         let Some(before) = self.heads.head_view(db).await? else {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb.multi/unknown-database",
-                format!("{db} does not exist"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
         };
         if before.standing.is_ended() {
             return Err(ended(db));
@@ -358,11 +339,7 @@ impl LifecycleActs {
         let after = self.heads.head_view(db).await?;
         if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
             self.records.drop_name(&self.pool, name.as_str(), db).await?;
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/lifecycle-conflict",
-                format!("{name}: the fork ended before its name bound; retry"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}: the fork ended before its name bound; retry")));
         }
         let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();
         self.heads.run_hygiene(db).await?;
@@ -385,15 +362,12 @@ impl LifecycleActs {
         target: ForkDiscardTarget,
     ) -> Result<LifecycleOutcome> {
         if target.parent == child {
-            return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
         if let Some(filter) = &target.filter {
             admit_fork_filter(filter)?;
             if target.cut.time_micros.is_none() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.multi/fork-evidence",
-                    "A filtered fork requires an exact cut time",
-                ));
+                return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
             }
         }
         let discarded = {
@@ -412,11 +386,7 @@ impl LifecycleActs {
         target: &ForkDiscardTarget,
     ) -> Result<LifecycleOutcome> {
         let conflict = || {
-            Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/fork-disposition",
-                format!("{child}: the disposal names another fork reservation"),
-            )
+            Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, format!("{child}: the disposal names another fork reservation"))
         };
         let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
         let expected_source = ForkSource { parent: target.parent, cut: target.cut };
@@ -440,11 +410,7 @@ impl LifecycleActs {
         let observed = self.records.fork_disposition(&self.pool, child).await?;
         let (prior_tag, known_fence) = match observed.as_ref().map(|tagged| &tagged.value) {
             Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/fork-attach-selected",
-                    "Attach owns the reserved fork",
-                ));
+                return Err(Anomaly::from_code(crate::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
             }
             Some(ForkDisposition::Discarded { order: recorded, fence }) if *recorded == order => {
                 self.heads.run_hygiene(child).await?;
@@ -465,11 +431,7 @@ impl LifecycleActs {
                 match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
                     CasOutcome::Applied(tag) => (Some(tag), None),
                     CasOutcome::Conflict => {
-                        return Err(Anomaly::new(
-                            AnomalyCategory::Busy,
-                            "rtdb.multi/fork-disposition",
-                            format!("{child}'s fork disposition moved under the discard; retry"),
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
                     }
                 }
             }
@@ -525,11 +487,7 @@ impl LifecycleActs {
             CasOutcome::Conflict => {
                 let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
                 if latest != Some(finished) {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Busy,
-                        "rtdb.multi/fork-disposition",
-                        format!("{child}'s fork disposition moved under the discard; retry"),
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
                 }
             }
         }
@@ -620,27 +578,19 @@ impl LifecycleActs {
         };
         current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
         if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::SUSPENDED,
-                format!("{db} is suspended; a terminal seal requires an unsuspended database"),
-            ));
+            return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; a terminal seal requires an unsuspended database")));
         }
         if lsn != evidence.cut_position {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::HEAD_MOVED,
-                format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position),
-            ));
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position)));
         }
         self.heads.verify_terminal_children(db, &evidence).await?;
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
             let (_, upper) = self.heads.fork_time().await?;
             let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
-                Anomaly::incorrect("rtdb.multi/terminal-retention", "Terminal retention hold overflows timestamp range")
+                Anomaly::from_code(crate::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
             })?;
             let until = upper.checked_add(duration).ok_or_else(|| {
-                Anomaly::incorrect("rtdb.multi/terminal-retention", "Terminal retention hold overflows timestamp range")
+                Anomaly::from_code(crate::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
             })?;
             evidence.retain_until_micros = Some(until);
         }
@@ -724,7 +674,7 @@ impl LifecycleActs {
                 birth_bytes: born.birth_bytes,
             }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
-            Err(error) if error.code == crate::decide::NOT_LOST => {
+            Err(error) if error.code == crate::errors::LOSS_REFUTED.name => {
                 let _ = self.end_unbound(successor).await;
                 Err(error)
             }
@@ -748,11 +698,7 @@ impl LifecycleActs {
             return Err(ended(db));
         }
         if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::SUSPENDED,
-                format!("{db} is suspended; it restores nothing until it resumes"),
-            ));
+            return Err(Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing until it resumes")));
         }
         self.records.require_rebuildable(&self.cell, db).await?;
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
@@ -767,10 +713,7 @@ impl LifecycleActs {
             });
         }
         if target_position > lsn {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/restore-target",
-                format!("{db} cannot restore to {target_position}, past its head at {lsn}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_TARGET, format!("{db} cannot restore to {target_position}, past its head at {lsn}")));
         }
         let kept = match keep_as {
             Some((name, kept)) => {
@@ -875,11 +818,7 @@ impl LifecycleActs {
     pub async fn mark_moved(&self, db: Db, name: &DatabaseName, to_pool: Pool) -> Result<LifecycleOutcome> {
         let (_, _, current) = self.heads.read_standing(db).await?;
         let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = current else {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/move",
-                format!("{db} has not been moved out of {}", self.pool),
-            ));
+            return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{db} has not been moved out of {}", self.pool)));
         };
         if moved != to_pool.as_str() {
             return Err(ended(db));
@@ -933,10 +872,10 @@ impl LifecycleActs {
         };
         let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         let evidence = self.records.quarantine_evidence().read(&key).await?.map(|tagged| tagged.value).ok_or_else(|| {
-            Anomaly::fault(QUARANTINE_EVIDENCE, format!("{db} is quarantined but its quarantine evidence is missing"))
+            Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, format!("{db} is quarantined but its quarantine evidence is missing"))
         })?;
         if evidence.digest() != quarantine.evidence_digest {
-            return Err(Anomaly::fault(QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
+            return Err(Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
         }
         if evidence.held.as_deref() != Some(seal) {
             return Err(crate::records::quarantined(db));

@@ -89,7 +89,7 @@ impl OrderedTransaction {
     /// the peer encoding carries only its place.
     pub fn encode_peer(&self) -> Result<Vec<u8>> {
         if self.1.is_some() {
-            return Err(Anomaly::fault("rtdb.place/anchor-unplaced", "A request is forwarded before its anchor is placed"));
+            return Err(Anomaly::from_code(crate::errors::ANCHOR_UNPLACED, "A request is forwarded before its anchor is placed"));
         }
         rtdb_tx::transact::peer::encode(&self.0)
     }

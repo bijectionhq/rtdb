@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use crate::lifecycle::source_declaration::SourceDeclaration;
@@ -338,7 +338,7 @@ impl LifecycleRequest {
     pub fn fingerprint(&self) -> Result<[u8; 32]> {
         fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
             let bytes = serde_json::to_vec(value)
-                .map_err(|error| Anomaly::fault("rtdb.multi/request-fingerprint", error.to_string()))?;
+                .map_err(|error| Anomaly::from_code(crate::errors::REQUEST_FINGERPRINT, error.to_string()))?;
             h.update((bytes.len() as u64).to_be_bytes());
             h.update(bytes);
             Ok(())
@@ -720,18 +720,10 @@ impl LifecycleDesk {
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if !caller.admits_pool(&pool) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.auth/pool-scope",
-                format!("Caller is not authorized to act on pool {pool}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
         if !self.authorizer.admits(caller.principal(), request.name(), request.verb()).await? {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.auth/access-denied",
-                "Caller is not authorized for this lifecycle verb",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
         // A ledger is never re-created from an earlier cut: refused before any receipt or act.
@@ -773,26 +765,19 @@ impl LifecycleDesk {
                 parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, ..
             } => {
                 if parent_db == child {
-                    return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+                    return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
                 }
                 if let Some(filter) = filter {
                     super::admit_fork_filter(filter)?;
                     if cut.time_micros.is_none() {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.multi/fork-evidence",
-                            "A filtered fork requires an exact cut time",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                     }
                 }
                 let window = self.policy.resolve(*history_window)?;
                 if self.records.fork_disposition(&pool, *child).await?.is_some_and(|state| {
                     matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
                 }) {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        "rtdb.multi/fork-discard-selected",
-                        "Discard owns the reserved fork",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                 }
                 LifecycleAct::PrepareFork {
                     parent: *parent_db,
@@ -808,15 +793,12 @@ impl LifecycleDesk {
             LifecycleRequest::Attach { child, name, .. } => LifecycleAct::Attach { name: name.clone(), db: *child },
             LifecycleRequest::DiscardFork { db, order, target, .. } => {
                 if target.parent == *db {
-                    return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+                    return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
                 }
                 if let Some(filter) = &target.filter {
                     super::admit_fork_filter(filter)?;
                     if target.cut.time_micros.is_none() {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.multi/fork-evidence",
-                            "A filtered fork requires an exact cut time",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                     }
                 }
                 let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, db.0);
@@ -824,11 +806,7 @@ impl LifecycleDesk {
                 if let Some(named) = self.records.named(&self.cell, *db).await?.map(|tagged| tagged.value)
                     && (named.feed_key != expected_feed_key || named.fork_source != Some(expected_source))
                 {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        "rtdb.multi/fork-disposition",
-                        "The disposal names another fork reservation",
-                    ));
+                    return Err(Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation"));
                 }
                 LifecycleAct::DiscardFork { child: *db, order: *order, target: target.clone() }
             }
@@ -864,20 +842,14 @@ impl LifecycleDesk {
             }
             LifecycleRequest::SealTerminal { name, db, evidence, .. } => {
                 if evidence.database != *db {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.multi/terminal-evidence",
-                        "Terminal-seal evidence names another database",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE, "Terminal-seal evidence names another database"));
                 }
                 evidence.validate_split()?;
                 if evidence.retain_for > self.policy.max_window.as_secs() {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.multi/terminal-retention",
-                        format!(
+                    return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION, format!(
                             "This history policy allows a terminal retention hold of at most {} seconds",
                             self.policy.max_window.as_secs()
-                        ),
-                    ));
+                        )));
                 }
                 LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
             }
@@ -952,27 +924,16 @@ impl LifecycleDesk {
                 if created_fresh {
                     let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;
                 }
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/receipt-expired",
-                    "Retry key issued_at is at or below the pool's expired_through watermark",
-                ));
+                return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark"));
             }
             ReceiptAdmissionStep::FutureSkew => {
                 if created_fresh {
                     let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;
                 }
-                return Err(Anomaly::incorrect(
-                    "rtdb.multi/receipt-skew",
-                    "Retry key issued_at exceeds allowed clock skew",
-                ));
+                return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
             }
             ReceiptAdmissionStep::Conflict => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/retry-conflict",
-                    "Retry key was already used for a different lifecycle request",
-                ));
+                return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
             }
             ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),
             ReceiptAdmissionStep::Dispatch => {}
@@ -1011,11 +972,7 @@ impl LifecycleDesk {
             FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {
                 Ok(recorded)
             }
-            FinishReceiptStep::Conflict => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/retry-conflict",
-                "Retry key was already used for a different lifecycle request",
-            )),
+            FinishReceiptStep::Conflict => Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request")),
             FinishReceiptStep::Unavailable => {
                 let latest_watermark = self
                     .records
@@ -1024,11 +981,7 @@ impl LifecycleDesk {
                     .await?
                     .map_or(i64::MIN, |t| t.value);
                 receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;
-                Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    rtdb_store::register::OUTCOME_UNKNOWN,
-                    "Lifecycle receipt could not be finalized or read back",
-                ))
+                Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Lifecycle receipt could not be finalized or read back"))
             }
         }
     }
@@ -1040,18 +993,10 @@ impl LifecycleDesk {
     pub async fn read(&self, caller: &CallerScope, request: LifecycleReadRequest) -> Result<LifecycleReadAnswer> {
         let LifecycleReadRequest { name, pool, read } = request;
         if !caller.admits_pool(&pool) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.auth/pool-scope",
-                format!("Caller is not authorized to read pool {pool}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to read pool {pool}")));
         }
         if !self.authorizer.admits(caller.principal(), &name, LifecycleVerb::Read).await? {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.auth/access-denied",
-                "Caller is not authorized to read this database's lifecycle",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to read this database's lifecycle"));
         }
         self.dispatcher.read(&pool, read).await
     }
@@ -1106,18 +1051,10 @@ impl LifecycleDesk {
             Some(existing) => existing.value,
             None => {
                 if reservation_receipt.principal != caller.principal() {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Forbidden,
-                        "rtdb.auth/access-denied",
-                        "Caller does not own this fork reservation",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
                 }
                 if reservation_receipt.issued_at_millis <= watermark {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        "rtdb.multi/fork-never-admitted",
-                        "Fork reservation receipt has expired",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation receipt has expired"));
                 }
                 let receipt = self
                     .records
@@ -1130,11 +1067,7 @@ impl LifecycleDesk {
                         && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child))
                 });
                 if !admitted {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        "rtdb.multi/fork-never-admitted",
-                        "Fork reservation has no admitted fork receipt for this child",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
                 }
                 let claim = ForkDisposition::Attaching { binding: binding.clone() };
                 match self.records.put_fork_disposition(pool, child, None, &claim).await? {
@@ -1145,31 +1078,19 @@ impl LifecycleDesk {
                         .await?
                         .map(|existing| existing.value)
                         .ok_or_else(|| {
-                            Anomaly::new(
-                                AnomalyCategory::Unavailable,
-                                rtdb_store::register::OUTCOME_UNKNOWN,
-                                "Fork disposition moved under attach; retry",
-                            )
+                            Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition moved under attach; retry")
                         })?,
                 }
             }
         };
         match state {
-            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/fork-discard-selected",
-                "Discard owns the reserved fork",
-            )),
+            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
                 if prior == binding =>
             {
                 Ok(())
             }
-            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/retry-conflict",
-                "Fork reservation is already attached under another binding",
-            )),
+            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
         }
     }
 
@@ -1177,18 +1098,14 @@ impl LifecycleDesk {
     /// `ForkDisposition::Attached`; if already `Attached`, reads `ForkBirth` without re-dispatching.
     async fn complete_attach(&self, pool: &Pool, name: DatabaseName, child: Db) -> Result<LifecycleOutcome> {
         let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                rtdb_store::register::OUTCOME_UNKNOWN,
-                "Fork disposition vanished before attach dispatch; retry",
-            )
+            Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
         })?;
         let binding = match prior.value {
             ForkDisposition::Attached { binding, writer_epoch } if binding.name == name.as_str() => {
                 let LifecycleReadAnswer::ForkBirth(birth_bytes) =
                     self.dispatcher.read(pool, LifecycleRead::ForkBirth { child }).await?
                 else {
-                    return Err(Anomaly::fault("rtdb.multi/read-answer", "ForkBirth read answered another variant"));
+                    return Err(Anomaly::from_code(crate::errors::READ_ANSWER, "ForkBirth read answered another variant"));
                 };
                 return Ok(LifecycleOutcome::Created {
                     database: child,
@@ -1199,18 +1116,10 @@ impl LifecycleDesk {
             }
             ForkDisposition::Attaching { binding } if binding.name == name.as_str() => binding,
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/fork-discard-selected",
-                    "Discard owns the reserved fork",
-                ));
+                return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
             _ => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/retry-conflict",
-                    "Fork disposition changed under attach",
-                ));
+                return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
             }
         };
         let outcome = self.dispatcher.dispatch(pool, LifecycleAct::Attach { name, db: child }).await?;
@@ -1218,32 +1127,20 @@ impl LifecycleDesk {
             return Ok(outcome);
         };
         let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                rtdb_store::register::OUTCOME_UNKNOWN,
-                "Fork disposition vanished during attach; retry",
-            )
+            Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished during attach; retry")
         })?;
         match current.value {
             ForkDisposition::Attaching { binding: held } if held == binding => {
                 let next = ForkDisposition::Attached { binding, writer_epoch };
                 if self.records.put_fork_disposition(pool, child, Some(&current.tag), &next).await? == CasOutcome::Conflict {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        rtdb_store::register::OUTCOME_UNKNOWN,
-                        "Fork disposition moved while finalizing attach; retry",
-                    ));
+                    return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition moved while finalizing attach; retry"));
                 }
             }
             ForkDisposition::Attached { binding: held, writer_epoch: recorded_epoch } if held == binding => {
                 writer_epoch = recorded_epoch;
             }
             _ => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/retry-conflict",
-                    "Fork disposition changed under attach",
-                ));
+                return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
             }
         }
         Ok(LifecycleOutcome::Created { database, writer_epoch, pool: created_pool, birth_bytes })
@@ -1256,6 +1153,7 @@ mod tests {
 
     use super::*;
     use uuid::Uuid;
+    const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
     struct AllowAll;
     #[async_trait]
@@ -1297,7 +1195,7 @@ mod tests {
             let mut claims = self.0.lock();
             claims.push(claim);
             if claims.len() == 1 {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "the first attempt's answer was lost"));
+                return Err(Anomaly::from_code(UNAVAILABLE, "the first attempt's answer was lost"));
             }
             Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new() })
         }
@@ -1765,7 +1663,7 @@ mod tests {
         for (index, request) in [fork, restore, lost].into_iter().enumerate() {
             let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
             let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
-            assert_eq!(refused.code, crate::records::LEDGER_CLASS);
+            assert_eq!(refused.code, crate::errors::LEDGER_CLASS.name);
             assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
         }
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);

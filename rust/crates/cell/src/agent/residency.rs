@@ -6,7 +6,7 @@ use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use rtdb_tx::ingest::SourceRuntime;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}}, rtdb_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
@@ -372,7 +372,7 @@ impl Residency {
             .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
             .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
         if self.tenant_access(Db(db_id.uuid())).await?.is_some_and(|access| !access.admits(user)) {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/adapter-access", "This principal cannot access the database"));
+            return Err(Anomaly::from_code(crate::errors::ADAPTER_ACCESS, "This principal cannot access the database"));
         }
         Ok(db_id)
     }

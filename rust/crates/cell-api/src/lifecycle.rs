@@ -7,9 +7,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_cell::control::RETRY_KEY_REUSED;
-use rtdb_cell::decide::CLAIMED_ID_TAKEN;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
-use rtdb_cell::records::{LEDGER_CLASS, Pool};
+use rtdb_cell::records::Pool;
 use rtdb_effects::WallClock;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
@@ -428,10 +427,10 @@ pub fn refusal(error: &Anomaly) -> Reason {
     if error.code == "rtdb.multi/fork-discard-selected" {
         return Reason::ForkDiscardSelected(Empty {});
     }
-    if error.code == CLAIMED_ID_TAKEN {
+    if error.code == rtdb_cell::errors::CLAIMED_ID_TAKEN.name || error.code == rtdb_cell::errors::CLAIMED_ID_BOUND.name {
         return Reason::Forbidden(Empty {});
     }
-    if error.code == LEDGER_CLASS {
+    if error.code == rtdb_cell::errors::LEDGER_CLASS.name {
         return Reason::LedgerClass(Empty {});
     }
     if let Some(reason) = anomaly_refusal(error) {

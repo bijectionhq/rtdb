@@ -23,8 +23,9 @@ use rtdb_effects::Monotonic;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
+const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
 const QUIET_MS: u64 = 100;
 
@@ -62,7 +63,7 @@ impl HeadAuthority for QuietHeads {
             .lock()
             .get(&db)
             .cloned()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/not-found", "missing"))
+            .ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing"))
     }
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
         Ok(self.standings.lock().get(&db).map(|(v, _, s)| match s {

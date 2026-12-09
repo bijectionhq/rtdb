@@ -227,10 +227,7 @@ impl DueRunnerConfig {
         source_sample_interval: Duration,
     ) -> Result<Self> {
         if escalation_ceiling.is_zero() || initial_backoff.is_zero() || source_sample_interval.is_zero() {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/due-config",
-                "DueRunner backoff, escalation ceiling and source sample interval must be non-zero",
-            ));
+            return Err(Anomaly::from_code(crate::errors::DUE_CONFIG, "DueRunner backoff, escalation ceiling and source sample interval must be non-zero"));
         }
         Ok(Self {
             max_attempts: max_attempts.max(1),
@@ -749,11 +746,7 @@ impl DueReporter for DueRunner {
         Box::pin(async move {
             match self.apply_report(Db(database), position, owned).await? {
                 ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => Ok(()),
-                ApplyReportOutcome::Contended => Err(Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Busy,
-                    rtdb_store::register::CONTENDED,
-                    "Due report record CAS contended",
-                )),
+                ApplyReportOutcome::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
             }
         })
     }
@@ -799,11 +792,7 @@ impl DueReporter for CellDueReporter {
                 }
                 ApplyReportOutcome::Ignored => {}
                 ApplyReportOutcome::Contended => {
-                    return Err(Anomaly::new(
-                        rtdb_value::error::AnomalyCategory::Busy,
-                        rtdb_store::register::CONTENDED,
-                        "Due report record CAS contended",
-                    ));
+                    return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended"));
                 }
             }
             for due in crate::due::due_commit(&owned) {

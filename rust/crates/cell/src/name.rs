@@ -19,7 +19,7 @@ impl DatabaseName {
             || name.contains('#')
             || name.contains('/')
         {
-            return Err(Anomaly::incorrect("rtdb.multi/configuration", "Invalid database name"));
+            return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Invalid database name"));
         }
         Ok(Self(name.to_owned()))
     }

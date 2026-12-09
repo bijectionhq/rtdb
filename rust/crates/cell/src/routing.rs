@@ -11,7 +11,7 @@ use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
 use rtdb_blob::Tag;
 use rtdb_store::register::{CasOutcome, Cell, Db, Millis, Pool, Tagged};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Outcome;
 use crate::lifecycle::millis;
@@ -49,11 +49,7 @@ impl RoutingPort {
     pub async fn pool_of(&self, name: &DatabaseName) -> Result<Pool> {
         let key = self.records.route_key(&self.cell, name)?;
         let Some(tagged) = self.records.routes().read(&key).await? else {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb.multi/unknown-name",
-                format!("{name} has no route"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
         };
         Ok(tagged.value.pool)
     }
@@ -153,11 +149,7 @@ impl CellRouter {
             return Ok(pool);
         }
         let Some(route) = self.registers.control_records().read_route(&self.cell, name).await? else {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb.multi/unknown-name",
-                format!("{name} has no route"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
         };
         self.routes
             .lock()
@@ -178,11 +170,7 @@ impl CellRouter {
                 Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => break,
             }
         }
-        Err(Anomaly::new(
-            AnomalyCategory::NotFound,
-            "rtdb.multi/unknown-name",
-            format!("{name} does not exist"),
-        ))
+        Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} does not exist")))
     }
 
     pub fn membership(&self) -> &Arc<Membership> {
@@ -254,11 +242,7 @@ impl CellRouter {
                     }
                     Ok(Next::To(candidate))
                 }
-                None => Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    "rtdb.multi/writer-unlisted",
-                    format!("{db}'s writer advertises no member record yet; retry"),
-                )),
+                None => Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, format!("{db}'s writer advertises no member record yet; retry"))),
             },
             Outcome::Elsewhere { .. } => {
                 self.forget(name);
@@ -286,11 +270,7 @@ impl RouteControl {
             .and_then(|observed| observed.value.serving())
             .is_none()
         {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/route",
-                format!("{name} is not bound in {pool}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::ROUTE, format!("{name} is not bound in {pool}")));
         }
         if observed.as_ref().is_some_and(|route| route.value.pool == *pool) {
             return Ok(());
@@ -300,21 +280,13 @@ impl RouteControl {
             .await?
         {
             CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/lifecycle-conflict",
-                format!("{name}'s route moved; retry"),
-            )),
+            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry"))),
         }
     }
 
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
         self.registers.control_records().read_route(&self.cell, name).await?.ok_or_else(|| {
-            Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb.multi/unknown-name",
-                format!("{name} has no route"),
-            )
+            Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route"))
         })
     }
 }

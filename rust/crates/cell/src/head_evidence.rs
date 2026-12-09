@@ -7,7 +7,7 @@ use crate::registers::Registers;
 use crate::records::{LossStage, NamedRecord, ParkedSeal, TenantAccess};
 use crate::records::NameRecord;
 use {
-    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_value::error::{Anomaly, Result},
     rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
@@ -26,8 +26,7 @@ pub enum FloorEvidence {
 }
 
 fn floor_unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
-        "The observed restorable floor's evidence is unavailable")
+    Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The observed restorable floor's evidence is unavailable")
 }
 
 pub(crate) async fn restorable_floor(
@@ -150,8 +149,7 @@ pub async fn parked(
             .ok_or_else(rtdb_log::fence_refused)?;
         return Ok(Some(ParkedEvidence::FenceBacked(fenced)));
     }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
-        "The observed checkpoint's exact seal is unavailable"))
+    Err(Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The observed checkpoint's exact seal is unavailable"))
 }
 
 pub struct Binding {

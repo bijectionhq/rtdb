@@ -6,7 +6,7 @@ use rtdb_store::register::Db;
 
 use crate::{databases::WriterDatabases, lifecycle::seats::Seats};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}},
     {rtdb_value::coord::TimedCut as Cut, rtdb_log::writer_seal::WriterSeal,
 }};
@@ -23,8 +23,7 @@ pub(super) struct ReaderScope {
 impl ReaderScope {
     async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         if pool.is_some_and(|pool| pool != self.seats.pool().as_str()) {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
-                "The workload grant names a different writer pool"));
+            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
         let observed = self.seats.observe(self.db).await?.ok_or_else(|| Anomaly::gone("The database does not exist"))?;
         if matches!(observed.head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
@@ -114,7 +113,7 @@ impl DatabaseHandle {
         let site = self.writes.erase_site().await?;
         let position = erased.position();
         let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(site.store.as_ref(), &site.domain, site.database, position).await? else {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/unknown-erasure", "No erase is recorded at this position"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         };
         let erased = Cut { basis: erased, system_time: entry.t_e };
         let (target, erase_by) = (rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by);

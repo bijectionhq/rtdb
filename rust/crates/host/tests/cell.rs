@@ -682,7 +682,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     };
     let successor = Db(uuid::Uuid::new_v4());
     let refused = node.declare_lost(parent, "zebranameparent", successor, evidence).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell::decide::NOT_LOST, "every keeper of a healthy database answers the fence");
+    assert_eq!(refused.code, rtdb_cell::errors::LOSS_REFUTED.name, "every keeper of a healthy database answers the fence");
     let mut disposed = false;
     for _ in 0..10 {
         if node.dispose_due().await.unwrap().contains(&successor) { disposed = true; break; }

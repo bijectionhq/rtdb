@@ -13,7 +13,7 @@ use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::ErasureReader};
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
     coord::{Cut as Basis, WriterEpoch},
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
@@ -230,7 +230,7 @@ impl ReplicaHandle {
 }
 
 fn replica_closed() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/replica-closed", "The replica task ended")
+    Anomaly::from_code(crate::errors::REPLICA_CLOSED, "The replica task ended")
 }
 
 #[cfg(test)]

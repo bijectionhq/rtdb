@@ -10,7 +10,7 @@ use rtdb_trust::{
     rotation::Rotation,
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     names::{CellName, PoolName},
 };
 use serde::{Deserialize, Serialize};
@@ -58,7 +58,7 @@ impl<'a> GrantRootRegisters<'a> {
 }
 
 fn invalid_roots() -> Anomaly {
-    Anomaly::incorrect("rtdb.directory/grant-roots", "Invalid pool grant trust roots")
+    Anomaly::from_code(crate::errors::GRANT_ROOTS, "Invalid pool grant trust roots")
 }
 
 /// Reads a pool's public verification roots through a cell control replica.
@@ -107,11 +107,7 @@ impl RemoteFootprintRoots {
                 return Ok(roots);
             }
         }
-        Err(Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.multi/footprint-root",
-            "No live control replica returned the pool's trust roots",
-        ))
+        Err(Anomaly::from_code(crate::errors::FOOTPRINT_ROOT, "No live control replica returned the pool's trust roots"))
     }
 }
 
@@ -190,11 +186,7 @@ impl RootRegisterWrite for PoolRegister<'_> {
             GrantRootRegisters::encode(&value)?,
         ).await? {
             CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => Err(Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb.cell/grant-root-write",
-                "Grant root register changed concurrently",
-            )),
+            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::GRANT_ROOT_WRITE, "Grant root register changed concurrently")),
         }
     }
 }

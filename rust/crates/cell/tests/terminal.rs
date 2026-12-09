@@ -26,8 +26,9 @@ use rtdb_format::census::CensusRegister;
 use rtdb_source_state::Cursor;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
+const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
 struct NoopReporter;
 impl DueReporter for NoopReporter {
@@ -53,7 +54,7 @@ impl HeadAuthority for StubHeads {
             .lock()
             .get(&db)
             .cloned()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/not-found", "missing"))
+            .ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing"))
     }
     async fn locate(&self, _: Db) -> Result<Option<(u64, rtdb_cell::decide::Place)>> { Ok(None) }
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {

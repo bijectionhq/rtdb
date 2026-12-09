@@ -5,15 +5,11 @@ use rtdb_log::log_error;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::Db;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::Seats;
 use crate::decide::{self, SuccessorFork};
 use crate::records::TerminalSealEvidenceRecord;
-
-pub const SPLIT_CHILD_NOT_RESERVED: &str = "rtdb.multi/split-child-not-reserved";
-pub const SPLIT_CHILD_WRONG_CUT: &str = "rtdb.multi/split-child-wrong-cut";
-pub const SPLIT_CHILD_WRONG_FILTER: &str = "rtdb.multi/split-child-wrong-filter";
 
 impl Seats {
     /// Verifies that the successor or ordered filtered split children named in `evidence` were
@@ -26,11 +22,7 @@ impl Seats {
     ) -> Result<()> {
         let recorded = self.cut_time(db, evidence.cut_position).await?;
         if !decide::expected_time_holds(evidence.cut_time_micros, recorded) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::HEAD_MOVED,
-                format!("{db}'s cut time does not match expected time"),
-            ));
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s cut time does not match expected time")));
         }
         if !evidence.is_split() {
             let successor = Db(evidence.successor);
@@ -44,11 +36,7 @@ impl Seats {
             let expected = TerminalCut { position: evidence.cut_position, time_micros: evidence.cut_time_micros };
             return match decide::successor_fork(birth, &expected) {
                 SuccessorFork::At => Ok(()),
-                SuccessorFork::NotAt { .. } => Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/not-forked-at",
-                    format!("{successor} is not a direct fork of {db} at cut {}", expected.position),
-                )),
+                SuccessorFork::NotAt { .. } => Err(Anomaly::from_code(crate::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at cut {}", expected.position))),
                 SuccessorFork::Unrecorded => Err(decide::successor_unrecorded(successor)),
             };
         }
@@ -62,11 +50,7 @@ impl Seats {
 
         for (child, filter_digest) in &evidence.split_children {
             let not_reserved = || {
-                Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    SPLIT_CHILD_NOT_RESERVED,
-                    format!("Split child {child} is not a live reserved fork of {source_db}"),
-                )
+                Anomaly::from_code(crate::errors::SPLIT_CHILD_NOT_RESERVED, format!("Split child {child} is not a live reserved fork of {source_db}"))
             };
             let Some(named) = self.records.binding(&self.cell, *child).await? else {
                 return Err(not_reserved());
@@ -98,11 +82,7 @@ impl Seats {
                 .fork_birth_evidence(&head.value)
                 .await?
                 .ok_or_else(|| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.multi/fork-birth-pending",
-                        "The reserved split child's signed birth is unavailable",
-                    )
+                    Anomaly::from_code(crate::errors::FORK_BIRTH_PENDING, "The reserved split child's signed birth is unavailable")
                 })?;
             let birth = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
             let point = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
@@ -110,18 +90,10 @@ impl Seats {
                 return Err(not_reserved());
             }
             if point.cut.basis.version.0 != source_cut.position || point.time_micros() != source_cut.time_micros {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    SPLIT_CHILD_WRONG_CUT,
-                    format!("Split child {child} was not forked at source cut {}", source_cut.position),
-                ));
+                return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_CUT, format!("Split child {child} was not forked at source cut {}", source_cut.position)));
             }
             if point.filter.map(|digest| digest.0) != Some(*filter_digest) {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    SPLIT_CHILD_WRONG_FILTER,
-                    format!("Split child {child}'s signed filter digest does not match the split decision"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_FILTER, format!("Split child {child}'s signed filter digest does not match the split decision")));
             }
         }
         Ok(())

@@ -64,11 +64,7 @@ impl ActDispatcher for ControlDispatcher {
             let answer = match self.dialer.request(&target, &request).await {
                 Ok((answer, _, answered)) if answered.scope.pool() == pool.as_str() => answer,
                 Ok(_) => {
-                    failure = Some(Anomaly::new(
-                        AnomalyCategory::Forbidden,
-                        "rtdb.multi/peer-identity",
-                        format!("{target} is not a node of {pool}"),
-                    ));
+                    failure = Some(Anomaly::from_code(crate::errors::PEER_IDENTITY, format!("{target} is not a node of {pool}")));
                     continue;
                 }
                 Err(error) => {
@@ -92,19 +88,12 @@ impl ActDispatcher for ControlDispatcher {
                     }
                 },
                 _ => {
-                    failure = Some(Anomaly::fault(
-                        "rtdb.multi/act-answer",
-                        "A node answered a lifecycle act with something else",
-                    ));
+                    failure = Some(Anomaly::from_code(crate::errors::ACT_ANSWER, "A node answered a lifecycle act with something else"));
                 }
             }
         }
         Err(failure.unwrap_or_else(|| {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/no-node",
-                format!("No node of {pool} took the act on {key}"),
-            )
+            Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the act on {key}"))
         }))
     }
 
@@ -120,20 +109,13 @@ impl ActDispatcher for ControlDispatcher {
                 }
                 Ok((Answer::Refused(refusal), _, _)) => failure = Some(refusal),
                 Ok(_) => {
-                    failure = Some(Anomaly::fault(
-                        "rtdb.multi/read-answer",
-                        "A node answered a lifecycle read with something else",
-                    ));
+                    failure = Some(Anomaly::from_code(crate::errors::READ_ANSWER, "A node answered a lifecycle read with something else"));
                 }
                 Err(error) => failure = Some(error),
             }
         }
         Err(failure.unwrap_or_else(|| {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/no-node",
-                format!("No node of {pool} took the read on {key}"),
-            )
+            Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the read on {key}"))
         }))
     }
 }
@@ -396,7 +378,7 @@ impl ControlPlane {
                         name,
                         kept,
                         receipt: *receipt.ok_or_else(|| {
-                            Anomaly::fault("rtdb.multi/restore-scope", "The restore answered no scope transition")
+                            Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The restore answered no scope transition")
                         })?,
                     }),
                     other => Err(unexpected_outcome(&other)),
@@ -432,7 +414,7 @@ impl ControlPlane {
                     .iter()
                     .map(|hex| {
                         u128::from_str_radix(hex, 16).map_err(|_| {
-                            Anomaly::incorrect("rtdb.multi/loss-evidence", format!("Malformed keeper id {hex}"))
+                            Anomaly::from_code(crate::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
                         })
                     })
                     .collect::<Result<Vec<_>>>()?;
@@ -594,11 +576,7 @@ impl ControlPlane {
                 let pool = peer::data_pool(pool.as_str())?;
                 let roots = self.grant_roots.current(&pool).await?;
                 let slot = roots.as_ref().and_then(|roots| roots.pool_signer()).ok_or_else(|| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.multi/pool-signer",
-                        "The pool has published no pool signer",
-                    )
+                    Anomaly::from_code(crate::errors::POOL_SIGNER, "The pool has published no pool signer")
                 })?;
                 let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), slot);
                 Ok(Reply::PoolSigner { name, pool_signer })
@@ -659,15 +637,11 @@ fn asked_window(policy: HistoryPolicy, window_secs: Option<u64>) -> Result<()> {
 }
 
 fn unexpected_outcome(outcome: &LifecycleOutcome) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb.multi/act-outcome",
-        format!("The pool answered {outcome:?}; retry"),
-    )
+    Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("The pool answered {outcome:?}; retry"))
 }
 
 fn unexpected_read(answer: &LifecycleReadAnswer) -> Anomaly {
-    Anomaly::fault("rtdb.multi/read-answer", format!("Unexpected lifecycle read answer: {answer:?}"))
+    Anomaly::from_code(crate::errors::READ_ANSWER, format!("Unexpected lifecycle read answer: {answer:?}"))
 }
 
 /// The control process answers the operator API.
@@ -709,11 +683,7 @@ impl Handler for ControlHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            _ => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Unsupported,
-                "rtdb.multi/not-a-node",
-                "The control process answers operator requests",
-            )),
+            _ => Answer::refused(&Anomaly::from_code(crate::errors::NOT_A_NODE, "The control process answers operator requests")),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
@@ -726,20 +696,13 @@ async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()
     if source == destination {
         return Ok(());
     }
-    Err(Anomaly::incorrect(
-        "rtdb.multi/move-domain",
-        format!("Pool {from} serves storage domain {source} and pool {to} serves {destination}: a move stays inside one domain"),
-    ))
+    Err(Anomaly::from_code(crate::errors::MOVE_DOMAIN, format!("Pool {from} serves storage domain {source} and pool {to} serves {destination}: a move stays inside one domain")))
 }
 
 async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
     let records = ControlRecords::on(registers.shared().objects().clone());
     records.pool_domain(pool).await?.ok_or_else(|| {
-        Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.multi/pool-domain-unknown",
-            format!("Pool {pool} has not bound a storage domain: none of its nodes has started"),
-        )
+        Anomaly::from_code(crate::errors::POOL_DOMAIN_UNKNOWN, format!("Pool {pool} has not bound a storage domain: none of its nodes has started"))
     })
 }
 

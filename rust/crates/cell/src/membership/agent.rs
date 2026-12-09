@@ -102,10 +102,7 @@ pub struct MembershipConfig {
 impl MembershipConfig {
     pub fn new(ttl: Duration, displaced_park_deadline: Duration) -> Result<Self> {
         if ttl.is_zero() || displaced_park_deadline.is_zero() {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/membership-config",
-                "Membership TTL and displaced park deadline must be non-zero",
-            ));
+            return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_CONFIG, "Membership TTL and displaced park deadline must be non-zero"));
         }
         Ok(Self { ttl, displaced_park_deadline })
     }

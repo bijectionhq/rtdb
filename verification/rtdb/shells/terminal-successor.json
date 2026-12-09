@@ -48,7 +48,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::new\\(AnomalyCategory::Unavailable,\\s+rtdb_value::error::NOT_HELD,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version,\\s+decision\\s+\\}\\s+=>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.parked_version\\(db,\\s+expected_version\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.end_parked\\(db,\\s+version,\\s+&decision\\)\\.await"
+        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::DATABASE_NOT_HELD,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version,\\s+decision\\s+\\}\\s+=>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.parked_version\\(db,\\s+expected_version\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.end_parked\\(db,\\s+version,\\s+&decision\\)\\.await"
       }
     },
     {
@@ -65,7 +65,7 @@
       ],
       "require": {
         "a hot local head must park and only cold heads classify as parked": "Head::End \\{ cause: EndCause::Moved \\{ to: \\(pool, _\\) \\}, \\.\\. \\} => Place::Ended \\{ moved: Some\\(pool_of\\(pool\\)\\) \\},\\s*Head::End \\{ \\.\\. \\} => Place::Ended \\{ moved: None \\},\\s*Head::Hot \\{ writer, \\.\\. \\} if \\*writer != me => Place::Writer\\(\\*writer\\),\\s*Head::Hot \\{ \\.\\. \\} => Place::Here,\\s*Head::Cold\\(logkeeper_contract::ColdImage \\{ root, \\.\\. \\}\\) => Place::Parked \\{ version: current\\.version, root: root\\.clone\\(\\) \\},",
-        "an unrecorded fork refuses retryably": "Anomaly::new\\(AnomalyCategory::Unavailable, TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
+        "an unrecorded fork refuses retryably": "Anomaly::from_code\\(crate::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
       }
     },
     {
@@ -203,6 +203,15 @@
       ],
       "require": {
         "FORK_PARENT_CONFLICT is declared rtdb/fork-parent-conflict with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+FORK_PARENT_CONFLICT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/fork\\-parent\\-conflict\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/errors.rs"
+      ],
+      "require": {
+        "DATABASE_NOT_HELD is declared rtdb.node/database-not-held with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+DATABASE_NOT_HELD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.node/database\\-not\\-held\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);",
+        "TERMINAL_SUCCESSOR_UNRECORDED is declared rtdb.multi/terminal-successor-unrecorded with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+TERMINAL_SUCCESSOR_UNRECORDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/terminal\\-successor\\-unrecorded\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);"
       }
     }
   ]

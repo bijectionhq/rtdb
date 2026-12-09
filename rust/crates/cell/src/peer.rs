@@ -14,11 +14,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-
 use rtdb_log::keeper::subject::KEEPERS_POOL;
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -26,7 +25,6 @@ use tokio_rustls::rustls::{pki_types::ServerName, server::Acceptor};
 use tokio_rustls::{LazyConfigAcceptor, TlsConnector};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-
 
 /// Any byte stream a splice can run over.
 pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -47,15 +45,14 @@ pub fn catalog_name(db_id: DatabaseId) -> String { db_id.to_string() }
 /// Parses a catalog name back into a database id.
 pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
     uuid::Uuid::try_parse(text).map(DatabaseId::from)
-        .map_err(|_| Anomaly::incorrect("rtdb.multi/database_id", format!("{text} is not a database id")))
+        .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, format!("{text} is not a database id")))
 }
 
 /// Refuses `pool` as a data pool when it is reserved: the control pool ([`CONTROL_POOL`]) or the keepers'
 /// ([`KEEPERS_POOL`]). No database lives in either.
 pub fn data_pool(pool: &str) -> Result<rtdb_store::register::Pool> {
     if pool == CONTROL_POOL || pool == KEEPERS_POOL {
-        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/reserved-pool",
-            format!("{pool} is a reserved pool name, not a data pool")));
+        return Err(Anomaly::from_code(crate::errors::RESERVED_POOL, format!("{pool} is a reserved pool name, not a data pool")));
     }
     Ok(rtdb_store::register::Pool::new(pool))
 }
@@ -64,13 +61,13 @@ pub fn data_pool(pool: &str) -> Result<rtdb_store::register::Pool> {
 /// pool or the keepers'. Database-serving processes use this check before advertising membership.
 pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::register::Pool> {
     if scope.is_control() {
-        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-certificate", "This process needs a data pool certificate, not the control pool's"));
+        return Err(Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "This process needs a data pool certificate, not the control pool's"));
     }
     data_pool(scope.pool())
 }
 
 pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
-    let invalid = || Anomaly::incorrect("rtdb.multi/advertise", "A wildcard listener needs a routable advertised IP or DNS name");
+    let invalid = || Anomaly::from_code(crate::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
     match host {
         None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
         Some(host) => {
@@ -245,7 +242,7 @@ impl Dialer {
         match self.request(addr, &Request::Admin(request)).await?.0 {
             Answer::Admin(reply) => Ok(reply),
             Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::fault("rtdb.peer/protocol-mismatch", format!("Unexpected answer to admin request: {other:?}"))),
+            other => Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER, format!("Unexpected answer to admin request: {other:?}"))),
         }
     }
 
@@ -254,7 +251,7 @@ impl Dialer {
         match self.request(addr, &request).await?.0 {
             Answer::Done => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::fault("rtdb.peer/protocol-mismatch", format!("Unexpected answer to node-control request: {other:?}"))),
+            other => Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER, format!("Unexpected answer to node-control request: {other:?}"))),
         }
     }
 }
@@ -338,7 +335,7 @@ pub async fn serve(
                 }
                 let request: Request = tokio::time::timeout(REQUEST_WITHIN, read_frame(&mut stream)).await.map_err(|_| unauthenticated())??;
                 if !admits(&identity.scope(), &peer, &request) {
-                    let refusal = Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-scope", "This peer's pool may not send this request");
+                    let refusal = Anomaly::from_code(crate::errors::PEER_SCOPE, "This peer's pool may not send this request");
                     write_frame(&mut stream, &Answer::refused(&refusal)).await?;
                     return Ok(None);
                 }

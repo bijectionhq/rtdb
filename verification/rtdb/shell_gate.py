@@ -185,6 +185,39 @@ OWNER_CODES = (
     ('shard-placement', 'ABSENT_SNAPSHOT is declared rtdb.history/absent-snapshot with kind Kind::Incorrect(IncorrectKind::Invalid)',
      'pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));',
      ('pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Fault(FaultKind::Internal));', 'pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+    ('disposal-tombstone', 'PLANNED_ENDED is declared rtdb.multi/planned-ended with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended", Kind::Fault(FaultKind::Internal));', 'pub const PLANNED_ENDED: Code = Code::new("rtdb.multi/planned-ended-renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('fork-filter-opening', 'FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const FORK_RANGE: Code = Code::new("rtdb/fork-range", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const FORK_RANGE: Code = Code::new("rtdb/fork-range", Kind::Fault(FaultKind::Internal));', 'pub const FORK_RANGE: Code = Code::new("rtdb/fork-range-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+    ('inherited-restore', 'RESTORE_SCOPE is declared rtdb.multi/restore-scope with kind Kind::Fault(FaultKind::Internal)',
+     'pub const RESTORE_SCOPE: Code = Code::new("rtdb.multi/restore-scope", Kind::Fault(FaultKind::Internal));',
+     ('pub const RESTORE_SCOPE: Code = Code::new("rtdb.multi/restore-scope", Kind::Unsupported);', 'pub const RESTORE_SCOPE: Code = Code::new("rtdb.multi/restore-scope-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('placed-erase-receipt', 'UNKNOWN_ERASURE is declared rtdb.adapter/unknown-erasure with kind Kind::NotFound(NotFoundKind::NotFound)',
+     'pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::NotFound(NotFoundKind::NotFound));',
+     ('pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::Fault(FaultKind::Internal));', 'pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure-renamed", Kind::NotFound(NotFoundKind::NotFound));')),
+    ('predicate-erasure', 'UNWITNESSED is declared rtdb.clock/unwitnessed with kind Kind::Unavailable(UnavailableKind::Unavailable)',
+     'pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));',
+     ('pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Fault(FaultKind::Internal));', 'pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed-renamed", Kind::Unavailable(UnavailableKind::Unavailable));')),
+    ('predicate-erasure', 'ERASED_SINCE_BASIS is declared ERASED_SINCE_BASIS with kind Kind::Busy(BusyKind::Busy)',
+     'pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));',
+     ('pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Fault(FaultKind::Internal));', 'pub const ERASED_SINCE_BASIS: Code = Code::new("rtdb/renamed", Kind::Busy(BusyKind::Busy));')),
+    ('suspension', 'SUSPENDED is declared SUSPENDED with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Fault(FaultKind::Internal));', 'pub const SUSPENDED: Code = Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('terminal-split', 'SPLIT_CHILD_WRONG_CUT is declared rtdb.multi/split-child-wrong-cut with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Fault(FaultKind::Internal));', 'pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut-renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('terminal-split', 'SPLIT_CHILD_WRONG_FILTER is declared rtdb.multi/split-child-wrong-filter with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter", Kind::Fault(FaultKind::Internal));', 'pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter-renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('terminal-successor', 'DATABASE_NOT_HELD is declared rtdb.node/database-not-held with kind Kind::Unavailable(UnavailableKind::Unavailable)',
+     'pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kind::Unavailable(UnavailableKind::Unavailable));',
+     ('pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kind::Fault(FaultKind::Internal));', 'pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held-renamed", Kind::Unavailable(UnavailableKind::Unavailable));')),
+    ('terminal-successor', 'TERMINAL_SUCCESSOR_UNRECORDED is declared rtdb.multi/terminal-successor-unrecorded with kind Kind::Unavailable(UnavailableKind::Unavailable)',
+     'pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded", Kind::Unavailable(UnavailableKind::Unavailable));',
+     ('pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded", Kind::Fault(FaultKind::Internal));', 'pub const TERMINAL_SUCCESSOR_UNRECORDED: Code = Code::new("rtdb.multi/terminal-successor-unrecorded-renamed", Kind::Unavailable(UnavailableKind::Unavailable));')),
 )
 
 
@@ -1496,8 +1529,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
-            "return Err(Anomaly::new(AnomalyCategory::NotFound, \"rtdb.adapter/unknown-erasure\"",
-            ("return Err(Anomaly::new(AnomalyCategory::Busy, \"rtdb.adapter/unknown-erasure\"",),
+            "return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE,",
+            ("return Err(Anomaly::from_code(crate::errors::NO_SUCH_DB,",),
         )
         self.check_forbidden_replacements(
             "placed-erase-receipt", "the erase status never recomputes the legal deadline",
@@ -4098,6 +4131,42 @@ class ShellTests(unittest.TestCase):
             source_root=self.logkeeper_root, manifest=LOGKEEPER_PAGE_SUCCESSORS,
         )
 
+    def test_cell_refusals_raise_their_owner_declared_codes(self):
+        for shell, law, original, replacement in (
+            ("disposal-tombstone", "an ended head refuses an ID claim",
+             "Head::End { .. } => Anomaly::from_code(crate::errors::PLANNED_ENDED,",
+             "Head::End { .. } => Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN,"),
+            ("fork-filter-opening", "cell admission bounds the entry count",
+             "return Err(Anomaly::from_code(rtdb_history::errors::FORK_RANGE,",
+             "return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE,"),
+            ("inherited-restore", "public restore retry returns the retained proof and marker",
+             'Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence")',
+             'Anomaly::from_code(crate::errors::RESTORE_EPOCH, "The recorded restore has no cut evidence")'),
+            ("predicate-erasure", "delivery judges the recorded deadline on a fresh keeper lower bound",
+             'Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")',
+             'Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "no seat")'),
+            ("predicate-erasure", "delivery judges the recorded deadline on a fresh keeper lower bound",
+             "Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",
+             "Anomaly::from_code(rtdb_store::errors::CONTENDED,"),
+            ("suspension", "the cold restore checks suspension against the head it will replace",
+             'Anomaly::from_code(rtdb_writer::errors::SUSPENDED, format!("{db} is suspended; it restores nothing',
+             'Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{db} is suspended; it restores nothing'),
+            ("terminal-split", "each split binds every child's fork lineage and signed birth to the selected source and filter",
+             "Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_CUT,",
+             "Anomaly::from_code(crate::errors::SPLIT_CHILD_NOT_RESERVED,"),
+            ("terminal-split", "each split binds every child's fork lineage and signed birth to the selected source and filter",
+             "Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_FILTER,",
+             "Anomaly::from_code(crate::errors::SPLIT_CHILD_NOT_RESERVED,"),
+            ("terminal-successor", "a local writer is parked before routing and an ended local head uses recovery",
+             "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD,",
+             "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::WRITER_MOVING,"),
+            ("terminal-successor", "an unrecorded fork refuses retryably",
+             "Anomaly::from_code(crate::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(",
+             "Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, format!("),
+        ):
+            with self.subTest(shell=shell, law=law, original=original):
+                self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):
         law = "the loss witness requires a checked loss naming a successor"
         refusal = "_ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST,"
@@ -5424,11 +5493,8 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):
-        result = ('            return Err(Anomaly::new(\n'
-                  '                AnomalyCategory::NotFound,\n'
-                  '                CUT_UNSEALABLE,\n'
-                  '                "The fork cut is past the parent\'s terminal end",\n'
-                  '            ));\n'
+        result = ('            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, '
+                  '"The fork cut is past the parent\'s terminal end"));\n'
                   '        }\n'
                   '        Ok(true)')
         self.check_rejected_replacements(

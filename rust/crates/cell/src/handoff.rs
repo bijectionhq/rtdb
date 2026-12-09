@@ -8,7 +8,7 @@ use rtdb_store::register::{Db, NodeId as MemberNode, Pool};
 use rtdb_effects::WallClock;
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::membership::Membership;
 use crate::peer::{Answer, Dialer, Request, Verdict};
@@ -48,13 +48,12 @@ impl HandToSuccessor {
         let successor = self.membership.pool(&self.pool).into_iter()
             .flat_map(|snapshot| snapshot.rank(&Db(db_id.uuid()).to_string(), crate::wall_millis(self.wall.as_ref()), None))
             .find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
+            Anomaly::from_code(crate::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database")
         })?;
         let request = Request::SealHandoff { db_id, handed, last_writer };
         match self.dialer.request(successor.record.addr(), &request).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-seal",
-                format!("{} did not seal over {db_id} ({other:?})", successor.record.addr()))),
+            other => Err(Anomaly::from_code(crate::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.record.addr()))),
         }
     }
 }

@@ -77,7 +77,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "public restore retry returns the retained proof and marker": "let\\s+Some\\(recorded\\)\\s*=\\s*reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\s*else\\s*\\{[\\s\\S]*?let\\s+proof\\s*=\\s*scope\\s*\\.proof\\s*\\.ok_or_else\\(\\|\\|\\s*Anomaly::fault\\(\"rtdb\\.multi/restore\\-scope\",\\s*\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?;[\\s\\S]*?proof,\\s*marker:\\s*recorded\\.marker,"
+        "public restore retry returns the retained proof and marker": "let\\s+Some\\(recorded\\)\\s*=\\s*reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\s*else\\s*\\{[\\s\\S]*?let\\s+proof\\s*=\\s*scope\\s*\\.proof\\s*\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(crate::errors::RESTORE_SCOPE,\\s*\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?;[\\s\\S]*?proof,\\s*marker:\\s*recorded\\.marker,"
       }
     },
     {
@@ -131,6 +131,14 @@
       ],
       "require": {
         "the carried fork birth decodes and verifies the original signed opening": "let\\s+witness\\s+=\\s+WriterSeal::decode\\(witness\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let\\s+frame\\s+=\\s+FrameProof\\s+\\{\\s+opening:\\s+FrameOpening::decode\\(opening\\)\\?,\\s+path:\\s+PlainCommitmentPath\\s+\\{\\s+index:\\s+0,\\s+siblings:\\s+Vec::new\\(\\)\\s+\\},\\s+\\};\\s+let\\s+birth\\s+=\\s+Self\\s+\\{\\s+witness,\\s+frame\\s+\\};\\s+birth\\.verify\\(\\)\\?;\\s+Ok\\(birth\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/errors.rs"
+      ],
+      "require": {
+        "RESTORE_SCOPE is declared rtdb.multi/restore-scope with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+RESTORE_SCOPE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/restore\\-scope\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

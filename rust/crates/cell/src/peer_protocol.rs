@@ -5,7 +5,7 @@
 //! mismatches so each protocol carries its own closed request and answer types.
 
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -29,10 +29,10 @@ pub async fn write_frame<T: Serialize>(
     message: &T,
 ) -> Result<()> {
     let body = serde_json::to_vec(message)
-        .map_err(|e| Anomaly::fault("rtdb.peer/codec", e.to_string()))?;
+        .map_err(|e| Anomaly::from_code(crate::errors::PEER_CODEC, e.to_string()))?;
     let total = 2 + protocol.len() + body.len();
     if total > MAX_PEER_FRAME_BYTES {
-        return Err(Anomaly::incorrect("rtdb.peer/frame-size", "Peer frame exceeds maximum size"));
+        return Err(Anomaly::from_code(crate::errors::FRAME_SIZE, "Peer frame exceeds maximum size"));
     }
     let len = u32::try_from(total).expect("checked frame length");
     let proto_len = u16::try_from(protocol.len()).expect("bounded protocol id");
@@ -54,28 +54,25 @@ pub async fn read_frame<T: DeserializeOwned>(
     stream.read_exact(&mut len_buf).await.map_err(io_error)?;
     let total = u32::from_be_bytes(len_buf) as usize;
     if total < 2 || total > MAX_PEER_FRAME_BYTES {
-        return Err(Anomaly::incorrect("rtdb.peer/malformed-frame", "Invalid peer frame length"));
+        return Err(Anomaly::from_code(crate::errors::PEER_MALFORMED_FRAME, "Invalid peer frame length"));
     }
     let mut buf = vec![0u8; total];
     stream.read_exact(&mut buf).await.map_err(io_error)?;
     let proto_len = u16::from_be_bytes([buf[0], buf[1]]) as usize;
     if 2 + proto_len > buf.len() {
-        return Err(Anomaly::incorrect("rtdb.peer/malformed-frame", "Truncated protocol header"));
+        return Err(Anomaly::from_code(crate::errors::PEER_MALFORMED_FRAME, "Truncated protocol header"));
     }
     let protocol = std::str::from_utf8(&buf[2..2 + proto_len])
-        .map_err(|_| Anomaly::incorrect("rtdb.peer/malformed-frame", "Non-UTF8 protocol header"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::PEER_MALFORMED_FRAME, "Non-UTF8 protocol header"))?;
     if protocol != expected_protocol {
-        return Err(Anomaly::incorrect(
-            "rtdb.peer/protocol-mismatch",
-            format!("Expected peer protocol {expected_protocol}, received {protocol}"),
-        ));
+        return Err(Anomaly::from_code(crate::errors::PROTOCOL_MISMATCH, format!("Expected peer protocol {expected_protocol}, received {protocol}")));
     }
     serde_json::from_slice(&buf[2 + proto_len..])
-        .map_err(|e| Anomaly::incorrect("rtdb.peer/malformed-frame", e.to_string()))
+        .map_err(|e| Anomaly::from_code(crate::errors::PEER_MALFORMED_FRAME, e.to_string()))
 }
 
 fn io_error(error: std::io::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.peer/io", error.to_string())
+    Anomaly::from_code(crate::errors::IO, error.to_string())
 }
 
 /// Node placement protocol (`Move`, `Takeover`, `SealHandoff`, `Drain`).

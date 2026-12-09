@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erasure::LineageErasures};
-use rtdb_fold_core::erasure::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
+use rtdb_fold_core::erasure::{EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
 use tokio::time::Instant;
 
@@ -109,7 +109,7 @@ impl Missed {
             let deadline = bound(*position)?.deadline(*t_e);
             earliest = Some(earliest.map_or(deadline, |earliest| earliest.min(deadline)));
         }
-        earliest.ok_or_else(|| Anomaly::fault("rtdb.index/no-missed-erase", "Work missed no erase"))
+        earliest.ok_or_else(|| Anomaly::from_code(crate::errors::NO_MISSED_ERASE, "Work missed no erase"))
     }
 }
 
@@ -123,11 +123,11 @@ pub(crate) async fn check_erased_since(
     let deadline = missed.deadline(|position| Ok(bounds[&position]))?;
     let witnessed = match keeper_time {
         Some(time) => time.witness(crate::due_runner::fresh_nonce()).await,
-        None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "no seat")),
+        None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
     };
     match witnessed {
         Ok(now) => require_within(deadline, now.lower()),
-        Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
+        Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, format!(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
             deadline.0, error.code))),
     }
@@ -141,7 +141,6 @@ fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
     assert!(!evidence.agrees_through(9).unwrap());
     assert_eq!(evidence.agrees_through(13).unwrap_err().code, "rtdb/log-regressed");
 }
-
 
 #[cfg(test)]
 #[test]

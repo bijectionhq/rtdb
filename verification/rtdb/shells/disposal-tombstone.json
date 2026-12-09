@@ -101,7 +101,7 @@
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
-        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::End\\s+\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::new\\(AnomalyCategory::Conflict,\\s*PLANNED_ENDED,"
+        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::End\\s+\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::from_code\\(crate::errors::PLANNED_ENDED,"
       }
     },
     {
@@ -138,6 +138,14 @@
         "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage": "pub\\s+fn\\s+skips_coverage_step<S>\\(ending:\\s+\\&EndingStep<S>\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+ending\\s+\\{\\s+EndingStep::Unborn\\s+=>\\s+true,\\s+EndingStep::UnsealedFork\\s+\\{\\s+end_position,\\s+inherited_cut\\s+\\}\\s+=>\\s+end_position\\s+==\\s+inherited_cut,\\s+EndingStep::Dropped\\s+\\|\\s+EndingStep::Lost\\(_\\)\\s+=>\\s+false,\\s+\\}\\s+\\}[\\s\\S]*?let\\s+skips_coverage\\s+=\\s+skips_coverage_step\\(\\&facts\\.ending\\);[\\s\\S]*?if\\s+!facts\\.predicates_resolved\\s+\\{\\s+return\\s+Disposal::AwaitPredicates;\\s+\\}\\s+if\\s+!skips_coverage\\s+\\&\\&\\s+!facts\\.coverage_known\\s+\\{\\s+return\\s+Disposal::AwaitCoverage;\\s+\\}",
         "disposal_verdict yields Gone only with complete swept evidence and no active holds": "if\\s+facts\\.has_fork_staging_writers\\s+\\{\\s+return\\s+Disposal::AwaitForkStaging;\\s+\\}[\\s\\S]*?let\\s+swept\\s+=\\s+facts\\.tombstone_present\\s+\\&\\&\\s+facts\\.predicates_resolved\\s+\\&\\&\\s+\\(facts\\.coverage_known\\s+\\|\\|\\s+skips_coverage\\)\\s+\\&\\&\\s+!facts\\.has_root_objects\\s+\\&\\&\\s+!facts\\.has_root_register\\s+\\&\\&\\s+!facts\\.remaining_objects\\s+\\&\\&\\s+!facts\\.lineage_holds\\s+\\&\\&\\s+facts\\.progress_swept\\s+\\&\\&\\s+facts\\.ledger_swept;\\s+if\\s+!swept\\s+\\{\\s+return\\s+Disposal::Sweep;\\s+\\}\\s+Disposal::Gone\\s+\\}",
         "cert-compact pins certified generations at any active RH hold floor": "pub\\s+fn\\s+compact_through\\(retained_from:\\s+u64,\\s+punctured_through:\\s+u64,\\s+settled_through:\\s+u64,\\s+pin:\\s+Option<u64>\\)\\s+\\->\\s+u64\\s+\\{\\s+let\\s+floor\\s+=\\s+match\\s+pin\\s+\\{\\s+Some\\(pin\\)\\s+=>\\s+if\\s+pin\\s+<\\s+retained_from\\s+\\{\\s+pin\\s+\\}\\s+else\\s+\\{\\s+retained_from\\s+\\},\\s+None\\s+=>\\s+retained_from,\\s+\\};\\s+let\\s+through\\s+=\\s+floor\\.saturating_sub\\(1\\);\\s+let\\s+through\\s+=\\s+if\\s+punctured_through\\s+<\\s+through\\s+\\{\\s+punctured_through\\s+\\}\\s+else\\s+\\{\\s+through\\s+\\};\\s+if\\s+settled_through\\s+<\\s+through\\s+\\{\\s+settled_through\\s+\\}\\s+else\\s+\\{\\s+through\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/errors.rs"
+      ],
+      "require": {
+        "PLANNED_ENDED is declared rtdb.multi/planned-ended with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+PLANNED_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/planned\\-ended\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
       }
     }
   ]

@@ -171,11 +171,7 @@ impl NodePresence {
         self.sync_role(utilization);
         let state = self.agent.renew_once().await;
         if matches!(state, PresenceState::Displaced) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/member-displaced",
-                "Member key conflicted with a foreign tag",
-            ));
+            return Err(Anomaly::from_code(crate::errors::MEMBER_DISPLACED, "Member key conflicted with a foreign tag"));
         }
         Ok(state)
     }

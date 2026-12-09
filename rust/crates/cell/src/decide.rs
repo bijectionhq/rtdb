@@ -18,7 +18,7 @@ use logkeeper_contract::{
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::pool_of;
 
@@ -48,10 +48,7 @@ pub struct QuietWindow(Duration);
 impl QuietWindow {
     pub fn from_limits(limits: rtdb_log::CellLimits) -> Result<Self> {
         if limits.quiet_micros == 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/quiet-window",
-                "Keeper quiet_micros must be non-zero for a declared loss",
-            ));
+            return Err(Anomaly::from_code(crate::errors::QUIET_WINDOW, "Keeper quiet_micros must be non-zero for a declared loss"));
         }
         Ok(Self(Duration::from_micros(limits.quiet_micros)))
     }
@@ -112,27 +109,19 @@ pub fn place(current: &Versioned<Head>, me: KeyDigest) -> Place {
 // -------------------------------------------------------------------------------------------------
 // Create, fork
 
-/// The code of a planned create or fork whose earlier attempt's head its timer ended before the name bound: that
-/// attempt made nothing, so the caller may plan another database.
-pub const PLANNED_ENDED: &str = "rtdb.multi/planned-ended";
-
-/// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
-/// concurrent claim of it. `Forbidden`: the id is another database's.
-pub const CLAIMED_ID_TAKEN: &str = "rtdb.multi/claimed-id-taken";
-
-/// Why a claimed id cannot be born, from what already holds it: an ended head is [`PLANNED_ENDED`], since nothing is
-/// ever born under an ended id again, and any other head is another database's, [`CLAIMED_ID_TAKEN`].
+/// Why a claimed id cannot be born, from what already holds it: an ended head is [`crate::errors::PLANNED_ENDED`], since nothing is
+/// ever born under an ended id again, and any other head is another database's, [`crate::errors::CLAIMED_ID_TAKEN`].
 pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     match existing {
-        Head::End { .. } => Anomaly::new(AnomalyCategory::Conflict, PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
-        _ => Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
+        Head::End { .. } => Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
+        _ => Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
     }
 }
 
 /// A planned database's head from an earlier attempt, unless its timer ended it.
 pub fn unended(name: &str, existing: Versioned<Head>) -> Result<Versioned<Head>> {
     if matches!(existing.value, Head::End { .. }) {
-        return Err(Anomaly::new(AnomalyCategory::Conflict, PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
+        return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
     }
     Ok(existing)
 }
@@ -329,10 +318,6 @@ pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
 // -------------------------------------------------------------------------------------------------
 // Terminal seal (TERM-v1)
 
-/// The code of a `seal_terminal` whose successor this domain's lineage manifests list as a fork child of the sealed
-/// database but whose own manifest, the record of its cut, is not here.
-pub const TERMINAL_SUCCESSOR_UNRECORDED: &str = "rtdb.multi/terminal-successor-unrecorded";
-
 /// A terminal order compares the entire time option, including an absent cut time.
 pub fn expected_time_holds(expected: Option<i64>, recorded: Option<i64>) -> bool { expected == recorded }
 
@@ -363,7 +348,7 @@ pub fn successor_fork(birth: ChildBirth, expected: &TerminalCut) -> SuccessorFor
 }
 
 pub fn successor_unrecorded(successor: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_SUCCESSOR_UNRECORDED, format!(
+    Anomaly::from_code(crate::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(
         "The cut of {successor}, which this database forked, is not recorded in this domain; retry once it is readable here"))
 }
 
@@ -385,11 +370,11 @@ pub fn moved_out(to: (PoolId, DbId)) -> Next {
 /// `A`'s checked `End` of `db`, read by `B` (the pool `to`): what `B` adopts, if `A` moved `db` out to `B`.
 pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<logkeeper_contract::ColdImage> {
     let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved }, last_masking } = head else {
-        return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
+        return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} has not been moved out of {from}")));
     };
     let (pool, successor) = log_address::successor(&moved);
     if pool_of(&pool) != *to || successor != db.0 {
-        return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {to}")));
+        return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} moved to {pool}, not to {to}")));
     }
     Ok(logkeeper_contract::ColdImage { root, cut: logkeeper_contract::Cut { through: end, chain, last_masking }, basis })
 }
@@ -405,11 +390,8 @@ pub fn owed_after_move(kind: DueKind) -> bool {
 
 pub fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
     if evidence.is_complete() { return Ok(()); }
-    Err(Anomaly::new(
-        AnomalyCategory::Forbidden, "rtdb.multi/loss-unconfirmed",
-        "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
-         naming them, their instances and how the termination was established",
-    ))
+    Err(Anomaly::from_code(crate::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
+         naming them, their instances and how the termination was established"))
 }
 
 /// What a declared loss of `db` does with its head.
@@ -479,27 +461,16 @@ fn names_two(members: &[Member], keepers: &[u128]) -> bool {
 }
 
 pub fn not_hot(name: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.multi/loss-not-hot", format!("{name} is not awake: an ended database has no keeper state to lose"))
+    Anomaly::from_code(crate::errors::LOSS_NOT_HOT, format!("{name} is not awake: an ended database has no keeper state to lose"))
 }
-
-/// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
-pub const LOSS_SUCCESSOR_ENDED: &str = "rtdb.multi/loss-successor-ended";
 
 pub fn successor_ended(successor: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, LOSS_SUCCESSOR_ENDED,
-        format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
+    Anomaly::from_code(crate::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
 }
 
-/// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the
-/// database, and it failed over as a takeover does.
-pub const NOT_LOST: &str = "rtdb.multi/not-lost";
-
 pub fn not_lost(name: &str, db: Db) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict, NOT_LOST,
-        format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
-                 declared, the name still binds the same database, and it failed over normally"),
-    )
+    Anomaly::from_code(crate::errors::LOSS_REFUTED, format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
+                 declared, the name still binds the same database, and it failed over normally"))
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -509,7 +480,7 @@ pub fn not_lost(name: &str, db: Db) -> Anomaly {
 /// [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`] (35 days). A name's tier may cap it lower ([`check_window`]).
 pub fn check_history_window(window: Duration) -> Result<()> {
     if window.is_zero() || window > rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW {
-        return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, format!(
             "A database's history window is more than 0 and at most 35 days ({} s); {} s was asked",
             rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW.as_secs(), window.as_secs(),
         )));

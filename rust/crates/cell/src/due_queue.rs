@@ -309,7 +309,7 @@ impl DueWork {
 }
 
 fn invalid_key(key: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.directory/due-key", format!("Not a timer key: {key}"))
+    Anomaly::from_code(crate::errors::DUE_KEY, format!("Not a timer key: {key}"))
 }
 
 fn subject_key(pool: &Pool, id: &str) -> Result<String> {
@@ -599,7 +599,7 @@ impl DueRegisters<'_> {
             if let Some(split) = map.splits.get(shard) { return Ok(!split.merging); }
             if map.generation(shard).is_none() { return Ok(false); }
             map.generation = map.generation.checked_add(1)
-                .ok_or_else(|| Anomaly::fault("rtdb.directory/shard-generation", "Timer shard generations exhausted"))?;
+                .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_GENERATION, "Timer shard generations exhausted"))?;
             map.splits.insert(shard.clone(), Split { generation: map.generation, merging: false });
             if cas_env(self.store, &key, observed.as_ref().map(|map| &map.tag), &map, SHARD_MAP_FORMAT)
                 .await?.applied().is_some()

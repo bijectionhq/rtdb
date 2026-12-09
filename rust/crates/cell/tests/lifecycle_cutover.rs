@@ -34,7 +34,7 @@ use rtdb_format::place::Selector;
 use rtdb_history::lineage::{ForkFilter, ForkFilterEntry};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::TableRef;
 use uuid::Uuid;
 
@@ -178,7 +178,7 @@ impl HeadAuthority for FakeHeads {
 
     async fn require_unclaimed(&self, db: Db) -> Result<()> {
         if self.heads.lock().contains_key(&db) {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, rtdb_cell::decide::CLAIMED_ID_TAKEN, "used"));
+            return Err(Anomaly::from_code(rtdb_cell::errors::CLAIMED_ID_TAKEN, "used"));
         }
         Ok(())
     }
@@ -415,7 +415,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
         history_window: None,
         expires_at: 9_000,
     };
-    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell::records::LEDGER_CLASS);
+    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell::errors::LEDGER_CLASS.name);
 
     // If a child ends between bind and re-check in attach, attach unbinds its name and refuses.
     let child = Db(Uuid::from_u128(202));

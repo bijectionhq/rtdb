@@ -4,7 +4,7 @@
 
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::CasOutcome;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{ControlFamily, ControlRecords, NameRecord};
 
@@ -18,7 +18,7 @@ pub enum RouteClaim {
 }
 
 fn name_taken(name: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} is bound to another database"))
+    Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} is bound to another database"))
         .with_context("name", name.to_string().into())
 }
 
@@ -88,28 +88,20 @@ impl ControlRecords {
     /// Moves `name`'s route from `from` to `to` once `to`'s name binds `db`; a retry finds it moved.
     pub async fn move_route(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
         let Some(route) = self.read_route(cell, name).await? else {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
         };
         if self.name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/move", format!("{name} does not bind {db} in {to}")));
+            return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} does not bind {db} in {to}")));
         }
         if route.value.pool == *to {
             return Ok(());
         }
         if route.value.pool != *from {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/move",
-                format!("{name} routes to {}, not {from}", route.value.pool),
-            ));
+            return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes to {}, not {from}", route.value.pool)));
         }
         match self.put_route(cell, name, Some(&route.tag), to).await? {
             CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb.multi/lifecycle-conflict",
-                format!("{name}'s route moved; retry"),
-            )),
+            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry"))),
         }
     }
 }
@@ -178,7 +170,7 @@ mod tests {
         records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
 
         let early = records.move_route(&cell, "orders", &from, &to, db).await.unwrap_err();
-        assert_eq!(early.code, "rtdb.multi/move");
+        assert_eq!(early.code, crate::errors::MOVE_UNBOUND.name);
         records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
         records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
         records.move_route(&cell, "orders", &from, &to, db).await.unwrap();

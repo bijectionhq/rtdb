@@ -108,8 +108,7 @@ impl HeadAccess {
                 return Ok(Census::HeadChanged(CensusHead { version, cut, held, register: register?.0 }));
             }
         }
-        Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.census/head-changing",
-            "The database's recorded head changed while reading its suspension"))
+        Err(Anomaly::from_code(crate::errors::HEAD_CHANGING, "The database's recorded head changed while reading its suspension"))
     }
 }
 
@@ -140,15 +139,13 @@ async fn census_at(
         let aggregate = totals.then(|| (Aggregate::empty(census.clone()), Timestamp::MIN));
         return Ok((census, aggregate));
     }
-    let inventory = inventory.ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable,
-        "rtdb.census/storage-unavailable", "The recorded census root is unavailable on this node"))?;
+    let inventory = inventory.ok_or_else(|| Anomaly::from_code(crate::errors::STORAGE_UNAVAILABLE, "The recorded census root is unavailable on this node"))?;
     let reader = inventory.0.recorded_reader_at_head(log.clone(), observed.head.clone()).await?;
     let register = reader.applied_head().await?.meta.census_register().clone();
     let aggregate = if totals {
         let aggregate = reader.recorded_census_at(observed.cut.time_micros.map(Timestamp)).await?;
         if !reader.confirm_recorded_masks(position).await? {
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.census/masks-changed",
-                "The recorded census is awaiting an erase-aware cut"));
+            return Err(Anomaly::from_code(crate::errors::MASKS_CHANGED, "The recorded census is awaiting an erase-aware cut"));
         }
         Some(aggregate)
     } else {

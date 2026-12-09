@@ -230,7 +230,7 @@ pub trait HeadAuthority: Send + Sync {
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
     /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
     async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born>;
-    /// Refuses an id anything ever used, read fresh: a head (an ended one is `PLANNED_ENDED`), a disposal
+    /// Refuses an id anything ever used, read fresh: a head (an ended one is `crate::errors::PLANNED_ENDED`), a disposal
     /// tombstone, or a birth root no head followed.
     async fn require_unclaimed(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.
@@ -305,7 +305,7 @@ mod verbs;
 mod wake;
 
 pub use verbs::Created;
-pub use wake::{Handed, WAKE_CONTENDED};
+pub use wake::Handed;
 
 pub struct LifecycleActs {
     cell: Cell,
@@ -486,11 +486,7 @@ impl LifecycleActs {
 
         match outcome {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Suspended { identity, cut }),
-            SealOutcome::Equivocated(_) => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::WRITER_QUARANTINED,
-                "Writer equivocated during suspend; database quarantined",
-            )),
+            SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated during suspend; database quarantined")),
         }
     }
 
@@ -510,11 +506,7 @@ impl LifecycleActs {
                 ..
             } => identity.clone(),
             _ => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.multi/standing-state",
-                    "Database is not suspended",
-                ));
+                return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "Database is not suspended"));
             }
         };
         let retire_through = identity.writer_epoch;
@@ -522,10 +514,7 @@ impl LifecycleActs {
             .step(StandingEvent::BeginResume { expected_head, retire_through })
             .map_err(|r| r.into_anomaly())?;
         let Standing::Live { service: Service::Resuming { retired_through, .. }, .. } = &resuming else {
-            return Err(Anomaly::fault(
-                "rtdb.multi/standing-state",
-                "BeginResume did not step a suspended database into Resuming",
-            ));
+            return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "BeginResume did not step a suspended database into Resuming"));
         };
         let retired_through = *retired_through;
         let successor_epoch = retired_through + 1;
@@ -552,11 +541,7 @@ impl LifecycleActs {
         let (seated_version, seated_lsn) = match seat_outcome {
             SealOutcome::Sealed { version, lsn, .. } => (version, lsn),
             SealOutcome::Equivocated(_) => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    rtdb_value::error::WRITER_QUARANTINED,
-                    "Writer equivocated while seating resume successor; database quarantined",
-                ));
+                return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated while seating resume successor; database quarantined"));
             }
         };
 
@@ -575,11 +560,7 @@ impl LifecycleActs {
             SealOutcome::Sealed { lsn: resumed_position, .. } => {
                 Ok(LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position })
             }
-            SealOutcome::Equivocated(_) => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                rtdb_value::error::WRITER_QUARANTINED,
-                "Writer equivocated while completing resume; database quarantined",
-            )),
+            SealOutcome::Equivocated(_) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated while completing resume; database quarantined")),
         }
     }
 }
@@ -598,6 +579,7 @@ mod tests {
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::lifecycle::restore_points::RestorePoints;
     use crate::standing::Quarantine;
+    const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
     #[derive(Default)]
     struct Trace {
@@ -630,7 +612,7 @@ mod tests {
             if !position.is_cover() && *self.fail_next_exact_report.lock() {
                 *self.fail_next_exact_report.lock() = false;
                 self.events.lock().push(format!("exact-failed:v{}", position.head_version));
-                return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "injected exact report failure")) });
+                return Box::pin(async { Err(Anomaly::from_code(UNAVAILABLE, "injected exact report failure")) });
             }
             let label = if position.is_cover() {
                 format!("cover:v{}", position.head_version)
@@ -694,7 +676,7 @@ mod tests {
                     if *self.fail_next_seat.lock() {
                         *self.fail_next_seat.lock() = false;
                         self.events.lock().push(format!("seat-failed:e{writer_epoch}"));
-                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "injected seat failure"));
+                        return Err(Anomaly::from_code(UNAVAILABLE, "injected seat failure"));
                     }
                     assert_eq!(state.0, expected_version, "seat expected_version mismatch");
                     state.0 += 1;
@@ -757,7 +739,7 @@ mod tests {
 
         async fn require_unclaimed(&self, db: Db) -> Result<()> {
             if self.births.lock().iter().any(|(born, _)| *born == db) {
-                return Err(Anomaly::new(AnomalyCategory::Forbidden, crate::decide::CLAIMED_ID_TAKEN, format!("{db} is used")));
+                return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
             }
             Ok(())
         }
@@ -803,7 +785,7 @@ mod tests {
         async fn verify_quarantine_bound(&self, _db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
             assert_eq!(evidence.held.as_deref(), Some(seal), "only the held seal is verified");
             self.events.lock().push("verify-bound".into());
-            self.verified_bound.lock().ok_or_else(|| Anomaly::fault("rtdb.multi/quarantine-evidence", "not resealed"))
+            self.verified_bound.lock().ok_or_else(|| Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, "not resealed"))
         }
 
         async fn install_quarantine_successor(
@@ -815,7 +797,7 @@ mod tests {
         ) -> Result<()> {
             if *self.successor_outside_bound.lock() {
                 self.events.lock().push("successor-outside-bound".into());
-                return Err(Anomaly::fault("rtdb.multi/quarantine-head-outside-bound", "no exact successor"));
+                return Err(Anomaly::from_code(crate::errors::QUARANTINE_OUTSIDE_BOUND, "no exact successor"));
             }
             self.events.lock().push(format!("install-successor:@{verified_through}"));
             Ok(())
@@ -871,7 +853,7 @@ mod tests {
             if *self.fail_next_hygiene.lock() {
                 *self.fail_next_hygiene.lock() = false;
                 self.events.lock().push("hygiene-failed".into());
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "injected hygiene failure"));
+                return Err(Anomaly::from_code(UNAVAILABLE, "injected hygiene failure"));
             }
             self.events.lock().push("hygiene".into());
             Ok(())
@@ -1119,7 +1101,7 @@ mod tests {
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
         let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap_err();
-        assert_eq!(other.code, crate::decide::CLAIMED_ID_TAKEN);
+        assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN.name);
 
         let taken = acts
             .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
@@ -1146,7 +1128,7 @@ mod tests {
         acts.heads.birth(db, BirthPlan::Created { window, census: CensusRegister::ungrouped() }).await.unwrap();
 
         let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
-        assert_eq!(refused.code, crate::decide::CLAIMED_ID_TAKEN);
+        assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN.name);
         assert!(records.name(&Pool::new("p1"), "orders").await.unwrap().is_none(), "a refused claim binds nothing");
 
         acts.act(create(IdClaim::Again)).await.unwrap();
@@ -1212,7 +1194,7 @@ mod tests {
             .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
             .await
             .unwrap_err();
-        assert_eq!(reclassed.code, crate::decide::CLAIMED_ID_TAKEN);
+        assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN.name);
         trace.events.lock().clear();
 
         let fork = acts
@@ -1257,7 +1239,7 @@ mod tests {
             .await
             .unwrap_err();
         for refused in [fork, restore, kept, lost] {
-            assert_eq!(refused.code, crate::records::LEDGER_CLASS);
+            assert_eq!(refused.code, crate::errors::LEDGER_CLASS.name);
         }
         assert!(trace.events.lock().is_empty(), "a refused rebuild seals, births and reports nothing");
         assert_eq!(*trace.quiet_waits.lock(), 0);
@@ -1411,7 +1393,7 @@ mod tests {
         records.quarantine_evidence().cas(&key, Some(&recorded.tag), &forged).await.unwrap();
 
         let refused = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
-        assert_eq!(refused.code, crate::lifecycle::seats::QUARANTINE_EVIDENCE);
+        assert_eq!(refused.code, crate::errors::QUARANTINE_EVIDENCE.name);
         assert!(trace.events.lock().is_empty());
         assert!(trace.standing.lock().2.is_quarantined());
     }
@@ -1459,7 +1441,7 @@ mod tests {
         let db = Db(id.database_id);
         source_records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
         let early = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap_err();
-        assert_eq!(early.code, "rtdb.multi/move", "a name says Moved only once its database moved");
+        assert_eq!(early.code, crate::errors::MOVE_CONFLICT.name, "a name says Moved only once its database moved");
         source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
         let suspended = source_trace.standing.lock().2.clone();
         source_trace.events.lock().clear();

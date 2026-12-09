@@ -119,7 +119,7 @@ fn an_unbound_timer_ends_only_a_parked_head() {
 
 #[test]
 fn a_planned_head_its_timer_ended_is_refused() {
-    assert_eq!(unended("a", ended(None, false)).expect_err("ended").code, PLANNED_ENDED);
+    assert_eq!(unended("a", ended(None, false)).expect_err("ended").code, crate::errors::PLANNED_ENDED.name);
     assert!(unended("a", cold(1)).is_ok());
     assert!(ended_before_bind(None, HeadVersion(1)));
     assert!(ended_before_bind(Some(&cold(2)), HeadVersion(1)));
@@ -149,7 +149,7 @@ fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
         Loss::Refused(anomaly) => anomaly.code,
         other => panic!("{other:?}"),
     };
-    assert_eq!(refused(cold(1).value), NOT_LOST);
+    assert_eq!(refused(cold(1).value), crate::errors::LOSS_REFUTED.name);
     assert_eq!(refused(ended(None, false).value), "rtdb.multi/loss-not-hot");
     assert_eq!(loss("a", db(1), ended(Some((pool_b(), db_id(db(2)))), true).value, db(2), &evidence()), Loss::Declared);
     assert_eq!(refused(ended(Some((pool_b(), db_id(db(3)))), true).value), "rtdb.multi/loss-not-hot", "lost to another successor");
@@ -240,7 +240,7 @@ fn a_successor_passes_only_as_a_direct_fork_at_the_expected_cut() {
     let untimed = TerminalCut { position: 7, time_micros: None };
     assert_eq!(successor_fork(forked(7, Some(1)), &untimed), SuccessorFork::At, "no batch time for an as-of cut to miss");
     assert_eq!(successor_unrecorded(db(2)).category(), AnomalyCategory::Unavailable, "retryable");
-    assert_eq!(successor_unrecorded(db(2)).code, TERMINAL_SUCCESSOR_UNRECORDED);
+    assert_eq!(successor_unrecorded(db(2)).code, crate::errors::TERMINAL_SUCCESSOR_UNRECORDED.name);
 }
 
 #[test]

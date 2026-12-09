@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_effects::WallClock;
 use rtdb_identity::NodeIdentity;
 use rtdb_store::register::Pool;
-use rtdb_value::error::{Anomaly, AnomalyCategory, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, NOT_HELD, Result};
 
 use crate::decide::Place;
 use crate::lifecycle::acts::LifecycleActs;
@@ -24,18 +24,14 @@ impl LocalPool {
         let acts = self.acts.upgrade().ok_or_else(no_node)?;
         let presence = self.presence.upgrade().ok_or_else(no_node)?;
         if acts.pool() != pool {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.multi/control-pool",
-                format!("This node cannot act in {pool}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, format!("This node cannot act in {pool}")));
         }
         Ok((acts, presence))
     }
 }
 
 fn no_node() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "The pool node is not serving yet")
+    Anomaly::from_code(crate::errors::NO_NODE, "The pool node is not serving yet")
 }
 
 /// Dispatches lifecycle acts and reads locally on this pool node and forwards writer-held requests
@@ -79,29 +75,18 @@ impl ActDispatcher for PoolActs {
                         return Err(last_error);
                     };
                     let Some(addr) = presence.node_of(writer).await.and_then(|member| member.addr) else {
-                        return Err(Anomaly::new(
-                            AnomalyCategory::Unavailable,
-                            "rtdb.multi/writer-unlisted",
-                            "The writing member has no address",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };
                     let (reply, _, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
                     if peer.scope.pool() != pool.as_str() || peer.key != writer {
-                        return Err(Anomaly::new(
-                            AnomalyCategory::Unavailable,
-                            "rtdb.multi/writer-moving",
-                            "The writer address changed; retry",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
                     }
                     match reply {
                         Answer::Acted(outcome) => return Ok(outcome),
                         Answer::Refused(refusal) if refusal.code == NOT_HELD => last_error = refusal,
                         Answer::Refused(refusal) => return Err(refusal),
                         _ => {
-                            return Err(Anomaly::fault(
-                                "rtdb.multi/act-answer",
-                                "A node answered a lifecycle act with something else",
-                            ));
+                            return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "A node answered a lifecycle act with something else"));
                         }
                     }
                 }
@@ -123,27 +108,16 @@ impl ActDispatcher for PoolActs {
                     return Err(error);
                 };
                 let Some(addr) = presence.node_of(writer).await.and_then(|member| member.addr) else {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.multi/writer-unlisted",
-                        "The writing member has no address",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                 };
                 let (reply, _, peer) = self.dialer.request(&addr, &Request::Read(read)).await?;
                 if peer.scope.pool() != pool.as_str() || peer.key != writer {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.multi/writer-moving",
-                        "The writer address changed; retry",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
                 }
                 match reply {
                     Answer::Read(answer) => Ok(answer),
                     Answer::Refused(refusal) => Err(refusal),
-                    _ => Err(Anomaly::fault(
-                        "rtdb.multi/read-answer",
-                        "A node answered a lifecycle read with something else",
-                    )),
+                    _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A node answered a lifecycle read with something else")),
                 }
             }
             Err(error) => Err(error),

@@ -37,7 +37,7 @@ use rtdb_log::head_annex::HeadAnnex;
 pub use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
 use rtdb_log::writer_seal::{BatchEnd, VerifiedSeal};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -97,7 +97,7 @@ impl FeedPosition {
 
     pub fn encode(&self) -> Result<Vec<u8>> {
         let body = serde_json::to_vec(self)
-            .map_err(|e| Anomaly::fault("rtdb.pool_feed/codec", e.to_string()))?;
+            .map_err(|e| Anomaly::from_code(crate::errors::POOL_FEED_CODEC, e.to_string()))?;
         let mut out = Vec::with_capacity(POSITION_TAG.len() + body.len());
         out.extend_from_slice(POSITION_TAG);
         out.extend_from_slice(&body);
@@ -106,10 +106,10 @@ impl FeedPosition {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let body = bytes.strip_prefix(POSITION_TAG).ok_or_else(|| {
-            Anomaly::incorrect("rtdb.pool_feed/malformed-position", "Unknown PoolFeed position tag")
+            Anomaly::from_code(crate::errors::MALFORMED_POSITION, "Unknown PoolFeed position tag")
         })?;
         serde_json::from_slice(body)
-            .map_err(|e| Anomaly::incorrect("rtdb.pool_feed/malformed-position", e.to_string()))
+            .map_err(|e| Anomaly::from_code(crate::errors::MALFORMED_POSITION, e.to_string()))
     }
 }
 
@@ -667,20 +667,9 @@ pub enum FeedEnd {
 impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
-            Self::Unavailable { .. } => Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.pool_feed/unavailable",
-                "Pool feed subscription ended after bounded backoff",
-            ),
-            Self::MalformedFrame { detail } => Anomaly::incorrect(
-                "rtdb.pool_feed/malformed-frame",
-                detail,
-            ),
-            Self::Cancelled => Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.pool_feed/cancelled",
-                "Pool feed subscription cancelled",
-            ),
+            Self::Unavailable { .. } => Anomaly::from_code(crate::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
+            Self::MalformedFrame { detail } => Anomaly::from_code(crate::errors::POOL_FEED_MALFORMED_FRAME, detail),
+            Self::Cancelled => Anomaly::from_code(crate::errors::CANCELLED, "Pool feed subscription cancelled"),
         }
     }
 }
@@ -938,7 +927,7 @@ impl PoolFeedVerifier {
     }
 
     pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_log::writer_seal::WriterSeal> {
-        let invalid = || Anomaly::fault("rtdb/restore-evidence", "A restore feed entry lacks its parked cut");
+        let invalid = || Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "A restore feed entry lacks its parked cut");
         let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Err(invalid()) };
         let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
         rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame)

@@ -139,7 +139,7 @@
         "rust/crates/cell/src/database_handle/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper lower bound": "let positions = head\\.erases_above\\(basis\\.position\\)\\.into_iter\\(\\)\\.map\\(\\|\\(position, _\\)\\| position\\)\\.collect\\(\\);\\s+let \\(current, bounds, keeper_time\\) = writes\\.erase_inflight\\(positions\\)\\.await\\?;\\s+let Some\\(missed\\) = basis\\.missed\\(head, current\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s+let deadline = missed\\.deadline\\(\\|position\\| Ok\\(bounds\\[&position\\]\\)\\)\\?;\\s+let witnessed = match keeper_time \\{\\s+Some\\(time\\) => time\\.witness\\(crate::due_runner::fresh_nonce\\(\\)\\)\\.await,\\s+None => Err\\(Anomaly::new\\(AnomalyCategory::Unavailable, \"rtdb\\.clock/unwitnessed\", \"no seat\"\\)\\),\\s+\\};\\s+match\\s+witnessed\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.lower\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper lower bound": "let positions = head\\.erases_above\\(basis\\.position\\)\\.into_iter\\(\\)\\.map\\(\\|\\(position, _\\)\\| position\\)\\.collect\\(\\);\\s+let \\(current, bounds, keeper_time\\) = writes\\.erase_inflight\\(positions\\)\\.await\\?;\\s+let Some\\(missed\\) = basis\\.missed\\(head, current\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s+let deadline = missed\\.deadline\\(\\|position\\| Ok\\(bounds\\[&position\\]\\)\\)\\?;\\s+let witnessed = match keeper_time \\{\\s+Some\\(time\\) => time\\.witness\\(crate::due_runner::fresh_nonce\\(\\)\\)\\.await,\\s+None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),\\s+\\};\\s+match\\s+witnessed\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.lower\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -171,7 +171,16 @@
         "rust/crates/fold-core/src/errors.rs"
       ],
       "require": {
-        "INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::id::INVALID_TYPED_RANGE,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+        "INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::id::INVALID_TYPED_RANGE,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);",
+        "ERASED_SINCE_BASIS is declared ERASED_SINCE_BASIS with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+ERASED_SINCE_BASIS:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::erasure::ERASED_SINCE_BASIS,\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/errors.rs"
+      ],
+      "require": {
+        "UNWITNESSED is declared rtdb.clock/unwitnessed with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+UNWITNESSED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.clock/unwitnessed\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);"
       }
     }
   ]

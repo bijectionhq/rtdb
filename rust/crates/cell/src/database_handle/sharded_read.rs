@@ -67,7 +67,7 @@ impl ShardCuts {
             .map(|part| Ok((part.shard, admit_cut(&part.head, part.cut)?)))
             .collect::<Result<Vec<_>>>()?;
         let parts = NonEmpty::try_from_vec(parts)
-            .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
         Ok(AdmittedRead::Shards(AdmittedShards::new(self.cut, placement, parts)))
     }
 }
@@ -144,12 +144,12 @@ impl FollowerPart {
 pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ShardCuts> {
     let markers = parts.first().map(|part| std::sync::Arc::clone(&part.markers)).unwrap_or_default();
     let complete = parts.iter().map(FollowerPart::complete_through).min()
-        .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards touches no shard"))?;
     let complete = markers.real(Version(complete)).0;
     let selector = real_selector(selector, |version| markers.real(version));
     let heads: Vec<(ShardId, CapturedHead)> = parts.into_iter().map(|part| (part.shard, part.head)).collect();
     if selector.is_linearizable() {
-        return Err(Anomaly::unsupported("rtdb/follower-source", "A linearizable read is the writer's"));
+        return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "A linearizable read is the writer's"));
     }
     if selector.required_version().is_some_and(|version| version.0 > complete) {
         return Err(incomplete(complete));
@@ -185,8 +185,7 @@ fn real_selector(selector: ReadSelector, real: impl Fn(Version) -> Version) -> R
 }
 
 fn incomplete(complete: u64) -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, SHARD_INCOMPLETE,
-        "A shard the read touches is not yet folded through the read's basis here")
+    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A shard the read touches is not yet folded through the read's basis here")
         .with_context("complete-through", complete.into())
 }
 
@@ -213,10 +212,10 @@ async fn cuts_at(
     }
     // `fresh` answers in shard order, so home's part, shard 0, is first where the read touches home.
     let first = parts.first().map(|part| part.cut)
-        .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards touches no shard"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards touches no shard"))?;
     for required in [selector.floor, selector.exact_basis()].into_iter().flatten() {
         if required.database_id() != first.basis.database_id() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
     }
     if let Some(floor) = selector.floor && floor.position() > version {

@@ -57,7 +57,7 @@ impl<A: LocalAttachment, R> LocalPlacement<A, R> {
         confirm_existing: impl FnOnce(Arc<A>, &R) -> Result<Arc<A>>,
     ) -> Result<Arc<A>> {
         if !Arc::ptr_eq(&self.slots, permit.0.semaphore()) {
-            return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
+            return Err(Anomaly::from_code(crate::errors::MULTI_ATTACHMENT, "An attachment requires a reservation from this node"));
         }
         let request = prepare(&name);
         if let Ok(database) = self.catalog.database(&name) {

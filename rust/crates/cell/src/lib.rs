@@ -36,6 +36,7 @@ pub(crate) fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
     wall.now().as_millis().max(0)
 }
 
+pub mod errors;
 pub mod adapter_lifecycle;
 pub(crate) mod admin;
 pub mod agent;
@@ -84,7 +85,7 @@ pub trait PoolLogs: Send + Sync {
 }
 
 pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
-    PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))
+    PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))
 }
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }

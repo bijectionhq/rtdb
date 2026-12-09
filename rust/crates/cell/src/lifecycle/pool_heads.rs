@@ -25,7 +25,7 @@ use logkeeper_contract::{
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, HEAD_MOVED, Result};
+use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
 use super::acts::SealOutcome;
 use crate::PoolLogs;
@@ -35,13 +35,6 @@ use crate::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
-
-/// A terminal decision's evidence is still settling: its `End` names a successor whose create-only
-/// evidence record is not readable yet.
-pub const TERMINAL_EVIDENCE_UNSETTLED: &str = "rtdb.multi/terminal-evidence-unsettled";
-
-/// A declared loss seals only from `Hot`, over operator evidence of a lost quorum.
-pub const LOSS_EVIDENCE_REQUIRED: &str = "rtdb.multi/loss-evidence-required";
 
 /// One committed head as the control plane reads it.
 #[derive(Clone, Debug)]
@@ -76,26 +69,21 @@ pub fn standing_of(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) ->
             TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position }
         }
         EndCause::Lost { successor: None } => {
-            return Err(Anomaly::fault("rtdb.multi/standing-state", "A declared loss ended with no successor"));
+            return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "A declared loss ended with no successor"));
         }
         EndCause::Terminal { memo, .. } if memo.is_empty() => TerminalDecision::Dropped { end_position },
         EndCause::Terminal { memo, .. } => {
             let Some(TerminalMemo { successor, capture_digest }) = TerminalMemo::decode(memo) else {
-                return Err(Anomaly::incorrect("rtdb.directory/format-unsupported", "Unknown terminal memo layout"));
+                return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout"));
             };
             let evidence_digest = sealed_evidence.ok_or_else(|| {
-                Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_EVIDENCE_UNSETTLED,
-                    "The terminal decision's evidence is not readable yet; retry")
+                Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
             })?;
             TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
         }
         EndCause::Split { successors } => {
             let evidence_digest = sealed_evidence.ok_or_else(|| {
-                Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    TERMINAL_EVIDENCE_UNSETTLED,
-                    "The split terminal decision's evidence is not readable yet; retry",
-                )
+                Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The split terminal decision's evidence is not readable yet; retry")
             })?;
             let children = successors
                 .iter()
@@ -123,12 +111,10 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<N
             checkpoint: None,
         },
         TerminalDecision::Lost { .. } => {
-            return Err(Anomaly::incorrect(LOSS_EVIDENCE_REQUIRED,
-                format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
+            return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
         }
         TerminalDecision::Split { .. } => {
-            return Err(Anomaly::fault("rtdb.multi/seal-terminal",
-                format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
+            return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL_SPLIT, format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
         }
     }))
 }
@@ -144,16 +130,15 @@ const fn decision_end(decision: &TerminalDecision) -> u64 {
 }
 
 fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, HEAD_MOVED, format!("{db}'s head moved: {detail}"))
+    Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
 }
 
 fn fork_conflict() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-disposition", "The disposal names another fork reservation")
+    Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
 }
 
 fn not_parked(db: Db) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD,
-        format!("{db} is not parked; its writer parks it before it ends"))
+    Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
 
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
@@ -228,7 +213,7 @@ impl PoolHeads {
     pub async fn commit_standing(&self, db: Db, expected_version: u64, next: &Standing) -> Result<SealOutcome> {
         let committed = self.expect(db, expected_version).await?;
         if committed.standing.is_ended() {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended")));
+            return Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended")));
         }
         if committed.standing == *next {
             return Ok(committed.sealed());
@@ -262,7 +247,7 @@ impl PoolHeads {
             return if ended == decision {
                 Ok(committed.sealed())
             } else {
-                Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/standing-state", format!("{db} has ended otherwise")))
+                Err(Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended otherwise")))
             };
         }
         if committed.version() != expected_version {
@@ -293,7 +278,7 @@ impl PoolHeads {
                 .map(|reservation| reservation.pool)
                 .unwrap_or_else(|| self.pool.clone());
             let pool = PoolId::new(pool_name.as_str()).ok_or_else(|| {
-                Anomaly::fault("rtdb.multi/seal-terminal", format!("Invalid split child pool {pool_name}"))
+                Anomaly::from_code(crate::errors::SEAL_TERMINAL_SPLIT, format!("Invalid split child pool {pool_name}"))
             })?;
             let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.as_u128()) };
             successors.push((successor, *filter_digest));
@@ -310,7 +295,7 @@ impl PoolHeads {
             match log.seal(expected, next.clone()).await {
                 Ok(Sealed::Settled(head)) => return Ok(head),
                 Ok(Sealed::Hot { .. }) => {
-                    return Err(Anomaly::fault("rtdb.multi/seal", "An End seal installed a Hot head"));
+                    return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head"));
                 }
                 Err(WriteError::Definite(refusal)) => return Err(log_error(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
@@ -328,7 +313,7 @@ impl PoolHeads {
                 }
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name,
+        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
@@ -339,16 +324,16 @@ impl PoolHeads {
         let head = log.head().await.map_err(log_error)?;
         rtdb_log::checked_head(&log, &head.value)?;
         let Head::End { cause: EndCause::Moved { to }, .. } = &head.value else {
-            return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from_pool}")));
+            return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} has not been moved out of {from_pool}")));
         };
         let (pool, successor) = log_address::successor(to);
         if crate::pool_of(&pool) != self.pool || successor != db.0 {
-            return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.pool)));
+            return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} moved to {pool}, not to {}", self.pool)));
         }
         let control = DatabaseLog::control_annex(&head).map_err(log_error)?;
         let carried = Standing::decode(&control)?;
         if carried.is_ended() {
-            return Err(Anomaly::fault("rtdb.multi/standing-state", "A moved head's annex carried an Ended standing"));
+            return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "A moved head's annex carried an Ended standing"));
         }
         Ok(carried)
     }
@@ -447,7 +432,7 @@ mod tests {
 
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
         let sealed = annexed(ended(EndCause::Terminal { last: None, memo }), &live);
-        assert_eq!(standing_of(&sealed, None).unwrap_err().code, TERMINAL_EVIDENCE_UNSETTLED);
+        assert_eq!(standing_of(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED.name);
         assert_eq!(
             standing_of(&sealed, Some([4; 32])).unwrap(),
             Standing::Ended(TerminalDecision::Sealed {
@@ -485,7 +470,7 @@ mod tests {
         assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code, HEAD_MOVED);
         assert_eq!(
             ending_for(db, &TerminalDecision::Lost { successor: uuid::Uuid::from_u128(2), end_position: 9 }, Lsn(9)).unwrap_err().code,
-            LOSS_EVIDENCE_REQUIRED
+            crate::errors::LOSS_EVIDENCE_REQUIRED.name
         );
     }
 }
