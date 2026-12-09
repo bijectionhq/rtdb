@@ -119,7 +119,7 @@ impl KeyTypes {
         Ok(Self { values, seen: Vec::new(), _reservation: reservation })
     }
     fn observe(&mut self, values: &[KeyObservation], plan: &SortPlan) -> Result<()> {
-        if values.len() != self.values.len() { return Err(invalid("sort-state", "Sort key metadata width changed")); }
+        if values.len() != self.values.len() { return Err(invalid(crate::errors::SORT_STATE, "Sort key metadata width changed")); }
         let types: Vec<LogicalType> = values.iter().map(KeyObservation::logical_type).collect();
         if self.seen.contains(&types) { return Ok(()); }
         let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sum.checked_add(value.retained_bytes()?).ok_or_else(sort_size_error))?;
@@ -152,11 +152,10 @@ fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
     types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error))
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 pub fn sort_size_error() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect("rtdb.query/sort-size", "Sort state exceeds addressable memory")
-        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+    rtdb_value::error::Anomaly::from_code(crate::errors::SORT_SIZE, "Sort state exceeds addressable memory")
 }

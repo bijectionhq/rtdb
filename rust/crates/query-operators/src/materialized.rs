@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch};
 use rtdb_plan::{MaterializedBinding, Schema};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     invalid,
@@ -95,7 +95,7 @@ impl BufferedReplay {
 fn materialized_size() -> Anomaly { invalid("materialized-size", "Materialized pages exceed addressable memory") }
 
 fn cancelled() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query cancelled")
+    Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled")
 }
 
 #[derive(Clone)]

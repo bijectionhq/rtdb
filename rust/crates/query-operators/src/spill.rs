@@ -318,7 +318,7 @@ pub struct SpillReader {
 const REPLAY_CHUNK_BYTES: usize = 64 << 10;
 
 fn cancelled() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled")
+    rtdb_value::error::Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query execution was cancelled")
 }
 
 fn check_cancelled(cancellation: &[CancellationToken; 2]) -> Result<()> {
@@ -461,7 +461,7 @@ const WRITER_BUFFER_BYTES: usize = 8 << 10;
 
 fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid("join-spill", error) }
 
-fn io_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fault("rtdb.query/spill-io", error.to_string()) }
+fn io_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::SPILL_IO, error.to_string()) }
 
 #[cfg(test)]
 impl SpillFile {

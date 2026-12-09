@@ -98,7 +98,7 @@ mod tests {
     impl BatchCursor for Input {
         async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
             let poll = self.polls.fetch_add(1,Ordering::SeqCst);
-            if self.fail_at == Some(poll) { return Err(Anomaly::fault("test/input","Input failed")); }
+            if self.fail_at == Some(poll) { return Err(Anomaly::from_code(rtdb_value::error::Code::new("test/input", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Input failed")); }
             let Some(values) = self.pages.pop_front() else { return Ok(None); };
             if values.is_empty() { return ColumnBatch::empty_with_width(1, &self.memory).map(Some); }
             let rows: Vec<Vec<Value>> = values.into_iter().map(|value| vec![Value::I64(value)]).collect();
@@ -112,7 +112,7 @@ mod tests {
         fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
         fn check_cancelled(&self) -> Result<()> {
             if self.cancelled.load(Ordering::Acquire) {
-                return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled"));
+                return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query execution was cancelled"));
             }
             Ok(())
         }

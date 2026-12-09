@@ -62,7 +62,7 @@ pub async fn numeric_constructor(
         scope.reset()?;
     }
     let (child, values) = builder.finish().packed_column()
-        .ok_or_else(|| Anomaly::fault("rtdb.query/list-result", "A numeric list constructor returned a non-numeric item"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::LIST_RESULT, "A numeric list constructor returned a non-numeric item"))?;
     let child = Arc::new(Arc::unwrap_or_clone(child).with_name("$data$"));
     let logical = LogicalType::list(rtdb_columnar::from_field(&child)?);
     let offsets = (0..=batch.len).map(|row| (row * items.len()) as i32).collect::<Vec<_>>();

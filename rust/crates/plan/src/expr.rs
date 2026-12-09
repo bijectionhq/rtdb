@@ -445,7 +445,7 @@ pub(crate) fn is_null_only(ty: &LogicalType) -> bool {
     *ty == LogicalType::Null || ty.legs() == OrderedSet::from([LogicalType::Null])
 }
 
-pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits") }
+pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits") }
 
 fn boolean_type(nullable: bool) -> LogicalType {
     let ty = LogicalType::Scalar(ScalarType::Bool);

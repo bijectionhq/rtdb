@@ -478,7 +478,7 @@ impl Spec {
         let pushdowns = Pushdowns::merge(probe.pushdowns.as_ref(), filters, &memory)?;
         let probe_batches = match (probe.open)(pushdowns).await? {
             Some((batches, projected)) if projected == self.projected[1] => batches,
-            _ => return Err(rtdb_value::error::Anomaly::fault("rtdb.query/batch-join", "A batch join's probe input did not open as batches")),
+            _ => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::BATCH_JOIN, "A batch join's probe input did not open as batches")),
         };
         if self.tracks_build() {
             let charge = memory.reserve(rows)?;

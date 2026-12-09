@@ -2,7 +2,7 @@ use std::sync::Arc;
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
-    if minimum == 0 || minimum > i32::MAX as usize || !minimum.is_power_of_two() { return Err(invalid("join-partitions","Minimum join partitions must be a positive signed power of two")); }
+    if minimum == 0 || minimum > i32::MAX as usize || !minimum.is_power_of_two() { return Err(invalid(crate::errors::JOIN_PARTITIONS,"Minimum join partitions must be a positive signed power of two")); }
     let blocks = i32::try_from(blocks).map_err(|_|size_error())?;
     let count = if blocks == 0 { 0 } else { (1u32 << (31 - blocks.leading_zeros())).wrapping_shl(1) as i32 };
     Ok(count.max(minimum as i32) as usize)
@@ -52,7 +52,7 @@ impl Iterator for Candidates<'_> {
     }
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size","Join rows, partitions or index exceed supported allocation bounds") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(rtdb_columnar::errors::JOIN_SIZE,"Join rows, partitions or index exceed supported allocation bounds") }
 
 #[cfg(test)]
 mod tests {
@@ -78,6 +78,6 @@ mod tests {
 
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }

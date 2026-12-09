@@ -205,8 +205,7 @@ impl TopKWindow {
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: usize) -> Result<()> {
     let total = reservation.bytes().checked_add(bytes).ok_or_else(window_size)?;
     if total > memory_bytes {
-        return Err(rtdb_value::error::Anomaly::incorrect("rtdb.query/window-top-k-size", "Window top-k exceeds the sort memory limit")
-            .with_kind(Kind::Busy(BusyKind::ResourceExhausted)));
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::WINDOW_TOP_K_SIZE, "Window top-k exceeds the sort memory limit"));
     }
     Arc::get_mut(reservation).expect("Window top-k owns its inventory").grow_to(total)
 }

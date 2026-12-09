@@ -6,10 +6,6 @@ pub const UNKNOWN_DB: Code = Code::new(
     "rtdb.cell/unknown-db",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const OVERFLOW_ERROR: Code = Code::new(
-    "rtdb.lang/overflow-error",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TYPE_ERROR: Code = Code::new(
     "rtdb.lang/type-error",
     Kind::Incorrect(IncorrectKind::Invalid),

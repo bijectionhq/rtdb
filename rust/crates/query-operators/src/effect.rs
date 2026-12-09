@@ -12,7 +12,7 @@ use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, pack_evaluated_col
 use rtdb_lang::{BuiltinEffect, EffectDispatch, EffectHandle, EffectId};
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     numeric::number,
     value::Value,
 };
@@ -91,7 +91,7 @@ fn select_effect_handle(dispatch: &EffectDispatch, args: &[Value]) -> Result<Eff
             }
             legs.first()
                 .map(|(_, h)| *h)
-                .ok_or_else(|| Anomaly::fault("rtdb.query/empty-effect-dispatch", "Empty EffectDispatch"))
+                .ok_or_else(|| Anomaly::from_code(crate::errors::EMPTY_EFFECT_DISPATCH, "Empty EffectDispatch"))
         }
     }
 }
@@ -119,26 +119,17 @@ async fn execute_effect(
                 }
                 other => {
                     let Some(secs) = number(other) else {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.lang/function-type-mismatch",
-                            "sleep expects a numeric or duration argument",
-                        ));
+                        return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "sleep expects a numeric or duration argument"));
                     };
                     if !secs.is_finite() || secs < 0.0 {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.lang/invalid-sleep-duration",
-                            "sleep duration must be a finite non-negative number",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::INVALID_SLEEP_DURATION, "sleep duration must be a finite non-negative number"));
                     }
                     Duration::from_secs_f64(secs)
                 }
             };
             if !duration.is_zero() {
                 let monotonic = context.monotonic().ok_or_else(|| {
-                    Anomaly::fault(
-                        "rtdb.query/missing-monotonic",
-                        "Effect sleep requires a monotonic clock on ExpressionContext",
-                    )
+                    Anomaly::from_code(crate::errors::MISSING_MONOTONIC, "Effect sleep requires a monotonic clock on ExpressionContext")
                 })?;
                 let sleep = monotonic.sleep(duration);
                 let completed = context
@@ -147,18 +138,11 @@ async fn execute_effect(
                     .await
                     .flatten();
                 if completed.is_none() {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Interrupted,
-                        "rtdb.query-operators/query-cancelled",
-                        "Query cancelled during sleep",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled during sleep"));
                 }
             }
             Ok(Value::Null)
         }
-        EffectId::Extension(id) => Err(Anomaly::incorrect(
-            "rtdb.query/unsupported-extension-effect",
-            format!("Host extension effect {:?} is not installed", id),
-        )),
+        EffectId::Extension(id) => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_EXTENSION_EFFECT, format!("Host extension effect {:?} is not installed", id))),
     }
 }

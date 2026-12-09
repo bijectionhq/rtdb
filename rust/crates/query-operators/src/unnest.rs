@@ -127,17 +127,15 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                         }
                         DataType::FixedSizeList(field, width) => {
                             let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or_else(|| {
-                                rtdb_value::error::Anomaly::fault("rtdb.query/fixed-list-layout", "Fixed-size list field has an incompatible Arrow array")
+                                rtdb_value::error::Anomaly::from_code(crate::errors::FIXED_LIST_LAYOUT, "Fixed-size list field has an incompatible Arrow array")
                             })?;
                             let width = usize::try_from(*width).map_err(|_| {
-                                rtdb_value::error::Anomaly::fault("rtdb.query/fixed-list-width", "Fixed-size list width is negative")
+                                rtdb_value::error::Anomaly::from_code(crate::errors::FIXED_LIST_WIDTH, "Fixed-size list width is negative")
                             })?;
                             // Arrow slices rebase the child array, and value_offset narrows its index to i32.
                             let start = offset.checked_mul(width)
                                 .filter(|&start| start.checked_add(width).is_some_and(|end| end <= list.values().len()))
-                                .ok_or_else(|| rtdb_value::error::Anomaly::fault(
-                                    "rtdb.query/fixed-list-span", "Fixed-size list child span exceeds its Arrow array",
-                                ))?;
+                                .ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::FIXED_LIST_SPAN, "Fixed-size list child span exceeds its Arrow array"))?;
                             (field, list.values(), start, width)
                         }
                         _ => return Ok(None),

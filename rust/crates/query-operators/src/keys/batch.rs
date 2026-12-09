@@ -36,7 +36,7 @@ impl<'a> KeyColumns<'a> {
 
     pub fn bind_typed(self, context: &dyn KeyWork) -> Result<Option<TypedKeys<'a>>> {
         if self.positions.is_some_and(|positions| positions.iter().any(|&p| p >= self.batch.columns.len())) {
-            return Err(invalid("column-gather", "Row position is outside its source batch"));
+            return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Row position is outside its source batch"));
         }
         let width = self.positions.map_or(self.batch.columns.len(), <[usize]>::len);
         let columns = (0..width).map(|index| {
@@ -1224,15 +1224,15 @@ impl BatchKeyIndex {
 }
 
 fn size_error() -> rtdb_value::error::Anomaly {
-    invalid("set-size", "Set key index exceeds addressable memory")
+    invalid(crate::errors::SET_SIZE, "Set key index exceeds addressable memory")
 }
 
 pub fn validate_distinct_types(schema: &rtdb_plan::Schema) -> Result<()> {
     for field in schema.fields() { rtdb_plan::validate_equality_types(&field.data_type, &field.data_type)?; }
     Ok(())
 }
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 /// Test-only seam: makes a chosen key cell hash fail, standing in for a key whose hashing fails after it was packed.
@@ -1263,7 +1263,7 @@ pub(crate) mod hash_failure {
         ARMED.with(|armed| match armed.get() {
             Some(0) => {
                 armed.set(None);
-                Err(Anomaly::fault(CODE, "Injected key hash failure"))
+                Err(Anomaly::from_code(rtdb_value::error::Code::new(CODE, rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Injected key hash failure"))
             }
             Some(cells) => {
                 armed.set(Some(cells - 1));

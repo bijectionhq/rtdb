@@ -16,8 +16,8 @@ use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
 use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 enum ThetaOperand {
@@ -185,7 +185,7 @@ impl ThetaValue<'_> {
             (Self::Number(left), Self::Number(right)) => left.compare(*right, equality),
             (Self::Text { value: left, .. }, Self::Text { value: right, .. }) => Some(left.as_bytes().cmp(right.as_bytes())),
             (Self::Bool(left), Self::Bool(right)) => Some(left.cmp(right)),
-            _ => return Err(invalid("join-key", "Join predicate comparison operands have different types")),
+            _ => return Err(invalid(crate::errors::JOIN_KEY, "Join predicate comparison operands have different types")),
         })
     }
 }
@@ -286,7 +286,7 @@ impl ThetaTests {
             Value::Null | Value::Undefined => Ok(None),
             Value::Utf8(value) if kind == ThetaKind::Text => Ok(Some(ThetaValue::Text { value: Cow::Owned(value), _charge: Some(charge) })),
             _ => kind.fixed_value(&value).map(Some)
-                .ok_or_else(|| invalid("join-key", "Unexpected join predicate comparison operand")),
+                .ok_or_else(|| invalid(crate::errors::JOIN_KEY, "Unexpected join predicate comparison operand")),
         }
     }
 

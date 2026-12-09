@@ -9,7 +9,7 @@ use rtdb_columnar::{
 };
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     logical::{ListKind, LogicalType, ScalarType},
     value::Value,
 };
@@ -303,7 +303,7 @@ fn mark_size() -> Anomaly {
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query cancelled")
+    Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled")
 }
 
 #[async_trait]

@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn decided_shapes_and_bounds_replay_their_errors() {
         let operators = Operators::default();
-        let error = crate::invalid("runtime-plan", "Runtime relation child is absent");
+        let error = crate::invalid(rtdb_value::error::Code::new("rtdb.query/runtime-plan", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Runtime relation child is absent");
         assert_eq!(operators.shape(|| Err(error.clone())).unwrap_err(), error);
         assert_eq!(operators.shape(|| Ok(Some(true))).unwrap_err(), error);
         assert_eq!(operators.state_bound(|| Ok(7)).unwrap(), 7);

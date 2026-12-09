@@ -37,7 +37,7 @@ struct Input { pages: VecDeque<Vec<Vec<Value>>>,fail_after: Option<usize>,polls:
 impl BatchCursor for Input {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let poll = self.polls.fetch_add(1,Ordering::SeqCst);
-        if self.fail_after == Some(poll) { return Err(Anomaly::fault("test/later-page","Later input page failed")); }
+        if self.fail_after == Some(poll) { return Err(Anomaly::from_code(rtdb_value::error::Code::new("test/later-page", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Later input page failed")); }
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
         if rows.is_empty() { return ColumnBatch::empty_with_width(self.width, &self.memory).map(Some); }
         ColumnBatch::from_rows(&rows, &self.memory).map(Some)
@@ -573,7 +573,7 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
         #[async_trait]
         impl BatchCursor for FailAfterBatch {
             async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-                self.0.take().map(Some).ok_or_else(|| Anomaly::fault("test/later-page", "Later input page failed"))
+                self.0.take().map(Some).ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("test/later-page", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Later input page failed"))
             }
         }
         let mut failed = AggregateCursor::from_batches(Box::new(FailAfterBatch(Some(batch()))), false,

@@ -125,7 +125,7 @@ impl ScalarState {
     pub fn retain(value: Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
         let charge = value.retained_bytes()?
             .checked_add(size_of::<Value>() + 256)
-            .ok_or_else(|| invalid("aggregate-size", "Aggregate state exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
         Ok(Self::Retained(value, reservation))
     }
@@ -145,7 +145,7 @@ impl ScalarAccumulator {
         let sum = match self.accumulator {
             ScalarState::Empty => coefficient,
             ScalarState::Decimal128(sum) => i128::from_ne_bytes(sum).checked_add(coefficient).ok_or_else(|| {
-                rtdb_value::error::Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
+                rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "data exception - overflow error")
             })?,
             _ => return Err(sum_state()),
         };
@@ -161,7 +161,7 @@ impl ScalarAccumulator {
                     return Ok(());
                 }
             }
-            _ => return Err(invalid("aggregate-state", "Expected a Decimal128 extremum")),
+            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a Decimal128 extremum")),
         }
         self.accumulator = ScalarState::Decimal128(coefficient.to_ne_bytes());
         Ok(())
@@ -173,14 +173,14 @@ impl ScalarAccumulator {
                 Value::Utf8(text) | Value::Uri(text) => text.as_bytes(),
                 Value::Binary(bytes) => bytes,
                 Value::Keyword(keyword) => keyword.as_str().as_bytes(),
-                _ => return Err(invalid("aggregate-state", "Expected a text, binary, keyword or URI extremum")),
+                _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a text, binary, keyword or URI extremum")),
             };
             if bytes.cmp(previous) != if minimum { Ordering::Less } else { Ordering::Greater } {
                 return Ok(());
             }
         }
         let charge = bytes.len().checked_add(size_of::<Value>() + 256)
-            .ok_or_else(|| invalid("aggregate-size", "Byte aggregate state exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Byte aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
         self.accumulator = ScalarState::Retained(winner(), reservation);
         Ok(())
@@ -194,7 +194,7 @@ impl ScalarAccumulator {
                     *previous = value;
                 }
             }
-            _ => return Err(invalid("aggregate-state", "Expected a temporal extremum")),
+            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a temporal extremum")),
         }
         Ok(())
     }
@@ -228,14 +228,14 @@ impl ScalarAccumulator {
     pub fn reduce_boolean(&mut self, value: Option<bool>, every: bool) -> Result<()> {
         match &mut self.accumulator {
             ScalarState::Empty => {
-                let value = value.ok_or_else(|| rtdb_value::error::Anomaly::unsupported("rtdb.query/boolean-setter", "Reference boolean accumulator does not implement this value setter"))?;
+                let value = value.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::BOOLEAN_SETTER, "Reference boolean accumulator does not implement this value setter"))?;
                 self.accumulator = ScalarState::Boolean(value);
             }
             ScalarState::Boolean(previous) => {
                 let value = value.unwrap_or(true);
                 *previous = if every { *previous && value } else { *previous || value };
             }
-            _ => return Err(invalid("aggregate-state", "Expected a Boolean reduction")),
+            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a Boolean reduction")),
         }
         Ok(())
     }
@@ -278,7 +278,7 @@ impl ScalarAccumulator {
             S::I64(value) => Some(NumericCell::Integer(value)),
             S::F32(value) => Some(NumericCell::Float32(value)),
             S::F64(value) => Some(NumericCell::Float64(value)),
-            _ => return Err(invalid("aggregate-state", "Expected a numeric extremum")),
+            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum")),
         };
         if let Some(previous) = previous {
             if value.ordered_compare(previous) != if minimum { Ordering::Less } else { Ordering::Greater } {
@@ -292,7 +292,7 @@ impl ScalarAccumulator {
             (LogicalType::Scalar(ScalarType::I64), NumericCell::Integer(value)) => S::I64(value),
             (LogicalType::Scalar(ScalarType::F32), NumericCell::Float32(value)) => S::F32(value),
             (LogicalType::Scalar(ScalarType::F64), NumericCell::Float64(value)) => S::F64(value),
-            _ => return Err(invalid("aggregate-state", "Numeric extremum does not match its output vector")),
+            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Numeric extremum does not match its output vector")),
         };
         Ok(())
     }
@@ -407,7 +407,7 @@ impl ScalarAccumulator {
                     LogicalType::Scalar(ScalarType::Duration(unit)) => Value::Duration { value: *value, unit: *unit },
                     LogicalType::Scalar(ScalarType::DateDay) => Value::DateDay(*value as i32),
                     LogicalType::Scalar(ScalarType::DateMilli) => Value::DateMilli(*value),
-                    _ => return Err(invalid("aggregate-state", "Expected a temporal extremum output type")),
+                    _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a temporal extremum output type")),
                 },
                 ScalarState::Boolean(value) => Value::Bool(*value),
                 ScalarState::Decimal128(coefficient) => {
@@ -436,7 +436,7 @@ pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: i32) -> Resu
     let low = rank.floor();
     let high = rank.ceil();
     if low < 0.0 || high >= f64::from(count) {
-        return Err(rtdb_value::error::Anomaly::fault("rtdb.query/percentile-rank", "Continuous percentile rank lies outside the sorted input"));
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_RANK, "Continuous percentile rank lies outside the sorted input"));
     }
     Ok((low as i32, high as i32, rank - low))
 }
@@ -449,7 +449,7 @@ pub fn decimal_type(logical: &LogicalType) -> Option<(i32, i32, u16)> {
     }
 }
 fn decimal_value(value: &Value) -> Result<&rtdb_value::decimal_text::DecimalValue> {
-    if let Value::Decimal(value) = value { Ok(value) } else { Err(invalid("decimal-sum", "Reference decimal SUM accepts decimal input vectors")) }
+    if let Value::Decimal(value) = value { Ok(value) } else { Err(invalid(crate::errors::DECIMAL_SUM, "Reference decimal SUM accepts decimal input vectors")) }
 }
 pub fn decimal128_value(coefficient: i128, precision: i32, scale: i32) -> Result<rtdb_value::decimal_text::DecimalValue> {
     rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128)
@@ -457,7 +457,7 @@ pub fn decimal128_value(coefficient: i128, precision: i32, scale: i32) -> Result
 pub fn validate_aggregate_input(aggregate: &AggregateExpr, types: &AggregateTypes) -> Result<()> {
     if matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max)
         && types.declared_output.legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64 | ScalarType::F16))) {
-        return Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/min-max-setter", "Reference MIN/MAX does not implement the output vector setter"));
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MIN_MAX_SETTER, "Reference MIN/MAX does not implement the output vector setter"));
     }
     if matches!(aggregate.function,AggregateFunction::Every | AggregateFunction::Any) { validate_boolean_factory(&types.input)?; }
     Ok(())
@@ -470,7 +470,7 @@ fn validate_boolean_factory(input: &LogicalType) -> Result<()> {
         T::Nothing | T::Null | T::Scalar(S::Bool | S::I32 | S::I64 | S::U32 | S::U64 | S::F32 | S::F64 | S::Duration(_) | S::Timestamp { .. } | S::DateDay | S::DateMilli) => Ok(()),
         T::Maybe(inner) | T::RunEndEncoded { value: inner,.. } => validate_boolean_factory(inner),
         T::Union(legs) => { for leg in legs { validate_boolean_factory(leg)?; }Ok(()) }
-        _ => Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/boolean-setter","Reference reducing aggregate has no setter for this emitted type")),
+        _ => Err(rtdb_value::error::Anomaly::from_code(crate::errors::BOOLEAN_SETTER, "Reference reducing aggregate has no setter for this emitted type")),
     }
 }
 
@@ -547,7 +547,7 @@ fn validate_sum_factory(input: &LogicalType,output: &LogicalType) -> Result<()> 
         T::Union(legs) => { for leg in legs { validate_sum_factory(leg,output)?; }return Ok(()); }
         T::Nothing | T::Null if !matches!(output,T::Union(_) | T::RunEndEncoded { .. }) => return Ok(()),
         T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64) => match output {
-            T::Scalar(S::I8 | S::I16) => return Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/small-integer-sum","Reference SUM does not implement byte or short accumulators")),
+            T::Scalar(S::I8 | S::I16) => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::SMALL_INTEGER_SUM, "Reference SUM does not implement byte or short accumulators")),
             T::Scalar(S::I32 | S::I64 | S::F32 | S::F64) => return Ok(()),
             _ => (),
         },
@@ -556,8 +556,8 @@ fn validate_sum_factory(input: &LogicalType,output: &LogicalType) -> Result<()> 
         T::Scalar(S::Duration(input)) if matches!(output,T::Scalar(S::Duration(output)) if input <= output) => return Ok(()),
         _ => (),
     }
-    let code = if decimal_type(output).is_some() { "rtdb.query/decimal-sum-input" } else { "rtdb.query/sum-input" };
-    Err(rtdb_value::error::Anomaly::unsupported(code,"Reference vector does not implement SUM into this output vector"))
+    let code = if decimal_type(output).is_some() { crate::errors::DECIMAL_SUM_INPUT } else { crate::errors::SUM_INPUT };
+    Err(rtdb_value::error::Anomaly::from_code(code,"Reference vector does not implement SUM into this output vector"))
 }
 
 fn signed_integer(value: &Value) -> Result<i64> {
@@ -580,12 +580,12 @@ pub fn vector_double(value: &Value) -> Result<f64> {
         _ => Ok(signed_integer(value)? as f64),
     }
 }
-pub fn sum_state() -> rtdb_value::error::Anomaly { invalid("aggregate-state","SUM cell does not match its admitted vector factory") }
+pub fn sum_state() -> rtdb_value::error::Anomaly { invalid(crate::errors::AGGREGATE_STATE,"SUM cell does not match its admitted vector factory") }
 
 pub fn duration_null(index: usize) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::fault("rtdb.query-operators/unknown", format!("null at index {index}"))
+    rtdb_value::error::Anomaly::from_code(crate::errors::UNKNOWN, format!("null at index {index}"))
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }

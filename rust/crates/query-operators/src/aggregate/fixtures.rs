@@ -7,7 +7,7 @@ use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_eval::parameters::BoundParameters;
 use crate::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::admitted_predicate_selection, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::keys::KeyWork;
@@ -42,7 +42,7 @@ impl BatchWork for TestContext {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn check_cancelled(&self) -> Result<()> {
         if self.cancellation.is_cancelled() || self.owner.is_cancelled() {
-            return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled"));
+            return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query execution was cancelled"));
         }
         Ok(())
     }

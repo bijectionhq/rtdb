@@ -12,8 +12,8 @@ use rtdb_value::{
 
 use crate::{AggregateTypes, ScalarAccumulator, SumFactory, vector_double, without_nullability};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 #[derive(Clone, Copy)]
@@ -72,17 +72,14 @@ impl<'a> Rows<'a> {
                     None => {
                         _schema = work.memory().reserve(
                             field.size().checked_mul(8)
-                                .ok_or_else(|| invalid("column-size", "Column page exceeds addressable memory"))?,
+                                .ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory"))?,
                         )?;
                         derived = rtdb_columnar::from_field(field)?;
                         &derived
                     }
                 };
                 if logical == &LogicalType::Nothing {
-                    return Err(rtdb_value::error::Anomaly::fault(
-                        "rtdb.columnar/zero-leg-read",
-                        "The bottom type has no values to read",
-                    ));
+                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_columnar::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
                 }
                 CellReadCheck::admit(field, array, logical, offset, work.memory())?
             };
@@ -91,7 +88,7 @@ impl<'a> Rows<'a> {
             } else {
                 let bytes = additional.len().checked_add(1)
                     .and_then(|len| len.checked_mul(4 * (size_of::<(Layout, CellReadCheck<'_>)>() + 1)))
-                    .ok_or_else(|| invalid("aggregate-size", "Read check inventory exceeds addressable memory"))?;
+                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Read check inventory exceeds addressable memory"))?;
                 match &mut reservation {
                     Some(reservation) => Arc::get_mut(reservation).expect("Read checks own their reservation").grow_to(bytes)?,
                     None => reservation = Some(work.memory().reserve(bytes)?),
@@ -166,7 +163,7 @@ impl<T: Default> GroupStates<T> {
     pub fn ensure(&mut self, count: usize) -> Result<()> {
         if self.values.len() >= count { return Ok(()); }
         let bytes = count.checked_mul(size_of::<T>())
-            .ok_or_else(|| invalid("aggregate-size", "Aggregate group accumulator capacity overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate group accumulator capacity overflow"))?;
         let reservation = self.state.reserve(bytes)?;
         self.values.reserve_exact(count - self.values.len());
         self.values.resize_with(count, T::default);
@@ -281,14 +278,11 @@ pub fn square_column(
         without_nullability(input),
         LogicalType::Scalar(ScalarType::I32 | ScalarType::I64 | ScalarType::U32 | ScalarType::U64 | ScalarType::F64)
     ) {
-        return Err(rtdb_value::error::Anomaly::unsupported(
-            "rtdb.query/variance-input",
-            "Reference variance requires an IntVector, LongVector or DoubleVector",
-        ));
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::VARIANCE_INPUT, "Reference variance requires an IntVector, LongVector or DoubleVector"));
     }
     scope.reserve(
         page.len().checked_mul(std::mem::size_of::<Option<f64>>())
-            .ok_or_else(|| invalid("aggregate-size", "Variance square column capacity overflow"))?,
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Variance square column capacity overflow"))?,
     )?;
     let mut squares = Vec::with_capacity(page.len());
     for row in 0..page.len() {

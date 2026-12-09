@@ -4,8 +4,8 @@ mod runtime_schema;
 pub use compiled::{CompiledQuery, Fact, OperatorTemplate, Operators, Predicates, Projections, StackedFilters};
 pub use runtime_schema::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 pub mod spill;
@@ -31,7 +31,7 @@ pub mod theta;
 pub mod join_spill;
 
 pub fn cardinality_violation() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect("rtdb.query-operators/cardinality-violation", "cardinality violation")
+    rtdb_value::error::Anomaly::from_code(crate::errors::CARDINALITY_VIOLATION, "cardinality violation")
 }
 
 pub mod grouped;
@@ -59,3 +59,4 @@ pub mod result;
 mod scalar_key;
 pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};
 pub mod window;
+pub mod errors;

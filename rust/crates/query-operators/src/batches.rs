@@ -216,7 +216,7 @@ impl BatchCursor for BatchUnnest {
                     None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
                 };
                 let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
-                Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
+                Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
             };
             if let Some(output) = output {
                 if output.len != 0 { return Ok(Some(output)); }

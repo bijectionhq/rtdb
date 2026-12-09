@@ -12,7 +12,7 @@ use rtdb_lang::{
 use rtdb_plan::{ColumnId, Expr, Schema, parameters::ParameterIndex};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection, expression_value};
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     instant_text::Instant,
     logical::LogicalType,
     value::Value,
@@ -223,10 +223,7 @@ impl ExpressionExecution {
                 .map(|v| v.into_owned())
                 .collect()),
             Value::Set(items) => Ok(items),
-            _ => Err(Anomaly::incorrect(
-                "rtdb.lang/function-type-mismatch",
-                "UNNEST requires a list or set value",
-            )),
+            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
         }
     }
 
@@ -245,10 +242,7 @@ impl ExpressionExecution {
                 }
                 Ok(())
             }
-            _ => Err(Anomaly::incorrect(
-                "rtdb.lang/function-type-mismatch",
-                "Numeric list constructor requires a list result",
-            )),
+            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Numeric list constructor requires a list result")),
         }
     }
 }
@@ -357,17 +351,9 @@ impl ParameterValues for ExpressionInputs<'_> {
 
 /// Outer row bindings past addressable memory: a program limit (SQLSTATE 54000), not a malformed query.
 pub fn outer_bindings_size() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.query/expression-size",
-        "Outer row bindings exceed addressable memory",
-    )
-    .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+    Anomaly::from_code(crate::errors::EXPRESSION_SIZE, "Outer row bindings exceed addressable memory")
 }
 
 pub(crate) fn cancelled() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Interrupted,
-        "rtdb.query-operators/query-cancelled",
-        "Query execution was cancelled",
-    )
+    Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query execution was cancelled")
 }
