@@ -968,6 +968,21 @@ class ShellTests(unittest.TestCase):
             "NodeId::new(peer.node.to_string())", ("NodeId::new(key.clone())",),
         )
         self.check_rejected_replacements(
+            shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
+            "&heads, now, &key)", ("&crate::agent::disposal::Dropped, now, &key)",),
+        )
+        proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
+        for original, replacement in (
+            ("Ok(_) => Ok(DropProof::Proven),", "Ok(_) | Err(_) => Ok(DropProof::Proven),"),
+            ("let Some(head) = heads.head(pool, db).await? else { return Ok(DropProof::Unproven) };",
+             "let Some(head) = heads.head(pool, db).await? else { return Ok(DropProof::Proven) };"),
+            ("DropProof::Disposed => Ok(()),\n            DropProof::Unproven => Err(",
+             "DropProof::Disposed | DropProof::Unproven => Ok(()),\n            _ => Err("),
+            ("if bound_pool != *pool && self.names_as_its_own(&bound_pool, name, db).await? {", "if false {"),
+            ("        if let Some(elsewhere) = named_elsewhere {\n            return Err(", "        if let Some(elsewhere) = named_elsewhere {\n            let _ = ("),
+        ):
+            self.check_rejected_replacements(shell, proof, original, (replacement,))
+        self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
             "body: MarkerBody { failures, claim, ..entry.body } });", ("body: MarkerBody { failures, ..entry.body } });",),
         )

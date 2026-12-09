@@ -66,6 +66,7 @@ Each node's `DueRunner` fires only the due-queue shards it ranks first for, and 
 An item is one chain across its generations: an arm finds the item under its own key or under the key a claim or back-off re-timed it to (same kind, same armed deadline), and re-enqueues it as it stands, so reports never add a second chain or re-time a backing-off one (`ArmJoinsTheItemsChain`).
 An arm that meets a claim marks it `rearmed`; the claim's settle then re-times the item to fire again instead of retiring it, so a report the act may have read before is never lost.
 Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
+A disposed database's cell-scope registers are deleted by the control process for the node holding the `register_disposal` claim (`DisposeRegistersOnlyForTheClaimingShardOwner`); since the claim is the node's own write, the control process also reads the database's head from the claim pool's head register (`HeadRegisters`) and disposes only a database whose head proves its drop (`LogEnded::read`), and only the registers of that pool and of pools the database has left.
 
 ## Deployment roots
 

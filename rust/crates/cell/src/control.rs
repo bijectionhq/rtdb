@@ -668,10 +668,10 @@ impl Handler for ControlHandler {
                 let (pool, node) = (Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string()));
                 let requester = crate::agent::disposal::DisposalRequester { pool: &pool, node: &node };
                 let now = crate::wall_millis(self.plane.wall.as_ref());
-                match self
-                    .plane
-                    .registers()
-                    .fire_register_disposal(&self.plane.control.cell, &requester, &**self.plane.membership(), now, &key)
+                let registers = self.plane.registers();
+                let heads = crate::agent::disposal::HeadRegisters::new(self.plane.control.cell.clone(), registers.shared().objects().clone());
+                match registers
+                    .fire_register_disposal(&self.plane.control.cell, &requester, &**self.plane.membership(), &heads, now, &key)
                     .await
                 {
                     Ok(()) => Answer::Done,

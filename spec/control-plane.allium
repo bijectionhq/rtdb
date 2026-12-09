@@ -634,7 +634,12 @@ entity RegisterDisposalRequest {
     claim_node: String?
     claim_shard_owner: String?
     drop_record_retained: Boolean
+    -- The database's head in the claim's pool, as the control replica reads it from the head registers, is a drop's End (or a terminal decision's End its terminal register records as dropped).
+    head_proves_drop: Boolean
+    -- Some other pool still binds the database's name to it as its own (bound or dropped there), rather than one it moved on from.
+    named_by_another_pool: Boolean
     disposed: Boolean
+    disposed_pools_still_naming_it: Boolean
 }
 
 rule DisposeRegistersOnlyForTheClaimingShardOwner {
@@ -643,14 +648,19 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- The node that claims a register_disposal invitation therefore asks a control replica, whose role holds those deletes, and only a control replica disposes them.
     -- The control replica disposes only for the node holding the invitation's claim, taken from a due-queue shard that node ranks first for in the control replica's view of the pool's membership; it refuses every other request, and a refused request disposes nothing.
     -- A request for an invitation no longer armed does nothing, and disposal waits while the drop record is retained.
+    -- The claim and its shard are the requesting node's own writes, so they prove who asks, never that the database ended: the control replica disposes only a database whose head in the claim's pool proves its drop, and refuses a live, moved, lost or absent one.
+    -- It disposes the registers of the claim's pool and of every pool the database has left; a pool that still names the database as its own keeps all of them, and so does the cell-scope binding, and the request is refused.
+    -- A decided End whose terminal register and cell-scope binding are already gone was disposed by an earlier request, which forgets them last, and a repeated request does nothing.
     when: RegisterDisposalRequested(request)
     requires: request.invitation_armed
         and request.claim_node = request.node
         and request.claim_shard_owner = request.node
         and not request.drop_record_retained
+        and request.head_proves_drop
 
     ensures:
-        request.disposed = true
+        request.disposed = not request.named_by_another_pool
+        request.disposed_pools_still_naming_it = false
 }
 
 rule ReportArmsInvitationsBeforeRecord {

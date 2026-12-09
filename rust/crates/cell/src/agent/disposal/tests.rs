@@ -36,6 +36,20 @@ impl WriterDatabases for TestDatabases {
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
 }
 
+/// Heads read from one pool's log, as the keepers hold them.
+struct LogHeads(PoolLog);
+
+#[async_trait::async_trait]
+impl DatabaseHeads for LogHeads {
+    async fn head(&self, _pool: &Pool, db: Db) -> Result<Option<Head>> {
+        match self.0.database(db.0).head().await {
+            Ok(head) => Ok(Some(head.value)),
+            Err(logkeeper_contract::Refusal::NotFound) => Ok(None),
+            Err(error) => Err(log_error(error)),
+        }
+    }
+}
+
 async fn keys(store: &RegisterStore) -> BTreeSet<String> {
     store.list_all("").await.unwrap().into_iter().collect()
 }
@@ -113,7 +127,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let node = rtdb_store::register::NodeId::new("n");
     let claim = claimed(&restarted, &retire, &node).await;
     let requester = DisposalRequester { pool: &pool, node: &node };
-    restarted.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &claim.marker.key()).await.unwrap();
+    restarted.fire_register_disposal(&cell, &requester, &EveryOwner, &LogHeads(log.clone()), 0, &claim.marker.key()).await.unwrap();
     restarted.timers().settle(&claim, 0).await.unwrap();
     let after = keys(&store).await;
     assert!(registers.control_records().quarantine(&cell, neighbour).await.unwrap().is_some());
