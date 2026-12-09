@@ -21,7 +21,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use super::{
@@ -95,8 +95,8 @@ impl FileBucket {
                 .components()
                 .all(|component| matches!(component, Component::Normal(_)))
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.crypt/key-object-name",
+            return Err(Anomaly::from_code(
+                crate::errors::KEY_OBJECT_NAME,
                 "A key object name is a relative path of plain components",
             ));
         }
@@ -302,13 +302,12 @@ async fn blocking<T: Send + 'static>(
 }
 
 fn io_failure(action: &str, error: &io::Error) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb.crypt/key-file",
+    Anomaly::from_code(
+        crate::errors::KEY_FILE,
         format!("Could not {action}: {error}"),
     )
 }
 
 fn task_failure() -> Anomaly {
-    Anomaly::fault("rtdb.crypt/key-file", "A key file task did not complete")
+    Anomaly::from_code(crate::errors::KEY_FILE_TASK, "A key file task did not complete")
 }

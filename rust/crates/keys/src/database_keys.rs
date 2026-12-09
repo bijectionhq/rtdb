@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_budget::kernel::{DatabaseId, KeyName, RetirementGrant};
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -53,16 +53,16 @@ impl DatabaseKeys {
     /// requires its immediate predecessor `generation - 1` not to be [`GenerationState::Absent`].
     pub async fn create(&self, generation: u64) -> Result<()> {
         if generation == 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb.crypt/generation-gap",
+            return Err(Anomaly::from_code(
+                crate::errors::GENERATION_GAP,
                 "Database key generations start at 1",
             ));
         }
         if generation > 1
             && self.service.state(self.name(generation - 1)).await? == GenerationState::Absent
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.crypt/generation-gap",
+            return Err(Anomaly::from_code(
+                crate::errors::GENERATION_GAP,
                 format!(
                     "Cannot create generation {generation} while predecessor {} is absent",
                     generation - 1
@@ -79,8 +79,8 @@ impl DatabaseKeys {
             match self.service.state(self.name(generation)).await? {
                 GenerationState::Live | GenerationState::Destroyed => {
                     generation = generation.checked_add(1).ok_or_else(|| {
-                        Anomaly::fault(
-                            "rtdb.crypt/generation-overflow",
+                        Anomaly::from_code(
+                            crate::errors::GENERATION_OVERFLOW,
                             "Database key generation counter exhausted",
                         )
                     })?;
@@ -109,15 +109,12 @@ impl DatabaseKeys {
     pub async fn open(&self, context: Context, envelope: &[u8]) -> Result<ServicePlaintext> {
         open_with_service(self.service.as_ref(), self.domain, context, envelope)
             .await
-            .map_err(|error| {
-                if error.code != "rtdb.crypt/generation-destroyed" {
-                    return error;
-                }
-                Anomaly::new(
-                    AnomalyCategory::Fault,
-                    "rtdb/unit-unreadable",
+            .map_err(|failure| match failure {
+                crate::KeyFailure::Destroyed => Anomaly::from_code(
+                    rtdb_blob::error::UNIT_UNREADABLE,
                     "The record's key generation has been destroyed",
-                )
+                ),
+                failure => failure.into(),
             })
     }
 
@@ -190,9 +187,8 @@ impl DatabaseKeys {
             .unwrap(name, parsed.wrapped, &wrap_context)
             .await
             .map_err(|failure| match failure {
-                crate::KeyFailure::Destroyed => Anomaly::new(
-                    AnomalyCategory::Fault,
-                    "rtdb/unit-unreadable",
+                crate::KeyFailure::Destroyed => Anomaly::from_code(
+                    rtdb_blob::error::UNIT_UNREADABLE,
                     "The record's key generation has been destroyed",
                 ),
                 other => other.into(),
@@ -220,8 +216,8 @@ impl DatabaseKeys {
         grant: &G,
     ) -> Result<()> {
         if !retirement.belongs_to(self.service.as_ref()) || grant.condemned_series() != self.domain {
-            return Err(Anomaly::incorrect(
-                "rtdb.store/key-grant",
+            return Err(Anomaly::from_code(
+                crate::errors::KEY_GRANT,
                 "The destruction grant condemns another database's generation series",
             ));
         }
@@ -236,8 +232,8 @@ impl DatabaseKeys {
                 GenerationState::Absent => return Ok(()),
             }
             generation = generation.checked_add(1).ok_or_else(|| {
-                Anomaly::fault(
-                    "rtdb.crypt/generation-overflow",
+                Anomaly::from_code(
+                    crate::errors::GENERATION_OVERFLOW,
                     "Database key generation counter exhausted",
                 )
             })?;
@@ -340,9 +336,8 @@ mod tests {
             operation: Some("wrap".into()),
             detail: None,
             occurrence: Occurrence::Every,
-            fault: CallFault::Refuse(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.test/key-wrap-fault",
+            fault: CallFault::Refuse(Anomaly::from_code(
+                rtdb_value::error::Code::new("rtdb.test/key-wrap-fault", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)),
                 "injected wrap failure",
             )),
         });

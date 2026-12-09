@@ -606,6 +606,8 @@
    "rtdb.jobs/root",
    "rtdb.jobs/root-meta",
    "rtdb.jobs/worker-unreachable",
+   "rtdb.keys/key-file-task",
+   "rtdb.keys/key-home-fault",
    "rtdb.lang/allocation-overflow",
    "rtdb.lang/arity",
    "rtdb.lang/arity-error",

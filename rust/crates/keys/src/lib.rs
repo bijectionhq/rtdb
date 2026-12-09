@@ -39,5 +39,6 @@ pub use service::{
 
 #[cfg(test)]
 mod crypt_tests;
+pub mod errors;
 #[cfg(test)]
 mod record_tests;

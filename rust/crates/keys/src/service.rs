@@ -3,7 +3,7 @@ use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::kernel::{ErasureProfile, KeyName as ServiceGeneration, RetirementGrant};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{DataKey, aead, invalid_envelope};
 
@@ -48,8 +48,8 @@ pub fn qualify_key_service(
             return Ok(ErasureProfile::NoIrreversibleGuarantee);
         }
     }
-    Err(Anomaly::incorrect(
-        "rtdb/key-service-unqualified",
+    Err(Anomaly::from_code(
+        crate::errors::KEY_SERVICE_UNQUALIFIED,
         "The key service cannot meet this database's durability and erasure requirements",
     ))
 }
@@ -76,13 +76,12 @@ pub enum KeyFailure {
 impl From<KeyFailure> for Anomaly {
     fn from(value: KeyFailure) -> Self {
         match value {
-            KeyFailure::Destroyed => Anomaly::fault(
-                "rtdb.crypt/generation-destroyed",
+            KeyFailure::Destroyed => Anomaly::from_code(
+                crate::errors::GENERATION_DESTROYED,
                 "The key generation has been permanently destroyed",
             ),
-            KeyFailure::Unknown => Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.crypt/unknown-generation",
+            KeyFailure::Unknown => Anomaly::from_code(
+                crate::errors::UNKNOWN_GENERATION,
                 "The key generation is unknown to the key service",
             ),
             KeyFailure::Unavailable(error) | KeyFailure::InvalidEnvelope(error) => error,
@@ -149,9 +148,8 @@ impl FaultyKeyService {
     }
 
     fn lost_ack(operation: &'static str) -> Anomaly {
-        Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.crypt/key-service-ack-lost",
+        Anomaly::from_code(
+            crate::errors::KEY_SERVICE_ACK_LOST,
             format!("Deterministic fault lost key-service {operation} acknowledgement"),
         )
     }

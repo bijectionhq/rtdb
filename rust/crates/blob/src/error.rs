@@ -37,8 +37,8 @@ pub const UNSEALED_KEY_FAMILY: Code = Code::new("rtdb/unsealed-key-family", Kind
 pub const UNTAGGED_UPLOAD: Code = Code::new("rtdb/untagged-upload", Kind::Fault(FaultKind::Internal));
 /// The code of [`Error::SuccessorMoved`].
 pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Conflict(ConflictKind::Conflict));
-pub const ERASED_UNDER_VIEW: Code =
-    Code::new("rtdb/erased-under-view", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+/// A held view reaches a key or object its database erased: the data the view names no longer exists.
+pub const ERASED_UNDER_VIEW: Code = Code::new("rtdb/erased-under-view", Kind::NotFound(NotFoundKind::NotFound));
 pub const READ_LEASE_EXPIRED: Code =
     Code::new("rtdb.storage/read-lease-expired", Kind::Conflict(ConflictKind::ReadExpired));
 

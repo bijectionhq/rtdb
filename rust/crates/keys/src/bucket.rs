@@ -68,8 +68,8 @@ impl StorageDomain {
         if valid {
             Ok(Self(name))
         } else {
-            Err(Anomaly::incorrect(
-                "rtdb.crypt/storage-domain",
+            Err(Anomaly::from_code(
+                crate::errors::STORAGE_DOMAIN,
                 "A storage domain name is 1 to 63 bytes of lowercase letters, digits and '-'",
             ))
         }
@@ -162,8 +162,8 @@ impl Stored {
         } else if let Some(ciphertext) = bytes.strip_prefix(LIVE) {
             Ok(Self::Live(ciphertext.to_vec()))
         } else {
-            Err(KeyFailure::InvalidEnvelope(Anomaly::fault(
-                "rtdb.crypt/key-object",
+            Err(KeyFailure::InvalidEnvelope(Anomaly::from_code(
+                crate::errors::KEY_OBJECT,
                 "A key bucket object is neither a generation nor a tombstone",
             )))
         }
@@ -190,8 +190,8 @@ impl BucketKeyService {
     /// underlying key media do not guarantee irreversible key destruction (Pass L X13).
     pub fn open_retiring<G: RetirementGrant>(self) -> Result<(Arc<Self>, KeyRetirement<G>)> {
         if !self.qualification().irreversible_destroy {
-            return Err(Anomaly::incorrect(
-                "rtdb/key-service-unqualified",
+            return Err(Anomaly::from_code(
+                crate::errors::KEY_SERVICE_UNQUALIFIED,
                 "Cannot open a retiring key service without irreversible destroy qualification",
             ));
         }
@@ -287,14 +287,14 @@ impl BucketKeyService {
         if drift.is_empty() {
             Ok(())
         } else {
-            Err(Anomaly::incorrect("rtdb.crypt/key-media-drift", drift.join("; ")))
+            Err(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, drift.join("; ")))
         }
     }
 
     fn require_qualified(&self) -> Result<()> {
         if *self.drifted.lock() {
-            return Err(Anomaly::incorrect(
-                "rtdb.crypt/key-media-drift",
+            return Err(Anomaly::from_code(
+                crate::errors::KEY_MEDIA_DRIFT,
                 "The key buckets or domain key drifted; creation and destruction are refused",
             ));
         }
@@ -352,8 +352,8 @@ impl BucketKeyService {
             .await
             .map_err(KeyFailure::Unavailable)?;
         let master: [u8; 32] = plaintext.as_slice().try_into().map_err(|_| {
-            KeyFailure::InvalidEnvelope(Anomaly::fault(
-                "rtdb.crypt/key-object",
+            KeyFailure::InvalidEnvelope(Anomaly::from_code(
+                crate::errors::KEY_OBJECT,
                 "A stored generation does not decrypt to a 32-byte key",
             ))
         })?;
@@ -370,8 +370,8 @@ impl BucketKeyService {
         match self.replica.bucket.get(name).await? {
             Some(existing) if existing == bytes => Ok(()),
             Some(existing) if existing == TOMBSTONE => Err(KeyFailure::Destroyed.into()),
-            _ => Err(Anomaly::fault(
-                "rtdb.crypt/key-replica-diverged",
+            _ => Err(Anomaly::from_code(
+                crate::errors::KEY_REPLICA_DIVERGED,
                 "The replica key bucket holds a different generation under this name",
             )),
         }

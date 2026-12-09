@@ -107,7 +107,7 @@ impl fmt::Debug for LineageKeys {
 /// The 32-byte subkey of a lineage secret under one HKDF label, so that each use of the secret has a key of its own.
 fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8; 32]> {
     hkdf_sha256(&[], lineage_secret, &[info]).map(|bytes| *bytes)
-        .map_err(|_| Anomaly::fault("rtdb.lineage/key-derivation", "Could not derive a key from the lineage secret"))
+        .map_err(|_| Anomaly::from_code(crate::errors::KEY_DERIVATION, "Could not derive a key from the lineage secret"))
 }
 
 pub fn derive_stats_seed(lineage_secret: &[u8; 32]) -> Result<StatsSeed> {

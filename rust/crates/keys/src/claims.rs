@@ -117,7 +117,7 @@ pub trait ClaimVerifier: Send + Sync {
 }
 
 fn invalid_claim() -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-claim", "Invalid query claim")
+    Anomaly::from_code(crate::errors::INVALID_CLAIM, "Invalid query claim")
 }
 
 #[cfg(test)]

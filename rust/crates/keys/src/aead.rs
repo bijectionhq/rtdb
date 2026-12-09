@@ -19,7 +19,7 @@ pub fn random_key() -> Result<DataKey> {
 
 fn random(bytes: &mut [u8]) -> Result<()> {
     fill_random(bytes)
-        .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
+        .map_err(|_| Anomaly::from_code(crate::errors::RANDOMNESS, "System randomness unavailable"))
 }
 
 /// The OS CSPRNG as an [`Entropy`] source for randomized record nonces.

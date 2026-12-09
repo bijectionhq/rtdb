@@ -95,7 +95,7 @@ impl TokenSealer {
 
 fn cipher(key: &[u8; 32]) -> Result<Aes256Siv> {
     let derived = hkdf_sha256::<64>(DERIVATION_CONTEXT, key, &[DERIVATION_CONTEXT])
-        .map_err(|_| Anomaly::fault("rtdb.crypt/token-key", "Invalid token key generation metadata"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::TOKEN_KEY, "Invalid token key generation metadata"))?;
     Ok(Aes256Siv::new((&*derived).into()))
 }
 
@@ -109,7 +109,7 @@ mod tests {
     impl TokenPayload for First {
         const PURPOSE: &'static str = "rtdb.keys.test/first";
         const MAX_BYTES: usize = 4;
-        fn invalid() -> Anomaly { Anomaly::incorrect("test/token", "Invalid token") }
+        fn invalid() -> Anomaly { Anomaly::from_code(rtdb_value::error::Code::new("test/token", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Invalid token") }
     }
 
     impl TokenPayload for Second {

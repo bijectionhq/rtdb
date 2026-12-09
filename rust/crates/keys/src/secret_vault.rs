@@ -59,8 +59,8 @@ impl KeyHomeSecretVault {
         kms: Arc<dyn Kms>,
     ) -> Result<Self> {
         if domain.is_empty() || domain.contains('/') {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-credential",
+            return Err(Anomaly::from_code(
+                crate::errors::SOURCE_CREDENTIAL,
                 format!("The key-home domain {domain:?} is not one path segment"),
             ));
         }
@@ -74,8 +74,8 @@ impl KeyHomeSecretVault {
 
     fn path(&self, name: &str) -> Result<String> {
         if name.is_empty() || name.contains('/') || name.chars().any(char::is_control) {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-credential",
+            return Err(Anomaly::from_code(
+                crate::errors::SOURCE_CREDENTIAL,
                 format!("{name:?} is not a key-home secret name"),
             ));
         }
@@ -116,7 +116,7 @@ impl KeyHomeSecretVault {
             secret.expose(),
         )?;
         let length = u32::try_from(wrapped.len())
-            .map_err(|_| Anomaly::fault("rtdb/key-home", "A wrapped key exceeds its length field"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::KEY_HOME_FAULT, "A wrapped key exceeds its length field"))?;
         let mut bytes = BytesMut::with_capacity(MAGIC.len() + 4 + wrapped.len() + sealed.len());
         bytes.put_slice(MAGIC);
         bytes.put_u32(length);
@@ -143,12 +143,12 @@ impl SecretVault for KeyHomeSecretVault {
     async fn dereference(&self, name: &str) -> Result<Secret> {
         let path = self.path(name)?;
         let Some(bytes) = self.stored(&path).await? else {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-credential",
+            return Err(Anomaly::from_code(
+                crate::errors::SOURCE_CREDENTIAL,
                 format!("The secret {name} names no key-home entry"),
             ));
         };
-        let corrupt = || Anomaly::fault("rtdb/key-home", format!("The secret {name} is malformed"));
+        let corrupt = || Anomaly::from_code(crate::errors::KEY_HOME_FAULT, format!("The secret {name} is malformed"));
         let rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(corrupt)?;
         let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(corrupt)?;
         let length = usize::try_from(u32::from_be_bytes(*length)).map_err(|_| corrupt())?;
@@ -173,13 +173,12 @@ impl SecretVault for KeyHomeSecretVault {
 fn key_home(error: keyhome::Error) -> Anomaly {
     match error {
         keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb/key-home",
+            Anomaly::from_code(
+                crate::errors::KEY_HOME,
                 format!("The key home gives no secret: {error}"),
             )
         }
-        error => Anomaly::fault("rtdb/key-home", format!("The key home gives no secret: {error}")),
+        error => Anomaly::from_code(crate::errors::KEY_HOME_FAULT, format!("The key home gives no secret: {error}")),
     }
 }
 

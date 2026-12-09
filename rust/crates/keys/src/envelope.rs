@@ -1,5 +1,5 @@
 use rtdb_budget::kernel::{DatabaseId, KeyName as ServiceGeneration};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -94,13 +94,12 @@ impl SealedRecord {
 }
 
 pub fn invalid_envelope() -> Anomaly {
-    Anomaly::fault("rtdb.crypt/invalid-envelope", "Invalid encrypted envelope")
+    Anomaly::from_code(crate::errors::INVALID_ENVELOPE, "Invalid encrypted envelope")
 }
 
 pub(crate) fn erased_under_view() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::NotFound,
-        "rtdb/erased-under-view",
+    Anomaly::from_code(
+        rtdb_blob::error::ERASED_UNDER_VIEW,
         "The view requires an erased key generation",
     )
 }
@@ -244,12 +243,10 @@ pub async fn open_with_service(
     domain: DatabaseId,
     context: Context,
     envelope: &[u8],
-) -> Result<ServicePlaintext> {
-    let envelope = Envelope::parse(aad::SERVICE_HEADER, envelope)?;
+) -> std::result::Result<ServicePlaintext, KeyFailure> {
+    let envelope = Envelope::parse(aad::SERVICE_HEADER, envelope).map_err(KeyFailure::InvalidEnvelope)?;
     let generation = ServiceGeneration { domain, generation: envelope.number };
-    open_envelope(keys, generation, context, envelope)
-        .await
-        .map_err(Into::into)
+    open_envelope(keys, generation, context, envelope).await
 }
 
 /// The expected generation comes from the authenticated root that authorizes this read.
