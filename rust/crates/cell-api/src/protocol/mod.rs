@@ -10,7 +10,7 @@ pub mod proto {
 
 mod anomaly;
 mod database;
-mod feed;
+pub mod interests;
 mod native;
 mod ports;
 mod retention;
@@ -42,9 +42,9 @@ pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub use verbs::{WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
+pub use verbs::{ChangeFeedPort, FeedRead, WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use ports::{
-    ChangePoll, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
+    EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
     SubmitResult, Subscription, SuspensionRead, WriterBinding,
 };
 pub use verb::Verb;

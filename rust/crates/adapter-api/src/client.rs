@@ -149,7 +149,16 @@ where
         self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), ProstCodec::default()).await
     }
 
-    unary!(changes, data_paths::CHANGES, data::ChangesRequest, data::ChangesReply);
+    /// One typed change feed: its first command opens it, each later one registers or unregisters one interest, and
+    /// the server pushes pages, registration answers and a final refusal or restore marker.
+    pub async fn changes(
+        &mut self,
+        commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
+    ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
+        self.ready().await?;
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), ProstCodec::default()).await
+    }
+
     unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
     unary!(
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
@@ -256,7 +265,10 @@ mod tests {
     async fn every_data_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = DataClient::new(service);
-        assert_eq!(client.changes(data::ChangesRequest::default()).await.unwrap_err().code(), tonic::Code::Unimplemented);
+        assert_eq!(
+            client.changes(futures::stream::iter([data::ChangesCommand::default()])).await.unwrap_err().code(),
+            tonic::Code::Unimplemented,
+        );
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();

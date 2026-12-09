@@ -9,7 +9,7 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
+    APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence, typed_wire,
     status::{internal_status, invalid_request_status, limit_exceeded_status},
 };
 
@@ -102,19 +102,33 @@ pub(crate) fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::Seal
     }
 }
 
-pub(crate) fn selections(selections: &[proto::Selection]) -> Result<(), Status> {
+/// One interest's selection: a table, and at most [`rtdb_tx::typed::model::MAX_PLACES`] places.
+pub(crate) fn interest(interest: &proto::Interest) -> Result<&proto::Selection, Status> {
+    let selection = interest.selection.as_ref().ok_or_else(|| invalid_request_status("an interest names its selection"))?;
+    table(selection.table.as_ref())?;
+    require(selection.places.len() <= rtdb_tx::typed::model::MAX_PLACES, "a selection names at most 64 places")?;
+    Ok(selection)
+}
+
+/// The interests of one paged read: 1 to [`MAX_READ_INTERESTS`], with distinct ids. A live feed's interests are bounded
+/// by its memory, not by a count.
+pub(crate) fn interests(interests: &[proto::Interest]) -> Result<(), Status> {
     require_limit(
-        !selections.is_empty() && selections.len() <= 64,
+        !interests.is_empty() && interests.len() <= MAX_READ_INTERESTS,
         proto::refusal::LimitKind::BatchSize,
-        64,
-        "a change feed names 1 to 64 selections",
+        MAX_READ_INTERESTS as u64,
+        "a paged change read names 1 to 64 interests",
     )?;
-    for selection in selections {
-        table(selection.table.as_ref())?;
-        require(selection.places.len() <= rtdb_tx::typed::model::MAX_PLACES, "a selection names at most 64 places")?;
+    let mut ids = BTreeSet::new();
+    for each in interests {
+        interest(each)?;
+        require(ids.insert(each.id), "interest ids are distinct")?;
     }
     Ok(())
 }
+
+/// The most interests one paged (sealed) change read names.
+pub(crate) const MAX_READ_INTERESTS: usize = 64;
 
 pub(crate) fn read_provenance(
     cut: &proto::Cut,
@@ -145,8 +159,8 @@ pub(crate) fn valid_read_cut(cut: &proto::Cut) -> bool {
     cut.database_id.len() == 16 && (cut.position != 0 || cut.time_micros.is_none())
 }
 
-/// Each group lies in the page in order, is nonempty, and its events name their selections' tables.
-pub(crate) fn change_groups(page: &proto::RowChangePage, selections: &[proto::Selection], through: u64) -> Result<(), Status> {
+/// Each group lies in the page in order, is nonempty, and its events name live interests and their tables.
+pub(crate) fn change_groups(page: &proto::RowChangePage, interests: &InterestIndex, through: u64) -> Result<(), Status> {
     use proto::row_event::Event;
 
     let invalid = || internal("invalid adapter changes page");
@@ -157,8 +171,9 @@ pub(crate) fn change_groups(page: &proto::RowChangePage, selections: &[proto::Se
         }
         previous = group.at;
         for event in &group.events {
-            let selection = selections.get(event.selection as usize).ok_or_else(invalid)?;
-            if event.table != selection.table || event.event.is_none()
+            let selection = interests.get(event.interest).ok_or_else(invalid)?;
+            let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
+            if table != Some(true) || event.event.is_none()
                 || matches!(event.event, Some(Event::Put(_))) && selection.ids_only
             {
                 return Err(invalid());

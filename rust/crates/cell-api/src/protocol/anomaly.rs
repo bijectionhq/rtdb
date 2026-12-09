@@ -25,6 +25,7 @@ fn overload_dimension(error: &Anomaly) -> Option<OverloadDimension> {
         Overload::Erase => OverloadDimension::Erase,
         Overload::Pins => OverloadDimension::Pins,
         Overload::WatchSessionBytes => OverloadDimension::WatchSessionBytes,
+        Overload::ChangeFeedBytes => OverloadDimension::ChangeFeedBytes,
     })
 }
 
@@ -278,6 +279,7 @@ mod tests {
             (Overload::Erase, OverloadDimension::Erase),
             (Overload::Pins, OverloadDimension::Pins),
             (Overload::WatchSessionBytes, OverloadDimension::WatchSessionBytes),
+            (Overload::ChangeFeedBytes, OverloadDimension::ChangeFeedBytes),
         ] {
             assert_ne!(dimension, OverloadDimension::Unspecified);
             assert_eq!(

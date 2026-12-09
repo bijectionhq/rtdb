@@ -202,10 +202,13 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         after,
         through,
         limit_groups,
-        selections: vec![proto::Selection {
-            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-            places: vec![Bytes::from_static(PLACE)],
-            ..Default::default()
+        interests: vec![proto::Interest {
+            id: 1,
+            selection: Some(proto::Selection {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                places: vec![Bytes::from_static(PLACE)],
+                ..Default::default()
+            }),
         }],
         writer_epoch: None,
     }

@@ -1,18 +1,17 @@
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 
 use async_stream::try_stream;
 use futures::{poll, stream};
 use prost::Message;
 use rtdb_budget::kernel::DatabaseId as KernelDatabaseId;
-use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 use rtdb_value::coord::WriterEpoch;
 use tokio::sync::Semaphore;
 
 use super::*;
-use crate::protocol::{ChangePoll, status::RefusalVerbExt as _, verbs};
+use crate::protocol::{interests::InterestIndex, status::RefusalVerbExt as _, verbs};
 
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
@@ -104,8 +103,6 @@ struct TestBackend {
     first_refusal: Option<proto::refusal::Reason>,
     recorded_refusal: Option<(proto::Cut, proto::refusal::Reason)>,
     changed_read_cut: bool,
-    change_ready: Option<Arc<AtomicBool>>,
-    restored: Option<(u64, u64)>,
     erase_status: Option<EraseStatus>,
     recorded_hold: proto::Cut,
     handed_off: proto::Handoff,
@@ -120,8 +117,6 @@ impl TestBackend {
             first_refusal: None,
             recorded_refusal: None,
             changed_read_cut: false,
-            change_ready: None,
-            restored: None,
             erase_status: None,
             recorded_hold: cut(2),
             handed_off: proto::Handoff {
@@ -206,46 +201,6 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn changes(
-        &self,
-        request: &proto::ChangesRequest,
-        wait: Wait,
-    ) -> Outcome<ChangePoll> {
-        if let Some((cap, at)) = self.restored {
-            return Ok(Poll::Ready(RowChangeResponse::Restored {
-                cap,
-                at,
-                cap_time_micros: Some(5),
-            }));
-        }
-        let Some(ready) = &self.change_ready else {
-            return Err(proto::refusal::Reason::CursorExpired(
-                proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None },
-            ));
-        };
-        if !ready.load(Ordering::Acquire) {
-            assert_eq!(wait, Wait::BeforeDeadline);
-            return Ok(Poll::Pending { observed: 4 });
-        }
-        Ok(Poll::Ready(RowChangeResponse::Page(proto::RowChangePage {
-            after: request.after,
-            through: Some(cut(7)),
-            groups: vec![],
-            sealed: None,
-        })))
-    }
-
-    async fn wait_for_changes(&self, observed: u64) -> Outcome<()> {
-        assert_eq!(observed, 4);
-        self.change_ready
-            .as_ref()
-            .unwrap()
-            .store(true, Ordering::Release);
-        Ok(())
-    }
-}
-
-impl TestBackend {
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if request.from_epoch.is_some_and(|epoch| epoch != current) {
@@ -299,14 +254,6 @@ impl TestBackend {
             let backend = backend.clone();
             async move { backend.submit(writer, request, wire_bytes).await }
         }, requests)
-    }
-
-    async fn changes_verb(&self, request: proto::ChangesRequest) -> Result<proto::ChangesReply, Status> {
-        verbs::changes(
-            BOUND, &crate::protocol::TestClock, &request,
-            |wait| self.changes(&request, wait),
-            |observed| self.wait_for_changes(observed),
-        ).await
     }
 
     async fn handoff_verb(&self, request: proto::HandoffRequest) -> Result<Answered<proto::HandoffReply>, Status> {
@@ -660,21 +607,6 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
     );
     assert!(reads.next().await.is_none());
-    let changes = backend.changes_verb(proto::ChangesRequest {
-            database_id: Bytes::from_static(&DATABASE),
-            selections: vec![items_selection()],
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        changes.outcome,
-        Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }),
-            RefusalEffect::NotApplied,
-        )))
-    );
     let hold = backend.hold_verb(proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
@@ -1053,111 +985,270 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
     assert!(data::applied(&applied, &DATABASE).is_err());
 }
 
-#[tokio::test]
-async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
-    let mut backend = TestBackend::new();
-    backend.change_ready = Some(Arc::new(AtomicBool::new(false)));
-    let request = proto::ChangesRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        after: 2,
-        selections: vec![items_selection()],
-        wait_millis: 1000,
-        ..Default::default()
-    };
-    let reply = backend.changes_verb(request).await.unwrap();
-    assert!(
-        matches!(reply.outcome, Some(proto::changes_reply::Outcome::Page(page))
-        if page.after == 2 && page.through == Some(cut(7)) && page.groups.is_empty())
-    );
+/// A change feed's port over a scripted head. `head` is the applied position; a page after `after` covers
+/// `(after, head]` and, when it covers anything, holds one batch at `head` touching `items` at `home`, an event for each
+/// interest that reads it. Each page read records its cursor and its interests' count.
+#[derive(Clone)]
+struct FeedBackend {
+    head: Arc<tokio::sync::watch::Sender<u64>>,
+    reads: Arc<Mutex<Vec<(u64, usize)>>>,
+    restored: Option<(u64, u64)>,
+    refused: Option<proto::refusal::Reason>,
 }
 
-fn changes_request(after: u64, through: Option<u64>) -> proto::ChangesRequest {
-    proto::ChangesRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        after,
-        through,
-        selections: vec![items_selection()],
-        ..Default::default()
+impl FeedBackend {
+    fn at(head: u64) -> Self {
+        Self { head: Arc::new(tokio::sync::watch::channel(head).0), reads: Default::default(), restored: None, refused: None }
     }
+
+    fn reads(&self) -> Vec<(u64, usize)> { self.reads.lock().unwrap().clone() }
 }
 
-async fn changes_reply(
-    backend: TestBackend,
-    request: proto::ChangesRequest,
-) -> Result<proto::ChangesReply, Status> {
-    backend.changes_verb(request).await
-}
-
-#[tokio::test]
-async fn adapter_cursor_inside_a_restored_interval_gets_the_marker_and_never_a_page() {
-    use proto::changes_reply::Outcome;
-
-    for through in [Some(10), Some(6), None] {
-        let mut backend = TestBackend::new();
-        backend.restored = Some((3, 10));
-        let reply = changes_reply(backend, changes_request(5, through)).await.unwrap();
-        assert_eq!(
-            reply.outcome,
-            Some(Outcome::Restored(proto::ChangesRestored {
-                cap: Some(3),
-                at: Some(10),
-                cap_time_micros: Some(5),
-            })),
-            "a cursor in (cap, at) rebuilds from cap whatever through it asked for"
-        );
+#[async_trait::async_trait]
+impl verbs::ChangeFeedPort for FeedBackend {
+    async fn admit(&self, selection: &crate::protocol::typed_wire::Selection) -> Outcome<()> {
+        if selection.table.name == "undefined" {
+            return Err(proto::refusal::Reason::UnknownTable(proto::Empty {}));
+        }
+        Ok(())
     }
-}
 
-#[tokio::test]
-async fn adapter_cursor_at_the_cap_gets_the_marker_and_resumes_after_it_without_rebuilding() {
-    use proto::changes_reply::Outcome;
-
-    let mut backend = TestBackend::new();
-    backend.restored = Some((3, 6));
-    let reply = changes_reply(backend, changes_request(3, None)).await.unwrap();
-    let Some(Outcome::Restored(marker)) = reply.outcome else {
-        panic!("expected the restore marker");
-    };
-    assert!(
-        3 <= marker.cap.unwrap(),
-        "the cursor has seen nothing the restore undid, so it needs no rebuild"
-    );
-
-    let mut backend = TestBackend::new();
-    backend.change_ready = Some(Arc::new(AtomicBool::new(true)));
-    let reply = changes_reply(backend, changes_request(marker.at.unwrap(), None)).await.unwrap();
-    assert!(
-        matches!(reply.outcome, Some(Outcome::Page(page)) if page.after == 6),
-        "the cursor resumes after the marker with a page"
-    );
-}
-
-#[tokio::test]
-async fn adapter_restore_reply_rejects_a_marker_for_a_cursor_outside_its_interval() {
-    for (cap, at) in [(6, 10), (3, 5)] {
-        let mut backend = TestBackend::new();
-        backend.restored = Some((cap, at));
-        let Err(error) = changes_reply(backend, changes_request(5, Some(10))).await else {
-            panic!("expected the invalid restore marker to be rejected");
+    async fn page(&self, read: verbs::FeedRead<'_>) -> Outcome<RowChangeResponse> {
+        self.reads.lock().unwrap().push((read.after, read.interests.len()));
+        if let Some(reason) = self.refused.clone() {
+            return Err(reason);
+        }
+        if let Some((cap, at)) = self.restored {
+            return Ok(RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) });
+        }
+        let head = *self.head.borrow();
+        let table = crate::protocol::typed_wire::selection(&items_selection()).unwrap().table;
+        let events = read.interests.reading(&table, b"home").map(|(interest, _)| proto::RowEvent {
+            interest,
+            table: Some(items()),
+            place: Bytes::from_static(b"home"),
+            id: Bytes::from_static(b"a"),
+            event: Some(proto::row_event::Event::Touched(proto::Empty {})),
+        }).collect::<Vec<_>>();
+        let groups = if head > read.after && !events.is_empty() {
+            vec![proto::RowChangeGroup { at: head, events, rows: vec![] }]
+        } else {
+            vec![]
         };
-        assert_eq!(error.code(), tonic::Code::Internal);
-        assert_eq!(error.message(), "invalid adapter changes restore position");
+        Ok(RowChangeResponse::Page(proto::RowChangePage { after: read.after, through: Some(cut(head)), groups, sealed: None }))
+    }
+
+    async fn advanced(&self, observed: u64) -> Outcome<()> {
+        let mut head = self.head.subscribe();
+        head.wait_for(|head| *head > observed).await.map(|_| ()).map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
 }
 
+type FeedCommands = futures::channel::mpsc::UnboundedSender<Result<proto::ChangesCommand, Status>>;
+type FeedReplies = BoxStream<'static, Result<proto::ChangesReply, Status>>;
+
+fn feed_open(after: u64) -> proto::ChangesOpen {
+    proto::ChangesOpen { database_id: Bytes::from_static(&DATABASE), after, ..Default::default() }
+}
+
+/// A feed on `backend` opened by `open`, its interests charged to a budget of `memory` bytes.
+fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> (FeedCommands, FeedReplies) {
+    let (commands, received) = futures::channel::mpsc::unbounded();
+    let port: Arc<dyn verbs::ChangeFeedPort> = Arc::new(backend.clone());
+    let replies = verbs::change_feed(BOUND, open, port, received, rtdb_budget::memory::MemoryBudget::new(memory)).unwrap();
+    (commands, replies)
+}
+
+fn register(commands: &FeedCommands, id: u64, selection: proto::Selection) {
+    let interest = proto::Interest { id, selection: Some(selection) };
+    commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::Register(interest)) })).unwrap();
+}
+
+fn unregister(commands: &FeedCommands, id: u64) {
+    commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::Unregister(id)) })).unwrap();
+}
+
+fn at_home() -> proto::Selection {
+    proto::Selection { places: vec![Bytes::from_static(b"home")], ..items_selection() }
+}
+
+async fn next_outcome(replies: &mut FeedReplies) -> proto::changes_reply::Outcome {
+    let reply = replies.next().await.expect("a reply").expect("no transport error");
+    assert_eq!(reply.database_id.as_ref(), &DATABASE);
+    reply.outcome.expect("an outcome")
+}
+
 #[tokio::test]
-async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
-    let mut request = changes_request(5, None);
-    request.database_id = Bytes::from_static(&[19; 16]);
-    let reply = changes_reply(TestBackend::new(), request).await.unwrap();
+async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(4);
+    let (commands, mut replies) = open_feed(&backend, feed_open(2), 1 << 20);
+    register(&commands, 11, at_home());
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 11, after: 2 }));
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
+    assert_eq!((page.after, page.through), (2, Some(cut(4))));
+    assert_eq!(page.groups.len(), 1);
+    assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [11]);
+    assert!(poll!(replies.next()).is_pending());
+    assert_eq!(backend.reads(), [(2, 1), (4, 1)], "the feed reads again from its new position and finds nothing more");
+}
+
+#[tokio::test]
+async fn a_feed_holds_far_more_than_sixty_four_interests_and_matches_each_by_place() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 24);
+    for id in 0..1000u64 {
+        let place = if id % 100 == 0 { Bytes::from_static(b"home") } else { Bytes::copy_from_slice(&id.to_be_bytes()) };
+        register(&commands, id, proto::Selection { places: vec![place], ..items_selection() });
+    }
+    for id in 0..1000u64 {
+        assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id, after: 0 }));
+    }
+    backend.head.send_replace(9);
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
+    assert_eq!(page.through, Some(cut(9)));
+    let matched = page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>();
+    assert_eq!(matched, (0..10).map(|id| id * 100).collect::<Vec<_>>(), "only the interests reading the touched place");
+}
+
+#[tokio::test]
+async fn a_feed_waits_for_an_advance_and_reads_only_after_its_position() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(3);
+    let (commands, mut replies) = open_feed(&backend, feed_open(3), 1 << 20);
+    register(&commands, 1, at_home());
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 3 }));
+    assert!(poll!(replies.next()).is_pending(), "nothing after the head: the feed waits");
+    backend.head.send_replace(5);
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
+    assert_eq!((page.after, page.through), (3, Some(cut(5))));
+    backend.head.send_replace(8);
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
+    assert_eq!((page.after, page.through), (5, Some(cut(8))), "each page starts where the last one ended");
+    assert!(backend.reads().iter().all(|(after, _)| [3, 5, 8].contains(after)), "no read goes back to the open's cursor");
+}
+
+#[tokio::test]
+async fn a_feed_with_no_interest_reads_nothing_and_an_unregistered_interest_leaves_the_pages() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
+    backend.head.send_replace(4);
+    register(&commands, 1, at_home());
+    register(&commands, 2, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
+    assert_eq!(page.groups[0].events.len(), 2);
+    unregister(&commands, 2);
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(2));
+    backend.head.send_replace(6);
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
+    assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1]);
+    unregister(&commands, 1);
+    unregister(&commands, 1);
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(1));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(1), "an id not live is acknowledged alike");
+    let reads = backend.reads().len();
+    backend.head.send_replace(9);
+    assert!(poll!(replies.next()).is_pending());
+    assert_eq!(backend.reads().len(), reads, "a feed with no interest reads nothing");
+    drop(commands);
+    assert!(replies.next().await.is_none(), "the client's half-close ends the feed");
+}
+
+#[tokio::test]
+async fn a_refused_registration_leaves_the_feed_and_its_other_interests_live() {
+    use proto::{changes_reply::Outcome, refusal::Reason};
+
+    let refusal = |outcome| match outcome {
+        Outcome::InterestRefused(proto::InterestRefused { refusal: Some(proto::Refusal { reason: Some(reason), .. }), .. }) => reason,
+        other => panic!("expected a refused registration, got {other:?}"),
+    };
+    let backend = FeedBackend::at(0);
+    // Room for two interests at home, not three.
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 2 * 4 * (512 + 64));
+    register(&commands, 1, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    register(&commands, 1, at_home());
+    assert!(matches!(refusal(next_outcome(&mut replies).await), Reason::InvalidRequest(_)), "a live id");
+    register(&commands, 2, proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "undefined".into() }), ..Default::default() });
+    assert!(matches!(refusal(next_outcome(&mut replies).await), Reason::UnknownTable(_)));
+    register(&commands, 3, proto::Selection::default());
+    assert!(matches!(refusal(next_outcome(&mut replies).await), Reason::InvalidRequest(_)), "a selection with no table");
+    register(&commands, 4, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)), "refused registrations released their charge");
+    register(&commands, 5, at_home());
+    let Reason::Overloaded(overloaded) = refusal(next_outcome(&mut replies).await) else { panic!("expected Overloaded") };
+    assert_eq!(overloaded.dimension, proto::refusal::OverloadDimension::ChangeFeedBytes as i32);
+    unregister(&commands, 1);
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(1));
+    register(&commands, 5, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)), "unregistering released its charge");
+}
+
+#[tokio::test]
+async fn a_feed_ends_at_a_refusal_or_a_restore_marker_and_a_second_open_is_invalid() {
+    use proto::changes_reply::Outcome;
+
+    let mut backend = FeedBackend::at(9);
+    backend.restored = Some((3, 10));
+    let (commands, mut replies) = open_feed(&backend, feed_open(5), 1 << 20);
+    register(&commands, 1, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert_eq!(
+        next_outcome(&mut replies).await,
+        Outcome::Restored(proto::ChangesRestored { cap: Some(3), at: Some(10), cap_time_micros: Some(5) }),
+        "a position in (cap, at) rebuilds from cap",
+    );
+    assert!(replies.next().await.is_none());
+
+    let mut backend = FeedBackend::at(9);
+    backend.restored = Some((6, 10));
+    let (commands, mut replies) = open_feed(&backend, feed_open(5), 1 << 20);
+    register(&commands, 1, at_home());
+    next_outcome(&mut replies).await;
+    let error = replies.next().await.unwrap().unwrap_err();
+    assert_eq!((error.code(), error.message()), (tonic::Code::Internal, "invalid adapter changes restore position"));
+
+    let mut backend = FeedBackend::at(9);
+    backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }));
+    let (commands, mut replies) = open_feed(&backend, feed_open(5), 1 << 20);
+    register(&commands, 1, at_home());
+    next_outcome(&mut replies).await;
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::CursorExpired(_)), .. })));
+    assert!(replies.next().await.is_none());
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
+    commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::Open(feed_open(0))) })).unwrap();
+    assert_eq!(replies.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
+}
+
+#[tokio::test]
+async fn a_feed_for_a_database_whose_name_was_rebound_is_gone() {
+    let backend = FeedBackend::at(0);
+    let open = proto::ChangesOpen { database_id: Bytes::from_static(&[19; 16]), ..feed_open(0) };
+    let (_commands, mut replies) = open_feed(&backend, open, 1 << 20);
     assert!(matches!(
-        reply.outcome,
-        Some(proto::changes_reply::Outcome::Refusal(proto::Refusal {
+        next_outcome_of(&mut replies, &[19; 16]).await,
+        proto::changes_reply::Outcome::Refusal(proto::Refusal {
             reason: Some(proto::refusal::Reason::Gone(proto::refusal::Gone { cause, rescope: Some(rescope), .. })),
             ..
-        })) if cause == proto::refusal::GoneCause::Rebound as i32
-            && rescope.database_id.as_deref() == Some(&DATABASE[..])
+        }) if cause == proto::refusal::GoneCause::Rebound as i32 && rescope.database_id.as_deref() == Some(&DATABASE[..])
     ));
+    assert!(replies.next().await.is_none());
+}
+
+async fn next_outcome_of(replies: &mut FeedReplies, database: &[u8]) -> proto::changes_reply::Outcome {
+    let reply = replies.next().await.expect("a reply").expect("no transport error");
+    assert_eq!(reply.database_id.as_ref(), database);
+    reply.outcome.expect("an outcome")
 }
 
 #[tokio::test]
@@ -1184,47 +1275,43 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
-    let request = proto::ChangesRequest {
-        database_id: Bytes::from_static(&DATABASE),
-        after: 4,
-        through: Some(8),
-        selections: vec![proto::Selection { ids_only: true, ..items_selection() }],
-        ..Default::default()
-    };
+    let open = feed_open(4);
+    let interests = InterestIndex::of(&[proto::Interest { id: 7, selection: Some(proto::Selection { ids_only: true, ..items_selection() }) }]).unwrap();
     let mut page = proto::RowChangePage {
         after: 4,
         through: Some(cut(7)),
         groups: vec![],
         sealed: None,
     };
-    assert!(data::change_page(&page, &request).is_ok());
+    assert!(data::change_page(&page, &open, 4, &interests).is_ok());
+    assert!(data::change_page(&page, &open, 3, &interests).is_err(), "a page starts at the feed's position");
 
     page.after = 5;
-    assert!(data::change_page(&page, &request).is_err());
+    assert!(data::change_page(&page, &open, 4, &interests).is_err());
     page.after = 4;
     page.through.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]);
-    assert!(data::change_page(&page, &request).is_err());
-    page.through = Some(cut(9));
-    assert!(data::change_page(&page, &request).is_err(), "a page never passes the requested through");
+    assert!(data::change_page(&page, &open, 4, &interests).is_err());
+    page.through = Some(cut(3));
+    assert!(data::change_page(&page, &open, 4, &interests).is_err(), "a page never ends below its cursor");
     page.through = Some(cut(7));
-    let event = |selection, table: &str, event| proto::RowEvent {
-        selection,
+    let event = |interest, table: &str, event| proto::RowEvent {
+        interest,
         table: Some(proto::Table { schema: "public".into(), name: table.into() }),
         place: Bytes::from_static(b"public"),
         id: Bytes::from_static(b"a"),
         event: Some(event),
     };
     let group = |events| proto::RowChangeGroup { at: 7, events, rows: vec![] };
-    page.groups = vec![group(vec![event(0, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
-    assert!(data::change_page(&page, &request).is_ok());
+    page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
+    assert!(data::change_page(&page, &open, 4, &interests).is_ok());
     for invalid in [
         group(vec![]),
-        group(vec![event(1, "items", proto::row_event::Event::Touched(proto::Empty {}))]),
-        group(vec![event(0, "foreign", proto::row_event::Event::Touched(proto::Empty {}))]),
-        group(vec![event(0, "items", proto::row_event::Event::Put(0))]),
+        group(vec![event(8, "items", proto::row_event::Event::Touched(proto::Empty {}))]),
+        group(vec![event(7, "foreign", proto::row_event::Event::Touched(proto::Empty {}))]),
+        group(vec![event(7, "items", proto::row_event::Event::Put(0))]),
     ] {
         page.groups = vec![invalid];
-        assert!(data::change_page(&page, &request).is_err(), "{:?}", page.groups);
+        assert!(data::change_page(&page, &open, 4, &interests).is_err(), "{:?}", page.groups);
     }
 }
 
@@ -2476,13 +2563,21 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 1,
         through: Some(3),
         limit_groups: 2,
-        selections: vec![proto::Selection { table: Some(table.clone()), ..Default::default() }],
+        interests: vec![proto::Interest { id: 9, selection: Some(proto::Selection { table: Some(table.clone()), ..Default::default() }) }],
         ..Default::default()
     };
+    let interests = InterestIndex::of(&request.interests).unwrap();
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(directory::sealed_changes(&bad_bounds).is_err());
-    let no_selection = proto::SealedChangesRequest { selections: Vec::new(), ..request.clone() };
-    assert!(directory::sealed_changes(&no_selection).is_err());
+    let no_interest = proto::SealedChangesRequest { interests: Vec::new(), ..request.clone() };
+    assert!(directory::sealed_changes(&no_interest).is_err());
+    let reused = proto::SealedChangesRequest { interests: [request.interests.clone(), request.interests.clone()].concat(), ..request.clone() };
+    assert!(directory::sealed_changes(&reused).is_err(), "interest ids are distinct");
+    let too_many = proto::SealedChangesRequest {
+        interests: (0..65).map(|id| proto::Interest { id, ..request.interests[0].clone() }).collect(),
+        ..request.clone()
+    };
+    assert!(directory::sealed_changes(&too_many).is_err(), "a paged read names at most 64 interests");
 
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
@@ -2500,11 +2595,11 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
         let answer = Ok(RowChangeResponse::Page(page(invalid)));
-        assert_eq!(sealed_changes_reply(request.clone(), answer).unwrap_err().code(), tonic::Code::Internal);
+        assert_eq!(sealed_changes_reply(request.clone(), &interests, answer).unwrap_err().code(), tonic::Code::Internal);
     }
 
     let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
-    let reply = sealed_changes_reply(request.clone(), answer).unwrap();
+    let reply = sealed_changes_reply(request.clone(), &interests, answer).unwrap();
     assert_eq!(reply.database_id, request.database_id);
     let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected sealed changes page");
@@ -2517,9 +2612,9 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 0, through: Some(proto::Cut { database_id: BOUND.to_wire(), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
     };
-    assert!(directory::sealed_change_page(&zero_page, &zero_request).is_ok());
+    assert!(directory::sealed_change_page(&zero_page, &zero_request, &interests).is_ok());
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
-    assert!(directory::sealed_change_page(&zero_with_seal, &zero_request).is_err());
+    assert!(directory::sealed_change_page(&zero_with_seal, &zero_request, &interests).is_err());
 
     let expired = proto::refusal::Reason::BasisRetired(proto::refusal::BasisRetired {
         cause: proto::refusal::RetiredCause::HoldExpired.into(),
@@ -2527,10 +2622,10 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         guard_index: None,
     });
     let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
-    assert!(sealed_changes_reply(request.clone(), restored).is_ok(), "a cursor in [cap, at) gets the marker");
+    assert!(sealed_changes_reply(request.clone(), &interests, restored).is_ok(), "a cursor in [cap, at) gets the marker");
     let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
-    assert_eq!(sealed_changes_reply(request.clone(), outside).unwrap_err().code(), tonic::Code::Internal);
-    let reply = sealed_changes_reply(request, Err(expired.clone())).unwrap();
+    assert_eq!(sealed_changes_reply(request.clone(), &interests, outside).unwrap_err().code(), tonic::Code::Internal);
+    let reply = sealed_changes_reply(request, &interests, Err(expired.clone())).unwrap();
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }
 

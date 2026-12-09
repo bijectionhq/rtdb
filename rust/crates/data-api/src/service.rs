@@ -102,10 +102,9 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::SUBMIT | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD | data_paths::HANDOFF => {
-                Some(Route::Writer)
-            }
-            data_paths::READ | data_paths::CHANGES | data_paths::SEALED_CHANGES | data_paths::PENDING_ROW_DUES
+            data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
+            | data_paths::HANDOFF => Some(Route::Writer),
+            data_paths::READ | data_paths::SEALED_CHANGES | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::LOGICAL_CENSUS | data_paths::CAPABILITIES => Some(Route::Ordinary),
             _ => None,
         }
@@ -123,10 +122,10 @@ struct Held {
     _active: Option<Box<dyn Send + Sync>>,
 }
 
-/// Where an admitted writer call runs.
-enum Placed {
+/// Where an admitted writer call, or a change feed (`C`, a read call), runs.
+enum Placed<C = WriteCall> {
     /// On this node's catalog attachment, bound to the call.
-    Here(WriteCall, Held),
+    Here(C, Held),
     /// On the writer's node, over the peer relay.
     Peer(Box<dyn rtdb_cell::peer::Transport>),
 }
@@ -316,7 +315,7 @@ impl DataService {
     /// otherwise on this node's catalog attachment.
     async fn writer(
         &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, needed: Right, purpose: WriterPurpose,
-    ) -> Result<Placed, Status> {
+    ) -> Result<Placed<WriteCall>, Status> {
         self.admit(admitted, name, needed)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await.map_err(pre)? {
@@ -409,20 +408,77 @@ impl DataService {
         Ok(response)
     }
 
-    async fn changes(&self, request: Request<proto::ChangesRequest>) -> Result<Response<proto::ChangesReply>, Status> {
+    /// Where a change feed runs: where the database's writer applies, so the feed's head advances with each commit.
+    /// Through pool ingress that is the writer's node, this one (woken for serving) or relayed; otherwise this node's
+    /// catalog attachment. The feed is bound as a read under the open's writer epoch, and holds its database while open.
+    async fn feed(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
+        self.admit(admitted, name, Right::Read)?;
+        let (database, held) = match self.ingress() {
+            Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await.map_err(pre)? {
+                WriterTarget::Local { catalog, hold } => self.attachment(admitted, &catalog, Some(hold))?,
+                WriterTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
+            },
+            None => self.attachment(admitted, name, None)?,
+        };
+        let call = self.unbound(admitted, writer_epoch).bind(Reading::Catalog(database), Right::Read).map_err(pre)?;
+        Ok(Placed::Here(call, held))
+    }
+
+    /// One typed change feed. Its first command opens it on its database; each later command registers or unregisters
+    /// one interest in the feed's persistent interest index, charged to the call's memory. Every reply is re-checked
+    /// against the call's attachment before it leaves.
+    async fn changes(&self, request: Request<Streaming<proto::ChangesCommand>>) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
+        use proto::changes_command::Command;
         let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let (reading, _held) = self.reader(&admitted, &body.database, body.writer_epoch).await?;
-        let bound = reading.database_id();
-        let polled = verbs::changes(
-            bound, reading.monotonic.as_ref(), &body,
-            |wait| reading.changes_polled(&body, wait),
-            |observed| reading.wait_for_changes(observed),
-        );
-        let reply = run(&admitted, polled, RefusalEffect::NotApplied).await??;
-        self.check_read(&admitted, reading.database())?;
-        Ok(Response::new(reply))
+        let (metadata, _, mut commands) = request.into_parts();
+        let Some(first) = run(&admitted, commands.message(), RefusalEffect::NotApplied).await?
+            .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
+        else {
+            return Ok(Response::new(futures::stream::empty().boxed()));
+        };
+        let Some(Command::Open(open)) = first.command.clone() else {
+            return Err(invalid_request_status("A change feed is opened by its first command"));
+        };
+        let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
+        let (call, held) = match self.feed(&admitted, &open.database, open.writer_epoch).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
+        };
+        let bound = call.database_id();
+        let reading = call.database().clone();
+        let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
+        let memory = verbs::change_feed_memory(admitted.memory());
+        let mut replies = verbs::change_feed(bound, open, Arc::new(call), commands, memory)?;
+        let service = self.clone();
+        let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
+            let _held = held;
+            while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+                let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
+                service.check_read(&admitted, &reading)?;
+                yield reply;
+            }
+        });
+        Ok(Response::new(replies))
+    }
+
+    /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
+    async fn relay_changes(
+        &self, admitted: Admitted, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap, first: proto::ChangesCommand,
+        mut commands: Streaming<proto::ChangesCommand>,
+    ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
+        let mut client = relay(peer).await?;
+        let rest = async_stream::stream! {
+            while let Ok(Some(command)) = commands.message().await {
+                yield command;
+            }
+        };
+        let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
+        let replies = relayed_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), RefusalEffect::NotApplied).await)?;
+        let replies: Replies<proto::ChangesReply> = Box::pin(replies.into_inner().map(move |reply| {
+            let _admitted = &admitted;
+            reply.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
+        }));
+        Ok(Response::new(replies))
     }
 
     async fn hold(&self, request: Request<proto::HoldRequest>) -> Result<Response<proto::HoldReply>, Status> {
@@ -717,7 +773,24 @@ impl Service<http::Request<Body>> for DataService {
                     Ok(grpc.streaming(Method(service), request).await)
                 })
             }
-            data_paths::CHANGES => unary!(service, request, changes, proto::ChangesRequest, proto::ChangesReply),
+            data_paths::CHANGES => {
+                struct Method(DataService);
+                impl StreamingService<proto::ChangesCommand> for Method {
+                    type Response = proto::ChangesReply;
+                    type ResponseStream = Replies<proto::ChangesReply>;
+                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
+                    fn call(&mut self, request: Request<Streaming<proto::ChangesCommand>>) -> Self::Future {
+                        let service = self.0.clone();
+                        Box::pin(async move { service.changes(request).await })
+                    }
+                }
+                Box::pin(async move {
+                    let mut grpc = Grpc::new(ProstCodec::default())
+                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                    Ok(grpc.streaming(Method(service), request).await)
+                })
+            }
             data_paths::SEALED_CHANGES => {
                 unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply)
             }
@@ -747,12 +820,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn writer_rpcs_admit_as_writer_calls_and_every_other_data_rpc_as_an_ordinary_call() {
-        for path in [data_paths::SUBMIT, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF] {
+    fn writer_rpcs_and_the_change_feed_admit_as_writer_calls_and_every_other_data_rpc_as_an_ordinary_call() {
+        for path in [
+            data_paths::SUBMIT, data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
+            data_paths::HANDOFF,
+        ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::READ, data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::PENDING_ROW_DUES,
+            data_paths::READ, data_paths::SEALED_CHANGES, data_paths::PENDING_ROW_DUES,
             data_paths::RETAINED_FOOTPRINT, data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");

@@ -9,7 +9,7 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
+    APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, invalid_request_status, limit_exceeded_status},
 };
 use super::fields::*;
@@ -45,11 +45,13 @@ pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<()
             .is_none_or(|through| request.after <= through),
         "adapter sealed changes cursor is above the requested cut",
     )?;
-    selections(&request.selections)
+    interests(&request.interests)
 }
 
 /// A sealed page is a typed change page whose positive cut carries its Exact seal.
-pub(crate) fn sealed_change_page(page: &proto::RowChangePage, request: &proto::SealedChangesRequest) -> Result<(), Status> {
+pub(crate) fn sealed_change_page(
+    page: &proto::RowChangePage, request: &proto::SealedChangesRequest, interests: &InterestIndex,
+) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
@@ -67,7 +69,7 @@ pub(crate) fn sealed_change_page(page: &proto::RowChangePage, request: &proto::S
     } else if page.sealed.is_some() {
         return Err(invalid());
     }
-    change_groups(page, &request.selections, through)
+    change_groups(page, interests, through)
 }
 
 /// The most databases one heads read names.

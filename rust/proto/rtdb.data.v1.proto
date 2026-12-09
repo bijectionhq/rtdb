@@ -10,7 +10,10 @@ package rtdb.data.v1;
 //                                       page, or one refusal
 //   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
 //                                       request order
-//   /rtdb.data.v1.Data/Changes, SealedChanges, PendingRowDues, Hold, Unhold,
+//   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
+//                                       one typed change feed over a
+//                                       persistent interest index
+//   /rtdb.data.v1.Data/SealedChanges, PendingRowDues, Hold, Unhold,
 //     Handoff, EraseStatus, RetainedFootprint, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
@@ -54,7 +57,7 @@ package rtdb.data.v1;
 // database id. A request reaching a rebound name is refused Gone, with its
 // rescope.
 //
-// Managed Read, Changes, Submit, EraseStatus and the directory reads carry the
+// Managed Read, Changes (in its open), Submit, EraseStatus and the directory reads carry the
 // writer_epoch field. The named epoch must match the current writer epoch. A
 // retired epoch is refused Gone. Any other mismatch is refused
 // WriterEpochStale. An otherwise matching writer-scoped request while suspended
@@ -1013,33 +1016,85 @@ message Selection {
   bool ids_only = 4;
 }
 
-message ChangesRequest {
+// One interest: a selection under an id the client chooses, distinct among the
+// feed's live interests. Each event names the interest it matched.
+message Interest {
+  uint64 id = 1;
+  Selection selection = 2;
+}
+
+// Changes. Bidi, one stream per client process and database: the typed change
+// feed over a persistent, server-side interest index. The first command opens
+// the feed at an exclusive cursor; every later command registers or
+// unregisters one interest, so a client keeps one registration per live query
+// and never resends the set. The server matches each batch after the feed's
+// position against the index by table and place, and pushes one page per
+// advance of the position, covering (after, through] with the events of every
+// interest registered when the page was read. A feed with no interest reads
+// nothing and waits for a registration.
+//
+// The feed is served where the database's writer applies, on this node or
+// relayed to the writer's node, and holds the database awake while it is open.
+// Its interests are charged to the call's memory, at most CHANGE_FEED_BYTES
+// (64 MiB) per feed; a registration past it is refused
+// Overloaded{CHANGE_FEED_BYTES} and the feed goes on.
+//
+// The feed ends after a Refusal or a ChangesRestored; a client reopens it at
+// the last page's through, or, after ChangesRestored, as that marker directs,
+// and registers its interests again.
+
+message ChangesOpen {
   bytes database_id = 1;
   // Exclusive starting cursor. Pages have inclusive through positions.
   uint64 after = 2;
-  // Absent selects through the current head.
-  optional uint64 through = 3;
-  // 1 to 64 selections.
-  repeated Selection selections = 4;
-  // Bounded wait inside this call when no newer position is applied.
-  uint32 wait_millis = 6;
-  // Maximum batch groups. Zero selects the server default.
-  uint32 limit_groups = 7;
+  // Maximum batch groups per page. Zero selects the server default.
+  uint32 limit_groups = 3;
   // Require the writer's seal with each page (RowChangePage.sealed).
-  bool require_seal_evidence = 9;
-  SealKind seal_evidence = 10;
+  bool require_seal_evidence = 4;
+  SealKind seal_evidence = 5;
   // The database's current name, which routes the call; the id in the body must be its id.
-  string database = 11;
-  // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
+  string database = 6;
+  // The writer epoch the feed is bound to; absent for a feed under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  optional uint64 writer_epoch = 12;
+  optional uint64 writer_epoch = 7;
 }
 
-// One change to a selected row. A put's image matches its selection; an
-// erased version reads as Erased, and its units never reach a feed.
+message ChangesCommand {
+  oneof command {
+    // The first command, and only the first.
+    ChangesOpen open = 1;
+    // Adds an interest, matched against every batch after the position its
+    // InterestRegistered names. An id already live is refused InvalidRequest
+    // in InterestRefused.
+    Interest register = 2;
+    // Drops the live interest with this id; an id not live is acknowledged
+    // alike.
+    uint64 unregister = 3;
+  }
+}
+
+// An interest is live: it matches every batch after `after`. A read at any cut
+// at or above `after`, joined with the feed's later pages, misses no change it
+// selects.
+message InterestRegistered {
+  uint64 id = 1;
+  uint64 after = 2;
+}
+
+// A registration was refused; the feed and its other interests go on.
+message InterestRefused {
+  uint64 id = 1;
+  Refusal refusal = 2;
+}
+
+// One change to a row an interest selects. A put's image matches its
+// interest's selection; an erased version reads as Erased, and its units never
+// reach a feed. A row several interests select has one event per interest.
 message RowEvent {
-  // Zero-based index into ChangesRequest.selections.
-  uint32 selection = 1;
+  reserved 1;
+  reserved "selection";
+  // The id of the interest the event matched.
+  uint64 interest = 10;
   Table table = 2;
   bytes place = 3;
   bytes id = 4;
@@ -1072,9 +1127,17 @@ message RowChangePage {
 message ChangesReply {
   bytes database_id = 100;
   oneof outcome {
+    // The next page: its after is the previous page's through, or the open's
+    // after for the first.
     RowChangePage page = 1;
+    // Ends the feed.
     Refusal refusal = 2;
+    // Ends the feed.
     ChangesRestored restored = 3;
+    InterestRegistered registered = 4;
+    InterestRefused interest_refused = 5;
+    // The interest with this id is no longer live.
+    uint64 unregistered = 6;
   }
 }
 
@@ -1086,7 +1149,7 @@ message ChangesReply {
 // without a database route or writer epoch. Reads paged, Exact typed row
 // changes over (after, terminal] on a terminally sealed database while its
 // retention hold is live, including after a drop during the hold. The page is
-// the typed change feed's, selected as ChangesRequest.selections select.
+// the typed change feed's, selected as the request's interests select.
 // Custody and erase masking apply before paging so nothing masked is revealed.
 // Every positive-position page carries its Exact writer seal with inline
 // genesis. Refuses CursorExpired below the pinned restorable floor,
@@ -1100,12 +1163,13 @@ message SealedChangesRequest {
   // Optional inclusive upper cut (after <= through <= terminal).
   // Absent selects through the terminal cut.
   optional uint64 through = 3;
-  reserved 4, 5, 7;
-  reserved "ranges", "projection", "table";
+  reserved 4, 5, 7, 8;
+  reserved "ranges", "projection", "table", "selections";
   // Maximum selected batch groups per page. Zero selects the server default.
   uint32 limit_groups = 6;
-  // 1 to 64 selections, as in ChangesRequest.
-  repeated Selection selections = 8;
+  // 1 to 64 interests with distinct ids; each event names the interest it
+  // matched.
+  repeated Interest interests = 10;
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 9;
@@ -1598,6 +1662,8 @@ message Refusal {
     OVERLOAD_DIMENSION_PINS = 11;
     // The watch session's memory envelope is full.
     OVERLOAD_DIMENSION_WATCH_SESSION_BYTES = 12;
+    // The change feed's interest memory is full.
+    OVERLOAD_DIMENSION_CHANGE_FEED_BYTES = 13;
   }
   // Refused before any effect, with no charge: the caller may retry the same
   // request. A Submit session continues after it.
@@ -1882,7 +1948,7 @@ message Refusal {
 service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
-  rpc Changes(ChangesRequest) returns (ChangesReply);
+  rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
   rpc Hold(HoldRequest) returns (HoldReply);

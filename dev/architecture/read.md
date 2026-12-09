@@ -23,6 +23,9 @@ A query naming no place and no family selects every place and seeks its table wh
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
 The page returns each queried table's definition at the cut, so a client that ranks the rows a query selected finds its index's column; RTDB builds no further ranking into the adapter.
 A row whose `_expires` has passed at the cut, and a version an erase masked, reads as absent.
-The typed change feed delivers each selected table's row changes by batch under the table's definition at the head, matched against each selection's places and filter.
+The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
+Its Active Object (`rtdb_cell_api::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_cell_api::protocol::interests::InterestIndex`): the client registers and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
+After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
+A `SealedChanges` read builds the same index from its 1 to 64 interests.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 Under SHARD-v1, multi-shard reads open only at one complete version and verify each shard reader's current epoch.

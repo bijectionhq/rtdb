@@ -5,7 +5,7 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
-use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
+use std::{collections::HashMap, future::Future, sync::Arc};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
@@ -13,17 +13,17 @@ use tonic::Status;
 
 use crate::heads::route::BoundHeads;
 use crate::lifecycle::BoundLifecycle;
-use rtdb_session::feeds::retained_changes::feed::Wait;
 use rtdb_value::coord::WriterEpoch;
 
 use crate::protocol::{
     APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect, Verb,
-    feed::poll_changes,
+    interests::InterestIndex,
     ports::{
-        ChangePoll, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
+        EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
     },
     proto::{self, watch_session_reply::Outcome as WatchReply},
+    typed_wire,
     status::{
         RefusalVerbExt as _, internal_status, invalid_request_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
@@ -221,55 +221,166 @@ pub fn read_refusal(database: DatabaseId, reason: proto::refusal::Reason) -> pro
     proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }
 }
 
-/// One poll of the change feed on the route bound to `bound`: `read` polls one authorized snapshot (a cursor before a
-/// restore's cap pages through the cap and no further; one in `[cap, at)` gets its marker and never a page), and
-/// `updated_after` observes an applied position strictly above the one it is given, including one reached before it.
-pub async fn changes<R, U>(
-    bound: DatabaseId,
-    monotonic: &dyn rtdb_effects::Monotonic,
-    request: &proto::ChangesRequest,
-    read: impl FnMut(Wait) -> R,
-    updated_after: impl FnMut(u64) -> U,
-) -> Result<proto::ChangesReply, Status>
-where
-    R: Future<Output = Outcome<ChangePoll>>,
-    U: Future<Output = Outcome<()>>,
-{
-    use proto::changes_reply::Outcome;
-    data::changes(request)?;
-    let wait =
-        Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
-    let polled = match bound.admit(&request.database_id) {
-        Ok(()) => poll_changes(wait, monotonic, read, updated_after).await,
-        Err(rebound) => Err(rebound),
-    };
-    let outcome = match polled {
-        Ok(RowChangeResponse::Page(page)) => {
-            data::change_page(&page, request)?;
-            Outcome::Page(page)
-        }
-        Ok(RowChangeResponse::Restored {
-            cap,
-            at,
-            cap_time_micros,
-        }) => {
-            // A cursor in [cap, at) receives the marker whatever its requested through.
-            if cap > request.after || request.after >= at {
-                return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
-            }
-            let restored = proto::ChangesRestored {
-                cap: Some(cap),
-                at: Some(at),
-                cap_time_micros,
-            };
-            Outcome::Restored(restored)
-        }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true)),
-    };
-    Ok(proto::ChangesReply {
-        database_id: request.database_id.clone(),
-        outcome: Some(outcome),
+/// The memory one change feed's interests may hold, charged to its call's memory.
+pub const CHANGE_FEED_BYTES: usize = 64 * 1024 * 1024;
+
+/// What one interest costs its feed beyond its encoded selection, held four times over.
+const INTEREST_OVERHEAD: usize = 512;
+
+/// The memory scope of one change feed under its call's `memory`.
+pub fn change_feed_memory(memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {
+    memory.scope_with_limit(CHANGE_FEED_BYTES)
+}
+
+/// The refusal of a registration past [`CHANGE_FEED_BYTES`].
+pub fn change_feed_bytes_refusal() -> proto::refusal::Reason {
+    proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
+        dimension: proto::refusal::OverloadDimension::ChangeFeedBytes as i32,
     })
+}
+
+/// One page read of a live change feed: its interests, its position (the page's exclusive cursor) and its open, which
+/// names the group limit and the seal each page carries.
+pub struct FeedRead<'a> {
+    pub interests: &'a InterestIndex,
+    pub after: u64,
+    pub open: &'a proto::ChangesOpen,
+}
+
+/// The ports of a live change feed on the database its call is bound to.
+#[async_trait::async_trait]
+pub trait ChangeFeedPort: Send + Sync {
+    /// Admits an interest on the bound database: its table is defined at the head, and a selection of every place is
+    /// admitted only to a feed bound to the database's writer epoch.
+    async fn admit(&self, selection: &typed_wire::Selection) -> Outcome<()>;
+
+    /// One page of `read`, from one authorized snapshot of the head: the call's scope is checked before the read and
+    /// again after the snapshot it answers from.
+    async fn page(&self, read: FeedRead<'_>) -> Outcome<RowChangeResponse>;
+
+    /// Observes an applied position strictly above `observed`, including one reached before the call.
+    async fn advanced(&self, observed: u64) -> Outcome<()>;
+}
+
+/// One live typed change feed: the Active Object of one Changes stream, bound to `bound` and opened by `open`. It
+/// selects over the client's commands (registrations, unregistrations, half-close) and the database's applied
+/// advances, and holds the feed's persistent interest index, each interest charged to `memory`.
+///
+/// A registration is matched against every batch after the feed's position when it is applied, which its
+/// `InterestRegistered` names. After a registration or an advance the feed reads one page after its position for its
+/// interests and pushes it if the position moved, until a read moves nothing; then it waits for the next advance. A
+/// feed with no interest reads nothing. A refusal or a restore marker ends the feed; a malformed command ends it with an
+/// `InvalidRequest` status.
+pub fn change_feed(
+    bound: DatabaseId,
+    open: proto::ChangesOpen,
+    port: Arc<dyn ChangeFeedPort>,
+    commands: impl Stream<Item = Result<proto::ChangesCommand, Status>> + Send + 'static,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<BoxStream<'static, Result<proto::ChangesReply, Status>>, Status> {
+    use proto::{changes_command::Command, changes_reply::Outcome as Reply};
+
+    enum Step {
+        Command(Option<Result<proto::ChangesCommand, Status>>),
+        Advanced(Outcome<()>),
+        Read,
+    }
+    data::change_open(&open)?;
+    let database_id = open.database_id.clone();
+    let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome) };
+    let refused = |reason| Reply::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true));
+    Ok(async_stream::try_stream! {
+        if let Err(rebound) = bound.admit(&open.database_id) {
+            yield reply(refused(rebound));
+            return;
+        }
+        let mut commands = Box::pin(commands);
+        let mut interests = InterestIndex::default();
+        let mut position = open.after;
+        // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
+        let mut owed = false;
+        loop {
+            let reading = !interests.is_empty();
+            // The branches run after the select, where `try_stream!` sees their `?`.
+            let step = tokio::select! {
+                biased;
+                command = commands.next() => Step::Command(command),
+                () = std::future::ready(()), if reading && owed => Step::Read,
+                advanced = port.advanced(position), if reading && !owed => Step::Advanced(advanced),
+            };
+            match step {
+                Step::Command(None) => break,
+                Step::Command(Some(command)) => match command?.command {
+                    Some(Command::Register(interest)) => {
+                        let id = interest.id;
+                        match register(port.as_ref(), &mut interests, &memory, &interest).await {
+                            Ok(()) => {
+                                owed = true;
+                                yield reply(Reply::Registered(proto::InterestRegistered { id, after: position }));
+                            }
+                            Err(reason) => yield reply(Reply::InterestRefused(proto::InterestRefused {
+                                id,
+                                refusal: Some(proto::Refusal::for_verb(Verb::Changes, reason, true)),
+                            })),
+                        }
+                    }
+                    Some(Command::Unregister(id)) => {
+                        interests.unregister(id);
+                        yield reply(Reply::Unregistered(id));
+                    }
+                    Some(Command::Open(_)) | None => Err(invalid_request_status("A change feed is opened once, by its first command"))?,
+                },
+                Step::Advanced(Ok(())) => owed = true,
+                Step::Advanced(Err(reason)) => {
+                    yield reply(refused(reason));
+                    break;
+                }
+                Step::Read => match port.page(FeedRead { interests: &interests, after: position, open: &open }).await {
+                    Ok(RowChangeResponse::Page(page)) => {
+                        data::change_page(&page, &open, position, &interests)?;
+                        let through = page.through.as_ref().map_or(position, |cut| cut.position);
+                        owed = through > position;
+                        if owed {
+                            position = through;
+                            yield reply(Reply::Page(page));
+                        }
+                    }
+                    Ok(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
+                        // A cursor in [cap, at) receives the marker.
+                        if cap > position || position >= at {
+                            Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
+                        }
+                        yield reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
+                        break;
+                    }
+                    Err(reason) => {
+                        yield reply(refused(reason));
+                        break;
+                    }
+                },
+            }
+        }
+    }.boxed())
+}
+
+/// Registers `interest` in `interests`, charged to `memory`: a malformed selection is refused `InvalidRequest`, a
+/// live id `InvalidRequest`, a registration past the feed's memory `Overloaded{CHANGE_FEED_BYTES}`, and one the port
+/// does not admit with its refusal. A refused registration leaves the index as it was.
+async fn register(
+    port: &dyn ChangeFeedPort,
+    interests: &mut InterestIndex,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    interest: &proto::Interest,
+) -> Outcome<()> {
+    use prost::Message as _;
+    let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    let selection = fields::interest(interest).and_then(typed_wire::selection).map_err(|_| invalid())?;
+    if interests.get(interest.id).is_some() {
+        return Err(invalid());
+    }
+    let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + interest.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
+    port.admit(&selection).await?;
+    interests.register(interest.id, selection, Some(charge)).map_err(|_| invalid())
 }
 
 /// The writer handoff on the route bound to `bound`, through the epoch-fenced writer port `hand_off`: it returns the
@@ -581,20 +692,21 @@ pub async fn sealed_changes(
     backend: &BoundHeads, request: proto::SealedChangesRequest,
 ) -> Result<proto::SealedChangesReply, Status> {
     directory::sealed_changes(&request)?;
+    let interests = InterestIndex::of(&request.interests)?;
     let answer = backend.sealed_changes(request.clone()).await;
-    sealed_changes_reply(request, answer)
+    sealed_changes_reply(request, &interests, answer)
 }
 
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
 /// of the restore the cursor sits in, or a refusal.
 fn sealed_changes_reply(
-    request: proto::SealedChangesRequest, answer: Outcome<RowChangeResponse>,
+    request: proto::SealedChangesRequest, interests: &InterestIndex, answer: Outcome<RowChangeResponse>,
 ) -> Result<proto::SealedChangesReply, Status> {
     use proto::sealed_changes_reply::Outcome;
     let database_id = request.database_id.clone();
     let outcome = match answer {
         Ok(RowChangeResponse::Page(page)) => {
-            directory::sealed_change_page(&page, &request)?;
+            directory::sealed_change_page(&page, &request, interests)?;
             Outcome::Page(page)
         }
         Ok(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {

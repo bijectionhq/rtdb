@@ -749,10 +749,24 @@ mod writer_scope {
         client.read_outcome(proto::ReadRequest { database: database.into(), writer_epoch: Some(epoch), ..request }).await
     }
 
-    /// A typed change poll of `tenant` bound to the writer epoch `epoch`.
-    async fn scoped_changes(client: &mut Data, epoch: u64, request: proto::ChangesRequest) -> changes_reply::Outcome {
-        let request = client.request(proto::ChangesRequest { database: "tenant".into(), writer_epoch: Some(epoch), ..request });
-        client.client.changes(request).await.unwrap().into_inner().outcome.unwrap()
+    /// The first answer past its registrations of a typed change feed of `tenant` bound to the writer epoch `epoch`,
+    /// opened by `open` with one interest in every place of `public.rows`.
+    async fn scoped_changes(client: &mut Data, epoch: u64, open: proto::ChangesOpen) -> changes_reply::Outcome {
+        use proto::changes_command::Command;
+        let open = proto::ChangesOpen { database: "tenant".into(), writer_epoch: Some(epoch), ..open };
+        let interest = proto::Interest { id: 1, selection: Some(proto::Selection { table: Some(table()), ..Default::default() }) };
+        let (commands, received) = futures::channel::mpsc::unbounded();
+        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Open(open)) }).unwrap();
+        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Register(interest)) }).unwrap();
+        let request = client.request(received);
+        let mut replies = client.client.changes(request).await.unwrap().into_inner();
+        loop {
+            let outcome = replies.message().await.unwrap().expect("the feed answers").outcome.unwrap();
+            if !matches!(outcome, changes_reply::Outcome::Registered(_)) {
+                drop(commands);
+                return outcome;
+            }
+        }
     }
 
     fn read() -> proto::ReadRequest {
@@ -768,12 +782,8 @@ mod writer_scope {
         proto::ReadRequest { queries: vec![count], ..read() }
     }
 
-    fn typed_changes() -> proto::ChangesRequest {
-        proto::ChangesRequest {
-            database_id: TENANT.to_wire(),
-            selections: vec![proto::Selection { table: Some(table()), ..Default::default() }],
-            ..Default::default()
-        }
+    fn typed_changes() -> proto::ChangesOpen {
+        proto::ChangesOpen { database_id: TENANT.to_wire(), ..Default::default() }
     }
 
     #[tokio::test]

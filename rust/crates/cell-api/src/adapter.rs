@@ -1,17 +1,20 @@
-//! The typed change feed's projection of a database's touches, shared by the attached feed and the sealed feed, and
-//! the refusals and seals the adapter routes share.
+//! The typed change feed's projection of a database's touches, shared by the live feed and the sealed feed, and the
+//! refusals and seals the adapter routes share.
 //!
-//! A page reads each selected table's touches after the cursor under the table's definition, matches them against
-//! each selection's places and filter, and pages them by batch, or returns the marker of the restore the cursor sits
-//! in.
+//! A page reads the touches after the cursor of each table an interest reads, under the table's definition, finds the
+//! interests that read each touched row through the feed's interest index, matches their filters, and pages the events
+//! by batch, or returns the marker of the restore the cursor sits in.
 
 use std::collections::BTreeMap;
 
-use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, retained_changes::feed::{Poll, Wait}};
+use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 use rtdb_tx::typed::model::{Defined, Row, TableName};
 use rtdb_value::labels::LabelScope;
 
-use crate::protocol::{ChangePoll, DatabaseId, Outcome, RowChangeResponse, proto::{self, refusal::Reason}, typed_rows, typed_wire};
+use crate::protocol::{
+    DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex}, proto::{self, refusal::Reason},
+    typed_rows, typed_wire,
+};
 
 /// The groups one change page selects when the request names no smaller limit.
 const MAX_CHANGE_GROUPS: usize = 1024;
@@ -26,10 +29,10 @@ pub trait TypedChangeSource: Send + Sync {
     async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
 }
 
-/// One typed change page's selection: the selections, the exclusive cursor, the optional inclusive upper cut and the
-/// group limit (zero selects the server default).
+/// One typed change page's selection: the feed's interests, the exclusive cursor, the optional inclusive upper cut and
+/// the group limit (zero selects the server default).
 pub struct TypedChangesRead<'a> {
-    pub selections: &'a [proto::Selection],
+    pub interests: &'a InterestIndex,
     pub after: u64,
     pub through: Option<u64>,
     pub limit_groups: u32,
@@ -37,7 +40,7 @@ pub struct TypedChangesRead<'a> {
 
 /// One selected event before its group is encoded.
 struct Selected {
-    selection: u32,
+    interest: InterestId,
     table: TableName,
     place: Vec<u8>,
     id: Vec<u8>,
@@ -51,21 +54,22 @@ enum SelectedEvent {
     Erased,
 }
 
-/// The typed change page `read` selects from `source`, read as `scope` reads it, or as an unscoped principal does.
+/// The typed change page `read` selects from `source`, read as `scope` reads it, or as an unscoped principal does. A
+/// page reaching past the head is refused `Unindexed`; an index with no interest reads no table and is refused
+/// `InvalidRequest`.
 pub async fn project_typed_changes(
     source: &dyn TypedChangeSource,
     database: DatabaseId,
     scope: Option<LabelScope>,
     read: TypedChangesRead<'_>,
-    wait: Wait,
-) -> Outcome<ChangePoll> {
-    let selections = read.selections.iter().map(typed_wire::selection).collect::<Result<Vec<_>, _>>()
-        .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
+) -> Outcome<RowChangeResponse> {
+    if read.interests.is_empty() {
+        return Err(Reason::InvalidRequest(proto::Empty {}));
+    }
     let mut tables = BTreeMap::new();
-    for selection in &selections {
-        if tables.contains_key(&selection.table) { continue; }
-        let def = source.definition(&selection.table).await?;
-        tables.insert(selection.table.clone(), def);
+    for table in read.interests.tables() {
+        let def = source.definition(table).await?;
+        tables.insert(table.clone(), def);
     }
     let mut seen = u64::MAX;
     let mut through = u64::MAX;
@@ -77,7 +81,7 @@ pub async fn project_typed_changes(
         }).await?;
         match changes {
             AdapterChanges::Restored { cap, at, cap_time } => {
-                return Ok(Poll::Ready(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
+                return Ok(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) });
             }
             AdapterChanges::Expired { floor, floor_time, last_restore } => {
                 let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
@@ -92,10 +96,7 @@ pub async fn project_typed_changes(
         }
     }
     if read.through.is_some_and(|requested| requested > seen) {
-        return match wait {
-            Wait::BeforeDeadline => Ok(Poll::Pending { observed: seen }),
-            Wait::Immediate | Wait::Expired => Err(Reason::Unindexed(proto::Empty {})),
-        };
+        return Err(Reason::Unindexed(proto::Empty {}));
     }
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<Selected>>::new();
@@ -114,21 +115,18 @@ pub async fn project_typed_changes(
                 }
                 AdapterChange::Delete | AdapterChange::Erase { .. } => None,
             };
-            for (index, selection) in selections.iter().enumerate().filter(|(_, selection)| selection.table == *name) {
+            for (interest, selection) in read.interests.reading(name, place) {
                 let event = match (&touch.change, &row) {
                     (AdapterChange::Put { .. }, Some(row)) => {
-                        let placed = selection.admits(&row.place);
-                        if !placed || selection.filter.as_ref().is_some_and(|filter| !filter.matches(row)) { continue; }
+                        if selection.filter.as_ref().is_some_and(|filter| !filter.matches(row)) { continue; }
                         if selection.ids_only { SelectedEvent::Touched } else { SelectedEvent::Put(row.clone()) }
                     }
                     (AdapterChange::Put { .. }, None) => continue,
-                    (AdapterChange::Delete | AdapterChange::Erase { .. }, _) => {
-                        if !selection.admits(place) { continue; }
-                        if matches!(touch.change, AdapterChange::Delete) { SelectedEvent::Delete } else { SelectedEvent::Erased }
-                    }
+                    (AdapterChange::Delete, _) => SelectedEvent::Delete,
+                    (AdapterChange::Erase { .. }, _) => SelectedEvent::Erased,
                 };
                 groups.entry(touch.at).or_default().push(Selected {
-                    selection: u32::try_from(index).expect("at most 64 selections"),
+                    interest,
                     table: name.clone(),
                     place: place.to_vec(),
                     id: id.to_vec(),
@@ -143,9 +141,6 @@ pub async fn project_typed_changes(
         groups.retain(|at, _| *at <= last);
         through = last;
     }
-    if groups.is_empty() && read.through.is_none() && through == read.after && wait == Wait::BeforeDeadline {
-        return Ok(Poll::Pending { observed: seen });
-    }
     let time = times.get(&through).ok_or_else(incomplete)?;
     let groups = groups.into_iter().map(|(at, selected)| encode_group(at, selected, &tables)).collect::<Outcome<Vec<_>>>()?;
     let page = proto::RowChangePage {
@@ -154,7 +149,7 @@ pub async fn project_typed_changes(
         groups,
         sealed: None,
     };
-    Ok(Poll::Ready(RowChangeResponse::Page(page)))
+    Ok(RowChangeResponse::Page(page))
 }
 
 /// One batch's selected events, with its put rows as one Arrow stream per table in event order.
@@ -164,7 +159,7 @@ fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, D
     let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
     let mut order = Vec::new();
     let mut events = Vec::with_capacity(selected.len());
-    for Selected { selection, table, place, id, event } in selected {
+    for Selected { interest, table, place, id, event } in selected {
         let event = match event {
             SelectedEvent::Put(row) => {
                 let table_rows = rows.entry(table.clone()).or_insert_with(|| { order.push(table.clone()); Vec::new() });
@@ -176,7 +171,7 @@ fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, D
             SelectedEvent::Erased => Event::Erased(proto::Empty {}),
         };
         events.push(proto::RowEvent {
-            selection,
+            interest,
             table: Some(typed_wire::table_to_wire(&table)),
             place: place.into(),
             id: id.into(),

@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use rtdb_cell_api::protocol::{
-    ChangePoll, DataSubmitError, DatabaseId, EraseStatus, FeedHoldRequest, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, DatabaseId, EraseStatus, FeedHoldRequest, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
-    proto::{self, ChangesRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
+    proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit, typed_rows, typed_wire,
 };
 use rtdb_value::coord::WriterEpoch;
@@ -22,7 +22,6 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::WallClock;
-use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 use rtdb_session::feeds::{AdapterOrigin, AdapterReadDelivery, AdapterWork, TypedAnswer};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
@@ -58,7 +57,7 @@ pub enum WriterTarget {
 pub(crate) enum Reading {
     /// This node's catalog attachment, which each delivered reply re-checks.
     Catalog(Arc<Database>),
-    /// Through pool ingress, a reader of a database another node may write; it serves no subscribing poll.
+    /// Through pool ingress, a reader of a database another node may write; it serves no change feed.
     Reader(Arc<Attachment>),
 }
 
@@ -312,36 +311,33 @@ impl ReadCall {
         Ok(AdapterRead { chunks: Box::pin(chunks), delivery: read.delivery })
     }
 
-    /// Each selected table's row changes after the cursor, read at the head under the table's definition there,
-    /// matched against each selection's places and filter, and paged by batch, or the marker of the restore the cursor
-    /// sits in.
-    async fn poll_changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
+    /// The row changes after the feed's position of each table its interests read, read at the head under the
+    /// table's definition there, matched through the feed's interest index and paged by batch, or the marker of the
+    /// restore the position sits in.
+    async fn poll_changes(&self, request: FeedRead<'_>) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
-        self.admit_every_place(request.selections.iter().any(typed_wire::selects_every_place))?;
+        self.admit_every_place(request.interests.any_every_place())?;
         // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
         let scope = self.principal.labels_on("").scope().cloned();
         let read = TypedChangesRead {
-            selections: &request.selections, after: request.after, through: request.through, limit_groups: request.limit_groups,
+            interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
         };
         let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
-        let polled = project_typed_changes(&source, database, scope, read, wait).await?;
+        let polled = project_typed_changes(&source, database, scope, read).await?;
         #[cfg(test)]
         if let Some(pause) = &self.captured {
             pause.hold().await;
         }
-        let mut page = match polled {
-            Poll::Ready(RowChangeResponse::Page(page)) => page,
-            other => return Ok(other),
-        };
-        if request.require_seal_evidence {
+        let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
+        if request.open.require_seal_evidence {
             let incomplete = || Reason::IncompleteHistory(proto::Empty {});
             let through = page.through.clone().ok_or_else(incomplete)?;
-            page.sealed = match request.seal_evidence() {
+            page.sealed = match request.open.seal_evidence() {
                 proto::SealKind::Covering => tip_evidence(self.attachment(), &self.cancellation).await,
                 proto::SealKind::Exact => Some(self.exact_evidence(&through).await?),
             };
         }
-        Ok(Poll::Ready(RowChangeResponse::Page(page)))
+        Ok(RowChangeResponse::Page(page))
     }
 
     /// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
@@ -353,16 +349,14 @@ impl ReadCall {
     }
 }
 
-/// The typed change feed of the database a read call is bound to: the ports of `verbs::changes`.
+/// The typed change feed of the database a read call is bound to: the ports of `verbs::change_feed`. The service binds
+/// a feed only to the catalog attachment where the database's writer applies, so its head advances with each commit.
 impl ReadCall {
-    /// Polls one authorized snapshot of the feed, checking the call's scope before the poll and again after the
-    /// snapshot it answers from.
-    pub(crate) async fn changes_polled(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
-        if matches!(self.database, Reading::Reader(_)) && request.wait_millis != 0 {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "subscribe".into() }));
-        }
+    /// One authorized snapshot of the feed, checking the call's scope before the read and again after the snapshot it
+    /// answers from.
+    pub(crate) async fn change_page(&self, request: FeedRead<'_>) -> Outcome<RowChangeResponse> {
         self.bound_scope().await?;
-        let page = self.poll_changes(request, wait).await;
+        let page = self.poll_changes(request).await;
         let snapshot = self.monotonic.now();
         self.bound_scope_after_snapshot(snapshot).await?;
         page
@@ -375,6 +369,20 @@ impl ReadCall {
         self.bound_scope().await?;
         waited
     }
+}
+
+#[async_trait::async_trait]
+impl ChangeFeedPort for ReadCall {
+    async fn admit(&self, selection: &typed_wire::Selection) -> Outcome<()> {
+        self.admit_every_place(selection.every_place())?;
+        self.attachment().adapter_definition(&selection.table, &self.cancellation).await
+            .map(|_| ())
+            .map_err(|error| read_cut_refusal(self.database_id(), None, &error))
+    }
+
+    async fn page(&self, read: FeedRead<'_>) -> Outcome<RowChangeResponse> { self.change_page(read).await }
+
+    async fn advanced(&self, observed: u64) -> Outcome<()> { self.wait_for_changes(observed).await }
 }
 
 /// The attached database's head, as the typed change projection reads it.
@@ -744,10 +752,11 @@ mod tests {
         let unbound = call(None).await;
         assert!(matches!(unbound.admit_every_place(true), Err(Reason::Unauthorized(_))));
         assert!(unbound.admit_every_place(false).is_ok(), "named places need no writer epoch");
-        let every = proto::Selection::default();
-        assert!(typed_wire::selects_every_place(&every));
-        assert!(!typed_wire::selects_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
-        assert!(!typed_wire::selects_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
+        let every = proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "rows".into() }), ..Default::default() };
+        let follows_every_place = |selection: &proto::Selection| typed_wire::selection(selection).unwrap().every_place();
+        assert!(follows_every_place(&every));
+        assert!(!follows_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
+        assert!(!follows_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
     }
 
     /// The scope races of a data call over a real placed database: a page captured before a successor fences its
@@ -820,12 +829,16 @@ mod tests {
             ReadRequest { queries: vec![count], ..read() }
         }
 
-        fn typed_changes() -> ChangesRequest {
-            ChangesRequest {
-                database_id: TENANT.to_wire(),
-                selections: vec![proto::Selection { table: Some(table()), ..Default::default() }],
-                ..Default::default()
-            }
+        fn typed_changes() -> proto::ChangesOpen {
+            proto::ChangesOpen { database_id: TENANT.to_wire(), ..Default::default() }
+        }
+
+        /// One interest in every place of `public.rows`, which only a call bound to the writer epoch follows.
+        fn rows_interest() -> rtdb_cell_api::protocol::interests::InterestIndex {
+            rtdb_cell_api::protocol::interests::InterestIndex::of(&[proto::Interest {
+                id: 1,
+                selection: Some(proto::Selection { table: Some(table()), ..Default::default() }),
+            }]).unwrap()
         }
 
         /// Whether `reason` refuses as stale against the successor's writer epoch `successor_epoch`.
@@ -918,12 +931,15 @@ mod tests {
             assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
         }
 
-        /// A typed change poll of `writer`'s database at the writer epoch `epoch`, held at `pause` once its page is
-        /// captured.
-        async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<ChangePoll>> {
+        /// A typed change page read of `writer`'s database at the writer epoch `epoch`, held at `pause` once its page
+        /// is captured.
+        async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<RowChangeResponse>> {
             let call = call(Some(epoch)).await.paused_after_capture(Arc::clone(pause));
             let call = call.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
-            tokio::spawn(async move { call.changes_polled(&typed_changes(), Wait::Immediate).await })
+            tokio::spawn(async move {
+                let (interests, open) = (rows_interest(), typed_changes());
+                call.change_page(FeedRead { interests: &interests, after: 0, open: &open }).await
+            })
         }
 
         #[tokio::test]
@@ -977,7 +993,7 @@ mod tests {
             pause.ready.notified().await;
             pause.release.notify_one();
             let polled = pending.await.unwrap();
-            assert!(matches!(polled, Ok(Poll::Ready(RowChangeResponse::Page(_)))), "{:?}", polled.err());
+            assert!(matches!(polled, Ok(RowChangeResponse::Page(_))), "{:?}", polled.err());
         }
     }
 

@@ -239,6 +239,7 @@ pub enum Overload {
     Erase,
     Pins,
     WatchSessionBytes,
+    ChangeFeedBytes,
 }
 
 impl Overload {
@@ -257,6 +258,7 @@ impl Overload {
             Self::Erase => "rtdb/overloaded-erase",
             Self::Pins => "rtdb/overloaded-pins",
             Self::WatchSessionBytes => "rtdb/overloaded-watch-session-bytes",
+            Self::ChangeFeedBytes => "rtdb/overloaded-change-feed-bytes",
         }
     }
 }

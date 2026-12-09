@@ -162,6 +162,7 @@ fn wire_overload(dimension: Overload) -> WireOverload {
         Overload::Erase => WireOverload::Erase,
         Overload::Pins => WireOverload::Pins,
         Overload::WatchSessionBytes => WireOverload::WatchSessionBytes,
+        Overload::ChangeFeedBytes => WireOverload::ChangeFeedBytes,
     }
 }
 
@@ -180,6 +181,7 @@ fn native_overload(dimension: WireOverload) -> Option<Overload> {
         WireOverload::Erase => Overload::Erase,
         WireOverload::Pins => Overload::Pins,
         WireOverload::WatchSessionBytes => Overload::WatchSessionBytes,
+        WireOverload::ChangeFeedBytes => Overload::ChangeFeedBytes,
     })
 }
 

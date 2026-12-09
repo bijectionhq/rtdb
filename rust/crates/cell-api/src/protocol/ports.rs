@@ -2,7 +2,6 @@
 //! data calls. The verbs never see the transport.
 
 use futures::stream::BoxStream;
-use rtdb_session::feeds::retained_changes::feed::Poll;
 use rtdb_budget::kernel::DatabaseId as KernelDatabaseId;
 use rtdb_value::coord::WriterEpoch;
 
@@ -10,9 +9,8 @@ use crate::protocol::{DatabaseId, proto};
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
 pub type ReadStream = BoxStream<'static, Outcome<proto::ReadPage>>;
-pub type ChangePoll = Poll<RowChangeResponse>;
 
-/// One poll of a typed change feed.
+/// One page read of a typed change feed.
 pub enum RowChangeResponse {
     Page(proto::RowChangePage),
     /// The marker of the restore whose record is at `at`, for a cursor in `[cap, at)`.

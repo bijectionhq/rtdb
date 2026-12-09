@@ -585,7 +585,8 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     ));
     let changes = proto::SealedChangesRequest {
         database_id: query(allowed).database_id, limit_groups: 10,
-        selections: vec![proto::Selection { table: Some(table), ..Default::default() }], ..Default::default()
+        interests: vec![proto::Interest { id: 1, selection: Some(proto::Selection { table: Some(table), ..Default::default() }) }],
+        ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
     let answer = bound.retained_footprint(vec![query(allowed), query(denied)]).await.unwrap();
@@ -1914,10 +1915,13 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         after: 0,
         through: None,
         limit_groups: 10,
-        selections: vec![proto::Selection {
-            table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
-            places: vec![Bytes::from_static(b"home")],
-            ..Default::default()
+        interests: vec![proto::Interest {
+            id: 1,
+            selection: Some(proto::Selection {
+                table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
+                places: vec![Bytes::from_static(b"home")],
+                ..Default::default()
+            }),
         }],
         ..Default::default()
     };
@@ -1931,7 +1935,11 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
     assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
     let every_place = proto::SealedChangesRequest {
-        selections: vec![proto::Selection { places: Vec::new(), ..request.selections[0].clone() }], ..request.clone()
+        interests: vec![proto::Interest {
+            id: 1,
+            selection: Some(proto::Selection { places: Vec::new(), ..request.interests[0].selection.clone().unwrap() }),
+        }],
+        ..request.clone()
     };
     assert_eq!(authorized.sealed_changes(every_place).await.err(), Some(Reason::Unauthorized(Empty {})),
         "a sealed read binds no writer epoch, so it never follows every place");

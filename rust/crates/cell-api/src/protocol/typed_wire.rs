@@ -308,7 +308,7 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
     proto::Group { key: group.key.iter().map(value_to_wire).collect(), measures: group.measures.iter().map(value_to_wire).collect() }
 }
 
-/// The selections of a typed change feed.
+/// The selection of one typed change-feed interest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub table: TableName,
@@ -320,21 +320,9 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// Whether the selection names no place and no family, and so follows every place of its table.
+    /// Whether the selection names no place and no family, and so follows every place of its table: admission grants
+    /// it only to the database's writer epoch.
     pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
-
-    /// Whether the selection reads `place`.
-    pub fn admits(&self, place: &[u8]) -> bool {
-        self.every_place()
-            || self.places.contains(place)
-            || self.families.contains(rtdb_format::place::family_of(place))
-    }
-}
-
-/// Whether a wire selection names no place and no family, and so follows every place of its table: admission grants
-/// it only to the database's writer epoch.
-pub fn selects_every_place(selection: &proto::Selection) -> bool {
-    selection.places.is_empty() && selection.families.is_empty()
 }
 
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {

@@ -95,6 +95,7 @@ enum OverloadDimension {
   OVERLOAD_DIMENSION_ERASE = 10;
   OVERLOAD_DIMENSION_PINS = 11;
   OVERLOAD_DIMENSION_WATCH_SESSION_BYTES = 12;
+  OVERLOAD_DIMENSION_CHANGE_FEED_BYTES = 13;
 }
 
 // Structured payload carried only when Error.kind is a Route leaf.

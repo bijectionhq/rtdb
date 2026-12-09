@@ -1,5 +1,5 @@
 //! The checks of the data verbs (`rtdb.data.v1`): a submit's envelope and operations, a read's queries and pages, a
-//! change feed's selections and pages, a handoff's cut and an erase status's id, and the receipts they answer with.
+//! change feed's open and pages, a handoff's cut and an erase status's id, and the receipts they answer with.
 
 use std::collections::BTreeSet;
 
@@ -9,7 +9,7 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
+    APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, invalid_request_status, limit_exceeded_status},
 };
 use super::fields::*;
@@ -219,17 +219,10 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
     )
 }
 
-pub(crate) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
+pub(crate) fn change_open(open: &proto::ChangesOpen) -> Result<(), Status> {
+    database(&open.database_id)?;
     require(
-        request
-            .through
-            .is_none_or(|through| request.after <= through),
-        "adapter changes cursor is above the requested cut",
-    )?;
-    selections(&request.selections)?;
-    require(
-        request.seal_evidence() == proto::SealKind::Covering || request.require_seal_evidence,
+        open.seal_evidence() == proto::SealKind::Covering || open.require_seal_evidence,
         "an exact adapter seal is asked for with the seal evidence",
     )
 }
@@ -337,24 +330,27 @@ pub(crate) fn read_refusal(
     Ok(())
 }
 
-pub(crate) fn change_page(page: &proto::RowChangePage, request: &proto::ChangesRequest) -> Result<(), Status> {
+/// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the seal the open
+/// asked for and no other, and its events name the interests live when it was read.
+pub(crate) fn change_page(
+    page: &proto::RowChangePage, open: &proto::ChangesOpen, after: u64, interests: &InterestIndex,
+) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
-    if page.after != request.after
-        || cut.database_id != request.database_id
-        || request.through.is_some_and(|target| through > target)
+    if page.after != after
+        || cut.database_id != open.database_id
         || through < page.after
-        || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
-        || (page.sealed.is_some() && !request.require_seal_evidence)
+        || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
+        || (page.sealed.is_some() && !open.require_seal_evidence)
     {
         return Err(invalid());
     }
     sealed(page.sealed.as_ref(), through)?;
-    if request.require_seal_evidence {
-        seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
+    if open.require_seal_evidence {
+        seal_kind(page.sealed.as_ref(), open.seal_evidence())?;
     }
-    change_groups(page, &request.selections, through)
+    change_groups(page, interests, through)
 }
 
 pub(crate) fn erase_status(request: &proto::EraseStatusRequest) -> Result<(), Status> {

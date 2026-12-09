@@ -6400,12 +6400,12 @@ class ShellTests(unittest.TestCase):
             ("suspension", "reads check the writer scope after capturing each chunk",
              "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
-             "let page = self.poll_changes(request, wait).await;\n"
+             "let page = self.poll_changes(request).await;\n"
              "        let snapshot = self.monotonic.now();\n"
              "        self.bound_scope_after_snapshot(snapshot).await?;",
              "let snapshot = self.monotonic.now();\n"
              "        self.bound_scope_after_snapshot(snapshot).await?;\n"
-             "        let page = self.poll_changes(request, wait).await;"),
+             "        let page = self.poll_changes(request).await;"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),
