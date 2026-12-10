@@ -427,11 +427,13 @@ mod tests {
             system_from: Timestamp(10 * at),
             commit_position: 0,
             valid_time: Interval::ALL,
-            operation: StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(text.into()))])),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(1)), ("body".into(), Value::Utf8(text.into())),
+            ])),
             recency: None,
         };
         let events = [put(1, "fox fox dog"), put(2, "")];
-        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], 0).unwrap();
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], &rtdb_value::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 2, &mask);

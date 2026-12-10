@@ -212,7 +212,7 @@ pub fn derive_write(
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
     let router_tables = [router_generations_table(), router_models_table()];
     let sql_routes = || write.tables().iter().any(|(table, written)| {
-        written.batch().is_some() && snapshot.placement(table).is_home()
+        written.batch().is_some()
             && meta.table(table).is_some_and(|definition| !definition.dropped && definition.maintained_sql_indexes()
                 .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND))
     });
@@ -552,9 +552,9 @@ impl SectionDerivation for DatabaseDerivation {
             return self.sql.derive(key, file, histories);
         }
         if let Some(router) = self.typed.routers.iter().find(|router| router.key == *key)
-            && let Some(target) = self.sql.router_target(router)?
+            && let Some((target, class)) = self.sql.router_target(router)?
         {
-            return rtdb_fold_persisted::index::sql::derive_target(&target, file, histories);
+            return rtdb_fold_persisted::index::sql::derive_target(&target, class, file, histories);
         }
         self.typed.derive(key, file, histories)
     }

@@ -4,7 +4,7 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use super::db_writer::{
     Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, Staged,
@@ -219,20 +219,28 @@ impl TransactState {
         let mut keys = BTreeSet::new();
         let mut typed_rows = false;
         let mut sql_vector_rows = false;
+        let mut placements = BTreeMap::new();
         for effect in &tx.effects {
+            if let Effect::Place { table, placement } = effect {
+                placements.insert(table, placement);
+            }
             let Some(table) = effect.written_table() else { continue };
             let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
             let sql = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                 .or_else(|| self.head.meta.table(table))
-                .filter(|definition| !definition.dropped && snapshot.placement(table).is_home());
+                .filter(|definition| !definition.dropped);
             let sql_indexes = || sql.into_iter().flat_map(BranchTable::maintained_sql_indexes);
             if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
                 continue;
             }
+            let class = placements.get(table).copied().unwrap_or_else(|| snapshot.placement(table));
+            let row_iid = |id: &EntityId, cells: Option<&StructFields<Value>>| {
+                rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells).ok()
+            };
             let iid = match effect {
                 Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
-                    .and_then(|id| snapshot.row_iid(table, &id, Some(cells)).ok()),
-                Effect::Delete { id, .. } | Effect::Erase { id, .. } => snapshot.row_iid(table, id, None).ok(),
+                    .and_then(|id| row_iid(&id, Some(cells))),
+                Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid(id, None),
                 Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
                 // An erase by unit stages no event: the erase ledger masks the entries of the versions it names.
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
@@ -240,7 +248,7 @@ impl TransactState {
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
-                if snapshot.contains_table(table)
+                if snapshot.contains_table(table) && snapshot.placement(table).is_home()
                     && sql.is_some_and(|definition| crate::typed::derive::sql::needs_epoch_rows(
                         &self.head.meta, definition, table, tx.receipt.system_time.0,
                     ).unwrap_or(true))

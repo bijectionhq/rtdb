@@ -425,12 +425,13 @@ mod tests {
             commit_position: 0,
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(i64::from(iid))),
                 ("score".into(), Value::U64(score)), ("extra".into(), Value::I64(i64::from(iid))),
             ])),
             recency: None,
         };
         let events = [put(1, 21), put(2, 22), put(3, 21), put(4, u64::MAX)];
-        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], 0).unwrap();
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], &rtdb_value::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 1, &mask);

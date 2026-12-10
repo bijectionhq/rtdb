@@ -743,6 +743,19 @@ async fn pgwire_returns_inserted_updated_and_deleted_rows_and_resumes_a_returnin
 }
 
 #[tokio::test]
+async fn placed_sql_index_activation_requires_a_pinned_owner_read_even_on_an_empty_table() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let create = client.query("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)").await;
+    assert_eq!(tags(&create), b"CZ");
+    let index = client.query("CREATE SEARCH INDEX orders_note ON orders (note)").await;
+    assert_eq!(tags(&index), b"EZ");
+    assert_eq!(error_fields(&index[0].1).1, "The placed SQL index requires a pinned owner read");
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn update_returning_moves_each_placed_row_from_its_own_iid() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

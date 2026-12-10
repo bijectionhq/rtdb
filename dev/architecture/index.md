@@ -75,19 +75,21 @@ It nets that read's transaction-local events with the retained sections and appl
 - `SectionKey { table, identity, generation }` names one index's sections: the table, the projection identity and the table generation the entries were derived under, so a table dropped and defined anew starts with no entry.
 - A staged write carries the signed entries it derives (`StagedWrite::with_index`), a key for every index of every typed table it writes.
   The typed store derives them in `rtdb-tx::typed::derive` from the versions the write starts from, read from each written row's history at the write's basis (`RowHistories`): the leader reads them in its decision's read set (a history it did not read is a miss, prefetched before it decides again), and a follower or replay prefetches them at its head before the synchronous apply (`TransactState::index_reads`, `Committed::make_resident`).
-- A home SQL table's ordered declaration also derives signed, bitemporal entries, using the SQL scalar key codec and the version's IID.
-  SQL apply, replay and file repair use the same event fold and the table generation in force at the cut.
-- A home SQL search declaration maintains one text projection per indexed column under its analyzer.
+- A SQL table's ordered declaration derives signed, bitemporal entries, using the SQL scalar key codec and the version's IID.
+  SQL apply, replay, repair and backfill take the signed prefix from the same locality value used to key that row's IID.
+  The logical prefix is the typed handle of that value for a placed table and the empty byte string at Home.
+  Each path uses the table generation in force at its cut.
+- A SQL search declaration maintains one text projection per indexed column under its analyzer.
   The section identity binds the SQL row IID encoding, so a typed declaration with the same analyzer and column cannot claim that section.
   Its retained term and document sections use the shared analyzer and carry the same valid-slice and erasure evidence as typed text sections.
-- A home SQL vector declaration maintains flat signed sections and a signed section for each matching staged or active committed router.
+- A SQL vector declaration maintains flat signed sections and a signed section for each matching staged or active committed router.
   The flat identity binds the SQL IID encoding and the vector dimensions, with recall held as a read option.
   Routing scales finite SQL cosine operands before narrowing to the shared router's float32 domain.
   Apply and file repair use the same event fold and the same model for a routed section.
   The owner selects training and calibration samples from the flat signed projection and resolves their exact row versions.
   SQL samples use the same router components as the section and carry their erasure units into the model rows.
   Calibration runs through the shared activation-cut kernel.
-- A home SQL spatial declaration maintains signed cover keys for tagged WKB geometries and observed positions, including their declared partition values.
+- A SQL spatial declaration maintains signed cover keys for tagged WKB geometries and observed positions, including their declared partition values.
   The section identity binds the SQL row IID encoding, the geometry encoding and the cover recipe.
   A non-null value for which the cover cannot be derived contributes a candidate for exact residual evaluation under the same validity and erasure rules.
 - The pinned SQL catalog keeps staged declarations alongside active declarations.
@@ -96,7 +98,8 @@ It nets that read's transaction-local events with the retained sections and appl
   A SQL release that adds a projection checks a signed-section coverage read at its decision basis.
   When backfill is needed, the first attempt commits only hidden stages and reports `rtdb.sql/index-building`.
   The stage receipt has a separate namespace, so the same retry key can activate the index and commit the rest of the selected branch after coverage completes.
-  A placed table's stage is global metadata that every owner folds on the pinned decision basis, and a release activates only when `ReadKey::Coverage` holds on every present owner.
+  A placed table's stage is global metadata that every owner folds on the pinned decision basis.
+  A placed release also requires a pinned owner read path and refuses `rtdb.sql/index-placement` at activation while that path is unavailable.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.

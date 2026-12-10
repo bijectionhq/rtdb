@@ -616,11 +616,11 @@ pub fn row_iid(
     })
 }
 
-/// The locality value that places a row of `table` under `class` (SHARD-v1 §7), the one derivation [`row_iid`] and a SQL
-/// row's place key (`rtdb_tx::typed::placer::sql_place_key`) share: `None` at `Home`, the row's `id` where it is placed by
+/// The locality value that places a row of `table` under `class` (SHARD-v1 §7), the one derivation [`row_iid`] and
+/// [`sql_place_key`] share: `None` at `Home`, the row's `id` where it is placed by
 /// `_id`, otherwise the value its put's `document` holds in the locality column.
 /// Refuses [`PLACEMENT_LOCALITY`] as [`row_iid`] does.
-pub fn locality_value(
+fn locality_value(
     table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
 ) -> Result<Option<EntityId>> {
     let Some(column) = class.column() else { return Ok(None); };
@@ -630,6 +630,13 @@ pub fn locality_value(
         .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
     value.owned_entity_id().map(Some).map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
         format!("The locality column {column} of {table} holds a value no id takes")))
+}
+
+/// A SQL row's canonical place key: empty at Home, otherwise the handle of the same locality value its IID uses.
+pub fn sql_place_key(
+    table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<Vec<u8>> {
+    Ok(locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes()))
 }
 
 #[cfg(test)]

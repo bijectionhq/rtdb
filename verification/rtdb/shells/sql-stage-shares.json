@@ -15,7 +15,8 @@
       ],
       "require": {
         "a stage record is public only as the validation that constrains it to hidden strictly additive declarations (SHARD-v2 ix-stage)": "pub\\s+fn\\s+is_sql_stage\\(&self,\\s+head:\\s+&DbHead\\)\\s+->\\s+Result<bool>\\s+\\{\\s+validate_stage\\(self,\\s+head\\)\\s+\\}",
-        "a stage is staged across owners and a declaration already staged is not staged again (SHARD-v2 ix-stage)": "if\\s+current\\.is_some_and\\(\\|definition\\|\\s+definition\\.staged_side_indexes\\.contains_key\\(&declaration\\.name\\)\\)\\s+\\{"
+        "a stage is staged across owners and a declaration already staged is not staged again (SHARD-v2 ix-stage)": "if\\s+current\\.is_some_and\\(\\|definition\\|\\s+definition\\.staged_side_indexes\\.contains_key\\(&declaration\\.name\\)\\)\\s+\\{",
+        "a covered placed SQL declaration refuses activation while pinned capture is unavailable (wave 46 I5/I9)": "placed_activation \\|= !view\\.head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\)[\\s\\S]*?Effect::Place \\{ table: placed, placement \\} if placed == table && !placement\\.is_home\\(\\)[\\s\\S]*?if !incomplete \\{\\s*if placed_activation \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::SQL_INDEX_PLACEMENT,"
       }
     },
     {

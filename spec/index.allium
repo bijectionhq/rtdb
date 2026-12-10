@@ -428,14 +428,16 @@ rule RefuseDefineWhileBuilding {
 -- A captured SQL read derives its transaction-local overlay against the same retained history.
 -- Its active declaration and table incarnation come from the admitted cut.
 
--- A home SQL table with an ordered declaration derives signed sections under its table generation.
+-- The signed prefix of a SQL put is the typed handle of the locality value used to key its IID and the empty byte string at Home.
+-- Apply, replay, repair and backfill derive that prefix from the row under the table's placement class.
+-- A SQL table with an ordered declaration derives signed sections under its table generation.
 -- The SQL scalar key and physical row identity nominate a version.
 -- Apply, replay and file repair retract the valid slices an event ends and carry forward the surviving slices.
 
--- A home SQL search declaration derives one signed text projection per declared column under the selected analyzer.
+-- A SQL search declaration derives one signed text projection per declared column under the selected analyzer.
 -- Term frequencies and document lengths carry the asserted version and its surviving valid slices.
 
--- A home SQL vector declaration derives signed sections under the flat projection and each matching staged or active committed router.
+-- A SQL vector declaration derives signed sections under the flat projection and each matching staged or active committed router.
 -- The SQL vector projection identifies the column, dimensions and SQL row IID representation, with recall held at the read.
 -- A finite nonzero SQL cosine operand of the declared width is scaled into the shared router's float32 domain.
 -- Its signed entries also hold the original float64 operands used by the SQL cosine scalar.
@@ -444,16 +446,17 @@ rule RefuseDefineWhileBuilding {
 -- SQL vector training and activation-cut calibration select version-exact samples from the signed flat projection.
 -- The model records the erasure units of the sampled SQL versions.
 
--- A home SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
+-- A SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
 -- Its place prefix precedes the declared partition values and the cover key.
 -- A non-null location without a derivable cover is retained for exact residual evaluation, with the same signed visibility as its row version.
 
 -- A pinned SQL table definition holds the staged declarations that apply and backfill maintain alongside the active declarations.
 -- Claim providers and xt.indexes resolve active declarations as they stood at the read cut.
 -- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
--- An uncovered home projection is staged for backfill without applying the release's other changes.
+-- An uncovered projection is staged for backfill without applying the release's other changes.
 -- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.
--- A SQL declaration on a placed table requires the owner publication path and refuses while that path is unavailable.
+-- A SQL declaration on a placed table requires both an all-owner stage publication path and a pinned owner read path.
+-- Activation refuses a placed SQL declaration while the pinned owner read path is unavailable, including for an empty table.
 
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its

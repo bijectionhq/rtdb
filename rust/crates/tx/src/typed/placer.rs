@@ -14,8 +14,6 @@ use rtdb_keys::lineage::{LineageKeys, RowIids};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, TableRef},
-    ordered::StructFields,
-    value::Value,
 };
 
 use crate::transact::HeadState;
@@ -30,28 +28,9 @@ pub fn place_in(keys: &LineageKeys, class: &PlacementClass, name: &[u8]) -> Plac
     keys.place_of(class, &EntityId::Binary(name.to_vec()))
 }
 
-/// A logical place's canonical bytes: what a router scope, a held copy, a carry or a signed entry's prefix names. A typed
-/// row's are the place its key carries; a SQL row's are [`sql_place_key`]'s, empty at `Home`.
-pub type PlaceBytes = Vec<u8>;
-
-/// The canonical place bytes of the SQL row `id` of `table`, placed by `class`, whose put carries `document`: empty at
-/// `Home`, otherwise the typed handle of the row's locality value ([`EntityId::handle_bytes`]).
-/// This is the one SQL place key. It takes the locality value from the derivation `Snapshot::row_iid` keys the row under
-/// (`rtdb_fold_persisted::live::locality_value`) and [`sql_place`] locates it by the placer
-/// `ResolvedTransact::retaining_places_and_routers` follows, so a row, its signed entries, its repair and backfill, its
-/// text checkpoint keys, its router scope and its capture selection name one place before and after a split, a merge or a
-/// handoff, and an owner that adopts or erases the place rebuilds the same bytes from the row.
-/// Refuses [`PLACEMENT_LOCALITY`](rtdb_fold_persisted::errors::PLACEMENT_LOCALITY) as `row_iid` does.
-pub fn sql_place_key(
-    table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
-) -> Result<PlaceBytes> {
-    Ok(rtdb_fold_persisted::live::locality_value(table, class, id, document)?
-        .map_or_else(PlaceBytes::new, |locality| locality.handle_bytes()))
-}
-
 /// The [`Place`] a SQL place key `key` lies at under `class`: `Home` for the empty key of a table not placed, otherwise
 /// the place `row_iid` takes for the locality value the key's handle names.
-/// A key that is no handle (which [`sql_place_key`] never produces) is located as the typed placer locates a name.
+/// A key that is no handle is located as the typed placer locates a name.
 pub fn sql_place(keys: &LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
     match EntityId::from_handle_bytes(key) {
         Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),
@@ -60,7 +39,7 @@ pub fn sql_place(keys: &LineageKeys, class: &PlacementClass, key: &[u8]) -> Plac
 }
 
 /// The place the logical place `name` of `table` lies at under `head`'s catalog: the one placer. A typed table's names
-/// are the places its keys carry; any other table is a SQL table, whose names are [`sql_place_key`]'s.
+/// are the places its keys carry; any other table is a SQL table, whose names are [`rtdb_fold_persisted::live::sql_place_key`]'s.
 pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {
     let snapshot = head.snapshot();
     if rtdb_typed::model::typed_table(&table.schema, &table.table) {
@@ -103,6 +82,8 @@ impl std::fmt::Debug for Locator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_fold_persisted::live::sql_place_key;
+    use rtdb_value::{ordered::StructFields, value::Value};
 
     const KEYS_SECRET: [u8; 32] = [0x5a; 32];
 

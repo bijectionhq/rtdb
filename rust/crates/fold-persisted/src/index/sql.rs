@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
-use crate::{history::DbHead, read::Read, snapshot::Snapshot};
+use crate::{history::DbHead, live::sql_place_key, read::Read, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
     derived::{IndexDeclaration, KindId},
@@ -27,7 +27,7 @@ use rtdb_typed::{
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
-    id::Iid,
+    id::{Iid, PlacementClass, TableRef},
     index_key::{FieldValue, KeyRange},
     position::TransactionKey,
     timestamp::Timestamp,
@@ -89,29 +89,37 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
 struct SqlImage<'a> {
     event: &'a StoredEvent,
     cells: &'a rtdb_value::ordered::StructFields<Value>,
+    place: Vec<u8>,
 }
 
 impl<'a> SqlImage<'a> {
-    fn retained(event: &'a StoredEvent, generation: u64) -> Result<Option<Self>> {
-        Self::at_read(event, generation, None)
-    }
-
-    fn at_read(event: &'a StoredEvent, generation: u64, private: Option<TransactionKey>) -> Result<Option<Self>> {
+    fn at_read(
+        event: &'a StoredEvent, key: &SectionKey, class: &PlacementClass, private: Option<TransactionKey>,
+    ) -> Result<Option<Self>> {
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
         let at = written_basis(event).map(|basis| basis.position()).or_else(|| {
             let private = private.filter(|tx| event.system_from == tx.system_time)?;
             let position = event.position.filter(|event| event.transaction == private.tx_id)?;
             u64::try_from(position.transaction.0).ok()
         });
-        if generation > 0 && at.is_none_or(|at| at < generation) {
+        if key.generation > 0 && at.is_none_or(|at| at < key.generation) {
             return Ok(None);
         }
-        Ok(Some(Self { event, cells }))
+        let place = put_place(&key.table, class, cells)?;
+        Ok(Some(Self { event, cells, place }))
     }
 }
 
+/// Locates a retained or staged SQL put using the same identity and locality cells as apply.
+pub fn put_place(
+    table: &TableRef, class: &PlacementClass, cells: &rtdb_value::ordered::StructFields<Value>,
+) -> Result<Vec<u8>> {
+    let id = cells.get("_id").ok_or_else(|| section_missing(table))?.owned_entity_id()?;
+    sql_place_key(table, class, &id, Some(cells))
+}
+
 impl RowImage for &SqlImage<'_> {
-    fn place(&self) -> &[u8] { &[] }
+    fn place(&self) -> &[u8] { &self.place }
 
     fn id(&self) -> &[u8] { &self.event.iid.0 }
 
@@ -162,17 +170,17 @@ impl ProjectableImage for SqlImage<'_> {
 
 /// The SQL sections maintained by the declarations in force at a pinned cut.
 pub struct SqlDerivation {
-    targets: BTreeMap<SectionKey, IndexTarget<'static>>,
+    targets: BTreeMap<SectionKey, (IndexTarget<'static>, PlacementClass)>,
 }
 
 impl SqlDerivation {
     pub fn at(meta: &DbHead, snapshot: &Snapshot, time: Timestamp) -> Result<Self> {
         let mut targets = BTreeMap::new();
         for (table, definition) in meta.tables_at(time) {
-            if !snapshot.placement(table).is_home() { continue; }
+            let class = snapshot.placement(table);
             for declaration in definition.maintained_sql_indexes() {
                 for target in self::targets(declaration, definition.generation)? {
-                    targets.insert(target.key.clone(), target);
+                    targets.insert(target.key.clone(), (target, class.clone()));
                 }
             }
         }
@@ -183,24 +191,25 @@ impl SqlDerivation {
 
     pub fn maintains(&self, key: &SectionKey) -> bool { self.targets.contains_key(key) }
 
-    pub fn router_target<'a>(&self, router: &'a CommittedRouter) -> Result<Option<IndexTarget<'a>>> {
+    pub fn router_target<'a>(&self, router: &'a CommittedRouter) -> Result<Option<(IndexTarget<'a>, &PlacementClass)>> {
         let scope = &router.generation.id().scope;
-        if !scope.place.is_empty() { return Ok(None); }
         let base = SectionKey { table: scope.table.clone(), identity: scope.projection, generation: scope.table_generation };
-        self.targets.get(&base).map(|target| target.with_router(router)).transpose()
+        self.targets.get(&base).map(|(target, class)| Ok((target.with_router(router)?, class))).transpose()
     }
 }
 
 impl SectionDerivation for SqlDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
-        let target = self.targets.get(key).ok_or_else(|| section_missing(&key.table))?;
-        derive_target(target, file, histories)
+        let (target, class) = self.targets.get(key).ok_or_else(|| section_missing(&key.table))?;
+        derive_target(target, class, file, histories)
     }
 }
 
 /// Repair a flat section or a committed router section using the same SQL row image as apply.
-pub fn derive_target(target: &IndexTarget<'_>, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
-    derive_file(target, file, histories, |event| SqlImage::retained(event, target.key.generation))
+pub fn derive_target(
+    target: &IndexTarget<'_>, class: &PlacementClass, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
+) -> Result<Section> {
+    derive_file(target, file, histories, |event| SqlImage::at_read(event, &target.key, class, None))
 }
 
 /// Opens a home SQL projection from an admitted read, with its transaction-local writes in the same view.
@@ -241,7 +250,8 @@ async fn open_target(
 ) -> Result<IndexSections> {
     let snapshot = read.snapshot();
     let private = snapshot.private_write_basis(&target.key.table);
-    let derivation = CapturedDerivation { target, private };
+    let class = snapshot.placement(&target.key.table);
+    let derivation = CapturedDerivation { target, class, private };
     let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
         .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
     let cut = read.cut().basis.position().max(overlay_cut.unwrap_or(0));
@@ -250,33 +260,35 @@ async fn open_target(
 
 struct CapturedDerivation<'a> {
     target: IndexTarget<'a>,
+    class: &'a PlacementClass,
     private: Option<TransactionKey>,
 }
 
 impl SectionDerivation for CapturedDerivation<'_> {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if self.target.key != *key { return Err(section_missing(&key.table)); }
-        derive_file(&self.target, file, histories, |event| SqlImage::at_read(event, key.generation, self.private))
+        derive_file(&self.target, file, histories, |event| SqlImage::at_read(event, key, self.class, self.private))
     }
 }
 
 /// Derive only the current write's events, using retained versions to establish their before-images.
 pub fn write_entries(
-    targets: &[IndexTarget<'_>], events: &[StoredEvent], histories: &[Vec<StoredEvent>], generation: u64,
+    targets: &[IndexTarget<'_>], events: &[StoredEvent], histories: &[Vec<StoredEvent>], class: &PlacementClass,
 ) -> Result<IndexDelta> {
+    let Some(target) = targets.first() else { return Ok(IndexDelta::new()); };
     let written = events.iter().map(version_of).collect::<BTreeSet<_>>();
     derive_events(
         targets,
         histories.iter().flatten().chain(events),
         |event| written.contains(&version_of(event)),
-        |event| SqlImage::retained(event, generation),
+        |event| SqlImage::at_read(event, &target.key, class, None),
     )
 }
 
 /// Materializes the current valid coverage of one SQL row history for an epoch checkpoint rebuild.
 /// The retained-event fold supplies the same slices as apply and file repair.
 pub fn current_text_entries(
-    target: &IndexTarget<'_>, events: &[StoredEvent], at: u64, time: i64,
+    target: &IndexTarget<'_>, class: &PlacementClass, events: &[StoredEvent], at: u64, time: i64,
 ) -> Result<Vec<rtdb_typed::index::section::SignedEntry>> {
     use rtdb_typed::{derive::{Asserted, signed}, index::section::Sign};
 
@@ -284,7 +296,7 @@ pub fn current_text_entries(
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
     let mut current: Vec<Asserted<_>> = Vec::new();
     for event in events {
-        super::derive::derive_event(&mut current, event, SqlImage::retained(event, target.key.generation)?,
+        super::derive::derive_event(&mut current, event, SqlImage::at_read(event, &target.key, class, None)?,
             None, std::slice::from_ref(target), &mut IndexDelta::new());
     }
     let mut entries = Vec::new();
@@ -300,7 +312,6 @@ mod tests {
     use rtdb_format::ordered_index_key::Atom;
     use rtdb_typed::index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_value::{
-        id::TableRef,
         index_key::{ordered_place, prefix_range, split_ordered_place},
         ordered::StructFields,
         position::TxId,
@@ -451,6 +462,7 @@ mod tests {
             commit_position: 0,
             valid_time,
             operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(7)),
                 ("zone".into(), Value::Utf8(zone.into())),
                 ("location".into(), location),
             ])),
@@ -464,11 +476,11 @@ mod tests {
         let replacement = put(2, "east", Value::Binary(vec![9]), Interval::from_micros(10, 20).unwrap());
         let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
         let delta = write_entries(
-            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], 0,
+            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], &PlacementClass::Home,
         ).unwrap();
         let sections = [
-            derive_target(&target, std::slice::from_ref(&first), &histories).unwrap(),
-            derive_target(&target, std::slice::from_ref(&replacement), &histories).unwrap(),
+            derive_target(&target, &PlacementClass::Home, std::slice::from_ref(&first), &histories).unwrap(),
+            derive_target(&target, &PlacementClass::Home, std::slice::from_ref(&replacement), &histories).unwrap(),
         ];
         assert_eq!(sections[1], Section::new(delta[&target.key].clone()));
 
@@ -527,9 +539,9 @@ mod tests {
             }, Version(2)),
             model, calibration: None, lifecycle_time: Timestamp(20), key: key.clone(),
         };
-        let registry = SqlDerivation { targets: BTreeMap::from([(flat.key.clone(), flat)]) };
-        let routed = registry.router_target(&router).unwrap().unwrap();
-        let flat = registry.targets.values().next().unwrap();
+        let registry = SqlDerivation { targets: BTreeMap::from([(flat.key.clone(), (flat, PlacementClass::Home))]) };
+        let (routed, class) = registry.router_target(&router).unwrap().unwrap();
+        let (flat, _) = registry.targets.values().next().unwrap();
 
         let put = |at, vector: [f64; 2], valid_time| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
@@ -539,16 +551,16 @@ mod tests {
             system_from: Timestamp(10 * at),
             commit_position: 0,
             valid_time,
-            operation: StoredOperation::Put(StructFields::from([(
-                "embedding".into(),
-                Value::List(vector.into_iter().map(Value::F64).collect::<Vec<_>>().into()),
-            )])),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(7)),
+                ("embedding".into(), Value::List(vector.into_iter().map(Value::F64).collect::<Vec<_>>().into())),
+            ])),
             recency: None,
         };
         let first = put(1, [f64::MAX / 2.0, -f64::MAX], Interval::ALL);
         let replacement = put(3, [0.0, 0.0], Interval::from_micros(10, 20).unwrap());
         let absent = StoredEvent {
-            iid: Iid([8; 16]), operation: StoredOperation::Put(StructFields::from([("embedding".into(), Value::Null)])),
+            iid: Iid([8; 16]), operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(8)), ("embedding".into(), Value::Null)])),
             ..first.clone()
         };
         let histories = BTreeMap::from([
@@ -556,14 +568,14 @@ mod tests {
             (absent.iid, vec![absent.clone()]),
         ]);
         let delta = write_entries(
-            std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], 0,
+            std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], &PlacementClass::Home,
         ).unwrap();
         let routed_sections = [
-            derive_target(&routed, std::slice::from_ref(&first), &histories).unwrap(),
-            derive_target(&routed, std::slice::from_ref(&replacement), &histories).unwrap(),
+            derive_target(&routed, class, std::slice::from_ref(&first), &histories).unwrap(),
+            derive_target(&routed, class, std::slice::from_ref(&replacement), &histories).unwrap(),
         ];
         assert_eq!(routed_sections[1], Section::new(delta[&key].clone()));
-        let flat_sections = [derive_target(flat, &[first.clone(), replacement.clone(), absent.clone()], &histories).unwrap()];
+        let flat_sections = [derive_target(flat, class, &[first.clone(), replacement.clone(), absent.clone()], &histories).unwrap()];
 
         let scan = |sections: &[Section], prefix, cut, time, valid| {
             let mask = EraseMask::default();
@@ -635,6 +647,7 @@ mod tests {
             commit_position: 0,
             valid_time,
             operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(7)),
                 ("title".into(), Value::Utf8(title.to_owned())),
                 ("body".into(), Value::Utf8(body.to_owned())),
             ])),
@@ -642,7 +655,7 @@ mod tests {
         };
         let before = put(1, "fox fox", "dog", Interval::ALL);
         let after = put(2, "dog", "fox", Interval::from_micros(10, 20).unwrap());
-        let delta = write_entries(&projections, &[before.clone(), after], &[], 0).unwrap();
+        let delta = write_entries(&projections, &[before.clone(), after], &[], &PlacementClass::Home).unwrap();
         let title = [Section::new(delta[&title.key].clone())];
         let body = [Section::new(delta[&body.key].clone())];
         let mask = EraseMask::default();
@@ -697,7 +710,7 @@ mod tests {
             system_from: Timestamp(10 * at),
             commit_position: 0,
             valid_time: Interval::ALL,
-            operation: StoredOperation::Put(StructFields::from([("score".into(), Value::I64(score))])),
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(7)), ("score".into(), Value::I64(score))])),
             recency: None,
         };
         let first = put(1, 21);
@@ -708,13 +721,13 @@ mod tests {
             let table = TableWrite::new(StructFields::new(), Some(rows));
             StagedWrite::new(tx(at), previous.map(tx), BTreeMap::from([(key.table.clone(), table)])).unwrap()
         };
-        let delta = write_entries(&targets, std::slice::from_ref(&second), &[vec![first.clone()]], 0).unwrap();
+        let delta = write_entries(&targets, std::slice::from_ref(&second), &[vec![first.clone()]], &PlacementClass::Home).unwrap();
         let live = LiveIndex::new(None, TrieConfig::default()).apply(&write(1, None, first.clone())).unwrap()
             .apply(&write(2, Some(1), second.clone()).with_index(delta)).unwrap();
         let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
         assert!(!section_coverage(&snapshot, &key, 2).complete());
 
-        let derivation = SqlDerivation { targets: targets.into_iter().map(|target| (target.key.clone(), target)).collect() };
+        let derivation = SqlDerivation { targets: targets.into_iter().map(|target| (target.key.clone(), (target, PlacementClass::Home))).collect() };
         let repair = Repair { memory: &memory, derivation: &derivation };
         let range = prefix_range(ordered_place(b""));
         for (cut, time, event) in [(1, 10, first), (2, 20, second)] {
@@ -729,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn sql_ordered_file_repair_nets_wide_scalar_keys_at_both_temporal_windows() {
+    fn placed_sql_ordered_apply_and_file_repair_net_the_same_locality_at_both_cuts() {
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "scores"),
             name: "by_score".into(),
@@ -739,6 +752,8 @@ mod tests {
             generation: 1,
             spec: vec![1],
         };
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let locality = rtdb_value::id::EntityId::String("west".into());
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         let key = target.key.clone();
         let put = |at, score, start, end| StoredEvent {
@@ -749,21 +764,27 @@ mod tests {
             system_from: Timestamp(10 * at),
             commit_position: 0,
             valid_time: Interval::from_micros(start, end).unwrap(),
-            operation: StoredOperation::Put(StructFields::from([("score".into(), score)])),
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(7)), ("score".into(), score),
+                ("region".into(), Value::Utf8("west".into())),
+            ])),
             recency: None,
         };
         let first = put(1, Value::U64(u64::MAX), 0, 30);
         let replacement = put(2, Value::I64(-8), 10, 20);
         let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
         let fresh = write_entries(
-            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], 0,
+            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], &class,
         ).unwrap().remove(&key).unwrap();
-        let derivation = SqlDerivation { targets: BTreeMap::from([(key.clone(), target)]) };
+        let derivation = SqlDerivation { targets: BTreeMap::from([(key.clone(), (target, class))]) };
         let sections = [
             derivation.derive(&key, std::slice::from_ref(&first), &histories).unwrap(),
             derivation.derive(&key, std::slice::from_ref(&replacement), &histories).unwrap(),
         ];
         assert_eq!(sections[1], Section::new(fresh));
+        for entry in sections.iter().flat_map(Section::entries) {
+            assert_eq!(split_ordered_place(&entry.key).unwrap().0, locality.handle_bytes());
+        }
 
         let atoms = |cut, system, valid, mask| {
             let read = IndexRead::new(&sections, cut, mask);
@@ -771,7 +792,7 @@ mod tests {
                 system_time: Interval::from_micros(system, system + 1).unwrap(),
                 valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
             };
-            read.entries_bitemporal(&prefix_range(ordered_place(b"")), ScanDirection::Forward, bounds, 20)
+            read.entries_bitemporal(&prefix_range(ordered_place(&locality.handle_bytes())), ScanDirection::Forward, bounds, 20)
                 .map(|entry| {
                     let (_, mut rest) = split_ordered_place(&entry.key).unwrap();
                     (KeyCodec::decode_atom(&mut rest).unwrap(), entry.version)

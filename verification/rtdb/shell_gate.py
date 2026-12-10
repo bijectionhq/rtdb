@@ -7342,6 +7342,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_placed_sql_activation_requires_pinned_capture_even_with_complete_coverage(self):
+        law = "a covered placed SQL declaration refuses activation while pinned capture is unavailable (wave 46 I5/I9)"
+        for original, mutants in (
+            ("if placed_activation {", ("if false {",)),
+            ("!view.head.snapshot().placement(table).is_home()", ("false",)),
+            ("Effect::Place { table: placed, placement } if placed == table && !placement.is_home()", (
+                "Effect::Place { .. } if false",
+            )),
+        ):
+            self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
+
     def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
         shell = "placed-row-keys"
         for law, original, mutants in (
@@ -7382,12 +7393,16 @@ class ShellTests(unittest.TestCase):
              "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
              ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
             ("a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)",
-             "rtdb_fold_persisted::live::locality_value(table, class, id, document)?\n        .map_or_else(PlaceBytes::new, |locality| locality.handle_bytes())",
-             ("rtdb_fold_persisted::live::locality_value(table, class, id, document)?\n        .map_or_else(PlaceBytes::new, |_| PlaceBytes::new())",
-              "rtdb_fold_persisted::live::locality_value(table, class, id, document)?\n        .map_or_else(|| vec![0], |locality| locality.handle_bytes())")),
+             "locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes())",
+             ("locality_value(table, class, id, document)?.map_or_else(Vec::new, |_| Vec::new())",
+              "locality_value(table, class, id, document)?.map_or_else(|| vec![0], |locality| locality.handle_bytes())")),
             ("a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)",
              "Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),",
              ("Ok(locality) if !key.is_empty() => Place::Home,", "Ok(locality) if !key.is_empty() => place_in(keys, class, key),")),
+            ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
+             "sql_place_key(table, class, &id, Some(cells))", ("Ok(Vec::new())", "Ok(id.handle_bytes())")),
+            ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
+             "fn place(&self) -> &[u8] { &self.place }", ("fn place(&self) -> &[u8] { &[] }",)),
             ("the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)",
              "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
             ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",

@@ -43,7 +43,7 @@ pub(super) fn derive_write<'a>(
 ) -> Result<IndexDelta> {
     let mut delta = IndexDelta::new();
     for (table, written) in write.tables() {
-        if !snapshot.placement(table).is_home() { continue; }
+        let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
         let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
         let mut targets = BTreeMap::new();
         for declaration in definition.maintained_sql_indexes() {
@@ -55,7 +55,7 @@ pub(super) fn derive_write<'a>(
         let mut routed = Vec::new();
         for router in routers {
             let scope = &router.generation.id().scope;
-            if scope.table != *table || scope.table_generation != definition.generation || !scope.place.is_empty() {
+            if scope.table != *table || scope.table_generation != definition.generation {
                 continue;
             }
             let base = SectionKey { table: table.clone(), identity: scope.projection, generation: definition.generation };
@@ -67,9 +67,9 @@ pub(super) fn derive_write<'a>(
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
         let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
         let before = iids.into_iter().map(|iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;
-        let table_delta = sql::write_entries(&targets, &events, &before, definition.generation)?;
+        let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
-        if text.peek().is_some() {
+        if text.peek().is_some() && class.is_home() {
             let visibility = meta.visibility(table).cloned();
             let labels = before.iter().flatten().chain(&events)
                 .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
@@ -88,7 +88,7 @@ pub(super) fn derive_write<'a>(
                         rows = Some(rows_after_write(table, snapshot, histories, &events)?);
                     }
                     for history in rows.as_ref().expect("loaded the owner corpus").values() {
-                        let entries = sql::current_text_entries(target, history, at, time)?;
+                        let entries = sql::current_text_entries(target, class, history, at, time)?;
                         let labels = history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
                         for (label, delta) in sql_partitions(at, time, &entries, &labels)? {
                             if previous.is_none() || due.contains(&label) {

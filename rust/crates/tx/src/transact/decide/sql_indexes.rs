@@ -7,7 +7,7 @@ use rtdb_value::error::{BusyKind, Kind};
 use sha2::{Digest, Sha256};
 
 use super::{Decided, View};
-use crate::transact::{Basis, BranchTable, Metadata, Outcome, ResolvedTransact, Result, invalid_record};
+use crate::transact::{Basis, BranchTable, Effect, Metadata, Outcome, ResolvedTransact, Result, invalid_record};
 
 pub(in crate::transact) enum Activation {
     Ready,
@@ -21,6 +21,7 @@ pub(in crate::transact) fn plan(view: &View<'_>, decided: &Decided) -> Result<Ac
     let meta = view.meta();
     let final_definitions: BTreeMap<_, _> = decided.metadata.defines().iter().map(|(table, definition)| (table, definition)).collect();
     let mut pending = Vec::new();
+    let mut placed_activation = false;
     for (table, next) in final_definitions {
         if next.dropped { continue; }
         let current = meta.table(table).filter(|definition| !definition.dropped);
@@ -30,6 +31,8 @@ pub(in crate::transact) fn plan(view: &View<'_>, decided: &Decided) -> Result<Ac
             {
                 continue;
             }
+            placed_activation |= !view.head.snapshot().placement(table).is_home()
+                || decided.effects.iter().any(|effect| matches!(effect, Effect::Place { table: placed, placement } if placed == table && !placement.is_home()));
             pending.push((current, declaration, sql::targets(declaration, next.generation)?));
         }
     }
@@ -51,7 +54,13 @@ pub(in crate::transact) fn plan(view: &View<'_>, decided: &Decided) -> Result<Ac
         let definition = staged.entry(declaration.table.clone()).or_insert_with(|| current.cloned().unwrap_or_default());
         definition.staged_side_indexes.insert(declaration.name.clone(), (**declaration).clone());
     }
-    if !incomplete { return Ok(Activation::Ready); }
+    if !incomplete {
+        if placed_activation {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::SQL_INDEX_PLACEMENT,
+                "The placed SQL index requires a pinned owner read"));
+        }
+        return Ok(Activation::Ready);
+    }
     if staged.is_empty() { return Ok(Activation::Pending); }
     let mut stage = Metadata::default();
     for (table, definition) in staged { stage.define(table, definition); }
