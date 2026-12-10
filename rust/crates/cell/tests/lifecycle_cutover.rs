@@ -867,6 +867,8 @@ struct RecordingPoolWork {
     /// The erases whose purge receipt landed, and what the next scoped-erase job leaves to a later fire.
     purged: Mutex<BTreeSet<u64>>,
     scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::ScopeJobLeft>>,
+    /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
+    staging_held: Mutex<bool>,
 }
 
 #[async_trait]
@@ -875,6 +877,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
 
     async fn erase(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("erase:{db}"));
+        if *self.staging_held.lock() {
+            return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_STAGING_HELD, "staging still holds an erased unit"));
+        }
         Ok(())
     }
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
@@ -991,6 +996,32 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
     *work.scope_left.lock() = Some(ScopeJobLeft::Waiting);
     let scan = ScopeJobDue::backfill(ShardId::HOME, 3, db.0);
     assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: scan, at_micros: 0 }).await.unwrap(), FireOutcome::NotYet, "a scan with work left waits");
+}
+
+/// SHARD-v2 R53 (unrun): while staging holds an erased unit or an unretired payload key, the erase job fails retryably
+/// (`erase-staging-held`), so the erase due stays armed and fires the pass again, waking no database; once staging clears the
+/// same due runs the pass to its end and is done.
+#[tokio::test]
+async fn an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clears() {
+    use rtdb_cell::due::DuePurpose;
+    use rtdb_cell::due_runner::FireOutcome;
+
+    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let db = Db(Uuid::from_u128(708));
+    heads.insert_live(db, 2, 10, 1);
+    let purpose = DuePurpose::Erase { due_at_micros: None };
+
+    *work.staging_held.lock() = true;
+    for attempt in 1..=3 {
+        let held = runner.fire_purpose(db, &purpose).await.expect_err("the held pass fails, so the due is not retired");
+        assert_eq!(held.code.name, rtdb_erasure::errors::ERASE_STAGING_HELD.name);
+        assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("erase:")).count(), attempt, "each fire runs the pass again");
+    }
+    assert!(heads.wakes.lock().is_empty(), "the held erase job wakes no database");
+
+    *work.staging_held.lock() = false;
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done, "the pass settles once staging cleared");
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("erase:")).count(), 4);
 }
 
 #[tokio::test]

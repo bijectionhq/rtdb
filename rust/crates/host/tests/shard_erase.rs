@@ -713,3 +713,144 @@ async fn the_switch_over_scan_registers_the_units_of_rows_flushed_before_the_swi
     assert!(home.registered > 0, "home's flushed rows register too: {home:?}");
     assert!(home.switched, "no other owner's scan is owed, so home appends Scoped: {home:?}");
 }
+
+/// The two-shard placed database of the tests above, switched to the scoped erase, with its table defined and one row of `UNIT`
+/// written: the writer, its binding and the database id its submits name.
+async fn scoped_placed(cell: &PlacedCell, clock: &AtomicI64) -> (rtdb_writer::WriterHandle, adapter::AdapterWriter, [u8; 16]) {
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    writer.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    let bind = writer.adapter_writer().await.unwrap();
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    for (retry, time, ops) in [(1, 105, vec![define_placed()]), (2, 110, vec![put(b"first", b"placed", UNIT)])] {
+        clock.store(time, Ordering::SeqCst);
+        writer.adapter_submit(bind.epoch, [4; 32], adapter::Submit {
+            database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+        }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+    (writer, bind, database_id)
+}
+
+/// SHARD-v2 R53, R37 (unrun; guessed fixtures: the placed table of the tests above split over two shards and switched to the
+/// scoped erase, a protected part staged at home carrying `UNIT` and published into the durable root by a flush, the erase
+/// submitted after it and not flushed, so the erase job reads the root that still names the part; the flush that follows
+/// publishes the discard and the key custody retires once the lease clock passed both regions): a staged part carrying an
+/// erased unit holds the family purge receipt (`erase-staging-held`) until the part is discarded and its payload keys are
+/// retired in both regions, and the receipt then settles. While staging holds, every run of the erase job fails again and the
+/// receipt stays pending (the due runner re-firing the job is `lifecycle_cutover`'s
+/// `an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clears`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_staged_part_carrying_an_erased_unit_holds_the_family_purge_receipt_until_it_is_discarded_and_its_keys_retired() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_writer::publication::PublicationAdmission;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let (writer, bind, database_id) = scoped_placed(&cell, &clock).await;
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let id = PublicationId {
+        database: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())),
+        principal: [4; 32],
+        key: vec![9; 16],
+    };
+    let carrying = Part::new(Vec::new(), vec![put(b"staged", b"placed", UNIT)], None).unwrap();
+    writer.stage_publication_part(admission, id.clone(), PartKey { cell: PartCell::HOME, name: vec![1] }, None, carrying).await.unwrap();
+    writer.flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    writer.adapter_submit(bind.epoch, [4; 32], adapter::Submit {
+        database_id, retry_key: vec![3; 16], guards: vec![], ops: vec![erase(UNIT)], alternative: None, within: None,
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let units = cell.storage().units();
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap()[0];
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(units, "test");
+    let site = writer.erase_site().await.unwrap();
+
+    // Staging holds: the pass fails retryably each time it runs, the claim names the database whose staging holds, and the
+    // receipt is owed.
+    for attempt in 0..2 {
+        let held = cell.collector().run_erasures(DATABASE).await.unwrap_err();
+        assert_eq!(held.code.name, rtdb_erasure::errors::ERASE_STAGING_HELD.name, "attempt {attempt}: {held:?}");
+        let evidence = progress.evidence(DATABASE, position).await.unwrap();
+        assert!(evidence.rewrite_staged.values().any(|staged| staged.contains(DATABASE.as_bytes())),
+            "attempt {attempt}: the claim names home's staging as holding: {evidence:?}");
+        assert!(!rtdb_database::purge_landed(&site, position).await.unwrap(), "attempt {attempt}: the receipt stays pending while staging holds");
+    }
+
+    // The flush publishes the root that discards the part; the lease clock passes the retirement of its keys in both regions.
+    writer.flush().await.unwrap();
+    cell.past_lease();
+    cell.collector().run_erasures(DATABASE).await.expect("staging is clear, so the pass settles");
+    assert!(rtdb_database::purge_landed(&site, position).await.unwrap(), "the family purge receipt settles once staging cleared");
+}
+
+/// SHARD-v2 R53 (unrun; guessed fixtures: the placed table of the tests above, an erase of `UNIT` and, after it, an erase of
+/// `UNIT` and `LATER` together, whose rewrite can discharge the first): the positions a family purge receipt names are exactly
+/// the positions of the completed claims it settled from, and the passes it counts are those claims' passes. Read from the
+/// durable ledger entries and progress records with the pure settlement the database adapter runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_family_purge_receipt_names_the_positions_of_the_claims_it_settled_from() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use rtdb_erasure::receipt::{Discharge, Position, settle};
+
+    const LATER: &[u8] = b"tenant/later";
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let (writer, bind, database_id) = scoped_placed(&cell, &clock).await;
+    let both = adapter::Mutation::Erase(adapter::EraseUnits { units: [UNIT.to_vec(), LATER.to_vec()].into(), permit: [5; 32], hold: None });
+    for (retry, time, ops) in [(3, 115, vec![put(b"second", b"placed", LATER)]), (4, 120, vec![erase(UNIT)]), (5, 130, vec![both])] {
+        clock.store(time, Ordering::SeqCst);
+        writer.adapter_submit(bind.epoch, [4; 32], adapter::Submit {
+            database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+        }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+    cell.past_lease();
+    cell.collector().run_erasures(DATABASE).await.unwrap();
+
+    let units = cell.storage().units();
+    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap();
+    let first = listed[0];
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(units, "test");
+    let mut closed: BTreeMap<u64, BTreeSet<[u8; 32]>> = BTreeMap::new();
+    let mut evidence = BTreeMap::new();
+    for &at in &listed {
+        let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, at).await;
+        closed.insert(at, entry.units.iter().copied().collect());
+        evidence.insert(at, progress.evidence(DATABASE, at).await.unwrap());
+    }
+    let positions: BTreeMap<u64, Position<'_>> = listed.iter().map(|at| (*at, Position { units: &closed[at], evidence: &evidence[at] })).collect();
+    let receipt = settle(first, &positions).expect("the first erase settles from its ledger and progress records");
+    assert!(rtdb_database::purge_landed(&writer.erase_site().await.unwrap(), first).await.unwrap(), "the adapter settles the same receipt");
+
+    let discharged_at: BTreeSet<u64> = receipt.discharged.values().filter_map(|discharge| match discharge {
+        Discharge::Rewritten { at, .. } | Discharge::Clear { at, .. } => Some(*at),
+        Discharge::Disposed { .. } => None,
+    }).collect();
+    assert!(receipt.positions.contains(&first), "the erase's own position is always named");
+    for at in &discharged_at {
+        assert!(receipt.positions.contains(at), "a position whose completed claim discharged a database is named: {receipt:?}");
+    }
+    for at in receipt.positions.iter().filter(|at| **at != first) {
+        assert!(discharged_at.contains(at), "a later position is named only if one of its claims discharged a database of the erase: {receipt:?}");
+        assert!(closed[at].is_superset(&closed[&first]), "and only if its erase closes every unit the first closes");
+    }
+    for (at, pass) in &receipt.passes {
+        assert!(receipt.positions.contains(at), "a counted pass belongs to a named position: {receipt:?}");
+        assert!(evidence[at].swept_by_pass.contains_key(pass), "a counted pass recorded its work, so its claim is completed");
+    }
+    let sum = receipt.passes.iter().filter_map(|(at, pass)| evidence[at].swept_by_pass.get(pass).copied())
+        .fold((0, 0), |(patched, punctured), work| (patched + work.patched, punctured + work.punctured));
+    assert_eq!((receipt.work.patched, receipt.work.punctured), sum, "each attributed pass's work is counted once");
+}
