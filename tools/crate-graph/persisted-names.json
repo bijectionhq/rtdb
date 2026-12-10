@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
@@ -38,14 +38,14 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
@@ -59,14 +59,14 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
@@ -108,7 +108,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
@@ -136,7 +136,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:e0f9a869e7d6045ae909b3951651e5d4ea7f164bd517707a5f2377e53373ef1c",
+   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
@@ -150,7 +150,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:fc42fb5cdb2e9ae18cce9247ff31ca7226c94a4c604bdcf61b18f992730afbb5",
+   "schema_id": "proto:9a851674fdcd7d70eb17e59f3c4091b139357d3ff2931de3800b7c29f758b408",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
@@ -171,7 +171,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:fc42fb5cdb2e9ae18cce9247ff31ca7226c94a4c604bdcf61b18f992730afbb5",
+   "schema_id": "proto:9a851674fdcd7d70eb17e59f3c4091b139357d3ff2931de3800b7c29f758b408",
    "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
@@ -352,7 +352,6 @@
    "rtdb.cell/grant-root-write",
    "rtdb.cell/no-such-db",
    "rtdb.cell/peer-identity",
-   "rtdb.cell/peer-io",
    "rtdb.cell/peer-unreachable",
    "rtdb.cell/pending-row-dues",
    "rtdb.cell/pool-closed",
@@ -3061,6 +3060,7 @@
    "rtdb.data.v1.IncarnationFloor.retired=2",
    "rtdb.data.v1.IndexDef.Ordered.columns=1",
    "rtdb.data.v1.IndexDef.Total.group_by=1",
+   "rtdb.data.v1.IndexDef.Total.keeps_erased=3",
    "rtdb.data.v1.IndexDef.Total.sums=2",
    "rtdb.data.v1.IndexDef.name=1",
    "rtdb.data.v1.IndexDef.ordered=2",
@@ -3761,9 +3761,17 @@
    "rtdb.fold.EraseDeadlineEntry.deadline=2",
    "rtdb.fold.ErasedUnitEntry.digest=1",
    "rtdb.fold.ErasedUnitEntry.version=2",
+   "rtdb.fold.ErasureSnapshot.KeptCount.generation=3",
+   "rtdb.fold.ErasureSnapshot.KeptCount.place=5",
+   "rtdb.fold.ErasureSnapshot.KeptCount.projection=4",
+   "rtdb.fold.ErasureSnapshot.KeptCount.rows=7",
+   "rtdb.fold.ErasureSnapshot.KeptCount.schema=1",
+   "rtdb.fold.ErasureSnapshot.KeptCount.table=2",
+   "rtdb.fold.ErasureSnapshot.KeptCount.time=6",
    "rtdb.fold.ErasureSnapshot.applied_lineage_erases=3",
    "rtdb.fold.ErasureSnapshot.closed_through=2",
    "rtdb.fold.ErasureSnapshot.deadlines=1",
+   "rtdb.fold.ErasureSnapshot.kept_counts=4",
    "rtdb.fold.FilteredBirthCensusEntry.aggregate=3",
    "rtdb.fold.FilteredBirthCensusEntry.position=1",
    "rtdb.fold.FilteredBirthCensusEntry.time=2",
@@ -4472,9 +4480,12 @@
    "rtdb.tx.Effect.EraseIid.id=3",
    "rtdb.tx.Effect.EraseIid.iid=2",
    "rtdb.tx.Effect.EraseIid.table=1",
+   "rtdb.tx.Effect.EraseVersions.KeptCount.index=1",
+   "rtdb.tx.Effect.EraseVersions.KeptCount.projection=2",
    "rtdb.tx.Effect.EraseVersions.ends_visible=5",
    "rtdb.tx.Effect.EraseVersions.id=2",
    "rtdb.tx.Effect.EraseVersions.iid=3",
+   "rtdb.tx.Effect.EraseVersions.kept_counts=6",
    "rtdb.tx.Effect.EraseVersions.table=1",
    "rtdb.tx.Effect.EraseVersions.versions=4",
    "rtdb.tx.Effect.FamilyErase.issuer=1",
@@ -4835,6 +4846,7 @@
    "rtdb.tx.TypedGuard.witnessed=3",
    "rtdb.tx.TypedIndexDef.Ordered.columns=1",
    "rtdb.tx.TypedIndexDef.Total.group_by=1",
+   "rtdb.tx.TypedIndexDef.Total.keeps_erased=3",
    "rtdb.tx.TypedIndexDef.Total.sums=2",
    "rtdb.tx.TypedIndexDef.name=1",
    "rtdb.tx.TypedIndexDef.ordered=2",
@@ -5580,6 +5592,7 @@
    "rtdb.fold.EraseDeadlineEntry",
    "rtdb.fold.ErasedUnitEntry",
    "rtdb.fold.ErasureSnapshot",
+   "rtdb.fold.ErasureSnapshot.KeptCount",
    "rtdb.fold.FilteredBirthCensusEntry",
    "rtdb.fold.FlushCut",
    "rtdb.fold.ForkCapEntry",
@@ -5803,6 +5816,7 @@
    "rtdb.tx.Effect.Erase",
    "rtdb.tx.Effect.EraseIid",
    "rtdb.tx.Effect.EraseVersions",
+   "rtdb.tx.Effect.EraseVersions.KeptCount",
    "rtdb.tx.Effect.FamilyErase",
    "rtdb.tx.Effect.Place",
    "rtdb.tx.Effect.Put",
@@ -11387,6 +11401,12 @@
     "error.code rtdb.host/accept-failed"
    ],
    "reason": "4e46a7c04c added the rtdb.net/resolve-failed error code"
+  },
+  {
+   "names": [
+    "error.code rtdb.cell/peer-io"
+   ],
+   "reason": "ebc33567b2 added payload-free kept counts on erase; the peer-io code went with the net reshuffle"
   }
  ]
 }
