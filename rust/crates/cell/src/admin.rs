@@ -11,9 +11,6 @@ pub use crate::lifecycle::shard_topology::PrefixRange;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    /// An in-band rotation of one of the cell's grant roots, signed under the root's current rule: its signatures are
-    /// its authority, and every pool of the cell adopts it.
-    RotateGrantRoot { rotation: rtdb_trust::rotation::Rotation },
     /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
     /// (default and cap governed by the pool's `HistoryPolicy`).
     Create {

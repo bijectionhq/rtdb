@@ -757,6 +757,14 @@ impl LifecycleDesk {
     pub fn records(&self) -> &ControlRecords { &self.records }
     pub fn policy(&self) -> HistoryPolicy { self.policy }
 
+    /// The rotation's own signatures authorize this control-only register transition.
+    pub(crate) async fn rotate_grant_root(
+        &self, rotation: rtdb_trust::rotation::Rotation,
+    ) -> Result<u64> {
+        crate::grant_roots::GrantRoots::new(self.records.store().space().clone(), self.cell.clone())
+            .rotate(rotation).await
+    }
+
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent
     /// [`LifecycleOutcome`].
     pub async fn admit(

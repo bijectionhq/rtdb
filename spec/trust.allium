@@ -320,10 +320,18 @@ rule AssignmentRootIsRegisteredAtGenesis {
 }
 
 rule GrantRootRotatesInBand {
-    -- A root's own rule rotates it: a rotation statement names the cell, the root and the version it replaces, signed under the current rule, so no operator edit is needed.
-    -- A node of any data pool forwards it to the control process, which applies it to the cell set under the same version discipline as an edit.
+    -- A root's own rule authorizes rtdb.cell.v1.Cell/RotateGrantRoot without a connection credential.
+    -- The detached COSE signatures bind the cell, root id, root version to replace, unchanged maximum scope and new rule.
+    -- A live node in any data pool forwards it to the control lifecycle desk, which verifies the current root and publishes the change in one conditional write of the shared cell set.
+    -- RTDB assigns the successor set version to the new definition.
+    -- Every pool observes that publication using the control notification and the register refresh.
+    -- The same signed terms return their original versions while the installed definition stands, with the original rule used solely to authenticate this retry.
+    -- A stale version or absent root returns GrantRootRotationStale, with the current root version when known.
+    -- An insufficient or invalid set of signatures, or a request to change the maximum scope, returns GrantRootRotationNotAuthorized.
+    -- Root registration, removal and widening require operator authority.
     when: GrantRootRotationRequested(cell, root, rotation)
-    requires: rotation.cell == cell and rotation.signed_by(root.rule) and cell.roots.contains(root)
+    requires: rotation.cell == cell and rotation.from_version == root.version
+    requires: rotation.signed_by(root.rule) and cell.roots.contains(root) and rotation.maximum_scope == root.maximum_scope
 
     ensures:
         cell.roots = cell.roots.rotate(root, rotation)

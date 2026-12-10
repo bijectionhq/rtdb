@@ -374,6 +374,21 @@ pub struct Root {
     version: u64,
     ceiling: RootCeiling,
     rule: RootRule,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rotated_from: Option<RotationPredecessor>,
+}
+
+/// The preceding rule can authenticate a replay of the installed transition only.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RotationPredecessor {
+    version: u64,
+    rule: RootRule,
+}
+
+pub(crate) enum RotationDecision {
+    Publish(RootSet),
+    Replay(u64),
 }
 
 impl Root {
@@ -462,7 +477,6 @@ pub enum RootTransition {
     Register { id: RootId, ceiling: RootCeiling, rule: RootRule },
     Widen { id: RootId, ceiling: RootCeiling },
     Remove { id: RootId },
-    Rotate { cell: CellName, rotation: Rotation },
 }
 
 /// The cell's grant root set: every root a chain of any pool of the cell may name, registered once for the cell and
@@ -521,6 +535,9 @@ impl RootSet {
             && self.roots.iter().all(|(id, root)| {
                 root.version > 0
                     && root.version <= self.version
+                    && root.rotated_from.as_ref().is_none_or(|prior| {
+                        prior.version > 0 && prior.version < root.version && prior.rule != root.rule
+                    })
                     && root.ceiling.valid()
                     && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Cell)
             })
@@ -535,7 +552,7 @@ impl RootSet {
                 if self.roots.contains_key(&id) || !ceiling.valid() {
                     return Err(invalid_transition());
                 }
-                next.roots.insert(id, Root { version, ceiling, rule });
+                next.roots.insert(id, Root { version, ceiling, rule, rotated_from: None });
             }
             RootTransition::Widen { id, ceiling } => {
                 let root = next.roots.get_mut(&id).ok_or_else(invalid_transition)?;
@@ -544,31 +561,59 @@ impl RootSet {
                 }
                 root.ceiling = ceiling;
                 root.version = version;
+                root.rotated_from = None;
             }
             RootTransition::Remove { id } => {
                 next.roots.remove(&id).ok_or_else(invalid_transition)?;
-            }
-            RootTransition::Rotate { cell, rotation } => {
-                if rotation.version != version {
-                    return Err(invalid_transition());
-                }
-                let current = self.roots.get(&rotation.root_id).ok_or_else(invalid_transition)?;
-                if rotation.ceiling != current.ceiling
-                    || rotation.rule == current.rule
-                    || !rotation.authorized_by(&current.rule, &cell)
-                {
-                    return Err(invalid_transition());
-                }
-                next.roots.insert(
-                    rotation.root_id,
-                    Root { version, ceiling: rotation.ceiling, rule: rotation.rule },
-                );
             }
         }
         if !next.valid() {
             return Err(invalid_transition());
         }
         Ok(next)
+    }
+
+    pub(crate) fn rotate(&self, cell: &CellName, rotation: &Rotation) -> Result<RotationDecision> {
+        let current = self.root(&rotation.root_id);
+        let stale = || {
+            let error = Anomaly::from_code(crate::errors::ROOT_ROTATION_STALE, "The grant root has changed");
+            match current {
+                Some(root) => error.with_context("current-root-version", root.version.into()),
+                None => error,
+            }
+        };
+        let invalid = || Anomaly::from_code(
+            crate::errors::ROOT_ROTATION_SIGNATURES, "The grant root's rule did not authorize the rotation",
+        );
+        let current = current.ok_or_else(&stale)?;
+        if let Some(prior) = &current.rotated_from
+            && rotation.from_version == prior.version
+            && rotation.ceiling == current.ceiling
+            && rotation.rule == current.rule
+        {
+            if !rotation.authorized_by(&prior.rule, cell) {
+                return Err(invalid());
+            }
+            return Ok(RotationDecision::Replay(current.version));
+        }
+        if rotation.from_version != current.version {
+            return Err(stale());
+        }
+        if rotation.ceiling != current.ceiling || rotation.rule == current.rule
+            || !rotation.authorized_by(&current.rule, cell)
+        {
+            return Err(invalid());
+        }
+        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let mut next = self.clone();
+        next.version = version;
+        next.roots.insert(rotation.root_id.clone(), Root {
+            version,
+            ceiling: rotation.ceiling.clone(),
+            rule: rotation.rule.clone(),
+            rotated_from: Some(RotationPredecessor { version: current.version, rule: current.rule.clone() }),
+        });
+        Ok(RotationDecision::Publish(next))
     }
 }
 

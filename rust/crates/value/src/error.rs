@@ -178,6 +178,7 @@ pub enum ForbiddenKind {
     /// The answering node does not own what the request names (a register disposal whose invitation it no longer
     /// arms): the caller asks the owner instead.
     NotOwner,
+    GrantRootRotationNotAuthorized,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +236,7 @@ pub enum ConflictKind {
     PoolNotEmpty,
     /// A route admission targets a pool that has closed permanently.
     PoolClosed,
+    GrantRootRotationStale,
     /// Home refused a shard's call: the shard's or home's epoch is no longer current, and nothing of it was applied
     /// (SHARD-v1 §4).
     ShardStale,
@@ -450,6 +452,7 @@ impl Kind {
                 | ConflictKind::RowAbsent
                 | ConflictKind::PoolNotEmpty
                 | ConflictKind::PoolClosed
+                | ConflictKind::GrantRootRotationStale
                 | ConflictKind::ShardStale
                 | ConflictKind::ShardLate
                 | ConflictKind::ShardAnchorElsewhere,
@@ -558,6 +561,7 @@ impl Kind {
             Self::Forbidden(ForbiddenKind::OutOfScope) => "rtdb.error/forbidden-out-of-scope",
             Self::Forbidden(ForbiddenKind::LedgerClass) => "rtdb.error/forbidden-ledger-class",
             Self::Forbidden(ForbiddenKind::NotOwner) => "rtdb.error/forbidden-not-owner",
+            Self::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => "rtdb.error/forbidden-grant-root-rotation-not-authorized",
             Self::Conflict(ConflictKind::Conflict) => "rtdb.error/conflict",
             Self::Conflict(ConflictKind::OptimisticConflict) => "rtdb.error/conflict-optimistic-conflict",
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
@@ -587,6 +591,7 @@ impl Kind {
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
+            Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
             Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",

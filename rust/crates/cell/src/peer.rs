@@ -112,6 +112,8 @@ pub enum Request {
     Read(crate::lifecycle::desk::LifecycleRead),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
+    /// A data node forwards a root rotation whose own signatures authorize it.
+    RotateGrantRoot(rtdb_trust::rotation::Rotation),
     /// The client front forwards the chain and the key proved on its TLS connection.
     RetirePool { pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest },
     /// A node requests a route claim for its certified pool.
@@ -156,6 +158,7 @@ pub enum Answer {
     Verdict(Verdict),
     Done,
     Acted(crate::records::LifecycleOutcome),
+    GrantRootRotated(u64),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Admin(crate::admin::Reply),
     AdapterReady,
@@ -182,13 +185,11 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } | Request::ShardPort { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
-        Request::DisposeRegisters { .. } | Request::RetirePool { .. }
+        Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::ResolveFamily { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
-        Request::Admin(crate::admin::Request::RotateGrantRoot { .. }) =>
-            own.is_control() && (peer.scope.is_control() || data_pool(peer.scope.pool()).is_ok()),
         // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
         // (never control-only operator repairs) and reads to the holding writer of its own pool.
         Request::Act(act) => !own.is_control() && act.db().is_some()
@@ -534,19 +535,18 @@ mod tests {
         let control = certified(CONTROL_POOL).scope;
         assert!(!admits(&control, &certified(CONTROL_POOL), &rotated));
 
-        let rotation = Request::Admin(crate::admin::Request::RotateGrantRoot {
-            rotation: rtdb_trust::rotation::Rotation {
-                root_id: rtdb_value::names::RootId::try_from("assignment".to_owned()).unwrap(),
-                version: 2,
-                ceiling: rtdb_trust::capability::RootCeiling {
-                    coverage: rtdb_trust::capability::Coverage::Cell,
-                    rights: rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
-                },
-                rule: rtdb_trust::capability::PoolSigner::new(1, &[1; 32]).slot().rule(),
-                signatures: Vec::new(),
+        let rotation = Request::RotateGrantRoot(rtdb_trust::rotation::Rotation {
+            root_id: rtdb_value::names::RootId::try_from("assignment".to_owned()).unwrap(),
+            from_version: 1,
+            ceiling: rtdb_trust::capability::RootCeiling {
+                coverage: rtdb_trust::capability::Coverage::Cell,
+                rights: rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
             },
+            rule: rtdb_trust::capability::PoolSigner::new(1, &[1; 32]).slot().rule(),
+            signatures: Vec::new(),
         });
-        for peer in [CONTROL_POOL, "pool-a", "pool-b"] {
+        assert!(!admits(&control, &certified(CONTROL_POOL), &rotation));
+        for peer in ["pool-a", "pool-b"] {
             assert!(admits(&control, &certified(peer), &rotation), "{peer}");
         }
         assert!(!admits(&control, &certified(KEEPERS_POOL), &rotation));

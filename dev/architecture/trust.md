@@ -55,7 +55,14 @@ Genesis happens once, only while the cell has published no root set; a later sta
 No stored secret and no deployer control principal takes part, and Bijection holds none.
 Every other root is an operator's to register (Pass M §3.1, "Issuer mapping"): the issuance function issues the control-pool certificate to whoever holds the cell's control role (`rtdb.<cell>.control`: the control service's tasks, or a `control_principals` entry in `aws/terraform/rtdb-cell`), and that live tenure is what registers, widens and removes them.
 No verb names a pool.
-A pool's own signer enters its register only through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation; a rotation signed under a root's current rule, naming the cell, arrives in-band from a node of any data pool as the admin request `rotate_grant_root`.
+A pool's own signer enters its register through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation.
+A live node of any data pool forwards `rtdb.cell.v1.Cell/RotateGrantRoot` to the control lifecycle desk.
+The call's detached COSE_Sign1 signatures authorize the rotation under the root's current rule, binding its cell, id, installed version, unchanged ceiling and successor rule.
+The desk publishes the rule and its replay evidence together by CAS, allocating one new cell set version and installing the root at that version.
+The predecessor rule can authenticate an exact transition retry while its successor definition still stands, returning the original versions.
+The control process wakes every pool's monitors after publication, and the backstop refresh reads the same cell register.
+The current root version accompanies a stale refusal when the root still exists.
+Registration, widening and removal remain control-operator operations.
 
 The root set is public verification material: `rtdb.cell.v1.Cell/GrantRoots` answers any client of a node's listener on `rtdb_session::admission::grpc::Route::Public`, which reads no credential or chain and builds no principal (the handler holds a `PublicCall`, not an `Admitted`), under the listener's concurrent-call limit; no separate unauthenticated rate limit exists.
 It answers the fresh `PoolRoots` the node admits under (`TrustRootFreshness::observed`): the cell set's version, then for the pool's signer and each cell root its id, installing version, rule and maximum scope, as JSON public keys and scopes, so a client starting cold learns the version its chain names and the rule its rotation is signed under.

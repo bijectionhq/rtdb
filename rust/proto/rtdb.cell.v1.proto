@@ -23,7 +23,8 @@ import "rtdb.data.v1.proto";
 //                                       answers ForkDiscardReply
 // Each call authenticates as rtdb.data.v1 describes: the authorization header
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
-// GrantRoots reads no credential: any client of the listener may call it.
+// GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
+// by the signatures in its request.
 // A directory request bound to a writer epoch names it in its writer_epoch
 // field. A watch session needs a direct TLS client certificate and binds no
 // writer epoch. The lifecycle actions require a named principal.
@@ -257,6 +258,40 @@ message GrantRootSet {
 message GrantRootsReply {
   oneof outcome {
     GrantRootSet roots = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// RotateGrantRoot. Any data node of the cell forwards it to the control
+// lifecycle desk. The request names an installed root and the version to
+// replace. Its detached COSE_Sign1 envelopes sign canonical CBOR
+// [cell, root_id, from_version, maximum_scope, next_rule] in the domain
+// "rtdb.trust/root-rotation/v3" (rtdb_trust::rotation::Rotation::statement).
+// Each signatures entry is a tagged COSE_Sign1 envelope with a null payload,
+// as produced by Signed::sign(statement, signer)?.into_detached().
+// The current rule determines the required distinct signers. The unchanged
+// maximum_scope and next_rule use the same JSON encodings as GrantRoot.
+// Once applied, an authorized retry of the installed transition returns the
+// original versions. A superseded or absent root is refused as stale.
+
+message RotateGrantRootRequest {
+  string root_id = 1;
+  uint64 from_version = 2;
+  bytes next_rule = 3;
+  bytes maximum_scope = 4;
+  repeated bytes signatures = 5;
+}
+
+message GrantRootRotated {
+  // The set version assigned by the rotation and the root's installing
+  // version. Both refer to the original publication on retry.
+  uint64 set_version = 1;
+  uint64 root_version = 2;
+}
+
+message RotateGrantRootReply {
+  oneof outcome {
+    GrantRootRotated rotated = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
 }
@@ -1744,6 +1779,7 @@ service Cell {
   rpc RestoreChain(RestoreChainRequest) returns (RestoreChainReply);
   rpc ForkFilterOpening(ForkFilterOpeningRequest) returns (ForkFilterOpeningReply);
   rpc GrantRoots(GrantRootsRequest) returns (GrantRootsReply);
+  rpc RotateGrantRoot(RotateGrantRootRequest) returns (RotateGrantRootReply);
   rpc FeedPosition(FeedPositionRequest) returns (FeedPositionReply);
   rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
   rpc PoolHeadReplay(PoolHeadReplayRequest) returns (PoolHeadReplayReply);

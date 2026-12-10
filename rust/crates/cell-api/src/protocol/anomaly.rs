@@ -8,7 +8,7 @@ use rtdb_value::error::{
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        Erased, Expired, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, Unsupported,
         WriterEpochStale,
     },
@@ -92,6 +92,10 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
+        Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {
+            current_root_version: error.context.get("current-root-version").and_then(|version| version.as_u64()),
+        }),
+        Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
         Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(Empty {}),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),

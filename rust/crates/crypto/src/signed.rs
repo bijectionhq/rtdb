@@ -49,24 +49,33 @@ impl<T: Signable> Signed<T> {
         self.bytes
     }
 
+    /// Returns the canonical COSE_Sign1 envelope with a detached payload.
+    pub fn into_detached(self) -> Result<Vec<u8>> {
+        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
+        if self.bytes != envelope(header, payload, signature) {
+            return Err(invalid());
+        }
+        Ok(encode_envelope(header, None, signature))
+    }
+
+    /// Attaches the shared canonical payload so ordinary signature verification can check it.
+    pub fn attach(value: &T, detached: &[u8]) -> Result<Self> {
+        let mut decoder = Decoder::new(detached);
+        let header = read_header(&mut decoder).ok_or_else(invalid)?;
+        decoder.null().map_err(|_| invalid())?;
+        let signature = read_signature(&mut decoder).ok_or_else(invalid)?;
+        if decoder.position() != detached.len() || detached != encode_envelope(header, None, signature) {
+            return Err(invalid());
+        }
+        let payload = value.encode_cbor();
+        if payload.len() > T::MAX_PAYLOAD_BYTES {
+            return Err(invalid());
+        }
+        Self::from_bytes(&envelope(header, &payload, signature))
+    }
+
     pub fn verify(&self, key: &PublicKey) -> Result<T> {
-        let mut decoder = Decoder::new(&self.bytes);
-        let mut read = || -> Option<_> {
-            if decoder.tag().ok()? != SIGN1 || decoder.array().ok()? != Some(4) {
-                return None;
-            }
-            let header = decoder.bytes().ok()?;
-            if decoder.map().ok()? != Some(0) {
-                return None;
-            }
-            let payload = decoder.bytes().ok()?;
-            let signature: &[u8; 64] = decoder.bytes().ok()?.try_into().ok()?;
-            if decoder.position() != self.bytes.len() || payload.len() > T::MAX_PAYLOAD_BYTES {
-                return None;
-            }
-            Some((header, payload, signature))
-        };
-        let (header, payload, signature) = read().ok_or_else(invalid)?;
+        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
         if header != protected(key.algorithm(), T::DOMAIN).as_slice()
             || self.bytes != envelope(header, payload, signature)
             || !key.verify_cose_signature(&signature_structure(header, payload), signature)
@@ -78,6 +87,15 @@ impl<T: Signable> Signed<T> {
             return Err(invalid());
         }
         Ok(value)
+    }
+
+    fn parts(&self) -> Option<(&[u8], &[u8], &[u8; 64])> {
+        let mut decoder = Decoder::new(&self.bytes);
+        let header = read_header(&mut decoder)?;
+        let payload = decoder.bytes().ok()?;
+        let signature = read_signature(&mut decoder)?;
+        (decoder.position() == self.bytes.len() && payload.len() <= T::MAX_PAYLOAD_BYTES)
+            .then_some((header, payload, signature))
     }
 }
 
@@ -96,10 +114,32 @@ fn protected(algorithm: SignatureAlgorithm, domain: &str) -> Vec<u8> {
     buffer.into_writer()
 }
 
+fn read_header<'a>(decoder: &mut Decoder<'a>) -> Option<&'a [u8]> {
+    if decoder.tag().ok()? != SIGN1 || decoder.array().ok()? != Some(4) {
+        return None;
+    }
+    let header = decoder.bytes().ok()?;
+    (decoder.map().ok()? == Some(0)).then_some(header)
+}
+
+fn read_signature<'a>(decoder: &mut Decoder<'a>) -> Option<&'a [u8; 64]> {
+    decoder.bytes().ok()?.try_into().ok()
+}
+
 fn envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u8> {
+    encode_envelope(header, Some(payload), signature)
+}
+
+fn encode_envelope(header: &[u8], payload: Option<&[u8]>, signature: &[u8; 64]) -> Vec<u8> {
     let mut buffer = Encoder::new(Vec::new());
-    buffer.tag(SIGN1).and_then(|b| b.array(4)?.bytes(header)?.map(0)?.bytes(payload)?.bytes(signature))
-        .expect("Vec write");
+    buffer.tag(SIGN1).and_then(|b| {
+        b.array(4)?.bytes(header)?.map(0)?;
+        match payload {
+            Some(payload) => b.bytes(payload)?,
+            None => b.null()?,
+        };
+        b.bytes(signature)
+    }).expect("Vec write");
     buffer.into_writer()
 }
 
@@ -189,6 +229,19 @@ mod tests {
             *tampered.last_mut().unwrap() ^= 1;
             assert!(Signed::<Statement>::from_bytes(&tampered).unwrap().verify(signer.public_key()).is_err());
         }
+    }
+
+    #[test]
+    fn detached_signatures_bind_the_shared_payload_and_domain() {
+        let signer = TestSigner::from_seed([7; 32]);
+        let signed = Signed::sign(&Statement(7), &signer).unwrap();
+        let detached = signed.clone().into_detached().unwrap();
+        assert_eq!(Signed::attach(&Statement(7), &detached).unwrap().into_bytes(), signed.into_bytes());
+        assert!(Signed::attach(&Statement(8), &detached).unwrap().verify(signer.public_key()).is_err());
+        assert!(Signed::attach(&OtherDomain, &detached).unwrap().verify(signer.public_key()).is_err());
+        let mut noncanonical = vec![0xd8, 18];
+        noncanonical.extend_from_slice(&detached[1..]);
+        assert!(Signed::attach(&Statement(7), &noncanonical).is_err());
     }
 
     #[test]

@@ -59,7 +59,8 @@ pub struct CellRoutes {
     pub lifecycle: Option<Arc<PoolLifecycle>>,
     /// The directory reads and the watch session.
     pub heads: Option<Arc<NodeHeads>>,
-    pub pool_retirement: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
+    /// Cell-scoped lifecycle transitions forwarded to the control desk.
+    pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
 }
 
 struct Inner {
@@ -90,6 +91,7 @@ impl AdmittedRoutes for CellService {
         match path {
             cell_paths::WATCH_SESSION => Some(Route::Watch),
             cell_paths::GRANT_ROOTS => Some(Route::Public),
+            cell_paths::ROTATE_GRANT_ROOT => Some(Route::Public),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
             | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
@@ -321,7 +323,7 @@ impl CellService {
             let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
                 anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
             })?;
-            let backend = self.0.routes.pool_retirement.as_ref().ok_or(Reason::Unsupported(proto::refusal::Unsupported {
+            let backend = self.0.routes.control_lifecycle.as_ref().ok_or(Reason::Unsupported(proto::refusal::Unsupported {
                 feature: "RetirePool".into(),
             }))?;
             handed_off = true;
@@ -375,6 +377,48 @@ impl CellService {
         let heads = self.0.routes.heads.as_ref()
             .ok_or_else(|| unsupported_status("cell.directory", "Cell directory reads are not served on this listener"))?;
         Ok(Response::new(verbs::grant_roots(heads, &body)?))
+    }
+
+    /// The request's own signatures authorize the rotation at the control desk.
+    async fn rotate_grant_root(&self, request: Request<proto::RotateGrantRootRequest>) -> Result<Response<proto::RotateGrantRootReply>, Status> {
+        use proto::{Empty, refusal::{Reason, Unsupported}, rotate_grant_root_reply::Outcome};
+        use rtdb_trust::rotation::Rotation;
+        use rtdb_value::names::RootId;
+
+        let call = PublicCall::of(&request)?;
+        let body = request.into_inner();
+        let _charged = charge(call.memory(), body.encoded_len(), 32)?;
+        let mut handed_off = false;
+        let result = async {
+            let invalid = || Reason::InvalidRequest(Empty {});
+            let root_id = RootId::try_from(body.root_id).map_err(|_| invalid())?;
+            if body.from_version == 0 {
+                return Err(invalid());
+            }
+            let rotation = Rotation {
+                root_id,
+                from_version: body.from_version,
+                ceiling: serde_json::from_slice(&body.maximum_scope).map_err(|_| invalid())?,
+                rule: serde_json::from_slice(&body.next_rule).map_err(|_| invalid())?,
+                signatures: body.signatures.into_iter().map(|signature| signature.to_vec()).collect(),
+            };
+            let desk = self.0.routes.control_lifecycle.as_ref().ok_or_else(|| Reason::Unsupported(Unsupported {
+                feature: "RotateGrantRoot".into(),
+            }))?;
+            handed_off = true;
+            let version = desk.rotate_grant_root(rotation).await
+                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
+            Ok(proto::GrantRootRotated { set_version: version, root_version: version })
+        };
+        let outcome = match call.cancellation().run_until_cancelled(result).await {
+            Some(Ok(rotated)) => Outcome::Rotated(rotated),
+            Some(Err(reason)) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RotateGrantRoot, reason, handed_off)),
+            None => {
+                let effect = if handed_off { lifecycle_effect(Verb::RotateGrantRoot) } else { RefusalEffect::NotApplied };
+                return Err(cancelled_status(effect));
+            }
+        };
+        Ok(Response::new(proto::RotateGrantRootReply { outcome: Some(outcome) }))
     }
 
     /// The principal a subscription's own capability chain admits, bound to the call's connection key and account.
@@ -525,6 +569,7 @@ impl Service<http::Request<Body>> for CellService {
                 unary!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
             }
             cell_paths::GRANT_ROOTS => unary!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
+            cell_paths::ROTATE_GRANT_ROOT => unary!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply),
             cell_paths::FEED_POSITION => {
                 unary!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
             }
@@ -599,6 +644,7 @@ mod tests {
     fn the_watch_session_admits_as_a_watch_call_the_root_set_as_a_public_one_and_every_other_cell_rpc_as_an_ordinary_call() {
         assert_eq!(CellService::route(cell_paths::WATCH_SESSION), Some(Route::Watch));
         assert_eq!(CellService::route(cell_paths::GRANT_ROOTS), Some(Route::Public));
+        assert_eq!(CellService::route(cell_paths::ROTATE_GRANT_ROOT), Some(Route::Public));
         for path in DIRECTORY.into_iter().chain(LIFECYCLE) {
             assert_eq!(CellService::route(path), Some(Route::Ordinary), "{path}");
         }
@@ -618,7 +664,7 @@ mod tests {
     #[test]
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
         for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
-            Verb::SealTerminal, Verb::BindSource, Verb::UnbindSource, Verb::Suspend, Verb::Resume] {
+            Verb::SealTerminal, Verb::BindSource, Verb::UnbindSource, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }
         assert_eq!(lifecycle_effect(Verb::ReadSuspension), RefusalEffect::NotApplied);

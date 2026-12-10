@@ -47,6 +47,7 @@ pub mod cell_paths {
     pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
     pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
     pub const GRANT_ROOTS: &str = "/rtdb.cell.v1.Cell/GrantRoots";
+    pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
     pub const POOL_HEAD_REPLAY: &str = "/rtdb.cell.v1.Cell/PoolHeadReplay";
@@ -220,6 +221,7 @@ where
     unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
     unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
     unary!(grant_roots, cell_paths::GRANT_ROOTS, cell::GrantRootsRequest, cell::GrantRootsReply);
+    unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
     unary!(
         /// One poll of the pool feed.
@@ -368,6 +370,7 @@ mod tests {
         client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
         client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
         client.grant_roots(cell::GrantRootsRequest::default()).await.unwrap_err();
+        client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
         client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
         client.pool_head_replay(cell::PoolHeadReplayRequest::default()).await.unwrap_err();
@@ -394,7 +397,7 @@ mod tests {
         client.resume(cell::ResumeRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
+            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
             cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,

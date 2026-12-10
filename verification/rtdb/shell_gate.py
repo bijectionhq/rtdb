@@ -3203,8 +3203,17 @@ class ShellTests(unittest.TestCase):
              "rule.verify(&signed).is_some_and(|statement| statement == expected)",
              ("rule.verify(&signed).is_some()",)),
             ("a rotation transition is authorized by the root's current rule",
-             "|| !rotation.authorized_by(&current.rule, &cell)",
-             ("|| !rotation.authorized_by(&rotation.rule, &cell)",)),
+             "|| !rotation.authorized_by(&current.rule, cell)",
+             ("|| !rotation.authorized_by(&rotation.rule, cell)", "|| false")),
+            ("a rotation transition is authorized by the root's current rule",
+             "if !rotation.authorized_by(&prior.rule, cell) {",
+             ("if false {", "if !rotation.authorized_by(&current.rule, cell) {")),
+            ("a rotation transition is authorized by the root's current rule",
+             "&& rotation.rule == current.rule",
+             ("&& true",)),
+            ("a rotation transition is authorized by the root's current rule",
+             "if rotation.from_version != current.version {",
+             ("if false {",)),
             ("a link's parent digest is the parent's domain and canonical content, whatever its signatures",
              "        hash.update(T::DOMAIN.as_bytes());\n",
              ("",)),
@@ -3217,10 +3226,14 @@ class ShellTests(unittest.TestCase):
             shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
             "cell_paths::GRANT_ROOTS => Some(Route::Public),",
             ("cell_paths::GRANT_ROOTS => Some(Route::Ordinary),",))
+        grant_roots = (
+            "async fn grant_roots(&self, request: Request<proto::GrantRootsRequest>) -> Result<Response<proto::GrantRootsReply>, Status> {"
+            "\n        let call = PublicCall::of(&request)?;\n        let body"
+        )
         self.check_rejected_replacements(
             shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
-            "let call = PublicCall::of(&request)?;\n        let body",
-            ("let call = Admitted::of(&request)?;\n        capability_admits(&call, Verb::GrantRoots)?;\n        let body",))
+            grant_roots,
+            (grant_roots.replace("PublicCall::of(&request)?;", "Admitted::of(&request)?;\n        capability_admits(&call, Verb::GrantRoots)?;"),))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
             "if route == Route::Public {",

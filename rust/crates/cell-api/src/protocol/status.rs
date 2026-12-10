@@ -116,6 +116,8 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::RowAbsent(_)
         | Reason::PoolNotEmpty(_)
         | Reason::PoolClosed(_)
+        | Reason::GrantRootRotationStale(_)
+        | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -124,7 +126,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
 pub fn status_code(reason: &Reason) -> Code {
     match reason {
         Reason::Unauthorized(_) => Code::Unauthenticated,
-        Reason::Forbidden(_) | Reason::LedgerClass(_) => Code::PermissionDenied,
+        Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::InvalidPredicate(_)
         | Reason::OutOfWindow(_)
@@ -188,6 +190,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::RowAbsent(_)
         | Reason::PoolNotEmpty(_)
         | Reason::PoolClosed(_)
+        | Reason::GrantRootRotationStale(_)
         | Reason::OutsideWindow(_) => Code::FailedPrecondition,
     }
 }

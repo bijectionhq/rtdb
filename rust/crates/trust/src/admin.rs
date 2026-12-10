@@ -7,7 +7,7 @@ use rtdb_value::{
 
 use crate::{
     access::AssignmentRoot,
-    capability::{PoolSignerSlot, RootSet, RootTransition, SignerActivation, SignerCustody},
+    capability::{PoolSignerSlot, RootSet, RootTransition, RotationDecision, SignerActivation, SignerCustody},
     rotation::Rotation,
 };
 
@@ -104,10 +104,23 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
     }
 
     /// Applies an in-band rotation of one cell root, signed under its current rule.
-    pub async fn rotate(&self, cell: &CellName, rotation: Rotation) -> Result<()> {
+    pub async fn rotate(&self, cell: &CellName, rotation: Rotation) -> Result<u64> {
         let held = self.register.current().await?;
-        let next = held.value.apply(RootTransition::Rotate { cell: cell.clone(), rotation });
-        self.register.publish(held.successor(next)?).await
+        let next = match held.value.rotate(cell, &rotation)? {
+            RotationDecision::Replay(version) => return Ok(version),
+            RotationDecision::Publish(next) => next,
+        };
+        let version = next.version();
+        match self.register.publish(held.successor(Ok(next))?).await {
+            Ok(()) => Ok(version),
+            Err(error) => {
+                let observed = self.register.current().await?;
+                match observed.value.rotate(cell, &rotation) {
+                    Ok(RotationDecision::Replay(version)) => Ok(version),
+                    Ok(RotationDecision::Publish(_)) | Err(_) => Err(error),
+                }
+            }
+        }
     }
 }
 

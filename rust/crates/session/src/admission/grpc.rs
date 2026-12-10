@@ -29,8 +29,8 @@ type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static
 /// How admission treats one RPC path.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Route {
-    /// Public verification material any client of the listener may read: no credential is read and no caller is logged
-    /// in, and the call runs under the concurrent-call limit as an ordinary one does.
+    /// A call that needs no connection credential. Its handler either reads public material or forwards a statement
+    /// that carries its own authority. It uses the ordinary concurrent-call limit.
     Public,
     /// A call a direct client makes, under the concurrent-call limit.
     Ordinary,
@@ -109,8 +109,8 @@ impl Admitted {
     }
 }
 
-/// One admitted call on a [`Route::Public`] path: the memory and cancellation it runs under, and no principal, since a
-/// public answer is the same for every caller. Only [`Admission`] builds one; a handler reads it with [`PublicCall::of`].
+/// The memory and cancellation of an admitted [`Route::Public`] call.
+/// [`AdmissionLayer`] constructs it without a principal.
 #[derive(Clone)]
 pub struct PublicCall {
     memory: Arc<MemoryBudget>,

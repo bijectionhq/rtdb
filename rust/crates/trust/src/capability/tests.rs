@@ -429,23 +429,32 @@ fn a_threshold_root_signs_the_first_delegation_and_its_digest_ignores_how_many_s
 fn a_threshold_rotation_needs_k_distinct_signers_of_the_current_rule() {
     let (k1, k2, k3) = (signer(1), signer(2), signer(3));
     let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
+    let id = root_id("custodian");
     let set = register_root(threshold(2, &[&k1, &k2, &k3]), Coverage::Cell, RightSet::only(Right::Read));
     let rotation = |signers: &[&PoolSigner]| {
         let mut rotation = Rotation {
-            root_id: root_id("custodian"),
-            version: 2,
+            root_id: id.clone(),
+            from_version: 1,
             ceiling: ceiling.clone(),
             rule: single(&k3),
             signatures: Vec::new(),
         };
         let statement = rotation.statement(&cell()).unwrap();
-        rotation.signatures = signers.iter().map(|s| Signed::sign(&statement, *s).unwrap().into_bytes()).collect();
-        RootTransition::Rotate { cell: cell(), rotation }
+        rotation.signatures = signers.iter().map(|s| Signed::sign(&statement, *s).unwrap().into_detached().unwrap()).collect();
+        rotation
     };
-    assert!(set.apply(rotation(&[&k1])).is_err());
-    assert!(set.apply(rotation(&[&k1, &k1])).is_err());
-    let rotated = set.apply(rotation(&[&k2, &k1])).unwrap();
-    assert_eq!(rotated.root(&root_id("custodian")).unwrap().rule(), &single(&k3));
+    for insufficient in [rotation(&[&k1]), rotation(&[&k1, &k1])] {
+        assert!(matches!(set.rotate(&cell(), &insufficient), Err(error) if error.code == crate::errors::ROOT_ROTATION_SIGNATURES));
+    }
+    let signed = rotation(&[&k2, &k1]);
+    let other_cell = CellName::try_from("other".to_owned()).unwrap();
+    assert!(matches!(set.rotate(&other_cell, &signed), Err(error) if error.code == crate::errors::ROOT_ROTATION_SIGNATURES));
+    let RotationDecision::Publish(rotated) = set.rotate(&cell(), &signed).unwrap() else { panic!("expected publication") };
+    assert_eq!(rotated.root(&id).unwrap().rule(), &single(&k3));
+    assert!(matches!(rotated.rotate(&cell(), &signed), Ok(RotationDecision::Replay(2))));
+    assert!(matches!(rotated.rotate(&cell(), &rotation(&[&k1])), Err(error) if error.code == crate::errors::ROOT_ROTATION_SIGNATURES));
+    let other = rotated.apply(RootTransition::Register { id: root_id("other"), ceiling, rule: single(&k1) }).unwrap();
+    assert!(matches!(other.rotate(&cell(), &signed), Ok(RotationDecision::Replay(2))));
 }
 
 fn assignment_roots(key: &PoolSigner) -> RootSet {
@@ -595,16 +604,15 @@ fn root_set_transitions_enforce_product_order_widening_and_cose_rotation() {
 
     let mut rotation = Rotation {
         root_id: root_id("custodian"),
-        version: 3,
+        from_version: 2,
         ceiling: widened_ceiling,
         rule: single(&k2),
         signatures: Vec::new(),
     };
     let statement = rotation.statement(&cell()).unwrap();
-    rotation.signatures = vec![Signed::sign(&statement, &k1).unwrap().into_bytes()];
-    let rotated = widened
-        .apply(RootTransition::Rotate { cell: cell(), rotation })
-        .unwrap();
+    rotation.signatures = vec![Signed::sign(&statement, &k1).unwrap().into_detached().unwrap()];
+    let RotationDecision::Publish(rotated) = widened.rotate(&cell(), &rotation).unwrap()
+        else { panic!("expected publication") };
     assert_eq!(rotated.version(), 3);
     assert_eq!(rotated.root(&root_id("custodian")).unwrap().rule(), &single(&k2));
 

@@ -64,7 +64,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         Kind::Forbidden(leaf) => match leaf {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
-            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner => {
+            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
+            | ForbiddenKind::GrantRootRotationNotAuthorized => {
                 SqlState("42501")
             }
         },
@@ -98,6 +99,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::RowAbsent
             | ConflictKind::PoolNotEmpty
             | ConflictKind::PoolClosed
+            | ConflictKind::GrantRootRotationStale
             | ConflictKind::ShardStale
             | ConflictKind::ShardLate
             | ConflictKind::ShardAnchorElsewhere => SqlState("XX000"),

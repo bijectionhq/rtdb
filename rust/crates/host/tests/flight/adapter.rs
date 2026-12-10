@@ -816,7 +816,7 @@ async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal
         Some("secret"),
         FlightTransport::default(),
         FlightPorts::default(),
-        Grpc { cell: Some(CellRoutes { lifecycle: Some(lifecycle), heads: None }), ..Grpc::default() },
+        Grpc { cell: Some(CellRoutes { lifecycle: Some(lifecycle), ..CellRoutes::default() }), ..Grpc::default() },
         &["tenant"],
     )
     .await;
@@ -919,7 +919,7 @@ async fn grant_roots_answers_without_credentials_and_serves_only_verification_ma
     let assignment = AssignmentRoot::new(PoolSigner::new(1, &seed).slot().key().clone());
     GrantRoots::new(store.space().clone(), cell.clone()).genesis(&assignment).await.unwrap();
     let effects = rtdb_effects::system::effects();
-    let source = GrantSource::new(store.space().clone(), cell, pool);
+    let source = GrantSource::new(rtdb_store::directory::Registers::new(store.space().clone()), cell, pool);
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(effects.monotonic())));
     freshness.install(source.current().await.unwrap(), effects.monotonic().now());
     let heads = unread_heads();
@@ -938,6 +938,199 @@ async fn grant_roots_answers_without_credentials_and_serves_only_verification_ma
     assert_eq!(serde_json::from_slice::<RootCeiling>(&root.maximum_scope).unwrap(), AssignmentRoot::ceiling());
     assert!(!set.encode_to_vec().windows(seed.len()).any(|window| window == seed));
     running.stop().await;
+}
+
+#[tokio::test]
+async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every_pool_once() {
+    use std::{time::{Duration, SystemTime}, sync::Mutex};
+    use rtdb_auth::{AuthConfig, Authenticator, Secret};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_cell::{
+        control::{ControlHandler, ControlLifecycleClient, ControlPlane},
+        grant_roots::{GrantRotations, GrantSource},
+        peer::{self, Dialer},
+        records::{ControlRecords, MemberRecord, MemberRole},
+    };
+    use rtdb_crypto::signed::Signed;
+    use rtdb_effects::system;
+    use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_session::admission::grpc::AdmissionLayer;
+    use rtdb_store::register::{Cell as CellId, NodeId, Pool, RegisterStore};
+    use rtdb_trust::{
+        access::{ASSIGNMENT_ROOT, AssignmentRoot},
+        capability::{Chain, Coverage, Leaf, PoolSigner, RootRef, RootRule, RootTransition, RootVersions, SignerCustody, ThresholdRule},
+        rights::{Right, RightSet},
+        rotation::Rotation,
+        trust_roots::follower::TrustRootFollower,
+    };
+    use rtdb_value::{names::{NodeId as CertifiedNodeId, RootId}, timestamp::Timestamp};
+    use tokio::net::TcpListener;
+    use tokio_util::sync::CancellationToken;
+
+    let effects = system::effects();
+    let wall = effects.wall();
+    let authority = LocalAuthority::serving(
+        Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb(), ClientDomain::new("cell.test").unwrap(),
+    ).unwrap();
+    let cell = CellId::new("cell");
+    let own = PoolAddress::new("cell", "pool-a").unwrap();
+    let control_scope = PoolAddress::control("cell").unwrap();
+    let subject = |scope| NodeSubject::member(CertifiedNodeId::new(uuid::Uuid::new_v4()).unwrap(), scope);
+    let node = NodeIdentity::obtain(&authority.caller(subject(own.clone())), authority.trust(), SystemTime::now()).await.unwrap();
+    let control = NodeIdentity::obtain(&authority.caller(subject(control_scope.clone())), authority.trust(), SystemTime::now()).await.unwrap();
+    let control_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let store = RegisterStore::in_memory();
+    let records = ControlRecords::on(store.clone());
+    let control_dialer = Dialer::new(control.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
+    let plane = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, Arc::clone(effects.monotonic()), Arc::clone(wall));
+
+    let write_member = |identity: &NodeIdentity, role| MemberRecord {
+        node: NodeId::new(identity.node().to_string()),
+        instance: uuid::Uuid::new_v4(),
+        zone: "zone-a".into(),
+        role,
+        expires_at_millis: wall.now().as_millis() + 60_000,
+        utilization: 0.0,
+        writer_append_capacity: None,
+    };
+    let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().unwrap().to_string() });
+    let node_member = write_member(&node, MemberRole::Node {
+        writer_key: node.key_digest(), addr: "127.0.0.1:1".into(), peer_cache: None,
+        cache: None, schemas: Default::default(), draining: false,
+    });
+    let source_pool = Pool::new(own.pool());
+    for (pool, member) in [(Pool::new(control_scope.pool()), control_member), (source_pool.clone(), node_member)] {
+        let key = records.member_key(&pool, &member.node).unwrap();
+        records.members().create(&key, &member).await.unwrap();
+    }
+
+    let (a, b, next) = (PoolSigner::new(1, &[1; 32]), PoolSigner::new(1, &[2; 32]), PoolSigner::new(1, &[3; 32]));
+    let root_id = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+    let ceiling = AssignmentRoot::ceiling();
+    plane.edit_grant_root(1, RootTransition::Register {
+        id: root_id.clone(), ceiling: ceiling.clone(),
+        rule: RootRule::Threshold(ThresholdRule::new(2, vec![a.slot().key().clone(), b.slot().key().clone()]).unwrap()),
+    }).await.unwrap();
+    let cancellation = CancellationToken::new();
+    let (operator_http2, _operator_listener) = tokio::sync::mpsc::channel(1);
+    let peer = tokio::spawn(peer::serve(
+        control_listener, control, Arc::clone(wall),
+        Arc::new(ControlHandler { plane: Arc::clone(&plane), operator_http2 }), cancellation.clone(),
+    ));
+
+    let local = Running::start(None, FlightTransport::default()).await;
+    let auth = Authenticator::open(
+        AuthConfig::SingleRootUser { password: Some(Secret::new("secret")) },
+        MemoryBudget::new(64 << 20), Arc::clone(wall), Arc::new(super::NoHttp),
+    ).await.unwrap();
+    struct NoPoolSigner;
+
+    impl SignerCustody for NoPoolSigner {
+        async fn stage(&self, _: u64) -> rtdb_value::error::Result<PoolSigner> { panic!("no pool signer") }
+        async fn open(&self, _: u64) -> rtdb_value::error::Result<PoolSigner> { panic!("no pool signer") }
+    }
+
+    let mut serving_pools = Vec::new();
+    for pool in [source_pool, Pool::new("pool-b")] {
+        let source = GrantSource::new(rtdb_store::directory::Registers::new(store.space().clone()), cell.clone(), pool.clone());
+        let rotations = GrantRotations::new(rtdb_store::directory::Registers::new(store.space().clone()), cell.clone(), pool.clone());
+        let follower = TrustRootFollower::new(Arc::clone(effects.monotonic()), source, NoPoolSigner);
+        let observation = follower.freshness();
+        let task = tokio::spawn(follower.follow(rotations, cancellation.clone()));
+        observation.for_version(RootVersions { cell: 1, signer: 0 }).await.unwrap();
+        serving_pools.push((pool, observation, task));
+    }
+    let heads = unread_heads();
+    heads.attach_pool_watch(own.pool().into(), Arc::clone(effects.monotonic()), Arc::clone(wall), Arc::clone(&serving_pools[0].1));
+    let node_dialer = Dialer::new(node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
+    let front = Arc::new(ControlLifecycleClient::new(records, node_dialer, Arc::clone(wall)));
+    let (server, driver) = rtdb_flight_sql::ServerDriver::bind_loopback_tls(
+        FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..FlightTransport::default() },
+        FlightPorts::default(), super::pool_sessions(&local.node), Arc::clone(&auth), node.client_listener_config().unwrap(),
+    ).await.unwrap();
+    let admission = AdmissionLayer::new(
+        auth, None, local.node.memory(), Arc::clone(wall), local.node.cancellation().child_token(), 8,
+    );
+    let service = rtdb_cell_api::CellService::new(
+        CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(wall),
+    );
+    let serving = tokio::spawn(driver.with_grpc(rtdb_native_api::grpc::GrpcServices {
+        cell: Some(admission.admit(service)), ..Default::default()
+    }).run());
+
+    let mut trusted = rustls::RootCertStore::empty();
+    trusted.add(authority.root().clone()).unwrap();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions().unwrap().with_root_certificates(trusted).with_no_client_auth();
+    tls.alpn_protocols = vec![b"h2".to_vec()];
+    let tcp = tokio::net::TcpStream::connect(server.address()).await.unwrap();
+    let stream = tokio_rustls::TlsConnector::from(Arc::new(tls))
+        .connect("pool-a.cell.test".try_into().unwrap(), tcp).await.unwrap();
+    let stream = Mutex::new(Some(stream));
+    let channel = Channel::from_static("http://pool-a.cell.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
+        let stream = stream.lock().unwrap().take();
+        async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
+    })).await.unwrap();
+    let mut client = CellClient::new(channel);
+    let response = client.grant_roots(proto::GrantRootsRequest { pool: own.pool().into() }).await.unwrap().into_inner();
+    let Some(proto::grant_roots_reply::Outcome::Roots(before)) = response.outcome else { panic!("no public root set over TLS") };
+    assert_eq!(before.version, 1);
+
+    let next_rule = next.slot().rule();
+    let rotation = Rotation {
+        root_id: root_id.clone(), from_version: 1, ceiling: ceiling.clone(), rule: next_rule.clone(), signatures: vec![],
+    };
+    let signed = |rotation: &Rotation, signers: &[&PoolSigner]| proto::RotateGrantRootRequest {
+        root_id: rotation.root_id.as_str().into(),
+        from_version: rotation.from_version,
+        maximum_scope: serde_json::to_vec(&rotation.ceiling).unwrap().into(),
+        next_rule: serde_json::to_vec(&rotation.rule).unwrap().into(),
+        signatures: signers.iter().map(|signer| {
+            Signed::sign(&rotation.statement(&own.cell).unwrap(), *signer).unwrap().into_detached().unwrap().into()
+        }).collect(),
+    };
+    use proto::{refusal::Reason, rotate_grant_root_reply::Outcome};
+    let insufficient = client.rotate_grant_root(signed(&rotation, &[&a])).await.unwrap().into_inner();
+    assert!(matches!(insufficient.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::GrantRootRotationNotAuthorized(_)))));
+    assert_eq!(plane.grant_root_set().await.unwrap().version(), 1);
+    let request = signed(&rotation, &[&a, &b]);
+    let mut second_client = client.clone();
+    let (applied, retry) = tokio::join!(
+        client.rotate_grant_root(request.clone()), second_client.rotate_grant_root(request.clone()),
+    );
+    let after_commit = client.rotate_grant_root(request).await;
+    for reply in [applied, retry, after_commit] {
+        assert_eq!(reply.unwrap().into_inner().outcome, Some(Outcome::Rotated(proto::GrantRootRotated { set_version: 2, root_version: 2 })));
+    }
+    drop(second_client);
+    let stale = Rotation { rule: a.slot().rule(), ..rotation };
+    let stale = client.rotate_grant_root(signed(&stale, &[&a, &b])).await.unwrap().into_inner();
+    assert!(matches!(stale.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::GrantRootRotationStale(detail)) if detail.current_root_version == Some(2))));
+    assert_eq!(plane.grant_root_set().await.unwrap().version(), 2);
+
+    let leaf = Leaf {
+        cell: own.cell, root: RootRef::Operator(root_id.clone()), root_version: 2, parent_digest: [0; 32],
+        subject_key: [4; 32], coverage: Coverage::Cell, rights: RightSet::only(Right::Read),
+        expires_at: Timestamp(60_000_000), access: None,
+    };
+    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), 2, Signed::sign(&leaf, &next).unwrap()).unwrap();
+    for (pool, observation, _) in &serving_pools {
+        observation.for_version(RootVersions { cell: 2, signer: 0 }).await.unwrap();
+        let roots = observation.observed().unwrap();
+        assert_eq!(roots.pool().as_str(), pool.as_str());
+        assert_eq!(roots.roots().root(&root_id).unwrap().rule(), &next_rule);
+        assert_eq!(chain.verify(&roots, leaf.subject_key, Timestamp(1)).unwrap(), leaf);
+    }
+
+    drop(client);
+    server.shutdown();
+    serving.await.unwrap().unwrap();
+    local.stop().await;
+    cancellation.cancel();
+    peer.await.unwrap().unwrap();
+    for (_, _, task) in serving_pools { task.await.unwrap(); }
 }
 
 mod writer_scope {

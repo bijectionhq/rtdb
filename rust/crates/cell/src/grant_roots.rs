@@ -134,7 +134,7 @@ impl GrantRoots {
     }
 
     /// An in-band rotation of one cell root, signed under its current rule.
-    pub async fn rotate(&self, rotation: Rotation) -> Result<()> {
+    pub(crate) async fn rotate(&self, rotation: Rotation) -> Result<u64> {
         let cell = CellName::try_from(self.cell.as_str().to_owned())?;
         TrustRootAdmin::new(CellRegister { grants: self }).rotate(&cell, rotation).await
     }

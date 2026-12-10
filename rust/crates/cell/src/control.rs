@@ -132,6 +132,24 @@ impl ControlLifecycleClient {
         Self { records, dialer, wall }
     }
 
+    pub async fn rotate_grant_root(
+        &self, rotation: rtdb_trust::rotation::Rotation,
+    ) -> Result<u64> {
+        if rotation.statement(&self.dialer.identity().scope().cell).is_none() {
+            return Err(Anomaly::from_code(crate::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
+        }
+        if !rotation.has_bounded_signatures() {
+            return Err(Anomaly::from_code(
+                rtdb_trust::errors::ROOT_ROTATION_SIGNATURES, "Invalid grant root rotation signature count or size",
+            ));
+        }
+        let key = rotation.root_id.as_str().to_owned();
+        match self.ask(&key, peer::Request::RotateGrantRoot(rotation)).await? {
+            Answer::GrantRootRotated(rotated) => Ok(rotated),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
     pub async fn retire(
         &self, pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<RoutePosition> {
@@ -321,12 +339,6 @@ impl ControlPlane {
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         let caller = self.admin_caller();
         match request {
-            Request::RotateGrantRoot { rotation } => {
-                let version = rotation.version;
-                self.grant_roots.rotate(rotation).await?;
-                self.push_grant_roots(version).await;
-                Ok(Reply::Done)
-            }
             Request::Create { name, pool, window_secs } => {
                 peer::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
@@ -873,6 +885,19 @@ impl Handler for ControlHandler {
             peer::Request::RetirePool { pool, retry_key, chain, proved_key } => {
                 match self.plane.retire_pool(&peer, pool, &retry_key, &chain, proved_key).await {
                     Ok(outcome) => Answer::Acted(outcome),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            peer::Request::RotateGrantRoot(rotation) => {
+                let result = async {
+                    let pool = peer::data_pool(peer.scope.pool())?;
+                    self.plane.require_live_node(&peer, &pool).await?;
+                    let rotated = self.plane.desk.rotate_grant_root(rotation).await?;
+                    self.plane.push_grant_roots(rotated).await;
+                    Ok(rotated)
+                }.await;
+                match result {
+                    Ok(rotated) => Answer::GrantRootRotated(rotated),
                     Err(error) => Answer::refused(&error),
                 }
             }

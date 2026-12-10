@@ -28,6 +28,7 @@ pub enum Verb {
     RestoreChain,
     ForkFilterOpening,
     GrantRoots,
+    RotateGrantRoot,
     Capabilities,
     ServingScope,
     Route,
@@ -62,6 +63,7 @@ impl Verb {
                 | Self::RaiseFloor
                 | Self::Handoff
                 | Self::RetirePool
+                | Self::RotateGrantRoot
                 | Self::Create
                 | Self::Drop
                 | Self::Fork

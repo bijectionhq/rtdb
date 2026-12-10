@@ -2026,6 +2026,11 @@ message ServingScope {
 }
 
 message Refusal {
+  message GrantRootRotationStale {
+    // Absent if the named root is not registered.
+    optional uint64 current_root_version = 1;
+  }
+
   message PoolHeadReplayHistoryLoss {
     FeedKeyInterval interval = 1;
     reserved 2, 3;
@@ -2418,6 +2423,10 @@ message Refusal {
     Empty pool_not_empty = 73;
     // DEFINITE: a route claim or move targets a permanently closed pool.
     Empty pool_closed = 74;
+    // DEFINITE: the root is absent or the rotation names a superseded version.
+    GrantRootRotationStale grant_root_rotation_stale = 75;
+    // DEFINITE: the root's rule did not authorize the signed transition.
+    Empty grant_root_rotation_not_authorized = 76;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

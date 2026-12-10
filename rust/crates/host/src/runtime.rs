@@ -25,7 +25,7 @@ pub struct PlacedOptions {
     #[cfg(feature = "multi")]
     pub pool_data: Option<rtdb_data_api::PoolData>,
     #[cfg(feature = "multi")]
-    pub pool_retirement: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
+    pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -166,7 +166,7 @@ impl ServerDriver {
             #[cfg(feature = "multi")]
             pool_data,
             #[cfg(feature = "multi")]
-            pool_retirement,
+            control_lifecycle,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(authority, auth.clone(), metrics.clone()) };
@@ -284,7 +284,7 @@ impl ServerDriver {
                 }, admission.chains().cloned());
                 let cell = rtdb_cell_api::CellService::new(
                     rtdb_cell_api::CellRoutes {
-                        lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), pool_retirement,
+                        lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), control_lifecycle,
                     },
                     admission.chains().cloned(),
                     Arc::clone(effects.wall()),

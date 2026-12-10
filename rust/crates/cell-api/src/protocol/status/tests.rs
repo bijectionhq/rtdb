@@ -35,6 +35,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::RestoreChain,
         Verb::ForkFilterOpening,
         Verb::GrantRoots,
+        Verb::RotateGrantRoot,
         Verb::Capabilities,
         Verb::ServingScope,
         Verb::Route,
@@ -183,6 +184,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
         Reason::PoolNotEmpty(Empty {}),
         Reason::PoolClosed(Empty {}),
+        Reason::GrantRootRotationStale(Default::default()),
+        Reason::GrantRootRotationNotAuthorized(Empty {}),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
     ]

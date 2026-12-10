@@ -1,9 +1,10 @@
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use minicbor::{Decoder, Encoder};
 use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_value::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule};
+use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, MAX_KEYS};
 
 /// An in-band rotation of one root of the cell's grant root set, signed under the root's current rule: every pool of
 /// the cell adopts it.
@@ -11,36 +12,48 @@ use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decod
 #[serde(deny_unknown_fields)]
 pub struct Rotation {
     pub root_id: RootId,
-    pub version: u64,
+    pub from_version: u64,
+    #[serde(with = "wire_ceiling")]
     pub ceiling: RootCeiling,
     pub rule: RootRule,
-    /// The COSE_Sign1 bytes of the rotation statement under the root's current rule: one signature under a `Single`
+    /// The detached COSE_Sign1 bytes of the rotation statement under the root's current rule: one signature under a `Single`
     /// rule, or `k` to `n` by distinct keys under a `Threshold` rule.
     pub signatures: Vec<Vec<u8>>,
 }
 
 impl Rotation {
+    pub const MAX_SIGNATURE_BYTES: usize = 256;
+
     pub fn statement(&self, cell: &CellName) -> Option<RotationStatement> {
-        if self.version == 0 || !self.ceiling.valid() {
+        if self.from_version == 0 || !self.ceiling.valid() {
             return None;
         }
-        Some(RotationStatement {
+        let statement = RotationStatement {
             cell: cell.clone(),
             root_id: self.root_id.clone(),
-            version: self.version,
+            from_version: self.from_version,
             ceiling: self.ceiling.clone(),
             rule: self.rule.clone(),
-        })
+        };
+        (statement.encode_cbor().len() <= RotationStatement::MAX_PAYLOAD_BYTES).then_some(statement)
+    }
+
+    pub fn has_bounded_signatures(&self) -> bool {
+        (1..=MAX_KEYS).contains(&self.signatures.len())
+            && self.signatures.iter().all(|signature| signature.len() <= Self::MAX_SIGNATURE_BYTES)
     }
 
     pub(crate) fn authorized_by(&self, rule: &RootRule, cell: &CellName) -> bool {
+        if !self.has_bounded_signatures() {
+            return false;
+        }
         let Some(expected) = self.statement(cell) else {
             return false;
         };
         let Ok(signatures) = self
             .signatures
             .iter()
-            .map(|bytes| Signed::<RotationStatement>::from_bytes(bytes))
+            .map(|bytes| Signed::attach(&expected, bytes))
             .collect::<rtdb_value::error::Result<Vec<_>>>()
         else {
             return false;
@@ -56,13 +69,13 @@ impl Rotation {
 pub struct RotationStatement {
     cell: CellName,
     root_id: RootId,
-    version: u64,
+    from_version: u64,
     ceiling: RootCeiling,
     rule: RootRule,
 }
 
 impl Signable for RotationStatement {
-    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v2";
+    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v3";
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
@@ -72,7 +85,7 @@ impl Signable for RotationStatement {
             .and_then(|e| {
                 e.str(self.cell.as_str())?
                     .str(self.root_id.as_str())?
-                    .u64(self.version)
+                    .u64(self.from_version)
             })
             .expect("encode root identity");
         encode_ceiling(&mut bytes, &self.ceiling).expect("encode root ceiling");
@@ -87,12 +100,36 @@ impl Signable for RotationStatement {
         }
         let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let root_id = RootId::try_from(decoder.str().ok()?.to_owned()).ok()?;
-        let version = decoder.u64().ok()?;
+        let from_version = decoder.u64().ok()?;
         let ceiling = decode_ceiling(&mut decoder)?;
         let rule = decode_rule(&mut decoder)?;
-        if decoder.position() != bytes.len() || version == 0 || !ceiling.valid() {
+        if decoder.position() != bytes.len() || from_version == 0 || !ceiling.valid() {
             return None;
         }
-        Some(Self { cell, root_id, version, ceiling, rule })
+        Some(Self { cell, root_id, from_version, ceiling, rule })
+    }
+}
+
+// The peer frame carries the ceiling once in its compact signed representation.
+mod wire_ceiling {
+    use serde::{Deserializer, Serializer, de::Error as _};
+
+    use super::*;
+
+    pub(super) fn serialize<S: Serializer>(ceiling: &RootCeiling, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut bytes = Encoder::new(Vec::new());
+        encode_ceiling(&mut bytes, ceiling).expect("encode root ceiling");
+        serializer.serialize_str(&URL_SAFE_NO_PAD.encode(bytes.into_writer()))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<RootCeiling, D::Error> {
+        let encoded = String::deserialize(deserializer)?;
+        let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(D::Error::custom)?;
+        let mut decoder = Decoder::new(&bytes);
+        let ceiling = decode_ceiling(&mut decoder).ok_or_else(|| D::Error::custom("Invalid rotation ceiling"))?;
+        if decoder.position() != bytes.len() {
+            return Err(D::Error::custom("Trailing rotation ceiling bytes"));
+        }
+        Ok(ceiling)
     }
 }
