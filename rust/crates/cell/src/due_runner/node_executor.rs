@@ -77,6 +77,20 @@ impl SourceDuePort for NoSourceDuePort {
     }
 }
 
+/// The database whose head holds a row deadline's slot, resolved when the due fires (SHARD-v2 R4, R12).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DeadlineHolder {
+    pub database: Db,
+    /// The row's place moved to this database's shard after a shard armed the deadline, so its slot moved with the place
+    /// (SHARD-v1 V8): a slot this database lacks is a fault, never a quiet end.
+    pub moved: bool,
+}
+
+impl DeadlineHolder {
+    /// A slot held where it was armed: no move since.
+    pub fn at(database: Db) -> Self { Self { database, moved: false } }
+}
+
 /// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
 /// by [`NodeDueExecutor`].
 #[async_trait]
@@ -103,7 +117,7 @@ pub trait PoolDueWork: Send + Sync {
     /// A due a shard armed names that shard as a hint only: home's writer resolves the owner of the row's place from
     /// its placement at its head, so a due armed by a giver that has since merged, or whose place has since moved by a
     /// split or a seat transfer, reaches the row's current owner and never dies with the old lane.
-    async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<Db>;
+    async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
@@ -378,7 +392,7 @@ impl PoolDueWork for NodePoolDueWork {
         seated.writer.writer().reclaim_keys().await
     }
 
-    async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<Db> {
+    async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder> {
         let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) else {
             // Home's writer is not held here: wake it where it belongs, and fire again once it is up.
             let _ = self.acts.wake(home, false, SeatKind::Serving).await?;
@@ -388,8 +402,11 @@ impl PoolDueWork for NodePoolDueWork {
             ));
         };
         // A database that runs one shard again holds every slot at its own head.
-        let Some(reads) = seated.writer.writer().shard_reads().await? else { return Ok(home) };
-        Ok(Db(reads.deadline_owner(home.0, &row.row_key)?.database))
+        let Some(reads) = seated.writer.writer().shard_reads().await? else { return Ok(DeadlineHolder::at(home)) };
+        let owner = reads.deadline_owner(home.0, &row.row_key)?;
+        // A due a shard armed whose row's place lies at another shard now moved since: its slot moved with the place.
+        let moved = matches!(row.target, DueTarget::Shard(armed_by) if armed_by != owner.shard);
+        Ok(DeadlineHolder { database: Db(owner.database), moved })
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -655,7 +672,7 @@ impl DueExecutor for NodeDueExecutor {
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
         // The due is `db`'s, home's, whoever armed it; only the head that holds its slot is resolved at the fire.
         let holder = match row.target {
-            DueTarget::Unsharded => db,
+            DueTarget::Unsharded => DeadlineHolder::at(db),
             DueTarget::Shard(_) => self.work.deadline_holder(db, row).await?,
         };
         let _ = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, holder, row).await?;

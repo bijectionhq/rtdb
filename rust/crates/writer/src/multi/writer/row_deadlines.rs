@@ -461,6 +461,31 @@ impl MemoryDeadlines {
         ended
     }
 
+    /// The slots of the rows `moved` holds, as a handoff of those places carries them (SHARD-v2 R12).
+    pub(in crate::multi) fn moved(&self, moved: &super::super::shard::MovedPlaces) -> super::super::shard::DeadlineSlots {
+        let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
+        let mut carried = super::super::shard::DeadlineSlots::new();
+        for ((table, row_key, role), armed) in slots.iter() {
+            let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
+            if !moved.holds(&row) { continue; }
+            // A slot armed before holds a valid role and time, so its edit is never refused.
+            let _ = carried.entry(row).or_default().edit(role, rtdb_log::deadline::row::Edit::Set { at_micros: armed.at_micros }, || armed.event_id);
+        }
+        carried
+    }
+
+    /// Makes the slots of the rows `moved` holds exactly `incoming`: the receiver's state for the moved places equals the
+    /// giver's (SHARD-v1 V8), and asked again it changes nothing.
+    pub(in crate::multi) fn adopt(&self, moved: &super::super::shard::MovedPlaces, incoming: super::super::shard::DeadlineSlots) {
+        let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
+        slots.retain(|(table, row_key, _), _| !moved.holds(&RowAddress { table: table.clone(), row_key: row_key.clone() }));
+        for (row, held) in incoming {
+            for (role, armed) in held.armed() {
+                slots.insert((row.table.clone(), row.row_key.clone(), role.to_owned()), Armed { at_micros: armed.at_micros, event_id: armed.event_id });
+            }
+        }
+    }
+
     /// The slots armed now, in row and role order.
     pub(in crate::multi) fn armed(&self) -> Vec<RowDeadlineDue> {
         self.slots.lock().unwrap_or_else(|error| error.into_inner()).iter().map(|((table, row_key, role), armed)| RowDeadlineDue {

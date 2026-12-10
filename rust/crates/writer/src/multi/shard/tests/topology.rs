@@ -498,3 +498,107 @@ async fn an_own_merge_crashed_between_the_adopt_and_the_readmission_readmits_whe
     assert_eq!(home.applied_through(), Version(written), "every row is readable from home");
     assert!(!database.databases.live(shard_database(ShardId(1))), "the giver's database is disposed of after the re-admission");
 }
+
+// A row's deadline slot is part of the state of the place the row lies at, so it moves with the place (SHARD-v2 R12,
+// SHARD-v1 V8). Typed places lie at home today, so these tests locate each typed row name at a place of their own.
+
+/// The places the tests' typed rows lie at: `moved` in the prefixes a split gives away, `kept` and `ended` in the giver's
+/// quarter outside them, and every other name at home.
+fn slot_places(name: &[u8]) -> Place {
+    match name {
+        b"moved" => ONE,
+        b"kept" => Place::At([0x70, 0, 0, 0]),
+        b"ended" => Place::At([0x60, 0, 0, 0]),
+        _ => Place::Home,
+    }
+}
+
+fn slot_row(name: &[u8]) -> rtdb_fold_persisted::row_deadlines::RowAddress {
+    rtdb_fold_persisted::row_deadlines::RowAddress { table: TableRef::new("public", "seats"), row_key: rtdb_format::place::row_key(name, b"id") }
+}
+
+fn armed_slots(at_micros: i64, event: u128) -> rtdb_log::deadline::row::Slots {
+    let mut slots = rtdb_log::deadline::row::Slots::default();
+    slots.edit("ready", rtdb_log::deadline::row::Edit::Set { at_micros }, || uuid::Uuid::from_u128(event)).unwrap();
+    slots
+}
+
+/// Every place there is: what the tests read a database's slots, and seed them, through.
+fn everywhere() -> crate::multi::shard::MovedPlaces {
+    crate::multi::shard::MovedPlaces::new(&[PlaceRange::Home, PlaceRange::Prefixes { start: [0; 4], end: None }], slot_places)
+}
+
+/// Makes the slots `log`'s database holds exactly `rows`, each armed at the time given.
+async fn seeded(log: &dyn HomeLog, rows: &[(&[u8], i64, u128)]) {
+    let slots = rows.iter().map(|&(name, at, event)| (slot_row(name), armed_slots(at, event))).collect();
+    log.adopt_slots(&everywhere(), slots).await.unwrap();
+}
+
+/// The armed time of each row's slot `log`'s database holds, by row key.
+async fn slots_of(log: &dyn HomeLog) -> std::collections::BTreeMap<Vec<u8>, i64> {
+    log.moved_slots(&everywhere()).await.unwrap().into_iter()
+        .flat_map(|(row, slots)| slots.armed().map(|(_, armed)| (row.row_key.clone(), armed.at_micros)).collect::<Vec<_>>())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_and_only_those() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    seeded(giver_log.as_ref(), &[(b"moved", 10, 1), (b"kept", 20, 2)]).await;
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    let receiver_log = own_log_of(&database, ShardId(2)).await;
+    assert!(slots_of(receiver_log.as_ref()).await.is_empty(), "the receiver holds no slot before it adopts");
+
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    assert_eq!(
+        slots_of(receiver_log.as_ref()).await,
+        std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 10)]),
+        "the receiver's state for the moved places equals the giver's, deadline slots included (V8), and no other",
+    );
+
+    // Adopted once per Place: asked again, the handoff changes nothing, even where the receiver re-armed the slot since.
+    seeded(receiver_log.as_ref(), &[(b"moved", 77, 1)]).await;
+    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None);
+    assert_eq!(slots_of(receiver_log.as_ref()).await, std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 77)]));
+    assert!(slots_of(giver_log.as_ref()).await.contains_key(&slot_row(b"kept").row_key), "the giver keeps the slots of the places it keeps");
+}
+
+#[tokio::test]
+async fn a_merge_brings_the_giver_s_slots_home_over_the_stale_copy_home_kept_and_clears_a_row_the_giver_ended() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(slot_places);
+    let one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let port = own_port(&database, ShardId(1)).await;
+    // Home gave these places away earlier and kept what it held: shard 1 re-armed `moved` and ended `ended` since.
+    seeded(database.log.as_ref(), &[(b"moved", 10, 1), (b"ended", 11, 3), (b"home", 30, 4)]).await;
+    seeded(port.log().as_ref(), &[(b"moved", 99, 5)]).await;
+
+    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
+    assert!(merged.adopted.is_some());
+    assert_eq!(
+        slots_of(database.log.as_ref()).await,
+        std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 99), (slot_row(b"home").row_key, 30)]),
+        "home's state for the merged places is the giver's: the re-armed slot replaces the stale one, the ended one is gone, home's own stays",
+    );
+}
+
+#[tokio::test]
+async fn a_receiver_whose_database_holds_no_deadline_store_refuses_the_slots_it_cannot_hold() {
+    // A log that settles no deadlines takes none quietly and refuses what it cannot hold: a handoff never drops a slot.
+    struct Bare;
+    #[async_trait::async_trait]
+    impl HomeLog for Bare {
+        fn next(&self) -> logkeeper_contract::Lsn { logkeeper_contract::Lsn(1) }
+        async fn append(&self, _: Vec<LoggedFrame>) -> Result<HomeAppended> { unreachable!("no append in this test") }
+    }
+    let bare = Bare;
+    bare.adopt_slots(&everywhere(), Default::default()).await.unwrap();
+    let refused = bare.adopt_slots(&everywhere(), [(slot_row(b"moved"), armed_slots(1, 1))].into()).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::ROW_DEADLINE_TIMER);
+}

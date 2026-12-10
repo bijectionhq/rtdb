@@ -328,6 +328,11 @@ impl OwnLogPort {
 
 #[async_trait::async_trait]
 impl ShardPort for OwnLogPort {
+    /// Carries the moved places' deadline slots into this shard's own database (SHARD-v2 R12).
+    async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
+        self.log().adopt_slots(moved, slots).await
+    }
+
     /// One call to home per ask: the reports not yet sent, the hold acknowledgement and the grant travel together, and
     /// what home owes the shard instead of a grant comes back with the answer ([`HomeSide::grant_batch`]).
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
@@ -555,6 +560,9 @@ pub(super) async fn adopt_tail(
     };
     receiver.apply_tail(&unapplied, globals, handoff.place, &handoff.places).await?;
     receiver.zero_census_moments()?;
+    // The moved places' deadline slots arrive with the places, before the `Adopted` that makes the receiver their owner
+    // (SHARD-v2 R12, V8).
+    receiver.carry_slots(giver_log, &handoff.places).await?;
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 
@@ -607,6 +615,8 @@ pub(super) async fn finish_merge_own(
         let tail = copied_within(&frames, unpublished)?;
         home_writer.note_census_before(handoff.place);
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
+        // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
+        home_writer.carry_slots(port.log().as_ref(), &handoff.places).await?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
         home_writer.append_adopted(handoff.place, shard, root, tail).await?
     };
@@ -745,6 +755,21 @@ impl HomeLog for MemorySeat {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(&self.database.log, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn moved_slots(&self, moved: &super::MovedPlaces) -> Result<super::DeadlineSlots> {
+        self.database.log.moved_slots(moved).await
+    }
+
+    /// Adopts through this seat, or refuses `rtdb/writer-fenced`, as an append does.
+    async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
+        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
+        }
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        self.database.log.adopt_slots(moved, slots).await
     }
 
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {

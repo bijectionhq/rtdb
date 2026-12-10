@@ -6,6 +6,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::due_queue::{DueMarker, pacing_millis};
+use super::node_executor::DeadlineHolder;
 use crate::fired_dues::FiredDue;
 use crate::registers::Registers;
 
@@ -76,14 +77,15 @@ pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
     if due.event_id != event_id || due.at_micros < 0 || pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker"));
     }
-    fire_timer(registers, logs, &marker.pool, db, db, &due).await
+    fire_timer(registers, logs, &marker.pool, db, DeadlineHolder::at(db), &due).await
 }
 
-/// Fires `row`, a deadline of `db`, against the database `holder` whose head holds its slot: `db` itself, or, for a due
-/// armed by a shard of a database of shards, the database of the shard that owns the row now (SHARD-v2 R4). The due,
-/// its invitation and its fired entry stay `db`'s whoever holds the slot.
+/// Fires `row`, a deadline of `db`, against the database `holder` names, whose head holds its slot: `db` itself, or, for a
+/// due armed by a shard of a database of shards, the database of the shard that owns the row now (SHARD-v2 R4). The due,
+/// its invitation and its fired entry stay `db`'s whoever holds the slot. A slot the holder lacks after the row's place
+/// moved to it is a fault ([`crate::errors::ROW_DEADLINE_SLOT_MISSING`]), never a quiet end (SHARD-v2 R12).
 pub(crate) async fn fire_due(
-    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, holder: Db, row: &crate::due::RowDeadlineDue,
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, holder: DeadlineHolder, row: &crate::due::RowDeadlineDue,
 ) -> Result<bool> {
     if pool.as_str() != logs.scope.pool.as_str() {
         return Err(invalid("The deadline pool does not match this pool log"));
@@ -96,11 +98,11 @@ pub(crate) async fn fire_due(
 }
 
 async fn fire_timer(
-    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, holder: Db, due: &RowDeadlineTimer,
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, holder: DeadlineHolder, due: &RowDeadlineTimer,
 ) -> Result<bool> {
     let event_id = due.event_id;
     // The head that holds the slot and its roots; the suspension, the fired entry and the invitation are `db`'s.
-    let log = logs.database(holder.0);
+    let log = logs.database(holder.database.0);
     let named = logs.database(db.0);
     // Adoption stages invitations before it publishes the destination head.
     let mut observed = log.head().await.map_err(|error| {
@@ -108,7 +110,7 @@ async fn fire_timer(
     })?;
 
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, holder);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, holder.database);
     let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
 
     for _ in 0..8 {
@@ -142,6 +144,18 @@ async fn fire_timer(
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
         }
         let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
+            // No slot of this event fires: re-armed, cancelled or already fired, or the row's deadlines ended with the
+            // row (R12), all quiet ends. But where the row's place moved here after the deadline was armed, a row with no
+            // slot at all is a slot the move failed to carry (SHARD-v1 V8): never enforced, so it is loud.
+            if holder.moved && index.slots(roots, &row).await?.is_empty() {
+                let error = Anomaly::from_code(crate::errors::ROW_DEADLINE_SLOT_MISSING, format!(
+                    "The row deadline {} of {:?} fired at {}, whose database holds no slot of the row its place moved to it with",
+                    due.role, row.row_key, holder.database,
+                ));
+                tracing::error!(code = %error.code, database = %db, holder = %holder.database, role = %due.role, event = %event_id,
+                    "A row deadline's slot did not move with its row's place; the deadline is not enforced");
+                return Err(error);
+            }
             return Ok(true);
         };
         // The pool's fired-unclaimed index names the fire before the head CAS publishes it, so a published fire is
@@ -365,17 +379,75 @@ mod tests {
         assert_eq!(DueMarker::of_row_deadline(pool.clone(), home, &ready), DueMarker::of_row_deadline(pool.clone(), home, &unhinted));
 
         // It fires at the database that holds the row now: shard 2's, and no other.
-        assert!(fire_due(&registers, &logs, &pool, home, shard_two, &due).await.unwrap());
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(shard_two), &due).await.unwrap());
         assert_eq!(fired_in(&registers, &logs, &pool, shard_two).await, 1);
         assert_eq!(fired_in(&registers, &logs, &pool, shard_three).await, 0);
 
         // The row's place moved to shard 3: the same due, resolved again, reaches shard 3, once however often it fires.
-        assert!(fire_due(&registers, &logs, &pool, home, shard_three, &due).await.unwrap());
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(shard_three), &due).await.unwrap());
         let head = logs.database(shard_three.0).head().await.unwrap();
-        assert!(fire_due(&registers, &logs, &pool, home, shard_three, &due).await.unwrap());
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(shard_three), &due).await.unwrap());
         assert_eq!(logs.database(shard_three.0).head().await.unwrap(), head);
         assert_eq!(fired_in(&registers, &logs, &pool, shard_three).await, 1);
         assert_eq!(fired_in(&registers, &logs, &pool, shard_two).await, 1);
+        });
+    }
+
+    #[test]
+    fn a_deadline_whose_place_moved_to_a_database_without_its_slot_is_a_fault_and_never_a_quiet_end() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+        let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let pool = Pool::new("pool");
+        let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let registers = Registers::new(objects.clone());
+        let raw = Arc::new(FireStore {
+            inner: LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)),
+            fail_publication: Arc::new(AtomicBool::new(false)),
+            fail_adoption: None,
+        });
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap().with_feed_key_lookup(raw);
+        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+            .with_scoped_heads(tier.scoped_heads());
+
+        // The row's place moved to shard 3 after shard 2 armed its deadline, and shard 3's database holds no slot of the row
+        // (SHARD-v1 V8 broken): the deadline would never be enforced.
+        let (home, shard_three) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(13)));
+        logs.database(shard_three.0).create(Bytes::from_static(b"root")).await.unwrap();
+        let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
+        let ready = RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(rtdb_format::log_record::shard::ShardId(2)),
+            table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(8),
+        };
+        let due = crate::due::RowDeadlineDue::from(&ready);
+        let moved = DeadlineHolder { database: shard_three, moved: true };
+        let fault = fire_due(&registers, &logs, &pool, home, moved, &due).await.unwrap_err();
+        assert_eq!(fault.code, crate::errors::ROW_DEADLINE_SLOT_MISSING, "a slot the move failed to carry is loud");
+        assert_eq!(fired_in(&registers, &logs, &pool, shard_three).await, 0);
+
+        // A row whose place did not move, and whose deadline ended with it (R12), is a quiet end: nothing to enforce.
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(shard_three), &due).await.unwrap());
+
+        // A slot of the row that holds another event is a re-arm, not a missing slot, even where the place moved.
+        let other = RowDeadlineTimer { event_id: Uuid::from_u128(9), ..ready.clone() };
+        let log = logs.database(shard_three.0);
+        let head = log.head().await.unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, shard_three);
+        let mut slots = Slots::default();
+        slots.edit(&other.role, Edit::Set { at_micros: 0 }, || other.event_id).unwrap();
+        let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+        log.compare_row_deadline_roots(head, roots).await.unwrap();
+        assert!(fire_due(&registers, &logs, &pool, home, moved, &due).await.unwrap());
         });
     }
 

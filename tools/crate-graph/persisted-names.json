@@ -363,6 +363,7 @@
    "rtdb.cell/row-deadline-early",
    "rtdb.cell/row-deadline-payload",
    "rtdb.cell/row-deadline-read-moved",
+   "rtdb.cell/row-deadline-slot-missing",
    "rtdb.cell/row-deadline-timer",
    "rtdb.cell/row-deadline-unresolved",
    "rtdb.cell/unknown-db",

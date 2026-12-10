@@ -4,7 +4,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, Refusal, WriteError};
+use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
@@ -13,6 +15,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 use sha2::{Digest, Sha256};
 
 use super::port::CommittedFrame;
+use super::slots::{DeadlineSlots, MovedPlaces};
 use super::{StreamTail, stream_shard};
 use crate::multi::writer::row_deadlines::{DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
 use rtdb_log::append_capacity::AppendKind;
@@ -134,6 +137,24 @@ pub trait HomeLog: Send + Sync {
         Ok(false)
     }
 
+    /// The row-deadline slots of the rows `moved` holds, as this log's database holds them now (SHARD-v2 R12, SHARD-v1
+    /// V8): what a handoff of those places carries to the receiver's database. A log that settles no deadlines holds none.
+    async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> {
+        let _ = moved;
+        Ok(DeadlineSlots::new())
+    }
+
+    /// Makes the slots of the rows `moved` holds in this log's database exactly `slots`, the giver's (V8): the receiver's
+    /// state for the moved places equals the giver's, deadline slots included. Idempotent. A log that settles no
+    /// deadlines refuses slots it cannot hold, and takes none quietly.
+    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
+        let _ = moved;
+        if slots.is_empty() {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold the slots a handoff moves to it"))
+    }
+
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
     /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
     /// reads no frame evidence back refuses.
@@ -191,6 +212,56 @@ impl HomeLog for SegmentHomeLog {
     async fn raise_restorable_floor(&self, position: u64) -> Result<bool> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         super::super::flush::raise_log_floor(&seat.log, rtdb_log::restorable_floor::RestorableFloor { position, time_micros: None }).await
+    }
+
+    async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> {
+        let Some(sink) = &self.deadlines else { return Ok(DeadlineSlots::new()) };
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+        let roots = match seat.log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? {
+            RowDeadlineHead::Open(roots) => roots,
+            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::no_writer()),
+        };
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
+        index.moved_slots(roots, &|row| moved.holds(row)).await
+    }
+
+    /// Publishes the receiver's roots with the moved places' slots made `slots`, in one head CAS over the roots its
+    /// frames settled: a handoff the receiver's `Adopted` follows, repeated with the same slots, changes nothing.
+    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
+        let Some(sink) = &self.deadlines else {
+            return if slots.is_empty() { Ok(()) } else {
+                Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold the slots a handoff moves to it"))
+            };
+        };
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
+        // A reservation an earlier append left on the head is decided first.
+        crate::multi::writer::row_deadlines::settle(&seat.log).await?;
+        for _ in 0..8 {
+            let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+            let roots = match RowDeadlineHead::from_head(&observed) {
+                Ok(RowDeadlineHead::Open(roots)) => roots,
+                Ok(_) => return Err(rtdb_log::no_writer()),
+                Err(Refusal::Busy) => {
+                    crate::multi::writer::row_deadlines::settle(&seat.log).await?;
+                    continue;
+                }
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
+            let next = index.stage_handed(roots, slots.clone(), &|row| moved.holds(row)).await?;
+            if next == roots {
+                return Ok(());
+            }
+            match seat.log.compare_row_deadline_roots(observed, next).await {
+                Ok(_) => return Ok(()),
+                Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Busy)) => {}
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     /// The seat's newest witness, as today's writer reads it at its own append (`Authority::witnessed_lower`).
@@ -420,6 +491,13 @@ impl HomeLog for MemoryHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> { Ok(self.deadlines.moved(moved)) }
+
+    async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
+        self.deadlines.adopt(moved, slots);
+        Ok(())
     }
 
     /// Links each frame's stand-in evidence, a digest of its position, coordinates and record, since a memory log holds

@@ -48,7 +48,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "DueTarget::Unsharded\\s*=>\\s*db,\\s*DueTarget::Shard\\(_\\)\\s*=>\\s*self\\.work\\.deadline_holder\\(db,\\s*row\\)\\.await\\?,",
+        "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "DueTarget::Unsharded\\s*=>\\s*DeadlineHolder::at\\(db\\),\\s*DueTarget::Shard\\(_\\)\\s*=>\\s*self\\.work\\.deadline_holder\\(db,\\s*row\\)\\.await\\?,",
         "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "let Some\\(seated\\)\\s*=\\s*self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?self\\.acts\\.wake\\(home,[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0,\\s*&row\\.row_key\\)\\?"
       }
     },
@@ -65,7 +65,7 @@
         "rust/crates/cell/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)": "let log = logs\\.database\\(holder\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.shared\\(\\)\\.objects\\(\\),\\s*&memory,\\s*pool,\\s*holder\\);\\s*let row = RowAddress[\\s\\S]*?FiredDue\\s*\\{\\s*db,\\s*timer:\\s*due\\.clone\\(\\)\\s*\\}"
+        "a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)": "let log = logs\\.database\\(holder\\.database\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.shared\\(\\)\\.objects\\(\\),\\s*&memory,\\s*pool,\\s*holder\\.database\\);\\s*let row = RowAddress[\\s\\S]*?FiredDue\\s*\\{\\s*db,\\s*timer:\\s*due\\.clone\\(\\)\\s*\\}"
       }
     },
     {

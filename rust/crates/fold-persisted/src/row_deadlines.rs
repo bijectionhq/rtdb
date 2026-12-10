@@ -555,6 +555,29 @@ impl<'a> RowDeadlineIndex<'a> {
         }
     }
 
+    /// The slots of the rows `moved` names at `roots`: what a handoff of places carries from the giver's database to the
+    /// receiver's (SHARD-v2 R12, SHARD-v1 V8). Armed, fired-pending and rekeyed slots travel as they stand, so the row's
+    /// deadline fires at its owner once, whichever database held it before.
+    pub async fn moved_slots(
+        &self, roots: RowDeadlineRoots, moved: &(dyn Fn(&RowAddress) -> bool + Sync),
+    ) -> Result<BTreeMap<RowAddress, Slots>> {
+        let mut slots = self.all_slots(roots).await?;
+        slots.retain(|row, _| moved(row));
+        Ok(slots)
+    }
+
+    /// `roots` with the slots of the rows `moved` names made exactly `incoming`: a row of the moved places the receiver
+    /// holds a slot of and the giver does not has none after it, so the receiver's state for those places equals the
+    /// giver's (V8). Idempotent: staged again over its own result it changes nothing, a row unchanged being skipped.
+    pub async fn stage_handed(
+        &self, roots: RowDeadlineRoots, incoming: BTreeMap<RowAddress, Slots>, moved: &(dyn Fn(&RowAddress) -> bool + Sync),
+    ) -> Result<RowDeadlineRoots> {
+        let mut changes: BTreeMap<RowAddress, Slots> = self.all_slots(roots).await?
+            .into_keys().filter(|row| moved(row)).map(|row| (row, Slots::default())).collect();
+        changes.extend(incoming);
+        self.stage_rows(roots, changes).await
+    }
+
     /// Selects slot addresses from one table's contiguous index range.
     pub async fn table_rows(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<RowAddress>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
@@ -901,6 +924,39 @@ mod tests {
         let mut left = Vec::new();
         index.visit_fired(next.fired, every(), None, |fired| { left.push(fired); Ok(true) }).await.unwrap();
         assert!(left.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_handoff_makes_the_receiver_s_slots_of_the_moved_rows_the_giver_s_armed_and_fired_alike_and_repeats_to_nothing() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let giver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let receiver = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(2)));
+        let (armed, fired, ended, kept) = (row(b"armed"), row(b"fired"), row(b"ended"), row(b"kept"));
+        let moved = |address: &RowAddress| address.row_key != b"kept";
+        let event = |n: u128| Uuid::from_u128(n);
+        let slots_at = |at_micros, n| { let mut slots = Slots::default(); slots.edit("expire", Edit::Set { at_micros }, || event(n)).unwrap(); slots };
+
+        // The giver holds an armed slot and a fired one of the moved rows, and one of a row that stays.
+        let mut roots = giver.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([
+            (armed.clone(), slots_at(5_000, 1)), (fired.clone(), slots_at(1_000, 2)), (kept.clone(), slots_at(6_000, 3)),
+        ])).await.unwrap();
+        roots = giver.stage_fire(roots, fired.clone(), "expire", event(2), 2_000).await.unwrap().unwrap().0;
+        // The receiver holds a stale slot of a row of the moved places that the giver no longer has.
+        let stale = receiver.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(ended.clone(), slots_at(7_000, 4))])).await.unwrap();
+
+        let carried = giver.moved_slots(roots, &moved).await.unwrap();
+        assert_eq!(carried.keys().collect::<Vec<_>>(), vec![&armed, &fired], "only the moved rows' slots are carried");
+
+        let handed = receiver.stage_handed(stale, carried.clone(), &moved).await.unwrap();
+        assert_eq!(receiver.all_slots(handed).await.unwrap(), carried, "the receiver's slots of the moved places are the giver's: the stale one is gone");
+        let mut pending = Vec::new();
+        receiver.visit_fired(handed.fired, every(), None, |due| { pending.push(due.row.clone()); Ok(true) }).await.unwrap();
+        assert_eq!(pending, vec![fired.clone()], "a fired slot arrives pending, listed by the receiver, and a slot that stays is not carried");
+
+        // Keyed by the Place: the same handoff, staged again, changes no root.
+        assert_eq!(receiver.stage_handed(handed, carried, &moved).await.unwrap(), handed);
     }
 
     fn row_in(table: &TableRef, key: &[u8]) -> RowAddress {

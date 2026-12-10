@@ -9,6 +9,8 @@ use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
 use super::{ShardWriter, holds_transaction};
+use super::super::home_log::HomeLog;
+use super::super::slots::MovedPlaces;
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
 
 /// The code of the refusal of a tail holding a transaction at or below the adopting shard's head. The shard's live
@@ -185,6 +187,17 @@ impl ShardWriter {
             self.invalidate_expiry();
         }
         Ok(bound)
+    }
+
+    /// Carries the deadline slots of the `places` a handoff moves to this shard from the giver's database, read through
+    /// `giver`, into the database this shard's port appends to (SHARD-v2 R12, SHARD-v1 V8): the receiver's state for the
+    /// moved places equals the giver's, deadline slots included, so a row's deadline fires at its new owner and is
+    /// enforced there. Run before [`Self::append_adopted`], once per `Place` (the handoff skips it once adopted), and
+    /// idempotent: a handoff repeated after a crash between the two finds the same slots and changes nothing.
+    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
+        let moved = MovedPlaces::new(places, self.typed_places);
+        let slots = giver.moved_slots(&moved).await?;
+        self.port.adopt_slots(&moved, slots).await
     }
 
     /// Zeroes this shard's census moments after adopting a split tail that the giver already folded into its moments.

@@ -1909,6 +1909,11 @@ impl Home {
 
 #[async_trait::async_trait]
 impl ShardPort for Home {
+    /// Carries the moved places' deadline slots into home's own database (SHARD-v2 R12): a merge into home.
+    async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
+        self.log.adopt_slots(moved, slots).await
+    }
+
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         self.grant_for(ask, false).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))

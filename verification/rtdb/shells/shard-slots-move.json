@@ -1,0 +1,100 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)": "receiver\\.carry_slots\\(giver_log,\\s*&handoff\\.places\\)\\.await\\?;\\s*receiver\\.append_adopted\\(",
+        "a merge into home carries the giver's deadline slots before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(port\\.log\\(\\)\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;\\s*let\\s+root\\s*=",
+        "a receiver's port holds the moved slots in the database it appends to (SHARD-v2 R12, V8)": "async fn adopt_slots\\(&self,[^{]*\\{\\s*self\\.log\\(\\)\\.adopt_slots\\(moved,\\s*slots\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(log\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;\\s*let\\s+root\\s*="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home's port holds the slots of a merge in home's own database (SHARD-v2 R12, V8)": "async fn adopt_slots\\(&self,[^{]*\\{\\s*self\\.log\\.adopt_slots\\(moved,\\s*slots\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+      ],
+      "require": {
+        "a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)": "let slots = giver\\.moved_slots\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
+      "require": {
+        "the receiver's slots of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 R12, V8)": "\\.into_keys\\(\\)\\.filter\\(\\|row\\| moved\\(row\\)\\)\\.map\\(\\|row\\| \\(row,\\s*Slots::default\\(\\)\\)\\)\\.collect\\(\\);\\s*changes\\.extend\\(incoming\\);",
+        "a handoff carries only the slots of the rows the moved places hold (SHARD-v2 R12, V8)": "slots\\.retain\\(\\|row,\\s*_\\| moved\\(row\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home_log.rs"
+      ],
+      "require": {
+        "a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)": "index\\.stage_handed\\(roots,\\s*slots\\.clone\\(\\),\\s*&\\|row\\| moved\\.holds\\(row\\)\\)\\.await\\?;\\s*if next == roots \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*match seat\\.log\\.compare_row_deadline_roots\\(observed,\\s*next\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "a memory log makes the slots of the moved places exactly the giver's (SHARD-v2 R12, V8)": "slots\\.retain\\(\\|\\(table,\\s*row_key,\\s*_\\),\\s*_\\|\\s*!moved\\.holds\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a fire whose slot moved with its place and is missing is a fault, never a quiet end (SHARD-v2 R12)": "if holder\\.moved && index\\.slots\\(roots,\\s*&row\\)\\.await\\?\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?ROW_DEADLINE_SLOT_MISSING[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*return Ok\\(true\\);",
+        "a missing slot raises a declared fault code (SHARD-v2 R12)": "crate::errors::ROW_DEADLINE_SLOT_MISSING,\\s*format!\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a due is known moved when its owner now is not the shard that armed it (SHARD-v2 R12)": "matches!\\(row\\.target,\\s*DueTarget::Shard\\(armed_by\\)\\s*if\\s*armed_by\\s*!=\\s*owner\\.shard\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/errors.rs"
+      ],
+      "require": {
+        "the missing slot's code is a Fault, an incident (SHARD-v2 R12)": "ROW_DEADLINE_SLOT_MISSING:\\s*Code\\s*=\\s*Code::new\\(\"rtdb\\.cell/row-deadline-slot-missing\",\\s*Kind::Fault\\(FaultKind::Internal\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending-dues page reads home's database and every owning shard database (SHARD-v2 R12)": "\\.chain\\(shards\\.iter\\(\\)\\.map\\(\\|held\\|\\s*\\(held\\.shard,\\s*held\\.db,\\s*held\\.roots\\)\\)\\)",
+        "a fired slot is listed only from the database of the shard that owns its row's place now, never from a giver's stale copy (SHARD-v2 R12)": "if owner_of\\(&placement,\\s*database,\\s*&row\\.row\\)\\.0\\s*!=\\s*shard\\s*\\{\\s*continue;\\s*\\}",
+        "a pending-dues cursor binds every owning database's roots (SHARD-v2 R12)": "let cursor_root = pending_cursor_root\\(read\\.roots,\\s*&shard_roots,\\s*suspended\\);",
+        "a row's pending slot is read at the database of the shard that owns its place now (SHARD-v2 R12)": "let \\(owner,\\s*db\\) = owner_of\\(&placement,\\s*database,\\s*&row\\);",
+        "every shard that owns a place, and no merged one, has its database read (SHARD-v2 R12)": "\\.filter\\(\\|\\(shard,\\s*_\\)\\|\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)"
+      }
+    }
+  ]
+}

@@ -323,6 +323,15 @@ pub trait ShardPort: Send + Sync {
     /// (V5'). Returns the `w` of the newest durable Mark. A port that writes no Mark answers at once.
     async fn mark(&self, through: Version) -> Result<Version> { Ok(through) }
 
+    /// Makes the deadline slots of the rows `moved` holds in the database this port appends to exactly `slots`, the
+    /// giver's (SHARD-v2 R12, SHARD-v1 V8): the receiver's `Adopted` follows it, so a place's deadlines arrive with the
+    /// place. Idempotent. A port whose frames lie in home's log, a shard of stage 1, holds those slots in the database
+    /// the giver's frames lie in already, and takes none.
+    async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
+        let _ = (moved, slots);
+        Ok(())
+    }
+
     /// Registers a follower or a feed with home, or renews its registration `held` (SHARD-v2 §3): the expiring
     /// registration home's backstop Mark waits on. A reader that sees only logs on a node other than home's calls this
     /// before it waits on a Mark, and again every third of the answered `ttl`; [`ShardPort::mark`] is its on-demand ask.

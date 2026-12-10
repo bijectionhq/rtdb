@@ -833,9 +833,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("reclaim:{db}"));
         Ok(())
     }
-    async fn deadline_holder(&self, home: Db, _: &rtdb_cell::due::RowDeadlineDue) -> Result<Db> {
+    async fn deadline_holder(&self, home: Db, _: &rtdb_cell::due::RowDeadlineDue) -> Result<rtdb_cell::due_runner::DeadlineHolder> {
         self.ops.lock().push(format!("deadline_holder:{home}"));
-        Ok(self.holders.lock().get(&home).copied().unwrap_or(home))
+        Ok(rtdb_cell::due_runner::DeadlineHolder::at(self.holders.lock().get(&home).copied().unwrap_or(home)))
     }
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));

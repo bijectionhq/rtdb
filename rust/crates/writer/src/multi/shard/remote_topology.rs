@@ -251,6 +251,8 @@ pub async fn merge_remote(
             let tail = copied_within(&frames, unpublished)?;
             home_writer.note_census_before(handoff.place);
             home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
+            // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
+            home_writer.carry_slots(log.as_ref(), &handoff.places).await?;
             let root = listed.as_ref().map(|root| root.root.digest);
             adopted = home_writer.append_adopted(handoff.place, giver, root, tail).await?;
         }

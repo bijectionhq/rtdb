@@ -36,7 +36,12 @@ pub(crate) fn home_place(_: &[u8]) -> Place { Place::Home }
 
 /// The place the typed row stored at `row_key` lies at: where a row deadline's due finds the shard that owns the row
 /// (SHARD-v2 R4). A key that names no place lies at home.
-pub(crate) fn row_place(row_key: &[u8]) -> Place { split_key(row_key).map_or(Place::Home, |(name, _)| home_place(name)) }
+pub fn row_place(row_key: &[u8]) -> Place { row_place_by(home_place, row_key) }
+
+/// [`row_place`] with the typed places `places` locate a place name at: how a handoff tells which rows it moves (SHARD-v2 R12).
+pub(crate) fn row_place_by(places: fn(&[u8]) -> Place, row_key: &[u8]) -> Place {
+    split_key(row_key).map_or(Place::Home, |(name, _)| places(name))
+}
 
 impl ShardWriter {
     /// This writer, arming its sweep and bounding its nominations by `clock`.
