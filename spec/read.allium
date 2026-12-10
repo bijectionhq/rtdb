@@ -350,6 +350,10 @@ entity TypedFeedPage {
 }
 
 entity TypedChangeFeed {
+    -- A row change carries the readable before images over the valid-time slices replaced by the event and the readable put image, in ascending commit groups.
+    -- The hosted and embedded feeds apply the same interest projection to these images.
+    -- Each delivered image matches the selection and authority; a put leaving the selection with an admitted before image is delivered as a delete.
+    -- Keys-only interests receive no images, row images carry no unit memberships, and erased versions leave no payload in any retained group.
     -- One live typed change feed: a persistent, server-side interest index per client stream and database, served
     -- where the database's writer applies. The client registers and unregisters one interest at a time and never
     -- resends the set; each registration is matched against every batch after the feed's position when it applies.

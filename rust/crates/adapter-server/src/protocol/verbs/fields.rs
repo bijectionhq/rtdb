@@ -178,7 +178,8 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
             let selection = interests.get(event.interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
             if table != Some(true) || event.event.is_none()
-                || matches!(event.event, Some(Event::Put(_))) && selection.ids_only
+                || (matches!(event.event, Some(Event::Put(_))) || !event.before.is_empty()) && selection.ids_only
+                || !event.before.is_empty() && !matches!(event.event, Some(Event::Put(_) | Event::Delete(_)))
             {
                 return Err(invalid());
             }

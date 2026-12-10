@@ -8,22 +8,19 @@
 //! batch, or returns the marker of the restore the cursor sits in.
 
 use rtdb_adapter_api::typed as typed_wire;
-use rtdb_adapter_api::typed::rows as typed_rows;
 use std::collections::BTreeMap;
 
 use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
     rtdb_typed::read::AdapterWork,
 };
-use rtdb_value::{coord::DatabaseId, id::TableRef};
-use rtdb_typed::model::{Defined, Row, TableName};
+use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, RowChange, group_limit};
+use rtdb_typed::model::{Defined, TableName};
 
 use crate::protocol::{
     Outcome, RowChangeResponse, database::to_wire, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
 };
-
-/// The groups one change page selects when the request names no smaller limit.
-const MAX_CHANGE_GROUPS: usize = 1024;
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
@@ -42,22 +39,6 @@ pub struct TypedChangesRead<'a, A> {
     pub after: u64,
     pub through: Option<u64>,
     pub limit_groups: u32,
-}
-
-/// One selected event before its group is encoded.
-struct Selected {
-    interest: InterestId,
-    table: TableName,
-    place: Vec<u8>,
-    id: Vec<u8>,
-    event: SelectedEvent,
-}
-
-enum SelectedEvent {
-    Put(Row),
-    Touched,
-    Delete,
-    Erased,
 }
 
 /// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
@@ -113,51 +94,40 @@ pub async fn project_typed_changes<A>(
         return Err(Reason::Unindexed(proto::Empty {}));
     }
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
-    let mut groups = BTreeMap::<u64, Vec<Selected>>::new();
+    let mut groups = BTreeMap::<u64, Vec<(InterestId, RowChange)>>::new();
     for (name, scope, touches) in touched {
         let def = &tables[name];
         for touch in touches {
-            if touch.at <= read.after || touch.at > through || !touch.visible || touch.withheld { continue; }
-            // A typed row's storage key names its place and id.
+            if touch.at <= read.after || touch.at > through || touch.withheld || (!touch.visible && touch.before.is_empty()) { continue; }
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
-            let row = match &touch.change {
-                AdapterChange::Put { cells, valid } => {
-                    let row = rtdb_tx::typed::cells::row(def, &touch.key, *valid, cells).map_err(|_| incomplete())?;
-                    let live = times.get(&touch.at).is_none_or(|time| row.live_at(time.0));
-                    if !live { continue; }
-                    Some(row)
-                }
-                AdapterChange::Delete | AdapterChange::Erase { .. } => None,
+            let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map_err(|_| incomplete());
+            let action = match &touch.change {
+                AdapterChange::Put { cells, valid } => ChangeAction::Put(into_row(*valid, cells)?),
+                AdapterChange::Delete => ChangeAction::Delete,
+                AdapterChange::Erase { .. } => ChangeAction::Erased,
             };
+            let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
+            let change = RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action };
             for (interest, selection, read_as) in read.interests.reading(name, place) {
                 if read_as != scope { continue; }
-                let event = match (&touch.change, &row) {
-                    (AdapterChange::Put { .. }, Some(row)) => {
-                        if !selection.matches(row) { continue; }
-                        if selection.ids_only { SelectedEvent::Touched } else { SelectedEvent::Put(row.clone()) }
-                    }
-                    (AdapterChange::Put { .. }, None) => continue,
-                    (AdapterChange::Delete, _) => SelectedEvent::Delete,
-                    (AdapterChange::Erase { .. }, _) => SelectedEvent::Erased,
-                };
-                groups.entry(touch.at).or_default().push(Selected {
-                    interest,
-                    table: name.clone(),
-                    place: place.to_vec(),
-                    id: id.to_vec(),
-                    event,
-                });
+                let time = times.get(&touch.at).ok_or_else(incomplete)?;
+                if let Some(selected) = change.clone().select(selection, touch.visible, time.0) {
+                    groups.entry(touch.at).or_default().push((interest, selected));
+                }
             }
         }
     }
-    let limit = std::num::NonZeroUsize::new(read.limit_groups as usize).map_or(MAX_CHANGE_GROUPS, |limit| limit.get().min(MAX_CHANGE_GROUPS));
+    let limit = group_limit(read.limit_groups);
     if groups.len() > limit {
         let last = *groups.keys().nth(limit - 1).expect("a group within the limit");
         groups.retain(|at, _| *at <= last);
         through = last;
     }
     let time = times.get(&through).ok_or_else(incomplete)?;
-    let groups = groups.into_iter().map(|(at, selected)| encode_group(at, selected, &tables)).collect::<Outcome<Vec<_>>>()?;
+    let groups = groups.into_iter().map(|(at, events)| {
+        typed_wire::changes::to_wire(ChangeGroup { at: Version(at), events }, &tables)
+            .map_err(|_| Reason::Unavailable(proto::Empty {}))
+    }).collect::<Outcome<Vec<_>>>()?;
     let page = proto::RowChangePage {
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: through, time_micros: (through > 0).then_some(time.0) }),
@@ -165,39 +135,6 @@ pub async fn project_typed_changes<A>(
         sealed: None,
     };
     Ok(RowChangeResponse::Page(page))
-}
-
-/// One batch's selected events, with its put rows as one Arrow stream per table in event order.
-fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, Defined>) -> Outcome<proto::RowChangeGroup> {
-    use proto::row_event::Event;
-
-    let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
-    let mut order = Vec::new();
-    let mut events = Vec::with_capacity(selected.len());
-    for Selected { interest, table, place, id, event } in selected {
-        let event = match event {
-            SelectedEvent::Put(row) => {
-                let table_rows = rows.entry(table.clone()).or_insert_with(|| { order.push(table.clone()); Vec::new() });
-                table_rows.push(row);
-                Event::Put(u32::try_from(table_rows.len() - 1).unwrap_or(u32::MAX))
-            }
-            SelectedEvent::Touched => Event::Touched(proto::Empty {}),
-            SelectedEvent::Delete => Event::Delete(proto::Empty {}),
-            SelectedEvent::Erased => Event::Erased(proto::Empty {}),
-        };
-        events.push(proto::RowEvent {
-            interest,
-            table: Some(typed_wire::table_to_wire(&table)),
-            place: place.into(),
-            id: id.into(),
-            event: Some(event),
-        });
-    }
-    let rows = order.into_iter().map(|table| {
-        let arrow_ipc = typed_rows::encode(&tables[&table].def, &rows[&table], None).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        Ok(proto::TableRows { table: Some(typed_wire::table_to_wire(&table)), arrow_ipc })
-    }).collect::<Outcome<Vec<_>>>()?;
-    Ok(proto::RowChangeGroup { at, events, rows })
 }
 
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
@@ -409,6 +346,7 @@ mod tests {
                 at: 1,
                 key: rtdb_value::place::row_key(b"home", b"a"),
                 change: AdapterChange::Delete,
+                before: Vec::new(),
                 visible: !denied,
                 withheld: false,
                 latest_erasure: None,

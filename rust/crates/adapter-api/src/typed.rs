@@ -14,6 +14,7 @@ use tonic::Status;
 use crate::{data::v1 as proto, status::invalid_request_status};
 
 pub mod rows;
+pub mod changes;
 pub mod purge;
 mod retention;
 mod answer;

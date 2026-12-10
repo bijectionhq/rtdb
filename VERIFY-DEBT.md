@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(typed): deliver commit-ordered before and after images` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-typed --lib memory_changes_deliver` and `cargo test --locked -p rtdb-host --test session_serving typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests`.
+
 - `refactor(erasure): share the typed purge evidence and receipt codec` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-adapter-api --lib a_purge_receipt_carries_every_surface` and `cargo test --locked -p rtdb-host --test cell family_erasure_due_resolves_idle_members_and_purge_waits_for_each`.
 
 - `feat(typed): retain embedded cuts under feed holds` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-typed --lib memory_reclaim` and `cargo test --locked -p rtdb-adapter-api --lib adapter_feed_hold`.

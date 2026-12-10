@@ -241,13 +241,11 @@ impl Lineage {
     /// What a change feed resuming after `after` reads next, below `upper`: a cursor inside a restore's undone
     /// interval gets the newest such restore's marker, which outranks a cursor sitting at an older restore's position.
     pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
-        let undone = |restore: &&Restore| restore.position < after && after < restore.at;
-        let at_cap = |restore: &&Restore| restore.position == after && after < restore.at;
-        let newest = self.restores.iter().rev().find(undone).or_else(|| self.restores.iter().rev().find(at_cap));
-        match newest {
-            Some(restore) => FeedRestore::Marker(restore.mark()),
-            None => FeedRestore::Through(self.restores.iter().map(|restore| restore.position)
-                .filter(|position| after < *position).fold(upper, u64::min)),
+        use rtdb_typed::changes::{FeedWindow, feed_window};
+
+        match feed_window(after, upper, self.restores.iter().rev(), |restore| (restore.position, restore.at)) {
+            FeedWindow::Restored(restore) => FeedRestore::Marker(restore.mark()),
+            FeedWindow::Through(through) => FeedRestore::Through(through),
         }
     }
 

@@ -15,6 +15,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -22,9 +23,6 @@ use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
     rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
-
-/// The most positions one page inspects: a cursor further behind pages forward from it.
-pub const ADAPTER_CHANGE_WINDOW: u64 = 1 << 16;
 
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +42,7 @@ pub struct AdapterTouch {
     pub at: u64,
     pub key: Vec<u8>,
     pub change: AdapterChange,
+    pub before: Vec<(Interval, StructFields<Value>)>,
     pub visible: bool,
     pub withheld: bool,
     pub latest_erasure: Option<u64>,
@@ -132,7 +131,7 @@ pub async fn read_adapter_changes_from_floor(
             // the scope could read.
             let mut erased_from = SeenRangeErase::default();
             let mut changes = Vec::new();
-            for event in events {
+            for (index, event) in events.iter().enumerate() {
                 if let StoredOperation::Erase = event.operation {
                     erased_from.observe(event);
                 }
@@ -151,7 +150,7 @@ pub async fn read_adapter_changes_from_floor(
                     StoredOperation::Delete | StoredOperation::Redacted => (None, AdapterChange::Delete),
                     StoredOperation::Erase => (None, AdapterChange::Erase { end: erase_end() }),
                 };
-                changes.push((event, stamped.or(recorded), change));
+                changes.push((index, event, stamped.or(recorded), change));
             }
             if let Some(t_e) = ledger.filter(|t_e| *t_e > after_time && *t_e <= through_time) {
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
@@ -159,11 +158,11 @@ pub async fn read_adapter_changes_from_floor(
                     touches.push(AdapterTouch {
                         at, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
                         visible: readable_before(head, table, events, t_e, scope),
-                        withheld, latest_erasure,
+                        before: Vec::new(), withheld, latest_erasure,
                     });
                 }
             }
-            for (event, stamped, change) in changes {
+            for (index, event, stamped, change) in changes.into_iter().rev() {
                 let visible = match &change {
                     AdapterChange::Put { .. } => readable(head, table, event, scope),
                     AdapterChange::Delete | AdapterChange::Erase { .. } => {
@@ -174,7 +173,22 @@ pub async fn read_adapter_changes_from_floor(
                     Some(at) => at,
                     None => position_at(head, storage, &mut positions, event.system_from).await?,
                 };
-                touches.push(AdapterTouch { at, key: key.clone(), change, visible, withheld, latest_erasure });
+                let mut before = Vec::new();
+                if !matches!(change, AdapterChange::Erase { .. }) {
+                    let edits = events[index + 1..].iter().map(|previous| {
+                        let image = match &previous.operation {
+                            StoredOperation::Put(cells) if !erasures.hides(previous) && !erased_from.covers(previous)
+                                && readable(head, table, previous, scope) => Some(cells),
+                            _ => None,
+                        };
+                        (valid_slice(previous.valid_time), image)
+                    });
+                    for (valid, cells) in prior_images(edits, valid_slice(event.valid_time)) {
+                        budget.charge(Value::document_retained_bytes(cells)? as u64)?;
+                        before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells.clone()));
+                    }
+                }
+                touches.push(AdapterTouch { at, key: key.clone(), change, before, visible, withheld, latest_erasure });
             }
         }
         // An erase that hides every put of its key leaves the range nothing to name it by, and the key's bytes are read
@@ -191,7 +205,7 @@ pub async fn read_adapter_changes_from_floor(
             let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             touches.push(AdapterTouch {
-                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
+                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
             });
             if point.is_some() { continue; }
             for (key, events) in held {
@@ -200,7 +214,7 @@ pub async fn read_adapter_changes_from_floor(
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
-                    at, key: key.clone(), change,
+                    at, key: key.clone(), change, before: Vec::new(),
                     visible: readable(head, table, event, scope),
                     withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),
                 });
@@ -227,7 +241,7 @@ async fn change_window(
 ) -> Result<ChangeWindow> {
     let current = head.cut();
     let seen = current.basis.position();
-    let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(ADAPTER_CHANGE_WINDOW));
+    let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(CHANGE_WINDOW));
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let history = FeedHistory::from_head(head);
     if after < min_floor {
@@ -271,6 +285,10 @@ pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &Databas
             memory: Arc::new(storage.read_budget()?),
         }),
     }
+}
+
+fn valid_slice(interval: Interval) -> ValidTime {
+    ValidTime { from: interval.lower().0, to: (interval.upper() != Timestamp::MAX).then_some(interval.upper().0) }
 }
 
 fn access_at<'a>(head: &CapturedHead, table: &TableRef, at: Timestamp, scope: &'a ReaderScope) -> RowAccess<'a> {

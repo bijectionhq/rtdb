@@ -6200,7 +6200,12 @@ class ShellTests(unittest.TestCase):
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
              "row.expires.is_some() && row.live_at(after.0)", "row.expires.is_some()"),
             ("a typed change read drops a row expired at its batch's time",
-             "let live = times.get(&touch.at).is_none_or(|time| row.live_at(time.0));", "let live = true;"),
+             "if visible && after.live_at(at) && selection.matches(after) {", "if visible && selection.matches(after) {"),
+            ("the hosted change projection takes its batch time from the touch position",
+             "change.clone().select(selection, touch.visible, time.0)", "change.clone().select(selection, touch.visible, 0)"),
+            ("a before image must also be live at the batch's time",
+             "self.before.retain(|row| row.live_at(at) && selection.matches(row));",
+             "self.before.retain(|row| selection.matches(row));"),
             ("a typed read answers only rows live at its cut", "if row.live_at(cut.system_time.0) {", "if true {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

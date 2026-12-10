@@ -1182,6 +1182,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             place: Bytes::from_static(b"home"),
             id: Bytes::from_static(b"a"),
             event: Some(proto::row_event::Event::Touched(proto::Empty {})),
+            before: Vec::new(),
         }).collect::<Vec<_>>();
         let groups = if head > read.after && !events.is_empty() {
             vec![proto::RowChangeGroup { at: head, events, rows: vec![] }]
@@ -1680,6 +1681,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         place: Bytes::from_static(b"public"),
         id: Bytes::from_static(b"a"),
         event: Some(event),
+        before: Vec::new(),
     };
     let group = |events| proto::RowChangeGroup { at: 7, events, rows: vec![] };
     page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];

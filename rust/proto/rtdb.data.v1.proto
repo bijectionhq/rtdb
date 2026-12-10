@@ -1461,9 +1461,10 @@ message InterestEnded {
   Refusal refusal = 2;
 }
 
-// One change to a row an interest selects. A put's image matches its
-// interest's selection; an erased version reads as Erased, and its units never
-// reach a feed. A row several interests select has one event per interest.
+// One change to a row an interest selects. Each delivered image matches the
+// interest's selection and visibility. A put moving out of the selection is
+// seen as a delete. An erased version reads as Erased without images.
+// A row several interests select has one event per interest.
 message RowEvent {
   reserved 1;
   reserved "selection";
@@ -1472,6 +1473,9 @@ message RowEvent {
   Table table = 2;
   bytes place = 3;
   bytes id = 4;
+  // Row indices in this table's stream for the readable valid-time slices
+  // replaced by the event. Empty for keys-only interests and erases.
+  repeated uint32 before = 11;
   oneof event {
     // The row's index in the group's rows.
     uint32 put = 5;
@@ -1486,7 +1490,7 @@ message RowEvent {
 message RowChangeGroup {
   uint64 at = 1;
   repeated RowEvent events = 2;
-  // The put rows, one stream per table in event order.
+  // The before and put rows, one stream per table in event order.
   repeated TableRows rows = 3;
 }
 

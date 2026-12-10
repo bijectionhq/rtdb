@@ -197,3 +197,6 @@ The typed engine owns query planning, scoring, and continuations.
 
 The embedded database supplies in-memory row histories and signed sections through the same typed section source.
 It searches vectors exactly because it has no learned router.
+
+The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
+The adapter codec places readable before and put images in one Arrow stream per table and references them by index within a commit group.

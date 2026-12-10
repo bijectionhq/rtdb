@@ -18,7 +18,8 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    derive::{Asserted, Image, cover, derive_event, index_targets, maintained_keys, uncovered},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeGroup, Changes, FeedWindow, RowChange, feed_window, group_limit, prior_images},
+    derive::{Asserted, Image, derive_event, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::Predicate,
     index::{projection::VersionId, section::{IndexDelta, Section}, witness::{Effect, Use}},
@@ -91,6 +92,12 @@ struct Entry {
     state: Arc<State>,
     delta: IndexDelta,
     changes: BTreeMap<TableName, TableChanges>,
+    feed: Vec<StoredChange>,
+}
+
+struct StoredChange {
+    change: RowChange,
+    visibility: Option<Visibility>,
 }
 
 #[derive(Clone)]
@@ -118,7 +125,7 @@ impl MemoryDatabase {
         id: [u8; 16], key: [u8; 32], birth: u64, root: bool, state: Arc<State>,
         erasures: Arc<Mutex<BTreeSet<UnitDigest>>>,
     ) -> Self {
-        let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new() })]);
+        let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new(), feed: Vec::new() })]);
         Self {
             id, key, head: birth, retention: retention::Retention::at(birth), root, state, history, erasures,
             receipts: BTreeMap::new(), restores: Vec::new(), erase_receipts: BTreeMap::new(), dropped: false,
@@ -181,7 +188,7 @@ impl MemoryDatabase {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         self.restores.push((cap, marker));
-        self.publish(marker, state, IndexDelta::new(), changes);
+        self.publish(marker, state, IndexDelta::new(), changes, Vec::new());
         Ok(self.cut())
     }
 
@@ -241,8 +248,9 @@ impl MemoryDatabase {
         state.time = Some(prepared.time());
         let mut delta = IndexDelta::new();
         let mut changes = BTreeMap::new();
+        let mut feed = Vec::new();
         let mut closed = BTreeSet::new();
-        let evidence = state.apply(self.id, &prepared, &erased, &mut delta, &mut changes, &mut closed);
+        let evidence = state.apply(self.id, &prepared, &erased, &mut delta, &mut changes, &mut feed, &mut closed);
         let head = self.head_at(position, state.time);
         if let Some(recorded) = evidence.recorded(head) {
             self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
@@ -263,7 +271,7 @@ impl MemoryDatabase {
         if let Evidence::Applied { erasures, .. } = &evidence {
             for id in erasures { self.erase_receipts.insert(*id, Version(position)); }
         }
-        self.publish(position, state, delta, changes);
+        self.publish(position, state, delta, changes, feed);
         Ok(evidence)
     }
 
@@ -277,27 +285,56 @@ impl MemoryDatabase {
     fn publish_control(&mut self, position: u64, time: Timestamp) {
         let mut state = self.state.as_ref().clone();
         state.time = Some(time);
-        self.publish(position, state, IndexDelta::new(), BTreeMap::new());
+        self.publish(position, state, IndexDelta::new(), BTreeMap::new(), Vec::new());
     }
 
-    fn publish(&mut self, position: u64, state: State, delta: IndexDelta, changes: BTreeMap<TableName, TableChanges>) {
+    fn publish(
+        &mut self, position: u64, state: State, delta: IndexDelta, changes: BTreeMap<TableName, TableChanges>, mut feed: Vec<StoredChange>,
+    ) {
+        feed.sort_by(|left, right| {
+            let (left, right) = (&left.change, &right.change);
+            (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
+        });
         self.head = position;
         self.state = Arc::new(state);
-        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, changes });
+        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, changes, feed });
     }
 
-    /// Positions after a retained cut at which the selection observes a changed image.
-    pub fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Result<Vec<Version>> {
-        self.retained(after)?;
-        Ok(self.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Included(self.head)))
-            .filter_map(|(&at, entry)| {
-                let changes = entry.changes.get(&selection.table)?;
-                let visibility = entry.state.tables.get(&selection.table).and_then(|table| table.visibility.as_ref());
-                let access = scope.for_table(visibility.is_some());
-                let matched = changes.images.iter().any(|(_, row)| selection.matches(row)
-                    && access.admits(visibility.and_then(|label| typed_label(row, &label.column))));
-                (access != RowAccess::Hidden && (matched || changes.wholesale.is_some())).then_some(Version(at))
-            }).collect())
+    /// Selected before and after images after the exclusive retained cursor, grouped in commit order.
+    pub fn changes(
+        &self, after: u64, through: Option<u64>, limit_groups: u32, selection: &Selection, scope: &ReaderScope,
+    ) -> Result<Changes> {
+        self.require_live()?;
+        if after < self.retention.floor || after > self.head {
+            self.retained(after)?;
+        }
+        let upper = through.unwrap_or(self.head);
+        if upper > self.head || upper < after {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound"));
+        }
+        let upper = upper.min(after.saturating_add(CHANGE_WINDOW));
+        let mut through = match feed_window(after, upper, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
+            FeedWindow::Restored(&(cap, at)) => {
+                let cap_time = self.history.get(&cap).and_then(|entry| entry.state.time);
+                return Ok(Changes::Restored { cap: Version(cap), at: Version(at), cap_time });
+            }
+            FeedWindow::Through(through) => through,
+        };
+        let erased = self.erasures.lock().expect("memory erase ledger");
+        let limit = group_limit(limit_groups);
+        let mut groups: Vec<ChangeGroup> = Vec::new();
+        for (&at, entry) in self.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Included(through))) {
+            if entry.feed.is_empty() { continue; }
+            let time = entry.state.time.expect("a logged change has a system time");
+            let events: Vec<_> = entry.feed.iter().filter_map(|stored| stored.select(selection, scope, &erased, time)).collect();
+            if events.is_empty() { continue; }
+            if groups.len() == limit {
+                through = groups.last().expect("nonempty limited group page").at.0;
+                break;
+            }
+            groups.push(ChangeGroup { at: Version(at), events });
+        }
+        Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), groups })
     }
 
     pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope, now: Timestamp) -> Result<RegisteredWitness> {
@@ -359,7 +396,7 @@ fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::M
 
 impl Event {
     fn erased(&self, erased: &BTreeSet<UnitDigest>) -> bool {
-        self.row.as_ref().is_some_and(|row| row.units.iter().any(|unit| erased.contains(&UnitDigest::of(unit))))
+        self.row.as_ref().is_some_and(|row| row_erased(row, erased))
     }
 
     fn origin(&self, database: [u8; 16]) -> AdapterOrigin {
@@ -377,22 +414,42 @@ impl Event {
     }
 }
 
+impl StoredChange {
+    fn select(&self, selection: &Selection, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>, time: Timestamp) -> Option<RowChange> {
+        let visibility = self.visibility.as_ref();
+        let access = scope.for_table(visibility.is_some());
+        let admitted = |row: &Row| access.admits(visibility.and_then(|label| typed_label(row, &label.column)));
+        let mut change = self.change.clone();
+        let visible = match &change.action {
+            ChangeAction::Put(row) if row_erased(row, erased) => return None,
+            ChangeAction::Put(row) => admitted(row),
+            ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
+                || visibility.is_some_and(|label| label.column == crate::model::PLACE && access.admits(Some(&change.place)))
+                || change.before.iter().any(admitted),
+            ChangeAction::Touched | ChangeAction::Schema => access == RowAccess::All,
+        };
+        change.before.retain(|row| !row_erased(row, erased) && admitted(row));
+        change.select(selection, visible, time.0)
+    }
+}
+
+fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
+    row.units.iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
+}
+
 impl Table {
+    fn images<'e>(&self, events: &'e [Event], replaced: ValidTime, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
+        let edits = events.iter().rev().map(|event| {
+            (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, event)))
+        });
+        prior_images(edits, replaced).into_iter().map(|(valid, (mut row, event))| {
+            row.valid = valid;
+            (row, event)
+        }).collect()
+    }
+
     fn visible<'e>(&self, events: &'e [Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
-        let mut covered = Vec::new();
-        let mut visible = Vec::new();
-        for event in events.iter().rev() {
-            let (lo, hi) = span(event.valid);
-            if !hidden(event) && let Some(row) = event.stored_row(&self.def) {
-                visible.extend(uncovered(&covered, lo, hi).into_iter().map(|(from, to)| {
-                    let mut row = row.clone();
-                    row.valid = ValidTime { from, to: (to != i64::MAX).then_some(to) };
-                    (row, event)
-                }));
-            }
-            cover(&mut covered, lo, hi);
-        }
-        visible
+        self.images(events, ValidTime::ALWAYS, hidden)
     }
 
     fn append(
@@ -416,7 +473,7 @@ impl State {
 
     fn apply(
         &mut self, database: [u8; 16], batch: &PreparedBatch, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
-        changes: &mut BTreeMap<TableName, TableChanges>, closed: &mut BTreeSet<UnitDigest>,
+        changes: &mut BTreeMap<TableName, TableChanges>, feed: &mut Vec<StoredChange>, closed: &mut BTreeSet<UnitDigest>,
     ) -> Evidence {
         let at = batch.position().0;
         let time = batch.time().0;
@@ -470,10 +527,10 @@ impl State {
                     self.sections.retain(|key, _| key.table != table.table_ref());
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
-                Write::Put { table, row } => self.apply_row(database, table, row.key(), Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes),
+                Write::Put { table, row } => self.apply_row(database, table, row.key(), Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed),
                 Write::Delete { table, key, valid } => {
                     let valid = match valid { DeleteValidTime::All => ValidTime::ALWAYS, DeleteValidTime::FromCommit => ValidTime { from: time, to: None } };
-                    self.apply_row(database, table, key.clone(), None, valid, at, time, ordinal, erased, delta, changes);
+                    self.apply_row(database, table, key.clone(), None, valid, at, time, ordinal, erased, delta, changes, feed);
                 }
                 Write::Erase { table, key, versions, units, ends_visible, .. } => {
                     let stored = self.tables.get(table).and_then(|table| table.rows.get(key).map(|events| (table, events)));
@@ -482,6 +539,11 @@ impl State {
                         changed.wholesale = Some(Version(at));
                         changed.images.extend(events.iter().filter(|event| versions.contains(&UnitVersion::at(event.version)))
                             .filter_map(|event| event.row.clone()).map(|row| (Version(at), row)));
+                        if let Some((place, id)) = rtdb_value::place::split_key(key) {
+                            feed.push(StoredChange { visibility: table_state.visibility.clone(), change: RowChange {
+                                table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
+                            } });
+                        }
                         if *ends_visible && let Some((place, _)) = rtdb_value::place::split_key(key) {
                             for (_, projection, section) in crate::derive::section_keys(&table_state.def.def, table_state.generation) {
                                 if matches!(projection.kind, crate::index::projection::Kind::Ordered(crate::index::projection::Ordered::KeptTotal { .. })) {
@@ -506,7 +568,7 @@ impl State {
     fn apply_row(
         &mut self, database: [u8; 16], table: &TableName, key: Vec<u8>, row: Option<Row>, valid: ValidTime,
         at: u64, time: i64, ordinal: usize, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
-        changes: &mut BTreeMap<TableName, TableChanges>,
+        changes: &mut BTreeMap<TableName, TableChanges>, feed: &mut Vec<StoredChange>,
     ) {
         let storage = self.tables.get_mut(table).expect("judged table");
         let mut iid = Sha256::new_with_prefix(b"rtdb.memory/typed-iid/v1\0");
@@ -520,6 +582,14 @@ impl State {
                 .filter(|(row, _)| row.valid.overlaps(&valid)).map(|(row, _)| (Version(at), row)));
         }
         changed.images.extend(row.iter().cloned().map(|row| (Version(at), row)));
+        let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
+        let before = storage.rows.get(&key).map(|events|
+            storage.images(events, valid, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect()
+        ).unwrap_or_default();
+        feed.push(StoredChange { visibility: storage.visibility.clone(), change: RowChange {
+            table: table.clone(), place: place.to_vec(), id: id.to_vec(), before,
+            action: row.as_ref().map_or(ChangeAction::Delete, |row| ChangeAction::Put(row.clone())),
+        } });
         storage.append(key, Event { version, at, owner: database, valid, row }, erased, (at, time), delta);
     }
 }
@@ -678,6 +748,36 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let start = db.cut().basis.position();
+        apply(&mut db, 2, vec![put(2, "other", b"private"), put(1, "original", b"private")]);
+        apply(&mut db, 3, vec![put(1, "updated", b"private")]);
+        apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+        let scope = ReaderScope::Unrestricted;
+
+        let Changes::Page { through, groups } = db.changes(start, None, 2, &selection, &scope).unwrap()
+            else { panic!("first change page") };
+        assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3)]);
+        assert_eq!(groups[0].events.iter().map(|event| event.id[0]).collect::<Vec<_>>(), [1, 2]);
+        assert!(groups[0].events.iter().all(|event| event.before.is_empty()));
+        let update = &groups[1].events[0];
+        let ChangeAction::Put(after) = &update.action else { panic!("update after-image") };
+        assert_eq!(update.before[0].columns["body"], Value::Utf8("original".into()));
+        assert_eq!(after.columns["body"], Value::Utf8("updated".into()));
+        assert!(update.before[0].units.is_empty() && after.units.is_empty());
+
+        let Changes::Page { groups, .. } = db.changes(through.basis.position(), None, 2, &selection, &scope).unwrap()
+            else { panic!("second change page") };
+        let delete = &groups[0].events[0];
+        assert_eq!(groups[0].at, Version(4));
+        assert_eq!(delete.before, [after.clone()]);
+        assert_eq!(delete.action, ChangeAction::Delete);
     }
 
     #[test]

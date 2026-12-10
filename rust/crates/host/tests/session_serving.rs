@@ -3277,13 +3277,22 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
         assert_eq!(&next, resume);
         after = next;
     }
+    use rtdb_typed::{changes::{ChangeAction, Changes}, model::Value};
     let table = notes();
-    let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: true };
+    let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: false };
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
         table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, scope: scope.clone(),
     }, &cancellation).await.unwrap() else { panic!("durable changes") };
     let durable = touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>();
-    let embedded = memory.changes(cuts[0].1, &selection, &scope).unwrap().into_iter().map(|at| at.0).collect::<BTreeSet<_>>();
+    let Changes::Page { groups, .. } = memory.changes(cuts[0].1, None, 0, &selection, &scope).unwrap() else { panic!("embedded changes") };
+    let updated = &groups[1].events[0];
+    assert_eq!(updated.before[0].columns.get("text"), Some(&Value::Utf8("fox".into())));
+    let ChangeAction::Put(after) = &updated.action else { panic!("embedded update") };
+    assert_eq!(after.columns.get("text"), Some(&Value::Utf8("owl".into())));
+    let durable_update = touches.iter().find(|touch| touch.at == cuts[2].0).unwrap();
+    assert_eq!(durable_update.before.len(), 1);
+    assert_eq!(durable_update.before[0].1.get("text"), Some(&rtdb_value::value::Value::Utf8("fox".into())));
+    let embedded = groups.into_iter().map(|group| group.at.0).collect::<BTreeSet<_>>();
     assert_eq!(cuts[1..].iter().map(|(d, m)| (durable.contains(d), embedded.contains(m))).collect::<Vec<_>>(), vec![(true, true), (true, true)]);
     assert_eq!(durable.len(), embedded.len());
 }
