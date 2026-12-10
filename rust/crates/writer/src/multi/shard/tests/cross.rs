@@ -354,3 +354,48 @@ async fn a_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind() 
     let times: Vec<_> = granted.grants.iter().map(|grant| grant.time.unwrap()).collect();
     assert!(times.windows(2).all(|pair| pair[0] < pair[1]), "the instants stay strictly increasing in version order");
 }
+
+/// SHARD-v2 R56: a participant whose share only reads is validated at the granted version (it answered the coordinator's
+/// read at `v − 1` from its durable prefix, X2) and takes no hold past the decision: home owes it no copy, so its own
+/// writes are not blocked, and the transaction is still atomic (the writer's copy and the coordinator's `Xact` land, and
+/// the transaction ends once). UNRUN, guessed fixture: shards 1 and 2 are stage-1 shards placed over the second and third
+/// quarters, whose holds home acknowledges at the opening.
+#[tokio::test]
+async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocked_after_the_decision() {
+    const READER: ShardId = ShardId(2);
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], READER, 1).await.unwrap();
+    let ask_of = XactAsk {
+        shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT, READER]),
+    };
+    let granted = database.port(PARTICIPANT).await.grant_xact(ask_of).await.unwrap();
+    let grant = granted.grants[0];
+    let v = grant.version;
+    database.home.xact_ready(v).await.unwrap();
+    let held = tokio::time::timeout(Duration::from_millis(50), database.port(READER).await.grant(ask(READER, 1, HOME_EPOCH))).await;
+    assert!(held.is_err(), "a predicted participant takes no version above v before the decision");
+
+    let record = Record::Shard(ShardRecord::Xact {
+        v: v.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
+        writes: vec![
+            Share { shard: ShardId::HOME, payload: vec![1, 2] },
+            Share { shard: PARTICIPANT, payload: Vec::new() },
+            Share { shard: READER, payload: Vec::new() },
+        ],
+    });
+    submit_xact(&database, grant, record).await.unwrap().unwrap();
+    assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Commit);
+
+    let reader = tokio::time::timeout(Duration::from_secs(5), database.port(READER).await.grant(ask(READER, 1, HOME_EPOCH)))
+        .await.expect("the reader's own writes are not blocked once the transaction is decided").unwrap();
+    assert!(reader.grants[0].version > Version(v.0 + 1), "it takes a version above the transaction");
+    assert!(reader.stream.iter().all(|frame| !matches!(&frame.record, Record::Shard(ShardRecord::Copy { v: named, .. }) if *named == v.0)),
+        "home shipped it no copy of v");
+    assert!(database.home.completeness(READER, v).await.unwrap(), "it owes nothing at v (V5')");
+    let copies: Vec<u32> = cross_frames(&database).into_iter()
+        .filter(|(_, _, record)| matches!(record, ShardRecord::Copy { v: named, .. } if *named == v.0)).map(|(stream, ..)| stream).collect();
+    assert_eq!(copies, vec![0], "only the writing participant, home, copies the transaction");
+}

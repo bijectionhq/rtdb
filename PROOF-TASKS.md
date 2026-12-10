@@ -2660,3 +2660,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: add the window verdict to the V11 statement (the assigned time is the line's, never the submission's; `fit` is Late iff at >= before, Early iff at < not_before and not Late, and the verdict never changes the assigned time or the slot taken). Then drop `Hint`, `lead` and the two dead refusals from the Verus spec and the Lean model, regenerate the temporal trace without them, and delete them from `system_time.rs`, `codec.rs`, `tx::adapter` and `outcome.rs` (the wire values stay reserved).
 - maps-to: SHARD-v2 §6 V11, RECONCILED-52 item 2; `verification/rtdb/shells/time-window.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind`.
+
+## SHARD-v2 R56: a read-only participant owes no copy and takes no hold
+
+- status: todo
+- cause: `XactLedger::decide` releases a participant of a committed `Xact` whose share is empty with no copy, so `holds`, `open_through`, `owed_entries` and the X9 floor stop counting it at the decision; a shard the transaction only reads is never a participant. The model (`model/protocol.rs`, `model/laws.rs`) still owes every participant of a commit its copy (`CopyOf::Xact`), and `XactAtomic.tla` and the V5' statement count every participant.
+- files: `rust/crates/writer/src/multi/shard/xacts.rs` (`decide`), `rust/crates/writer/src/multi/shard/writer/cross.rs` (`cross_participants`, `PeerContext::state_at`), `rust/crates/writer/src/multi/shard/model/protocol.rs`, `rust/crates/writer/src/multi/shard/model/laws.rs`.
+- obligation: restate V7' and V5' so a participant with an empty share of a committed transaction owes no copy and is complete through `v` once the decision is durable (its stream has no frame at `v`), and X4/X5 bind only participants with a non-empty share; a `Refuse` and a `Void` stay copied by every participant. Add the read-only case to the model's commit step and to `XactAtomic.tla` (a reader's later writes take versions above `v`; atomicity is unchanged because the reader's rows are untouched).
+- maps-to: SHARD-v2 §4 X2, X4, X5, X9, V5', V7'; `verification/rtdb/shells/read-only-participant.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_read_only_participant_takes_no_hold_no_copy_and_owes_no_version`.

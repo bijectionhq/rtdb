@@ -94,6 +94,13 @@ entity WriterState {
         last_commit_time_micros >= 0
     }
 
+    invariant ReadOnlyParticipantTakesNoHold {
+        -- SHARD-v2 §4, R56: a shard a cross-shard transaction only reads is validated at the granted version, at v - 1 on its X2 durable prefix, and is no participant:
+        -- it is sent no Hold, writes no copy, and no Mark lists it as owing v (V5').
+        -- A predicted participant whose share of a committed transaction is empty is released at the decision with no copy; a Refuse and a Void are copied by every participant.
+        shard_count >= 0
+    }
+
     invariant RefusedResolutionPublishesNoWrites {
         -- Resolution = Accepted { writes } | Refused(Refusal): a refused resolution owns and publishes no writes.
         staged_bytes >= 0

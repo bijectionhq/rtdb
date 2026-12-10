@@ -217,8 +217,8 @@ impl XactLedger {
             && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))
     }
 
-    /// The copy `owed` appends: the participant's share of a commit (empty where it writes nothing), a `Refuse` copy
-    /// of a refusal, or a `Void` copy of a voided transaction.
+    /// The copy `owed` appends: the participant's share of a commit (never empty: a participant that writes nothing owes
+    /// no copy, [`Self::decide`]), a `Refuse` copy of a refusal, or a `Void` copy of a voided transaction.
     pub(super) fn record(&self, owed: Owed) -> Result<Record> {
         let open = self.open.get(&owed.v).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A copy owed for a transaction that is not open"))?;
         let kind = match open.end {
@@ -314,11 +314,29 @@ impl XactLedger {
     }
 
     /// Decides the transaction at `v`, once: its writes, and every participant's copy owed.
+    ///
+    /// **Read-only participants (SHARD-v2 §4, R56).** A participant of a committed transaction whose share is empty
+    /// only read: it writes nothing at `v`, so it owes no copy, its hold lifts with the decision, and a Mark no longer
+    /// lists it as owing `v` (V5′). It is marked copied here, once, and every later question ([`Self::holds`],
+    /// [`Self::open_through`], [`Self::owed_entries`], [`Self::may_end`], the close, X9's trim) reads that.
+    ///
+    /// This is sound because of X2 and the version order. The participant answered the coordinator's read at `v − 1` only
+    /// from its durable stream, and only once every grant to it below `v` was framed and durable or voided, so the
+    /// coordinator's decision saw its whole prefix; the validation needs nothing from it at `v`. Its later writes take
+    /// versions above `v` (home grants it nothing above `v` until it acknowledged the hold, X1), so they are ordered after
+    /// the decision, and the decision changed none of its rows: nothing of `Xact(v)` is folded into its state, and a
+    /// reader merging by version (X10) takes an empty share from the `Xact` in the coordinator's stream. A `Refuse` and a
+    /// `Void` are not read-only: every participant still copies them, because completeness never stalls on an idle
+    /// coordinator (X3) and the hole at `v` is closed by the copy (X7).
     fn decide(&mut self, v: Version, end: XactEnd, writes: &[Share]) {
         let Some(open) = self.open.get_mut(&v).filter(|open| open.end.is_none()) else { return };
         open.end = Some(end);
         if end == XactEnd::Commit {
             open.writes = writes.iter().map(|share| (share.shard, share.payload.clone())).collect();
+            let coordinator = open.coordinator;
+            let readers: Vec<ShardId> = open.participants.iter().copied()
+                .filter(|shard| *shard != coordinator && open.writes.get(shard).is_none_or(Vec::is_empty)).collect();
+            open.copied.extend(readers);
         }
         let owed: Vec<Owed> = open.participants.iter().filter(|shard| !open.copied.contains(shard))
             .map(|&shard| Owed { shard, v }).collect();
@@ -516,6 +534,40 @@ mod tests {
         assert!(ledger.landed(ShardId(0), &share));
         assert!(!ledger.holds(ShardId(0)) && !ledger.open_through(ShardId(0), Version(10)));
         assert_eq!(ledger.end(Version(10)), Some(XactEnd::Commit), "the end outlives the transaction");
+    }
+
+    /// SHARD-v2 R56: a participant whose share writes nothing only read. It owes no copy once the transaction commits, its
+    /// hold lifts with the decision, no Mark lists it as owing `v` (V5′), and the transaction closes without it. A refusal
+    /// is still copied by every participant.
+    #[test]
+    fn a_participant_whose_share_writes_nothing_owes_no_copy_and_does_not_hold_the_transaction_open() {
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 10, 1, &[0, 1, 2]);
+        assert!(ledger.holds(ShardId(2)), "a predicted participant is held until the decision");
+        assert!(ledger.ack(ShardId(0), Version(10)) && ledger.ack(ShardId(2), Version(10)));
+        let committed = xact(10, XactOutcome::Commit, &[(0, &[9]), (1, &[8]), (2, &[])]);
+        ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap();
+        ledger.landed(ShardId(1), &committed);
+        assert_eq!(ledger.end(Version(10)), Some(XactEnd::Commit));
+        assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(0), v: Version(10) }], "only the writer is owed its copy");
+        assert!(!ledger.holds(ShardId(2)) && !ledger.open_through(ShardId(2), Version(10)), "the reader takes no hold past the decision");
+        assert!(ledger.holds(ShardId(0)), "the writer stays held until its copy lands (X4)");
+        assert_eq!(ledger.owed_entries(&BTreeSet::new(), true),
+            vec![(Version(10), MarkGrant { shard: ShardId(0), version: 10, owed: Some(ShardId(1)) })],
+            "a Mark lists the writer at v and never the reader");
+        assert!(ledger.may_end(ShardId(0), Version(10)));
+        let share = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![9] } });
+        assert!(ledger.landed(ShardId(0), &share));
+        assert_eq!(ledger.end(Version(10)), Some(XactEnd::Commit));
+        assert_eq!(ledger.open_floor(ShardId(1)), None, "the coordinator's trim floor no longer waits on the reader (X9)");
+
+        let mut refused = XactLedger::default();
+        open(&mut refused, 20, 1, &[0, 1, 2]);
+        refused.landed(ShardId(1), &xact(20, XactOutcome::Refuse, &[(0, &[]), (1, &[]), (2, &[])]));
+        let mut owed = refused.take_waiting();
+        owed.sort_by_key(|owed| owed.shard);
+        assert_eq!(owed, vec![Owed { shard: ShardId(0), v: Version(20) }, Owed { shard: ShardId(2), v: Version(20) }],
+            "a Refuse is copied by every participant, readers included");
     }
 
     #[test]

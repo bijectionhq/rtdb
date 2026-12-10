@@ -5855,6 +5855,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_read_only_participant_takes_no_hold_no_copy_and_owes_no_version(self):
+        """SHARD-v2 §4, R56: only the shards a transaction writes are held; a share that writes nothing owes no copy."""
+        shell = "read-only-participant"
+        readers = "a participant of a committed transaction whose share is empty only read: it owes no copy and its hold lifts with the decision, and only a commit releases it"
+        for law, original, replacement in (
+            ("a cross-shard transaction names as participants only the shards owning a place it writes, never one it only reads",
+             "row_places(&ready.transact, self.head()).into_iter()",
+             "row_places(&ready.transact, self.head()).into_iter().chain([Place::Home])"),
+            ("a typed submission's owners are those of the places it writes and its anchor's, never of the places its guards read",
+             "self.places.iter().map(|place| placement.owner(*place).shard).collect();",
+             "self.places.iter().chain(&self.reads).map(|place| placement.owner(*place).shard).collect();"),
+            (readers, "if end == XactEnd::Commit {\n            open.writes", "if end != XactEnd::Void {\n            open.writes"),
+            (readers, "*shard != coordinator && open.writes", "open.writes"),
+            (readers, "open.writes.get(shard).is_none_or(Vec::is_empty)", "open.writes.get(shard).is_none()"),
+            (readers, "open.copied.extend(readers);", "drop(readers);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
         shell = "xact-ledger"
         held = "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "

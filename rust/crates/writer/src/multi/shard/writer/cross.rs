@@ -97,6 +97,14 @@ impl PeerContext<'_> {
     /// folding at its slot. Where the head lies above `before`, it is read by MVCC at `before`, under the decision's
     /// time. The writer's own grant requests are not waited on: a participant's writer may be waiting on this very slot.
     ///
+    /// **A shard that only reads takes no hold (SHARD-v2 R56).** Its read at `v − 1` waits for home's completeness answer
+    /// ([`super::super::remote_peers::answers`]): every grant to it below `v` is framed and durable or voided, so what the
+    /// coordinator reads is exactly the shard's durable prefix through `v − 1` (X2). Nothing the decision writes lies on
+    /// this shard, and the shard's own later writes take versions above `v`, after the decision in the version order
+    /// (V1), so they cannot change what the decision read, and the decision changes none of the rows they read. The
+    /// shard is therefore neither sent `Hold v` nor waited for, and `Xact(v)` names it in no share. A shard the decision
+    /// turns out to write is a miss and retries as a participant (§6.3 step 4).
+    ///
     /// A decision whose `before` lies below the history floor the participant folded is refused
     /// [`crate::errors::CUT_RETIRED`] (SHARD-v2 R1): never answered from retired history, before or after the wait.
     pub(in crate::multi::shard) async fn state_at(&self, shard: ShardId, buffers: &Arc<BufferPool>) -> Result<(TransactState, Cut)> {
@@ -366,7 +374,9 @@ impl ShardWriter {
     pub(crate) fn read_peers(&mut self, peers: Arc<dyn PeerReads>) { self.peers = Some(peers); }
 
     /// The shards a cross-shard transaction of `ready` holds as participants (SHARD-v2 §4 X1): this writer and every shard
-    /// owning a place of a row it writes, by this writer's placement map. `None` while it writes only this shard's
+    /// owning a place of a row it writes, by this writer's placement map. A shard the transaction only reads is no
+    /// participant (R56): it is validated at the granted version through [`PeerContext::state_at`], at `v − 1` on its
+    /// durable prefix (X2), and takes no hold, no copy and no entry in a Mark. The argument is in [`PeerContext::state_at`]. `None` while it writes only this shard's
     /// places, or this writer has no peers to read the others through, or it is not plain row work.
     pub(super) fn cross_participants(&self, ready: &Ready<'_>) -> Option<BTreeSet<ShardId>> {
         self.peers.as_ref()?;

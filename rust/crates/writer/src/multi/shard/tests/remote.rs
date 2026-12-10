@@ -75,7 +75,7 @@ fn committed_xact(v: Version, coordinator: ShardId, participants: &BTreeSet<Shar
     Record::Shard(ShardRecord::Xact {
         v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
         writes: participants.iter().map(|shard| Share {
-            shard: *shard, payload: if *shard == ShardId::HOME { vec![1, 2] } else { Vec::new() },
+            shard: *shard, payload: vec![1, 2],
         }).collect(),
     })
 }

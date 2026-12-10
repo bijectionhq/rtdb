@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a cross-shard transaction names as participants only the shards owning a place it writes, never one it only reads": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_places\\(\\&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "a typed submission's owners are those of the places it writes and its anchor's, never of the places its guards read": "let\\s+mut\\s+owners:\\s+BTreeSet<ShardId>\\s+=\\s+self\\.places\\.iter\\(\\)\\.map\\(\\|place\\|\\s+placement\\.owner\\(\\*place\\)\\.shard\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/xacts.rs"
+      ],
+      "require": {
+        "a participant of a committed transaction whose share is empty only read: it owes no copy and its hold lifts with the decision, and only a commit releases it": "if\\s+end\\s+==\\s+XactEnd::Commit\\s+\\{\\s+open\\.writes\\s+=\\s+writes\\.iter\\(\\)\\.map\\(\\|share\\|\\s+\\(share\\.shard,\\s+share\\.payload\\.clone\\(\\)\\)\\)\\.collect\\(\\);\\s+let\\s+coordinator\\s+=\\s+open\\.coordinator;\\s+let\\s+readers:\\s+Vec<ShardId>\\s+=\\s+open\\.participants\\.iter\\(\\)\\.copied\\(\\)\\s+\\.filter\\(\\|shard\\|\\s+\\*shard\\s+!=\\s+coordinator\\s+\\&\\&\\s+open\\.writes\\.get\\(shard\\)\\.is_none_or\\(Vec::is_empty\\)\\)\\.collect\\(\\);\\s+open\\.copied\\.extend\\(readers\\);\\s+\\}"
+      }
+    }
+  ]
+}
