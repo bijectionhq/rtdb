@@ -257,10 +257,11 @@ impl<'a> ErasureAudit<'a> {
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
         for position in erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await? {
-            let (_, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
+            let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
-            audits.insert(position, self.audit_erased_content(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
+            let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
+            audits.insert(position, self.audit_erased_content(&erased, &family, &mut content).await?);
         }
         Ok(audits)
     }

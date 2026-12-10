@@ -12,6 +12,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_typed::index::generation::{router_models_table, router_section_identity};
+use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -49,6 +50,7 @@ pub(super) struct Erased<'a> {
     pub(super) issuer: Uuid,
     pub(super) position: u64,
     pub(super) subjects: &'a ErasedSubjects,
+    pub(super) closed_units: &'a [[u8; 32]],
 }
 
 impl Erased<'_> {
@@ -140,12 +142,14 @@ pub(super) struct RootPages<'a> {
     pub(super) units: &'a UnitStore,
     pub(super) buffers: Arc<BufferPool>,
     pub(super) memory: Arc<MemoryBudget>,
+    pub(super) closed_units: &'a [[u8; 32]],
 }
 
 #[async_trait::async_trait]
 impl PageIndex for RootPages<'_> {
     async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
         if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
+        if !may_hold_unit_versions(table, file, erased, self.closed_units)? { return Ok(Some(BTreeSet::new())) }
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
         let trie = CatalogTrie::published(file)?;
@@ -153,6 +157,15 @@ impl PageIndex for RootPages<'_> {
         let ranges: Vec<_> = found.holding.into_values().collect();
         Ok(Some(self.units.header_of(&key).await?.pages_covering(&key, &ranges)?))
     }
+}
+
+/// A typed version target is selected by its attached units. A whole-row erase or a derived model target can reach
+/// versions independently of their attachments, so only the exact typed targets can use the segment's negative proof.
+fn may_hold_unit_versions(table: &TableRef, file: &publication::File, erased: &ErasedSubjects, closed_units: &[[u8; 32]]) -> Result<bool> {
+    if closed_units.is_empty() || erased.of(table).is_some() || !rtdb_typed::model::typed_table(&table.schema, &table.table) {
+        return Ok(true);
+    }
+    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
@@ -354,6 +367,7 @@ impl<'a> ErasePlan<'a> {
     ) -> Result<Option<BTreeSet<u32>>> {
         let index = RootPages {
             catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
+            closed_units: &[],
         };
         index.data_pages(table, file, subjects).await
     }
@@ -384,6 +398,32 @@ mod tests {
     use super::*;
 
     const ISSUER: Uuid = Uuid::from_u128(5);
+
+    #[test]
+    fn a_negative_segment_filter_only_excludes_exact_typed_data_targets() {
+        use rtdb_fold_core::erasure::EraseMark;
+        use rtdb_fold_persisted::catalog::SegmentUnits;
+        use std::collections::BTreeMap;
+
+        let rows = TableRef::new("app", "rows");
+        let model = router_models_table();
+        let iid = Iid([4; 16]);
+        let version = EraseMark { time: Timestamp(10), ordinal: 1 };
+        let mut subjects = ErasedSubjects {
+            t_e: Timestamp(20), tables: BTreeMap::new(), versions: BTreeMap::from([
+                (rows.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))])),
+                (model.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))])),
+            ]),
+        };
+        let units = [UnitDigest::of(b"closed").0];
+        let empty = publication::File { unit_filter: Some(SegmentUnits::default().encode().unwrap()), ..Default::default() };
+        assert!(!may_hold_unit_versions(&rows, &empty, &subjects, &units).unwrap());
+        assert!(may_hold_unit_versions(&rows, &publication::File::default(), &subjects, &units).unwrap());
+        assert!(may_hold_unit_versions(&model, &empty, &subjects, &units).unwrap());
+        assert!(may_hold_unit_versions(&rows, &empty, &subjects, &[]).unwrap());
+        subjects.tables.insert(rows.clone(), BTreeMap::from([(iid, 4)]));
+        assert!(may_hold_unit_versions(&rows, &empty, &subjects, &units).unwrap());
+    }
 
     #[test]
     fn a_model_erasure_names_all_its_routed_sections_even_when_their_table_rows_survive() {
@@ -457,7 +497,7 @@ mod tests {
     async fn every_derived_file_the_footprint_reaches_that_was_planned_before_the_erase_is_held_whatever_its_kind() {
         let table = TableRef::new("public", "docs");
         let subjects = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
-        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects };
+        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[] };
 
         let reached = file(7, 7, vec![
             derived(1, history(), Some(5)), derived(2, search(), None), derived(3, history(), Some(6)), derived(4, search(), Some(9)),

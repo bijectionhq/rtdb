@@ -578,7 +578,7 @@ impl Collector {
             let clean = progress.audited(issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
-            let erased = Erased { issuer, position, subjects: &subjects };
+            let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
             let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
             if outcome.punctured > 0 {

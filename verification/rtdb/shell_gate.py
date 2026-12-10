@@ -488,6 +488,12 @@ class ShellTests(unittest.TestCase):
             ("a candidate is retained when any probed digest is positive",
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),
+            ("a filter negative skips exact data page lookup while a candidate still needs exact matching",
+             "if !may_hold_unit_versions(table, file, erased, self.closed_units)? { return Ok(Some(BTreeSet::new())) }", ""),
+            ("whole-row and derived model erases cannot be skipped by an attachment filter",
+             "|| erased.of(table).is_some()", ""),
+            ("whole-row and derived model erases cannot be skipped by an attachment filter",
+             "|| !rtdb_typed::model::typed_table(&table.schema, &table.table)", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

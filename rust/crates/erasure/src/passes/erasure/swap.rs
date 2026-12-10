@@ -151,6 +151,7 @@ impl<'a> EraseSwap<'a> {
                     let index = RootPages {
                         catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes),
                         memory: Arc::clone(&self.storage.options().memory),
+                        closed_units: erased.closed_units,
                     };
                     for descriptor in tries.descriptors() {
                         let Some((original, seal, pages)) = data_object(descriptor, self.storage.incidents())? else { continue };

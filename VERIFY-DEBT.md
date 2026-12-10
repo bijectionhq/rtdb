@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(erasure): prune exact unit data-page searches by segment filter` (er-mask, R53). Built: no. Run `cargo test --locked -p rtdb-erasure --lib a_negative_segment_filter_only_excludes_exact_typed_data_targets` and `cargo test --locked -p rtdb-writer --test erasure_suite`.
+
 - `fix(read): bound shared family masks by the committed ledger mark` (er-mask, R52). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib ledger::erase_ledger`.
 
 - `feat(storage): publish unit filters with data segments` (er-mask, R53). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib segment_unit_filter`, `cargo test --locked -p rtdb-writer --lib flush_cut`, and `cargo test --locked -p rtdb-maintenance --lib merge::tests`.
