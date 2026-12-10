@@ -422,7 +422,19 @@ impl NodeDueExecutor {
         }
     }
 
+    /// The database whose head and writer own the dues armed under `db`: `db` itself, or, where `db` is a shard's own
+    /// database and has no head of its own, the home it belongs to (SHARD-v2 R4, R11). A due armed under a shard's
+    /// database is routed by the placement of its home, so it follows a split, a merge, a seat transfer and a failover:
+    /// the owner is read at every fire, never at the arm.
+    async fn owning(&self, db: Db) -> Result<Db> {
+        if self.acts.heads().head_view(db).await?.is_some() {
+            return Ok(db);
+        }
+        Ok(self.registers.shard_homes().of(&self.pool, db).await?.map_or(db, |shard| shard.home))
+    }
+
     async fn classify_head(&self, db: Db) -> Result<HeadFireState> {
+        let db = self.owning(db).await?;
         let Some(view) = self.acts.heads().head_view(db).await? else {
             return Ok(HeadFireState::OtherEnd);
         };
@@ -661,15 +673,20 @@ impl DueExecutor for NodeDueExecutor {
                     Ok(FireOutcome::Done)
                 }
             },
-            DuePurpose::RowExpiry { .. } => match self.classify_head(db).await? {
-                HeadFireState::Cold => match self.acts.wake(db, false, SeatKind::Serving).await? {
-                    Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
-                    Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
-                },
-                HeadFireState::Hot => Ok(FireOutcome::NotYet),
-                HeadFireState::Suspended => Ok(FireOutcome::Deferred),
-                HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
-            },
+            DuePurpose::RowExpiry { .. } => {
+                // A shard's due wakes its home; once home's writer is up, the shard's own lane arms and runs its sweep.
+                let owner = self.owning(db).await?;
+                match self.classify_head(owner).await? {
+                    HeadFireState::Cold => match self.acts.wake(owner, false, SeatKind::Serving).await? {
+                        Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
+                        Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
+                    },
+                    HeadFireState::Hot if owner != db => Ok(FireOutcome::Done),
+                    HeadFireState::Hot => Ok(FireOutcome::NotYet),
+                    HeadFireState::Suspended => Ok(FireOutcome::Deferred),
+                    HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+                }
+            }
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
             DuePurpose::LeaseRelease(_) | DuePurpose::RowDeadline(_) | DuePurpose::Source(_) => {
                 Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "LeaseRelease, RowDeadline, and Source purposes are dispatched directly by DueRunner"))

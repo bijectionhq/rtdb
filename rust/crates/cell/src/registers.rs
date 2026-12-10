@@ -55,5 +55,10 @@ impl Registers {
         crate::fired_dues::FiredDues { store: self.shared.objects() }
     }
 
+    /// The pool's reverse index from a shard's own database to its home.
+    pub fn shard_homes(&self) -> crate::shard_homes::ShardHomes<'_> {
+        crate::shard_homes::ShardHomes { store: self.shared.objects() }
+    }
+
     pub(crate) fn timer_notices(&self) -> &crate::due_runner::LocalTimerNotices { &self.timer_notices }
 }

@@ -891,7 +891,7 @@ impl rtdb_cell::due_runner::RegisterDisposal for NoControlProcess {
     }
 }
 
-fn due_harness() -> (
+type DueHarness = (
     ControlRecords,
     Arc<FakeHeads>,
     Arc<LifecycleActs>,
@@ -899,8 +899,11 @@ fn due_harness() -> (
     Arc<RecordingPoolWork>,
     Arc<rtdb_cell::due_runner::NodeDueExecutor>,
     Arc<rtdb_cell::due_runner::DueRunner>,
-) {
-    let registers = rtdb_cell::registers::Registers::in_memory();
+);
+
+fn due_harness() -> DueHarness { due_harness_on(rtdb_cell::registers::Registers::in_memory()) }
+
+fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
     let acts = Arc::new(LifecycleActs::new(
@@ -1081,4 +1084,42 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
     *heads.fork_time_lo.lock() = 6_000;
     assert_eq!(runner.fire_purpose(fork_db, &DuePurpose::Fork { at_micros: 5_000 }).await.unwrap(), FireOutcome::Done);
     assert!(matches!(heads.heads.lock().get(&fork_db).unwrap().3, Standing::Ended(TerminalDecision::Dropped { .. })));
+}
+
+#[tokio::test]
+async fn a_due_armed_under_a_shards_database_wakes_its_home_and_follows_the_seat() {
+    use rtdb_cell::due::{DuePurpose, RowDeadlineDue};
+    use rtdb_cell::due_runner::{DueExecutor, FireOutcome, HeadFireState};
+    use rtdb_cell::shard_homes::ShardHome;
+
+    let registers = rtdb_cell::registers::Registers::in_memory();
+    let (_records, heads, _acts, _sources, _work, executor, runner) = due_harness_on(registers.clone());
+    let home = Db(Uuid::from_u128(801));
+    let shard_two = Db(Uuid::from_u128(802));
+    let stray = Db(Uuid::from_u128(803));
+    heads.insert_live(home, 2, 10, 1);
+    registers.shard_homes().record(&Pool::new("p1"), shard_two, ShardHome { home, shard: 2 }).await.unwrap();
+
+    // The shard's database has no head of its own: its due is gated by home's head, and a database no shard names is lost as before.
+    assert_eq!(executor.head_state(shard_two).await.unwrap(), HeadFireState::Cold);
+    assert_eq!(executor.head_state(stray).await.unwrap(), HeadFireState::OtherEnd);
+
+    // Shard 2's expiry due wakes home, whose writer runs the shard's lane.
+    let expiry = DuePurpose::RowExpiry { at_micros: 5 };
+    assert_eq!(runner.fire_purpose(shard_two, &expiry).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![home]);
+    assert_eq!(executor.head_state(shard_two).await.unwrap(), HeadFireState::Hot);
+    assert_eq!(runner.fire_purpose(shard_two, &expiry).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![home]);
+
+    // A seat transfer parks home's writer; the same due, fired again, reaches the writer that holds home next.
+    heads.hot_dbs.lock().remove(&home);
+    assert_eq!(runner.fire_purpose(shard_two, &expiry).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![home, home]);
+
+    // A row deadline armed under the shard is gated by home's head: it ends with home, and a database no shard names is superseded.
+    let row = RowDeadlineDue { table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
+    assert_eq!(runner.fire_purpose(stray, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
+    heads.heads.lock().insert(home, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
+    assert_eq!(runner.fire_purpose(shard_two, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
 }

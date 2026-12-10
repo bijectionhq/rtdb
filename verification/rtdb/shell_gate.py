@@ -5414,6 +5414,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_due_armed_under_a_shards_database_is_routed_to_its_home(self):
+        shell = "shard-due-route"
+        for law, original, replacement in (
+            ("a due armed under a shard's database is owned by its home, read at every fire (SHARD-v2 R4, R11)",
+             "map_or(db, |shard| shard.home))", "map_or(db, |_| db))"),
+            ("a due's head gate is its owner's head, so a shard's due is neither lost as headless nor fired against a stale seat (SHARD-v2 R4, R11)",
+             "async fn classify_head(&self, db: Db) -> Result<HeadFireState> {\n        let db = self.owning(db).await?;",
+             "async fn classify_head(&self, db: Db) -> Result<HeadFireState> {"),
+            ("a shard's expiry due wakes its home's writer, which runs the shard's lane (SHARD-v2 R11)",
+             "HeadFireState::Cold => match self.acts.wake(owner,", "HeadFireState::Cold => match self.acts.wake(db,"),
+            ("a split records the receiver's database under its home before it places the receiver (SHARD-v2 R4)",
+             ".record(&self.pool, split.database,", ".record(&self.pool, db,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_sweeps_only_the_places_it_owns_and_arms_its_own_next_expiry(self):
         shell = "shard-sweep"
         for law, original, replacement in (

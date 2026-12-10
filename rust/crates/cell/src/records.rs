@@ -124,10 +124,12 @@ pub enum ControlFamily {
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
     LifecycleRetry,
+    /// Pool-scoped create-only reverse index `(shard database -> home database, shard)` the due runner routes by (SHARD-v2 R4, R11).
+    ShardHome,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Route,
         Self::RouteJournal,
         Self::RouteJournalBounds,
@@ -160,6 +162,7 @@ impl ControlFamily {
         Self::GrantRoots,
         Self::PoolSigner,
         Self::LifecycleRetry,
+        Self::ShardHome,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -213,6 +216,7 @@ impl ControlFamily {
             Self::GrantRoots => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
             Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
+            Self::ShardHome => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "shard-home", 1),
         }
     }
 
