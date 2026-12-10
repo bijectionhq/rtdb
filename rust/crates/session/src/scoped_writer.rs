@@ -22,10 +22,13 @@ impl NativeWrite {
 }
 
 impl TransactionWriter<'_> {
-    pub async fn transact(self, request: NativeWrite, cancellation: &CancellationToken) -> Result<NativeReceipt> {
+    pub async fn transact(
+        self, request: NativeWrite, visibility: rtdb_value::labels::DecisionVisibility, cancellation: &CancellationToken,
+    ) -> Result<NativeReceipt> {
+        let request = request.0.with_visibility(visibility);
         let receipt = match self {
-            Self::Unscoped(writer) => writer.transact(request.0, cancellation).await,
-            Self::Scoped { writer, scope } => writer.transact_scoped(request.0, scope, cancellation).await,
+            Self::Unscoped(writer) => writer.transact(request, cancellation).await,
+            Self::Scoped { writer, scope } => writer.transact_scoped(request, scope, cancellation).await,
         }?;
         Ok(native_receipt(receipt))
     }

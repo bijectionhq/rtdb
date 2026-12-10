@@ -16,6 +16,7 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
     error::{Anomaly, Result},
+    labels::DecisionVisibility,
     timestamp::Timestamp,
 };
 
@@ -37,6 +38,7 @@ pub struct WriteContext<'a> {
     pub features: &'a [&'a str],
     pub claims: &'a dyn ClaimVerifier,
     pub authority: Option<ScopedTransact<'a>>,
+    pub visibility: Option<&'a DecisionVisibility>,
     pub adapter_receipt_retention: Duration,
 }
 
@@ -50,8 +52,14 @@ impl<'a> WriteContext<'a> {
             features,
             claims,
             authority,
+            visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
         }
+    }
+
+    pub fn with_visibility(mut self, visibility: Option<&'a DecisionVisibility>) -> Self {
+        self.visibility = visibility;
+        self
     }
 }
 
@@ -183,6 +191,7 @@ pub(crate) fn dispatch(
                 features: context.write.features,
                 claims: context.write.claims,
                 authority: context.write.authority,
+                visibility: context.write.visibility,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)

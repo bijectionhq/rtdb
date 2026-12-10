@@ -318,8 +318,8 @@ async fn a_waiting_change_page_answers_when_the_next_write_applies() {
 
 #[tokio::test]
 async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
-    use rtdb_tx::transact::{Declaration, Guard, Version};
-    use rtdb_value::labels::LabelScope;
+    use rtdb_tx::transact::{Guard, Version};
+    use rtdb_value::{error::ForbiddenKind, labels::LabelScope};
 
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -369,17 +369,19 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     };
     let mut transaction = labelled(4, 1, 3);
     transaction.require.push(TRANSACT_REQUIRES.into());
-    transaction.requires = vec![
-        Guard::Unchanged(claim),
-        version(1, Version::Written(receipt.basis)),
-        version(2, Version::Absent),
-    ];
+    for guard in [Guard::Unchanged(claim), version(2, Version::Absent)] {
+        let mut protected = transaction.clone();
+        protected.requires = vec![guard];
+        let error = driver.write().transact_scoped(protected.into(), scope.clone(), &cancel).await.unwrap_err();
+        assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable));
+    }
+    transaction.requires = vec![version(1, Version::Present), version(6, Version::Present)];
     transaction.guards = vec![version(3, Version::Present)];
     transaction.otherwise = labelled(5, 1, 4).then;
 
     let refused = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(refused.outcome, Outcome::Refused {
-        error: Anomaly::from_code(rtdb_tx::errors::REQUIREMENT_FAILED, "Requirement 2 failed"),
+        error: Anomaly::from_code(rtdb_tx::errors::REQUIREMENT_FAILED, "Requirement 1 failed"),
     });
     assert_eq!(refused.basis, receipt.basis);
     assert_eq!(refused.system_time, receipt.system_time);
@@ -392,7 +394,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     assert_eq!(driver.write().tx_status(&transaction.key, &cancel).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
     transaction.key = vec![5; 16];
-    transaction.requires.truncate(2);
+    transaction.requires.truncate(1);
     let selected = driver.write().transact_scoped(transaction.into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(selected.outcome, Outcome::Otherwise { failed: vec![0] });
     let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap();
@@ -400,6 +402,53 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let [group] = page.groups.as_slice() else { panic!("expected one change group"); };
     let [row] = group.rows.as_slice() else { panic!("expected one changed row"); };
     assert_eq!(row.id, EntityId::Integer(4));
+}
+
+#[tokio::test]
+async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
+    use rtdb_cell::database_handle::transaction::OrderedTransaction;
+    use rtdb_keys::claims::{ClaimEvidence, ClaimFootprint, ClaimRegion};
+    use rtdb_tx::transact::{Guard, Version};
+    use rtdb_value::{error::ForbiddenKind, labels::ReaderScope};
+
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let driver = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let table = TableRef::new("public", "notes");
+    let declared = single(1, CatalogEffect::Declare {
+        table: table.clone(), change: fixtures::fold::label_visibility("label"),
+    });
+    let base = driver.write().transact(declared.into(), &cancel).await.unwrap().basis;
+    let claim = driver.read_tokens().seal_claim(&ClaimEvidence {
+        basis: base,
+        footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
+        binding: Default::default(),
+    }).await.unwrap();
+
+    let mut put = write(2, "private", None);
+    let RowEffect::Put { rows, .. } = &mut put.then.rows[0] else { panic!("a put") };
+    rows[0].valid = Some(Interval::ALL.into());
+    rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(b"private".to_vec())));
+    let receipt = driver.write().transact(put.into(), &cancel).await.unwrap();
+    assert_eq!(receipt.outcome, Outcome::Then);
+
+    for (key, guard) in [
+        (3, Guard::Version { table, id: EntityId::Integer(1), valid_at: None, expect: Version::Absent }),
+        (4, Guard::Unchanged(claim)),
+    ] {
+        let mut request = write(key, "validation", None);
+        request.then = Effects::default();
+        request.guards = vec![guard];
+        let request = OrderedTransaction::from(request);
+        let restricted = request.clone().with_visibility(ReaderScope::PublicOnly.for_decision());
+        let error = driver.write().transact(restricted, &cancel).await.unwrap_err();
+        assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable));
+        let admitted = request.with_visibility(DecisionVisibility::unrestricted());
+        let answer = driver.write().transact(admitted, &cancel).await.unwrap();
+        assert_eq!(answer.outcome, Outcome::Otherwise { failed: vec![0] });
+    }
 }
 
 #[tokio::test]

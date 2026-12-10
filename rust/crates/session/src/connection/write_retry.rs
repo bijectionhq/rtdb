@@ -11,6 +11,7 @@ use {
     rtdb_value::{
         error::{Anomaly, AnomalyCategory, ConflictKind, InterruptedKind, Kind, Result, Retry},
         id::Place,
+        labels::DecisionVisibility,
         position::{TransactionKey, TxId},
     },
     rtdb_keys::claims::Claim,
@@ -43,6 +44,7 @@ const MAX_UNREAD_RE_RESOLUTIONS: u32 = 16;
 pub struct ClaimedWrite {
     pub ops: ResolvedEffects,
     pub claim: Claim,
+    pub visibility: DecisionVisibility,
 }
 
 /// What a write resolved before it was sent.
@@ -131,7 +133,8 @@ async fn decide(
             },
         };
         anchor = resolved.ops.anchor();
-        let request = resolved.ops.guarded(key.clone(), submitting.not_after(), resolved.claim, fingerprint, memory)?;
+        let request = resolved.ops.guarded(key.clone(), submitting.not_after(), resolved.claim, fingerprint, memory)?
+            .with_visibility(resolved.visibility);
         match submit(writer, submitting, request, clocks, cancellation).await? {
             None => return Ok((key, Decided::TakenKey(anchor))),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
@@ -323,7 +326,7 @@ mod tests {
     #[async_trait]
     impl ResolveAttempt for AnchoredAt {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
-            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(self.0), claim: Claim::from_bytes(vec![1]) })
+            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(self.0), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() })
         }
     }
 
@@ -344,7 +347,7 @@ mod tests {
         assert_eq!(writer.0.lock().unwrap().anchors.last(), Some(&AT), "the decided key's receipt lives at its attempt's anchor");
 
         let before = writer.0.lock().unwrap().anchors.len();
-        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Unread(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())).anchored_at(AT), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
         complete_write(&writer, &mut submitting(client_key()), Some("alice"), [9; 32], read, &mut AnchoredAt(AT), clocks(), &memory, &CancellationToken::new()).await.unwrap();
         assert_eq!(writer.0.lock().unwrap().anchors[before], AT, "a first resolution's anchor is where its receipt is looked up first");
     }
@@ -357,7 +360,7 @@ mod tests {
     impl ResolveAttempt for Resolutions {
         async fn resolve(&mut self) -> Result<ClaimedWrite> {
             self.0 += 1;
-            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]) })
+            Ok(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() })
         }
     }
 
@@ -419,7 +422,7 @@ mod tests {
         writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
         let before = conflicts::interactive();
         let mut resolutions = Resolutions::default();
-        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]) });
+        let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]), visibility: DecisionVisibility::unrestricted() });
         let mut minted = submitting(SubmissionKey::for_commit(None, now(), None));
         let refused = decide(&writer, &mut minted, Some("alice"), [9; 32], read, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb.session/serialization-failure");

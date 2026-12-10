@@ -10,6 +10,7 @@ pub const READ_ONLY_DOMAIN: Code = Code::new("rtdb.multi/read-only-domain", Kind
 pub const ADAPTER_ACCESS: Code = Code::new("rtdb.multi/adapter-access", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ADVERTISE: Code = Code::new("rtdb.multi/advertise", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
+pub const RESTRICTED_PEER_DECISION: Code = Code::new("rtdb.peer/restricted-decision", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ANSWER_EGRESS: Code = Code::new("rtdb.cell/answer-egress", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const BELOW_ROOT: Code = Code::new("rtdb.cell-logs/below-root", Kind::NotFound(NotFoundKind::NotFound));
 pub const CANCELLED: Code = Code::new("rtdb.pool_feed/cancelled", Kind::Unavailable(UnavailableKind::Unavailable));

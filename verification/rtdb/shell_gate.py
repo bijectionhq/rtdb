@@ -1248,7 +1248,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
-        group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None),'
+        group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref()),'
         for law, original, replacement in (
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "assign(None, predecessor,", "assign(None, None,"),
@@ -2517,7 +2517,7 @@ class ShellTests(unittest.TestCase):
              "        if state.sharded() {\n            return state.home.lsn(version)",
              "        if false {\n            return state.home.lsn(version)"),
             ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
-             "            work.prefetched = self.prefetch(&work.request, &work.claims).await;\n", ""),
+             "            work.prefetched = self.prefetch(&work.request, &work.claims, work.origin.visibility()).await;\n", ""),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
              "let touched = reads.touched(mark.position, &written);", "let touched = BTreeSet::new();"),
             ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
@@ -2774,10 +2774,13 @@ class ShellTests(unittest.TestCase):
             ("a request doing anything but row work is routed to home, any other to its anchor's owner",
              "if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }",
              "self.home.route(transact.anchor).shard"),
-            ("at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs",
+            ("at N > 1 a scoped write or a restricted decision without a shard authority port is refused and other writes reach their shard writer",
              "Origin::Scoped(_, reply) => {", "Origin::Scoped(_, reply) if false => {"),
-            ("at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs",
-             "Origin::Local(reply) => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),",
+            ("at N > 1 a scoped write or a restricted decision without a shard authority port is refused and other writes reach their shard writer",
+             "if !visibility.is_unrestricted() && request.reads_for_decision() => {",
+             "if false => {"),
+            ("at N > 1 a scoped write or a restricted decision without a shard authority port is refused and other writes reach their shard writer",
+             "Origin::Local(reply) | Origin::Admitted { reply, .. } => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),",
              "Origin::Local(reply) => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
              "if self.keeper_time().await?.upper() >= expiry {", "if self.keeper_time().await?.lower() >= expiry {"),
@@ -5549,8 +5552,8 @@ class ShellTests(unittest.TestCase):
         fresh = "driver.query().write_read(cancellation).await?"
         for law, original, replacement in (
             ("the attachment seals its recorded reads at the original linearizable cut",
-             "let batch = batch_at(database, read, now, options, visibility)?;",
-             f"let batch = batch_at(database, {fresh}, now, options, visibility)?;"),
+             "let batch = batch_at(database, read, now, options, visibility.clone())?;",
+             f"let batch = batch_at(database, {fresh}, now, options, visibility.clone())?;"),
             ("a session write resolves at a linearizable read with every table resident, across shards every part at one version",
              "let at = ReadSelector::linearizable();\n                if let Some(reads)",
              "let at = ReadSelector::latest();\n                if let Some(reads)"),
@@ -5577,8 +5580,8 @@ class ShellTests(unittest.TestCase):
              "guarded(key.clone(), submitting.not_after(), resolved.claim,",
              "guarded(Vec::new(), submitting.not_after(), resolved.claim,"),
             ("each session attempt guards its resolved operations with its claim",
-             "submitting.not_after(), resolved.claim, fingerprint, memory)?;",
-             "Timestamp::MAX, resolved.claim, fingerprint, memory)?;"),
+             "submitting.not_after(), resolved.claim, fingerprint, memory)?",
+             "Timestamp::MAX, resolved.claim, fingerprint, memory)?"),
             ("each session attempt guards its resolved operations with its claim",
              "match submit(writer, submitting, request, clocks, cancellation).await?",
              "match submit(writer, &mut Submitting::new(SubmissionKey::for_commit(None, Timestamp::MIN, None), Timestamp::MIN, None), request, clocks, cancellation).await?"),
@@ -5589,7 +5592,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_placed_claim_cannot_skip_exact_validation(self):
-        check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time),"
+        check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility),"
         self.check_rejected_replacements(
             "funded-clock-range", "the placed writer validates a session read at its exact claim",
             check, ("Self::Unchanged(_) => Ok(true),",),
@@ -8260,6 +8263,20 @@ class ShellTests(unittest.TestCase):
              "let settings = settings.for_decision(scope.for_decision());", "let settings = ReadSettings { reader_scope: scope, ..settings };"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_native_decisions_refuse_unreadable_versions(self):
+        for law, original, replacement in (
+            ("a native point guard checks version visibility before deciding",
+             "require_version(visibility, rows.meta(), table, version)?;\n                }",
+             "let _ = version;\n                }"),
+            ("an OCC conflict checks visibility before judging changes in the history",
+             "require_version(visibility, rows.meta(), table, version)?;\n        }",
+             "let _ = version;\n        }"),
+            ("native transactions carry the admitted principal scope",
+             "ports.principal.reader_scope(ports.database.name()).for_decision()",
+             "rtdb_value::labels::DecisionVisibility::unrestricted()"),
+        ):
+            self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (

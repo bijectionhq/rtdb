@@ -1,6 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
 use rtdb_source_state::register::SourceSection;
 use super::state::{Rows, View, current_generation};
@@ -248,13 +248,13 @@ impl<'a> Candidate<'a> {
 
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
     /// transaction's start.
-    pub(super) fn execute(&mut self, effects: &Effects, _request_key: &[u8]) -> Result<()> {
+    pub(super) fn execute(&mut self, effects: &Effects, visibility: &DecisionVisibility) -> Result<()> {
         let cut = self.terms();
         for effect in &effects.catalog {
             self.execute_catalog(effect)?;
         }
         for effect in &effects.rows {
-            self.execute_row(effect, cut)?;
+            self.execute_row(effect, cut, visibility)?;
         }
         self.fold_tallies()
     }
@@ -264,7 +264,7 @@ impl<'a> Candidate<'a> {
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
-                super::adapter_resolve::LoweredOp::Row(effect) => self.execute_row(effect, cut)?,
+                super::adapter_resolve::LoweredOp::Row(effect) => self.execute_row(effect, cut, &DecisionVisibility::unrestricted())?,
                 super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
@@ -302,7 +302,7 @@ impl<'a> Candidate<'a> {
         self.write(&erased_units::marker_table(), id, Interval::ALL, Some((cells, None)))
     }
 
-    fn execute_row(&mut self, effect: &RowEffect, cut: Cut) -> Result<()> {
+    fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionVisibility) -> Result<()> {
         match effect {
             RowEffect::Put { table, rows, if_absent } => {
                 let definition = self.write_definition(table)?;
@@ -312,7 +312,7 @@ impl<'a> Candidate<'a> {
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(crate::typed::model::UNITS));
                     erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;
-                    if *if_absent && self.present(table, &row.id, valid)? {
+                    if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }
                     self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
@@ -486,9 +486,16 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn present(&self, table: &TableRef, id: &EntityId, valid: Interval) -> Result<bool> {
+    fn present(&self, table: &TableRef, id: &EntityId, valid: Interval, visibility: &DecisionVisibility) -> Result<bool> {
         let history = self.history(table, id)?;
-        Ok(endpoints(&history, valid).into_iter().any(|at| at < valid.upper() && visible(&history, at).is_some()))
+        let mut present = false;
+        for at in endpoints(&history, valid).into_iter().filter(|at| *at < valid.upper()) {
+            if let Some(version) = visible(&history, at) {
+                super::decide::require_version(visibility, &self.meta, table, version)?;
+                present = true;
+            }
+        }
+        Ok(present)
     }
 
     fn require_unrestricted(&self) -> Result<()> {

@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "the cut's time is the grant's and the deadline is judged at the later of the sample and it": "let\\s*system_time\\s*=\\s*match\\s*time\\s*\\{\\s*Some\\(granted\\)\\s*=>\\s*granted,[\\s\\S]*?let\\s*decision_time\\s*=\\s*now\\.max\\(cut\\.system_time\\);[\\s\\S]*?decide_ops\\(view,\\s*claims,\\s*OpsDecisionInput\\s*\\{\\s*request,\\s*cut,\\s*sample:\\s*now,\\s*time:\\s*decision_time,\\s*features,\\s*scope\\s*\\}\\)",
+        "the cut's time is the grant's and the deadline is judged at the later of the sample and it": "let\\s*system_time\\s*=\\s*match\\s*time\\s*\\{\\s*Some\\(granted\\)\\s*=>\\s*granted,[\\s\\S]*?let\\s*decision_time\\s*=\\s*now\\.max\\(cut\\.system_time\\);[\\s\\S]*?decide_ops\\(view,\\s*claims,\\s*OpsDecisionInput\\s*\\{\\s*request,\\s*cut,\\s*sample:\\s*now,\\s*time:\\s*decision_time,\\s*features,\\s*scope,\\s*visibility\\s*\\}\\)",
         "a write decided at or past its deadline is refused rtdb/window-expired": "if\\s*before\\.is_some_and\\(\\|before\\|\\s*time\\s*>=\\s*before\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::WINDOW_EXPIRED,\\s*\"The\\s*transaction\\s*window\\s*has\\s*expired\"\\)\\);",
         "a caller error is refused with no effects and no metadata and still appended": "Err\\(error\\)\\s*if\\s*error\\.is_caller_error\\(\\)\\s*=>\\s*\\(Outcome::Refused\\s*\\{\\s*error\\s*\\},\\s*Decided::default\\(\\)\\),[\\s\\S]*?if\\s*validation\\s*\\{\\s*return\\s*Ok\\(Decision::Answer\\(receipt\\)\\);\\s*\\}[\\s\\S]*?Ok\\(Decision::Append\\s*\\{\\s*position,\\s*tx,\\s*cut\\s*\\}\\)"
       }

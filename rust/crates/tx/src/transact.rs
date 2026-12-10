@@ -118,6 +118,13 @@ impl GuardedWrite {
         }
     }
 
+    /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
+    pub fn reads_for_decision(&self) -> bool {
+        !self.guards.is_empty() || !self.requires.is_empty()
+            || [&self.then, &self.otherwise].into_iter().flat_map(|branch| &branch.rows)
+                .any(|effect| matches!(effect, RowEffect::Put { if_absent: true, .. }))
+    }
+
     /// Whether the request only validates: no adapter submission and no effects in either branch.
     /// It answers at the acquired basis and publishes no record.
     pub fn validates_only(&self) -> bool {

@@ -1,4 +1,4 @@
-use rtdb_value::{labels::LabelScope, error::Result, timestamp::Timestamp};
+use rtdb_value::{labels::{LabelScope, ReaderScope}, error::Result, timestamp::Timestamp};
 
 use super::DatabaseHandle;
 use super::transaction::{OrderedReceipt, OrderedTransaction};
@@ -12,18 +12,25 @@ impl DatabaseHandle {
         Ok(request.anchored(head.fold().snapshot().lineage_keys()))
     }
 
-    pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
+    pub async fn transact(&self, mut request: OrderedTransaction) -> Result<OrderedReceipt> {
+        let visibility = request.take_visibility();
         let request = self.kernel_request(request).await?;
-        self.writes.transact(request).await.map(Into::into)
+        match visibility {
+            Some(visibility) => self.writes.transact_admitted(request, visibility).await,
+            None => self.writes.transact(request).await,
+        }.map(Into::into)
     }
 
     pub async fn transact_scoped(
-        &self, request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
+        &self, mut request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
     ) -> Result<OrderedReceipt> {
-        self.writes.transact_scoped(self.kernel_request(request).await?, labels, receipt_namespace).await.map(Into::into)
+        let visibility = request.take_visibility().unwrap_or_else(|| ReaderScope::scoped(labels.clone()).for_decision());
+        self.writes.transact_scoped(self.kernel_request(request).await?, labels, receipt_namespace, visibility)
+            .await.map(Into::into)
     }
 
     pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<OrderedReceipt> {
+        request.require_unrestricted_decision()?;
         self.writes.transact_at_epoch(self.kernel_request(request).await?, epoch, expiry).await.map(Into::into)
     }
 

@@ -28,7 +28,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_value::{labels::{DecisionVisibility, LabelScope}, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
     rtdb_keys::claims::ClaimVerifier,
 };
@@ -94,6 +94,7 @@ enum Control {
 struct Scope {
     labels: LabelScope,
     namespace: [u8; 32],
+    visibility: DecisionVisibility,
 }
 
 impl Scope {
@@ -109,6 +110,7 @@ impl Scope {
 /// owes, so a typed submit always carries its epoch and the seal it asked for, and every other write a receipt reply.
 enum Origin {
     Local(Reply<Receipt>),
+    Admitted { visibility: DecisionVisibility, reply: Reply<Receipt> },
     Scoped(Scope, Reply<Receipt>),
     /// A serving write under a workload grant that carries no erase rights.
     Serving { epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
@@ -126,6 +128,14 @@ impl Origin {
     fn scope(&self) -> Option<&Scope> {
         match self {
             Self::Scoped(scope, _) => Some(scope),
+            Self::Local(_) | Self::Admitted { .. } | Self::Serving { .. } | Self::Typed { .. } => None,
+        }
+    }
+
+    fn visibility(&self) -> Option<&DecisionVisibility> {
+        match self {
+            Self::Admitted { visibility, .. } => Some(visibility),
+            Self::Scoped(scope, _) => Some(&scope.visibility),
             Self::Local(_) | Self::Serving { .. } | Self::Typed { .. } => None,
         }
     }
@@ -134,7 +144,8 @@ impl Origin {
     fn transaction(&self) -> TransactionOrder<'_> {
         match self {
             Self::Local(_) => TransactionOrder::Local,
-            Self::Scoped(scope, _) => TransactionOrder::Scoped(scope.authority()),
+            Self::Admitted { visibility, .. } => TransactionOrder::Admitted(visibility),
+            Self::Scoped(scope, _) => TransactionOrder::Scoped(scope.authority(), &scope.visibility),
             Self::Serving { epoch, expiry, .. } => TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },
             Self::Typed { epoch, grant: Some(grant), .. } => {
                 TransactionOrder::Granted { epoch: *epoch, expiry: grant.expiry, erases: grant.erases }
@@ -147,7 +158,7 @@ impl Origin {
     /// seal it asked for, an Exact seal being the original seal of the batch holding its own frame.
     async fn reply(self, database: &WriterCore, result: Result<Receipt>) {
         match self {
-            Self::Local(reply) | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(result)),
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(result)),
             Self::Typed { seal, reply, .. } => {
                 let sealed = match result {
                     Ok(receipt) => database.write_view().submit_seal(receipt, seal).await,
@@ -160,7 +171,7 @@ impl Origin {
 
     fn fail(self, error: Anomaly) {
         match self {
-            Self::Local(reply) | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
             Self::Typed { reply, .. } => drop(reply.send(Err(error))),
         }
     }
@@ -169,7 +180,8 @@ impl Origin {
 #[derive(Clone, Copy)]
 pub(super) enum TransactionOrder<'a> {
     Local,
-    Scoped(ScopedTransact<'a>),
+    Admitted(&'a DecisionVisibility),
+    Scoped(ScopedTransact<'a>, &'a DecisionVisibility),
     /// A typed submit's transaction: it applies only while `epoch`, the writer epoch its exchange bound, is this
     /// database's writer epoch (`WriteView::require_adapter_epoch`); the append is fenced by the keepers under it.
     Bound { epoch: u64 },
@@ -179,10 +191,17 @@ pub(super) enum TransactionOrder<'a> {
 }
 
 impl<'a> TransactionOrder<'a> {
+    fn visibility(self) -> Option<&'a DecisionVisibility> {
+        match self {
+            Self::Admitted(visibility) | Self::Scoped(_, visibility) => Some(visibility),
+            Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
+        }
+    }
+
     fn scope(self) -> Option<ScopedTransact<'a>> {
         match self {
-            Self::Scoped(scope) => Some(scope),
-            Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
+            Self::Scoped(scope, _) => Some(scope),
+            Self::Local | Self::Admitted(_) | Self::Bound { .. } | Self::Granted { .. } => None,
         }
     }
 }
@@ -255,12 +274,12 @@ impl WriterCore {
             scope.map(|scope| scope.labels),
         )
         .await;
-        let planned = match self.writes().decide_one(request, scope, &claims, None).await {
+        let planned = match self.writes().decide_one(request, scope, order.visibility(), &claims, None).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_one(request, scope, &claims, None).await?
+                self.writes().decide_one(request, scope, order.visibility(), &claims, None).await?
             }
             planned => planned?,
         };
@@ -529,6 +548,11 @@ impl WriterHandle {
         self.submit(request, None).await
     }
 
+    pub async fn transact_admitted(&self, request: GuardedWrite, visibility: DecisionVisibility) -> Result<Receipt> {
+        let claims = self.verify_claims(&request, None).await;
+        self.order(request, claims, |reply| Origin::Admitted { visibility, reply }).await
+    }
+
     pub async fn transact_at_epoch(&self, request: GuardedWrite, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
         let claims = self.verify_claims(&request, None).await;
         self.order(request, claims, |reply| Origin::Serving { epoch, expiry, reply }).await
@@ -539,12 +563,14 @@ impl WriterHandle {
         request: GuardedWrite,
         labels: LabelScope,
         receipt_namespace: [u8; 32],
+        visibility: DecisionVisibility,
     ) -> Result<Receipt> {
         self.submit(
             request,
             Some(Scope {
                 labels,
                 namespace: receipt_namespace,
+                visibility,
             }),
         )
         .await
@@ -574,7 +600,7 @@ impl WriterHandle {
         let origin = origin(reply);
         let mut work = Work { request, claims, origin, prefetched: None };
         if work.batchable() && work.origin.scope().is_none() {
-            work.prefetched = self.prefetch(&work.request, &work.claims).await;
+            work.prefetched = self.prefetch(&work.request, &work.claims, work.origin.visibility()).await;
         }
         self.input
             .send(Submission::Write(work))
@@ -586,10 +612,10 @@ impl WriterHandle {
     /// Every read a decision of `request` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. `None` when the writer publishes none, or the read fails: the writer then reads the write at its
     /// own head, where a failing read fails the write.
-    async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims) -> Option<Prefetched> {
+    async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims, visibility: Option<&DecisionVisibility>) -> Option<Prefetched> {
         let snapshot = self.snapshot.borrow().clone()?;
         let mut admission = Admission::read(&self.memory).ok()?;
-        let reads = snapshot.prefetch(request, self.write_features, claims, &self.buffers, &mut admission).await.ok()?;
+        let reads = snapshot.prefetch(request, self.write_features, claims, visibility, &self.buffers, &mut admission).await.ok()?;
         Some(Prefetched { mark: snapshot.mark, reads, admission })
     }
 
@@ -1244,7 +1270,11 @@ async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSende
             let _ = reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "A database of shards runs no scoped transaction in stage 1")));
         }
-        Origin::Local(reply) if request.uses_erasure() => {
+        Origin::Admitted { visibility, reply } if !visibility.is_unrestricted() && request.reads_for_decision() => {
+            drop(reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                "The shard decision port does not yet accept restricted decision visibility"))));
+        }
+        Origin::Local(reply) | Origin::Admitted { reply, .. } if request.uses_erasure() => {
             // An erase by unit is acknowledged only once its ledger entry is written and its family-resolution due is
             // armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
             let (receipt, answer) = oneshot::channel();
@@ -1256,7 +1286,7 @@ async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSende
             };
             drop(reply.send(result));
         }
-        Origin::Local(reply) => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),
+        Origin::Local(reply) | Origin::Admitted { reply, .. } => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),
         Origin::Serving { epoch, expiry, reply } => {
             match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {
                 Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),
@@ -1769,7 +1799,9 @@ async fn stage_distinct_batch(
             .iter()
             .all(|work| work.origin.scope().is_none())
     {
-        let requests: Vec<_> = ordered.iter_mut().map(|work| (work.request.clone(), work.prefetched.take())).collect();
+        let requests: Vec<_> = ordered.iter_mut()
+            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned()))
+            .collect();
         let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
         let decisions = database.writes().decide_group(requests, &claims).await;
         for (work, decision) in ordered.into_iter().zip(decisions) {
@@ -1781,6 +1813,7 @@ async fn stage_distinct_batch(
             let decision = database.writes().decide_one(
                 &work.request,
                 work.origin.scope().map(Scope::authority),
+                work.origin.visibility(),
                 &work.claims,
                 prefetched,
             ).await;
@@ -2173,6 +2206,7 @@ impl Writes<'_> {
         &mut self,
         request: &GuardedWrite,
         scope: Option<ScopedTransact<'_>>,
+        visibility: Option<&DecisionVisibility>,
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>,
     ) -> Result<Planned> {
@@ -2189,7 +2223,7 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let kernel = Request::Write(Box::new(request.clone()));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
-        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope);
+        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility);
         if request.validates_only() {
             let now = match witnessed {
                 Some(time) => time.lower(),
@@ -2247,7 +2281,7 @@ impl Writes<'_> {
     /// when it has them ([`first_reads`]).
     async fn decide_group(
         &mut self,
-        requests: Vec<(GuardedWrite, Option<Prefetched>)>,
+        requests: Vec<(GuardedWrite, Option<Prefetched>, Option<DecisionVisibility>)>,
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
@@ -2257,7 +2291,7 @@ impl Writes<'_> {
             return requests.iter().map(|_| Err(error.clone())).collect();
         }
         let mut group_commit_time = None;
-        for (request, prefetched) in requests {
+        for (request, prefetched, visibility) in requests {
             let request = &request;
             let decision = async {
                 if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {
@@ -2287,7 +2321,7 @@ impl Writes<'_> {
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_commit_ts(commit_ts),
                     now,
-                    rtdb_tx::decide::WriteContext::new(features, claims, None),
+                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref()),
                 );
                 let decision = resolve_reads(
                     &mut writer.pipeline,
@@ -3071,7 +3105,7 @@ impl Writes<'_> {
         let snapshot = writer.pipeline.decision_snapshot()?;
         let mut admission = Admission::read(&self.database.options.memory)?;
         let features = self.database.write_view().write_features();
-        let reads = snapshot.prefetch(request, features, claims, &self.database.buffers, &mut admission).await?;
+        let reads = snapshot.prefetch(request, features, claims, None, &self.database.buffers, &mut admission).await?;
         Ok(Prefetched { mark: snapshot.mark, reads, admission })
     }
 }
@@ -3193,9 +3227,9 @@ mod waiting_tests {
         let claims = VerifiedClaims::default();
         let request = put(1, 1, "unavailable");
 
-        let single = writer.writes().decide_one(&request, None, &claims, None).await;
+        let single = writer.writes().decide_one(&request, None, None, &claims, None).await;
         assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
-        let group = writer.writes().decide_group(vec![(request, None), (put(2, 2, "unavailable"), None)], &claims).await;
+        let group = writer.writes().decide_group(vec![(request, None, None), (put(2, 2, "unavailable"), None, None)], &claims).await;
         assert_eq!(group.len(), 2);
         assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
     }
@@ -3217,7 +3251,7 @@ mod waiting_tests {
         assert_eq!(retry, Receipt { replayed: true, ..original });
 
         let claims = VerifiedClaims::default();
-        let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None), (put(2, 2, "new"), None)], &claims).await.into_iter();
+        let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None, None), (put(2, 2, "new"), None, None)], &claims).await.into_iter();
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
         assert_eq!(writer.db_log.head().await.unwrap(), before);
@@ -3290,7 +3324,7 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
-        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, &VerifiedClaims::default(), None).await.unwrap()
+        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some());
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };

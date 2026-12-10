@@ -61,11 +61,11 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
 /// An owned request to the cell's ordered writer, with the anchor a native client named for it, which the database's
 /// writer turns into its place.
 #[derive(Clone)]
-pub struct OrderedTransaction(GuardedWrite, Option<Anchor>);
+pub struct OrderedTransaction(GuardedWrite, Option<Anchor>, Option<rtdb_value::labels::DecisionVisibility>);
 
 impl From<GuardedWrite> for OrderedTransaction {
     fn from(request: GuardedWrite) -> Self {
-        Self(request, None)
+        Self(request, None, None)
     }
 }
 
@@ -73,7 +73,25 @@ impl OrderedTransaction {
     pub fn from_native(mut request: rtdb_tx::transaction_api::request::ClientWrite, memory: Arc<MemoryReservation>) -> Result<Self> {
         let anchor = request.anchor.take();
         let transaction = native_transaction(request, memory);
-        Ok(Self(transaction, anchor))
+        Ok(Self(transaction, anchor, None))
+    }
+
+    /// Carries the admitted authority with the request through local ordered submission and retries.
+    pub fn with_visibility(mut self, visibility: rtdb_value::labels::DecisionVisibility) -> Self {
+        self.2 = Some(visibility);
+        self
+    }
+
+    pub(super) fn take_visibility(&mut self) -> Option<rtdb_value::labels::DecisionVisibility> {
+        self.2.take()
+    }
+
+    pub(super) fn require_unrestricted_decision(&self) -> Result<()> {
+        if self.2.as_ref().is_some_and(|visibility| !visibility.is_unrestricted()) && self.0.reads_for_decision() {
+            return Err(Anomaly::from_code(crate::errors::RESTRICTED_PEER_DECISION,
+                "The peer decision port does not accept restricted decision visibility"));
+        }
+        Ok(())
     }
 
     /// The anchor the request's client named, which [`Self::anchored`] places.
@@ -82,7 +100,7 @@ impl OrderedTransaction {
     /// The request anchored at the place its client's anchor names in a lineage keyed by `keys` (SHARD-v1 §11 F8).
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
     pub fn anchored(self, keys: &rtdb_keys::lineage::LineageKeys) -> GuardedWrite {
-        let Self(mut request, anchor) = self;
+        let Self(mut request, anchor, _) = self;
         if let Some(anchor) = anchor { request.anchor = anchor.place(keys); }
         request
     }
@@ -90,6 +108,7 @@ impl OrderedTransaction {
     /// The request as one node forwards it to another. Refuses a request whose client anchor is not yet placed, because
     /// the peer encoding carries only its place.
     pub fn encode_peer(&self) -> Result<Vec<u8>> {
+        self.require_unrestricted_decision()?;
         if self.1.is_some() {
             return Err(Anomaly::from_code(crate::errors::ANCHOR_UNPLACED, "A request is forwarded before its anchor is placed"));
         }
@@ -97,7 +116,7 @@ impl OrderedTransaction {
     }
 
     pub fn decode_peer(bytes: &[u8]) -> Result<Self> {
-        rtdb_tx::transact::peer::decode(bytes).map(|request| Self(request, None))
+        rtdb_tx::transact::peer::decode(bytes).map(|request| Self(request, None, None))
     }
 
     /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with

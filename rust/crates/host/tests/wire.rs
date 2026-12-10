@@ -2729,7 +2729,11 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         if let Some(label) = label {
             cells.insert("label".into(), Cell::Value(Value::Binary(label)));
         }
-        RowEffect::Put { table, rows: vec![Row { id: EntityId::Integer(1), valid: None, cells }], if_absent: false }
+        RowEffect::Put {
+            table,
+            rows: vec![Row { id: EntityId::Integer(1), valid: Some(rtdb_value::time::Interval::ALL.into()), cells }],
+            if_absent: false,
+        }
     };
     let setup = GuardedWrite {
         key: vec![1; 16],
@@ -2798,11 +2802,12 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         assert_eq!(rows(&extended), expected);
 
         if rights.contains(Right::Write) {
-            let update = client.query("UPDATE protected_rows SET n = n + 1 WHERE n = 13 RETURNING n").await;
             if rights.contains(Right::ReadProtected) {
+                let update = client.query("UPDATE protected_rows FOR PORTION OF VALID_TIME FROM DATE '2020-01-01' SET n = n + 1 WHERE n = 13 RETURNING n").await;
                 assert!(!tags(&update).contains(&b'E'), "{update:?}");
                 assert_eq!(rows(&update), vec![vec![Some(b"14".to_vec())]]);
             } else {
+                let update = client.query("UPDATE protected_rows SET n = n + 1 WHERE n = 13 RETURNING n").await;
                 let (_, body) = update.iter().find(|frame| frame.0 == b'E').expect("protected update refused");
                 let (state, _, detail) = error_fields(body);
                 assert_eq!(state, "42501");

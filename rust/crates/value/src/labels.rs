@@ -134,8 +134,12 @@ impl DecisionVisibility {
         self.0.for_table(governed).admits(label).then_some(()).ok_or(ProtectedRowUnreadable)
     }
 
-    pub fn require_cell(&self, label_column: Option<&str>, cell: Option<&Value>) -> Result<(), ProtectedRowUnreadable> {
-        self.require(label_column.is_some(), binary_label(cell))
+    pub fn is_unrestricted(&self) -> bool {
+        self.0 == ReaderScope::Unrestricted
+    }
+
+    pub fn restricts_table(&self, governed: bool) -> bool {
+        self.0.for_table(governed) != RowAccess::All
     }
 }
 

@@ -47,6 +47,23 @@
       "require": {
         "a SQL read recorded in an OCC claim uses decision visibility": "if basis\\.capture\\.as_ref\\(\\)\\.and_then\\(QueryCapture::claim_reads\\)\\.is_some\\(\\) \\{\\s*let settings = settings\\.for_decision\\(scope\\.for_decision\\(\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "a native point guard checks version visibility before deciding": "let row = rows\\.row\\(table, id, valid_at\\.unwrap_or\\(time\\)\\)\\?;\\s*if let Some\\(version\\) = &row \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(match expect",
+        "an OCC conflict checks visibility before judging changes in the history": "let changed = \\|table, history: &\\[db_writer::Version\\]\\| -> Result<bool> \\{\\s*for version in history \\{\\s*require_version\\(visibility, rows\\.meta\\(\\), table, version\\)\\?;\\s*\\}\\s*Ok\\(history\\.iter\\(\\)\\.any\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "native transactions carry the admitted principal scope": "let visibility = ports\\.principal\\.reader_scope\\(ports\\.database\\.name\\(\\)\\)\\.for_decision\\(\\);\\s*let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\?;"
+      }
     }
   ]
 }

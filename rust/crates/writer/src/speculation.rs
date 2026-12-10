@@ -93,7 +93,8 @@ impl DecisionSnapshot {
     /// charged to `admission`. The decision itself is discarded: the writer decides again at its own head with these
     /// reads brought forward ([`ReadSet::touched`], [`ReadSet::rebase`]).
     pub(crate) async fn prefetch(
-        &self, request: &GuardedWrite, features: &[&str], claims: &(dyn ClaimVerifier + Sync), buffers: &Arc<BufferPool>,
+        &self, request: &GuardedWrite, features: &[&str], claims: &(dyn ClaimVerifier + Sync),
+        visibility: Option<&rtdb_value::labels::DecisionVisibility>, buffers: &Arc<BufferPool>,
         admission: &mut Admission,
     ) -> Result<ReadSet> {
         let kernel = Request::Write(Box::new(request.clone()));
@@ -101,7 +102,7 @@ impl DecisionSnapshot {
         let keys = dispatch_read_keys(&self.head, &kernel, None)?;
         let mut reads = prefetch(&self.head, buffers, &keys, cut, admission).await?;
         loop {
-            let mut write = WriteContext::new(features, claims, None);
+            let mut write = WriteContext::new(features, claims, None).with_visibility(visibility);
             write.adapter_receipt_retention = self.adapter_receipt_retention;
             let frame = Frame::at(Version(self.mark.position + 1)).with_commit_ts(cut.system_time);
             let context = DecisionContext::for_write(frame, cut.system_time, write);

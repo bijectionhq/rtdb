@@ -51,6 +51,7 @@ pub struct PlacedWrite {
 /// A write's batch, and at N > 1 the places its operations named.
 struct Staged {
     batch: Box<dyn ResolutionBatch>,
+    visibility: DecisionVisibility,
     across: Option<Across>,
 }
 
@@ -187,8 +188,8 @@ async fn open_batch(
     let read = driver.query().write_read(cancellation).await?;
     let across = read.shard_parts().is_some()
         .then(|| Across { view: read.clone(), places: Some(BTreeSet::new()) });
-    let batch = batch_at(database, read, now, options, visibility)?;
-    Ok(Staged { batch, across })
+    let batch = batch_at(database, read, now, options, visibility.clone())?;
+    Ok(Staged { batch, across, visibility })
 }
 
 /// The batch resolving against `read`: at one shard against it, and across shards against every part of it as
@@ -212,12 +213,12 @@ async fn apply_staged(database: &Database, staged: &mut Staged, operation: TxOp)
 /// places its operations named, so the writer routes it to the shard that decides it, alone or as a cross-shard
 /// transaction's coordinator.
 async fn finish(database: &Database, staged: Staged, cancellation: &CancellationToken) -> Result<ClaimedWrite> {
-    let Staged { batch, across } = staged;
+    let Staged { batch, across, visibility } = staged;
     let anchor = across.as_ref().map_or(Place::Home, Across::anchor);
     let (catalog_effects, row_effects, evidence) = database.finish_batch(batch).await?.into_parts();
     let ops = ResolvedEffects::from((catalog_effects, row_effects)).anchored_at(anchor);
     let authority = database.serving().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
         .ok_or_else(|| Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled"))??;
-    Ok(ClaimedWrite { ops, claim })
+    Ok(ClaimedWrite { ops, claim, visibility })
 }

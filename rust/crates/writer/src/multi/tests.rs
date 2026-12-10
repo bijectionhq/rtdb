@@ -2196,7 +2196,7 @@ async fn scoped_validation_uses_the_serial_path_without_appending() {
     request.then = Effects::default();
     let labels = rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
-    let receipt = pipeline.transact_scoped(request, labels, [7; 32]).await.unwrap();
+    let receipt = pipeline.transact_scoped(request, labels.clone(), [7; 32], rtdb_value::labels::ReaderScope::scoped(labels).for_decision()).await.unwrap();
     assert_eq!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
     assert_eq!(log.head().await.unwrap(), before);
 }
@@ -4060,9 +4060,20 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     let pipeline = crate::WriterHandle::new(writer);
     let labels = || rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
-    let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();
+    let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32], rtdb_value::labels::ReaderScope::scoped(labels()).for_decision()).await.unwrap_err();
     assert_eq!(scoped.code.name, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");
-    assert_eq!(log.head().await.unwrap(), before, "it did not reach home's log");
+
+    let mut guarded = put(3, 3, "restricted decision");
+    guarded.guards.push(rtdb_tx::transact::Guard::Version {
+        table: rtdb_value::id::TableRef::new("public", "notes"),
+        id: rtdb_value::id::EntityId::Integer(3),
+        valid_at: None,
+        expect: rtdb_tx::transact::Version::Absent,
+    });
+    let restricted = pipeline.transact_admitted(guarded, rtdb_value::labels::ReaderScope::PublicOnly.for_decision())
+        .await.unwrap_err();
+    assert_eq!(restricted.code, crate::errors::SHARD_UNSUPPORTED);
+    assert_eq!(log.head().await.unwrap(), before);
 
     let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
     assert!(unscoped.basis.position() > 0, "the refusals left the shards writing");

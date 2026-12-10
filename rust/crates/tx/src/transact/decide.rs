@@ -2,7 +2,7 @@
 
 use super::candidate::{Candidate, Decided};
 
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_value::{coord::TimedCut as Cut, error::{ForbiddenKind, Kind}, labels::DecisionVisibility};
 use super::db_writer::Effect;
 use super::state::{Input, Rows, View};
 use super::*;
@@ -19,7 +19,7 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, now, features, claims, authority } = input;
+    let Input { request, position, time, commit_ts, now, features, claims, authority, visibility } = input;
     validate_key(&request.key)?;
     let receipt_namespace = request.receipt_namespace(
         authority.map(|authority| authority.receipt_namespace)
@@ -91,10 +91,13 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     };
     let decision_time = now.max(cut.system_time);
     let scope = authority.map(|authority| authority.labels);
-    let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope });
+    let unrestricted = DecisionVisibility::unrestricted();
+    let visibility = visibility.unwrap_or(&unrestricted);
+    let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
     let (outcome, Decided { metadata, effects }) = match result {
         Ok(decision) => decision,
-        Err(error) if db_writer::needs_reads(&error) => return Err(error),
+        Err(error) if db_writer::needs_reads(&error)
+            || error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) => return Err(error),
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
         Err(error) => return Err(error),
     };
@@ -122,11 +125,12 @@ pub(super) struct OpsDecisionInput<'a> {
     pub(super) time: Timestamp,
     pub(super) features: &'a [&'a str],
     pub(super) scope: Option<&'a LabelScope>,
+    pub(super) visibility: &'a DecisionVisibility,
 }
 
 /// The requirements, guards and arms of an ordinary request, at `cut`.
 pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Decided)> {
-    let OpsDecisionInput { request, cut, sample, time, features, scope } = input;
+    let OpsDecisionInput { request, cut, sample, time, features, scope, visibility } = input;
     if let Some(feature) = request.require.iter().filter(|feature| !features.contains(&feature.as_str())).min() {
         return Err(feature_required(feature));
     }
@@ -150,7 +154,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         return Err(crate::decide::window_pending(retry_after));
     }
 
-    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims);
+    let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims, visibility);
     for (i, requirement) in request.requires.iter().enumerate() {
         if requirement.after() {
             return Err(Anomaly::from_code(crate::errors::INVALID_REQUIREMENT, "A count requirement must use the Before phase"));
@@ -166,7 +170,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     }
     if failed.is_empty() {
         let mut then = Candidate::new(view, cut, scope)?;
-        then.execute(&request.then, &request.key)?;
+        then.execute(&request.then, visibility)?;
         for (i, guard) in request.guards.iter().enumerate().filter(|(_, guard)| guard.after()) {
             if !evaluate(guard, &then)? { failed.push(i); }
         }
@@ -176,7 +180,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
         }
     }
     let mut otherwise = Candidate::new(view, cut, scope)?;
-    otherwise.execute(&request.otherwise, &request.key)?;
+    otherwise.execute(&request.otherwise, visibility)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints()?; }
     Ok((Outcome::Otherwise { failed }, otherwise.into_decided()))
 }
@@ -186,19 +190,22 @@ impl Guard {
         matches!(self, Self::CountAtMost { when: When::After, .. })
     }
 
-    pub(super) fn evaluate(&self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier) -> Result<bool> {
+    pub(super) fn evaluate(&self, rows: &dyn Rows, time: Timestamp, claims: &dyn ClaimVerifier, visibility: &DecisionVisibility) -> Result<bool> {
         match self {
-            Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time),
+            Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility),
             Self::Version { table, id, valid_at, expect } => {
                 if let Version::Written(basis) = expect { validate_written_basis(rows.head(), *basis)?; }
                 let row = rows.row(table, id, valid_at.unwrap_or(time))?;
+                if let Some(version) = &row {
+                    require_version(visibility, rows.meta(), table, version)?;
+                }
                 Ok(match expect {
                     Version::Absent => row.is_none(),
                     Version::Present => row.is_some(),
                     Version::Written(basis) => row.is_some_and(|version| version.written() == Some(*basis)),
                 })
             }
-            Self::CountAtMost { range, .. } => rows.count_at_most(range, time),
+            Self::CountAtMost { range, .. } => count_at_most(rows, range, time, visibility),
         }
     }
 }
@@ -210,24 +217,58 @@ fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn require_version(
+    visibility: &DecisionVisibility, meta: &db_writer::DbHead, table: &TableRef, version: &db_writer::Version,
+) -> Result<()> {
+    if let Some(cells) = &version.cells {
+        let declaration = meta.table(table).and_then(|table| table.visibility.as_ref());
+        visibility.require(declaration.is_some(), declaration.and_then(|column| column.label(cells)))?;
+    }
+    Ok(())
+}
+
+fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
+    let table = rows.meta().table(&range.table);
+    if !visibility.restricts_table(table.is_some_and(|table| table.visibility.is_some())) {
+        return rows.count_at_most(range, time);
+    }
+    let index = table.and_then(|table| table.indexes.get(&range.index))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Count guard names an unknown index"))?;
+    range.check(index)?;
+    let at = range.valid_at.unwrap_or(time);
+    let mut count = 0;
+    for (_, history) in rows.entities(&range.table)? {
+        let Some(version) = db_writer::visible(&history, at) else { continue; };
+        if version.cells.as_ref().is_some_and(|cells| range.counts(index, cells)) {
+            require_version(visibility, rows.meta(), &range.table, version)?;
+            count += 1;
+        }
+    }
+    Ok(count <= range.n)
+}
+
 /// Nothing in the claim's footprint changed between its cut and `now`: no write, no erase, no
 /// redeclaration, and no valid-time boundary crossed the reader's clock.
-fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Result<bool> {
+fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
     let basis = claim.basis;
     let cut = state::claim_cut(rows.meta(), rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
     let crossed = |at: Timestamp| cut.system_time < at && at <= now;
-    let changed = |history: &[db_writer::Version]| history.iter().any(|version| {
-        version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())
-    });
+    let changed = |table, history: &[db_writer::Version]| -> Result<bool> {
+        for version in history {
+            require_version(visibility, rows.meta(), table, version)?;
+        }
+        Ok(history.iter().any(|version| {
+            version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())
+        }))
+    };
     let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
     let Some(regions) = claim.footprint.regions() else {
         if meta.changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
         for (table, _) in meta.tables(meta.head().basis) {
-            if rows.reads().table_erased_after(table, cut.system_time)?
-                || rows.entities(table)?.iter().any(|(_, history)| changed(history))
-            {
-                return Ok(false);
+            if rows.reads().table_erased_after(table, cut.system_time)? { return Ok(false); }
+            for (_, history) in rows.entities(table)? {
+                if changed(table, &history)? { return Ok(false); }
             }
         }
         return Ok(true);
@@ -238,7 +279,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
         if let ClaimRegion::Row { iid, .. } = region {
             if rows.reads().erased_after(table, *iid, cut.system_time)? { return Ok(false); }
             let history = state::current_generation(meta, table, rows.reads().history_iid(table, *iid)?);
-            if changed(&history) { return Ok(false); }
+            if changed(table, &history)? { return Ok(false); }
             continue;
         }
         let range = match region {
@@ -259,7 +300,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
             {
                 continue;
             }
-            if changed(&history) { return Ok(false); }
+            if changed(table, &history)? { return Ok(false); }
         }
     }
     Ok(true)

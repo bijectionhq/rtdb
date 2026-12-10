@@ -388,7 +388,8 @@ impl TransactState {
         &self, request: &GuardedWrite, reads: &ReadSet, position: u64, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority };
+        let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref() };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -556,6 +557,7 @@ pub(crate) struct Input<'a> {
     pub(crate) features: &'a [&'a str],
     pub(crate) claims: &'a dyn ClaimVerifier,
     pub(crate) authority: Option<ScopedTransact<'a>>,
+    pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
