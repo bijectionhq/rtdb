@@ -992,7 +992,9 @@ async fn text_answer<S: SectionSource>(
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
-    let mut text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0)?
+    // Non-temporal rows use physical from-commit slices even though the typed selector is All.
+    let valid = if defined.def.valid_time { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
+    let mut text = TextRead::new(*analyzer, terms, &valid, cut.system_time.0)?
         .with_filter(filter_fields, query.predicate.filter.as_ref());
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
@@ -1023,7 +1025,7 @@ async fn text_answer<S: SectionSource>(
     text.expand(sources.iter().map(|(_, source)| source), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
     let published = if query.staged.is_empty()
         && !defined.def.valid_time
-        && query.predicate.valid.section_window().from < query.predicate.valid.section_window().to
+        && valid.section_window().from < valid.section_window().to
     {
         let terms: Vec<_> = text.terms().collect();
         (|| {

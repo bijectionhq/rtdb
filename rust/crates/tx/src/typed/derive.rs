@@ -165,7 +165,7 @@ fn place_corpus(
         for held in asserted(defined, &target.key.table, target.key.generation, &history, erasures)? {
             signed(target, (position, at.system_time.0), &held.image, Sign::Plus, &held.remaining, true, &mut entries);
         }
-        let mut places = labelled_corpus_deltas(position, &entries, &labels)?;
+        let mut places = labelled_corpus_deltas(position, at.system_time.0, &entries, &labels)?;
         entries.clear();
         if let Some(rows) = places.remove(place) {
             for (label, rows) in rows {
@@ -186,7 +186,7 @@ fn statistics_label(event: &StoredEvent, visibility: Option<&Visibility>, snapsh
 
 type LabelDeltas = BTreeMap<Vec<u8>, BTreeMap<TextLabel, PartitionDelta>>;
 
-fn labelled_corpus_deltas(at: u64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>) -> Result<LabelDeltas> {
+fn labelled_corpus_deltas(at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>) -> Result<LabelDeltas> {
     let mut partitions = BTreeMap::<_, Vec<_>>::new();
     for entry in entries {
         let label = labels.get(&entry.version).ok_or_else(|| Anomaly::from_code(
@@ -196,7 +196,7 @@ fn labelled_corpus_deltas(at: u64, entries: &[SignedEntry], labels: &BTreeMap<Ve
     }
     let mut places = LabelDeltas::new();
     for (label, entries) in partitions {
-        for (place, corpus) in signed_corpus_delta(at, entries)? {
+        for (place, corpus) in signed_corpus_delta(at, time, entries)? {
             places.entry(place).or_default().insert(label, corpus);
         }
     }
@@ -268,7 +268,7 @@ pub fn derive_write(
             let visibility_column = visibility.as_ref().map(|held| held.column.as_str());
             let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
             for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
-                for (place, mut changes) in labelled_corpus_deltas(at, &delta[&target.key], &labels)? {
+                for (place, mut changes) in labelled_corpus_deltas(at, time, &delta[&target.key], &labels)? {
                     for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                     let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place, visibility_column) {
                         previous.apply(Version(at), time, changes, floor)?
@@ -457,8 +457,13 @@ pub fn witness_commits(
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
     for target in indexes {
         let sliced = carries_valid_slices(&target.projection);
+        let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time;
         for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
-            if sliced && (!ValidSlice::split(&entry.key).is_some_and(|(_, slice)| slice.from < window.to && window.from < slice.to)
+            let valid_at_commit = |slice: ValidSlice| {
+                if current_text { slice.from <= entry.time && entry.time < slice.to }
+                else { slice.from < window.to && window.from < slice.to }
+            };
+            if sliced && (!ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
                 || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= after.system_time.0))
             {
                 continue;

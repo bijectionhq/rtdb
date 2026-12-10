@@ -139,6 +139,75 @@ async fn row_expiry_sweep_publishes_the_text_epoch_inside_the_drift_box() {
 }
 
 #[tokio::test]
+async fn staged_text_projection_publishes_its_own_current_label_corpus() {
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_value::labels::Visibility;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.columns.extend([
+        ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
+        ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+    ]);
+    let text_index = |filter_fields| IndexDef {
+        name: "text".into(), kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields },
+    };
+    definition.indexes.push(text_index(Vec::new()));
+    let document = |id: &[u8], text: &str, label: u8| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text.into())));
+        row.columns.insert("label".into(), adapter::Term::Value(CellValue::Binary(vec![label])));
+        adapter::Mutation::Put { table, row }
+    };
+    let initial = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::DefineGoverned { def: definition.clone(), visibility: Visibility { column: "label".into() } },
+        document(b"flip", "former", 1), document(b"keep", "fox", 1),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, initial).await.adapter, Some(Evidence::Applied { .. })));
+    cell.at(2_000);
+    let changed = submission(&cell, &writer, 2, vec![], vec![document(b"flip", "hidden", 2)]);
+    assert!(matches!(submit(&mut writer, epoch, changed).await.adapter, Some(Evidence::Applied { .. })));
+    cell.at(3_000);
+    let mut replacement = definition.clone();
+    replacement.indexes[0] = text_index(vec!["label".into()]);
+    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
+    assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Refused(Refusal::IndexBuilding { .. }))));
+    let held = writer.head();
+    let generation = held.meta.table(&definition.table.table_ref()).unwrap().generation;
+    let old = rtdb_typed::derive::section_key(&definition, "text", generation).unwrap();
+    let staged = rtdb_typed::derive::section_key(&replacement, "text", generation).unwrap();
+    assert_ne!(old, staged);
+    assert!(held.meta.text_epochs(&old, ADAPTER_PLACE).is_some());
+    assert!(held.meta.text_epochs(&staged, ADAPTER_PLACE).is_none());
+    cell.at(4_000);
+    let hidden = submission(&cell, &writer, 4, vec![], vec![document(b"new", "owl", 2)]);
+    assert!(matches!(submit(&mut writer, epoch, hidden).await.adapter, Some(Evidence::Applied { .. })));
+    let held = writer.head();
+    let snapshot = held.snapshot();
+    let lineage = snapshot.lineage_keys();
+    let allowed = [Some(lineage.text_statistics_label(&[1]))];
+    let terms = [b"former".as_slice(), b"fox".as_slice()].map(|term| {
+        lineage.text_statistics_term(&staged.identity, ADAPTER_PLACE, term)
+    });
+    let epochs = held.meta.text_epochs(&staged, ADAPTER_PLACE).unwrap();
+    let before = epochs.select(held.cut().basis.version(), 4_000, Some(allowed), &terms, 1).unwrap().unwrap();
+    assert_eq!(before.statistics.documents, 1);
+    assert_eq!(before.statistics.frequencies, [0, 1]);
+    cell.at(5_000);
+    let activate = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement)]);
+    assert!(matches!(submit(&mut writer, epoch, activate).await.adapter, Some(Evidence::Applied { .. })));
+    let held = writer.head();
+    let epochs = held.meta.text_epochs(&staged, ADAPTER_PLACE).unwrap();
+    let after = epochs.select(held.cut().basis.version(), 5_000, Some(allowed), &terms, 1).unwrap().unwrap();
+    assert_eq!(after.statistics, before.statistics);
+    assert_eq!(after.epochs, before.epochs);
+}
+
+#[tokio::test]
 async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

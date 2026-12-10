@@ -29,13 +29,15 @@ use super::{
 /// The caller admits valid time, expiry and row authority before supplying
 /// either sign of a version's entries.
 pub fn signed_corpus_delta<'a>(
-    at: u64, entries: impl IntoIterator<Item = &'a SignedEntry>,
+    at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>,
 ) -> Result<BTreeMap<Vec<u8>, epochs::PartitionDelta>> {
     let mut places = BTreeMap::<Vec<u8>, epochs::PartitionDelta>::new();
     for entry in entries {
         if entry.at != at || entry.summary.rows != 1 || entry.summary.length < 0 || !entry.summary.sums.is_empty() {
             return Err(corrupt_document());
         }
+        let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
+        if time < slice.from || time >= slice.to { continue; }
         let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
         let (place, rest) = split_ordered_place(key).ok_or_else(corrupt_document)?;
         let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
@@ -507,13 +509,13 @@ mod tests {
             corpus_entry(b"away", None, Sign::Plus, 7),
             corpus_entry(b"away", Some(b"fox"), Sign::Plus, 3),
         ];
-        let places = signed_corpus_delta(7, &writes).unwrap();
+        let places = signed_corpus_delta(7, 7, &writes).unwrap();
         assert_eq!(places[b"home".as_slice()].corpus, CorpusDelta {
             documents: 0, length: 2, frequencies: BTreeMap::from([(b"apple".to_vec(), 1)]),
         });
         assert_eq!(places[b"away".as_slice()].corpus, CorpusDelta {
             documents: 1, length: 7, frequencies: BTreeMap::from([(b"fox".to_vec(), 1)]),
         });
-        assert!(signed_corpus_delta(6, &writes).is_err());
+        assert!(signed_corpus_delta(6, 7, &writes).is_err());
     }
 }

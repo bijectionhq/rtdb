@@ -133,6 +133,7 @@ entity TypedRead {
     -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
     -- Ranked pages contain at most 128 rows and carry the whole-place footprint of the query even when empty.
     -- A text read using published statistics records its posting ranges and the admitted (label, epoch) vector for each selected place and serving generation.
+    -- A non-temporal text read selects physical slices at the pinned cut's system instant, including when it falls back to exact section statistics.
     -- A missing admitted label at a ready place contributes zero and its first publication invalidates the witness.
     -- A write that keeps both signs outside the read's label clearance cannot invalidate its posting or epoch dependencies.
     -- A text or fused page reports text_statistics_partition_limit when the ranking used exact admitted statistics after exceeding 64 epoch partitions.

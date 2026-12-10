@@ -724,6 +724,29 @@ class ShellTests(unittest.TestCase):
             ("previous.apply_change(at, delta.corpus, floor, false)",),
         )
 
+    def test_text_statistics_epoch_uses_current_slices_and_maintained_generations(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "non-temporal corpus changes fold only the slices current at the cut",
+            "if time < slice.from || time >= slice.to { continue; }",
+            ("", "if time <= slice.from || time > slice.to { continue; }"),
+        )
+        self.check_rejected_replacements(
+            shell, "a non-temporal text read selects physical slices at the pinned cut",
+            "else { ValidSelect::At(cut.system_time.0) };",
+            ("else { ValidSelect::All };",),
+        )
+        self.check_rejected_replacements(
+            shell, "staged text projections publish from the maintained generation at apply and replay",
+            "let mut indexes: Vec<_> = index_targets(defined, generation).collect();",
+            ("let mut indexes: Vec<_> = active_targets(defined, generation).collect();",),
+        )
+        self.check_rejected_replacements(
+            shell, "the text witness observes signed slices current at the applying commit",
+            "if current_text { slice.from <= entry.time && entry.time < slice.to }",
+            ("if current_text { true }",),
+        )
+
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",

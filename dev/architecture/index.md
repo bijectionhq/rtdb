@@ -242,6 +242,9 @@ Each label partition records its earliest physically held expiry at each retaine
 Once an admitted expiry is due, the read uses the exact admitted corpus until the sweep publishes the affected partition's successor epoch.
 An expiry sweep publishes even when the remaining corpus lies inside the drift box.
 A new projection or place without a checkpoint uses its exact corpus until its first publication.
+The same publisher runs for maintained staged projections and seeds a cold place from the staged projection's covered corpus on its first signed change.
+Activation retains that projection's checkpoint independently of the replaced projection.
+On a non-temporal table, scoring, bootstrap and matching select the physical from-commit slices current at their cut or commit.
 At an addressable typed erase the fold discards the place's previous images, then initializes the checkpoint from the surviving staged and retained histories under the new mask.
 A loaded ancestor mask ahead of the installed fold disqualifies the published corpus for affected tables.
 The SHARD seam is the per-place `DbHead::text_epochs` and `install_text_epochs` checkpoint and the pinned `SectionSource::text_statistics` port.

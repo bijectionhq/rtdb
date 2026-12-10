@@ -22,7 +22,8 @@
         "rust/crates/typed/src/text.rs"
       ],
       "require": {
-        "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.corpus\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;"
+        "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.corpus\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;",
+        "non-temporal corpus changes fold only the slices current at the cut": "(?s)let \\(_, slice\\) = ValidSlice::split\\(&entry\\.key\\)\\.ok_or_else\\(corrupt_document\\)\\?;\\s*if time < slice\\.from \\|\\| time >= slice\\.to \\{ continue; \\}.*?let sign = match entry\\.sign"
       }
     },
     {
@@ -46,7 +47,8 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if query\\.staged\\.is_empty\\(\\).*?captured\\.text_statistics\\(key, source\\.place, &terms, access, remaining\\)\\?.*?remaining -= local\\.epochs\\.len\\(\\);.*?epochs\\.insert\\(place, local\\.epochs\\);\\s*local\\.statistics.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)"
+        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if query\\.staged\\.is_empty\\(\\).*?captured\\.text_statistics\\(key, source\\.place, &terms, access, remaining\\)\\?.*?remaining -= local\\.epochs\\.len\\(\\);.*?epochs\\.insert\\(place, local\\.epochs\\);\\s*local\\.statistics.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)",
+        "a non-temporal text read selects physical slices at the pinned cut": "(?s)let valid = if defined\\.def\\.valid_time \\{ query\\.predicate\\.valid \\} else \\{ ValidSelect::At\\(cut\\.system_time\\.0\\) \\};\\s*let mut text = TextRead::new\\(\\*analyzer, terms, &valid, cut\\.system_time\\.0\\)\\?"
       }
     },
     {
@@ -98,7 +100,9 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, entries\\)\\?"
+        "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, time, entries\\)\\?",
+        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?labelled_corpus_deltas\\(at, time, &delta\\[&target\\.key\\], &labels\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
+        "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time;.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)"
       }
     }
   ]
