@@ -811,9 +811,10 @@ class ShellTests(unittest.TestCase):
         interval = "membership observes only its ordered interval and nets signed coverage inside its fixed valid window"
         for law, original, mutants in (
             (read, "footprint.derived = Some(data.with_membership(membership));", ("footprint.derived = Some(data);",)),
-            (read, "keys.insert(key);\n            }\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n            }\n        }\n        Some(BTreeSet::new())",)),
+            (read, "keys.insert(key);\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n        }\n        Some(BTreeSet::new())",)),
             (read, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
-            (read, "for entry in ordered_keys(&visible, &dependency.range, ScanDirection::Forward, temporal)", ("for entry in ordered_keys(&visible, &dependency.range, ScanDirection::Forward, None)",)),
+            (read, "dependency.members_at(&visible, cut.system_time)", ("dependency.members_at(&visible, Timestamp::MAX)",)),
+            (interval, "ordered_keys(read, &self.range, ScanDirection::Forward, temporal)", ("ordered_keys(read, &self.range, ScanDirection::Forward, None)",)),
             (interval, "key >= self.range.1.as_slice()", ("false",)),
             (interval, "0..self.arity", ("0..0",)),
             (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
@@ -824,6 +825,7 @@ class ShellTests(unittest.TestCase):
             (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
             (routing, "owns(&table, place, None)", ("true",)),
             (routing, "keys.retain(|key| owned_row(key));", ("",)),
+            (routing, "owns(table, &membership.place, Some(key))", ("owns(table, &membership.place, None)", "true")),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 

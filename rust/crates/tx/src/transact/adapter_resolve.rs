@@ -724,7 +724,7 @@ fn witness_part_at(
     if let Some(membership) = membership.filter(|membership| {
         owns.is_none_or(|owns| owns(&membership.section.table, &membership.place, None))
     }) {
-        let Some(changes) = membership_commits(view, definitions, witness, membership, scope)? else { return stale(conflict); };
+        let Some(changes) = membership_commits(view, definitions, witness, membership, scope, owns)? else { return stale(conflict); };
         for (position, writes) in changes {
             commits.entry(position).or_default().extend(writes);
         }
@@ -826,7 +826,7 @@ fn history_erased_since<'a>(
 
 fn membership_commits(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    membership: &rtdb_index::witness::MembershipRange, scope: &rtdb_value::labels::ReaderScope,
+    membership: &rtdb_index::witness::MembershipRange, scope: &rtdb_value::labels::ReaderScope, owns: Option<OwnsTablePlace<'_>>,
 ) -> Result<Option<BTreeMap<u64, rtdb_index::section::IndexDelta>>> {
     let at = witness.cut();
     let table = &membership.section.table;
@@ -846,7 +846,8 @@ fn membership_commits(
         table: name.clone(), places: BTreeSet::from([membership.place.clone()]), families: BTreeSet::new(),
         valid: rtdb_typed::filter::ValidSelect::All, filter: None,
     };
-    let keys = changed_rows(view, &name, &predicate, at.basis.version())?;
+    let mut keys = changed_rows(view, &name, &predicate, at.basis.version())?;
+    keys.retain(|key| owns.is_none_or(|owns| owns(table, &membership.place, Some(key))));
     let histories = points(view, table, keys)?;
     if history_erased_since(view, table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
         return Ok(None);

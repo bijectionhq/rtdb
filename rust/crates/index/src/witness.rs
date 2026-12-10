@@ -3,7 +3,7 @@
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
+use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_ordered_place};
 use crate::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
@@ -162,6 +162,16 @@ pub struct MembershipRange {
 }
 
 impl MembershipRange {
+    /// The member ids nominated by already-admitted sections at one pin.
+    /// Several visible tuples can name the same member when the selection spans valid instants.
+    pub fn members_at<'section, 'read>(
+        &'read self, read: &'read IndexRead<'section>, time: Timestamp,
+    ) -> impl Iterator<Item = Vec<u8>> + use<'section, 'read> {
+        let temporal = self.valid.map(|window| (window, time.0));
+        crate::derive::ordered_keys(read, &self.range, ScanDirection::Forward, temporal)
+            .filter_map(|key| self.member(key))
+    }
+
     pub fn member(&self, key: &[u8]) -> Option<Vec<u8>> {
         if key < self.range.0.as_slice() || key >= self.range.1.as_slice() { return None; }
         let (_, mut rest) = split_ordered_place(key)?;
@@ -582,6 +592,48 @@ mod tests {
     use super::*;
     use crate::projection::VersionId;
     use rtdb_value::id::TableRef;
+
+    #[test]
+    fn membership_owner_discovery_uses_the_pinned_cut_valid_window_and_range() {
+        use crate::section::{EraseMask, Section};
+        use rtdb_value::index_key::{FieldValue, ordered_field};
+
+        let place = b"registry";
+        let bound = |rank| {
+            let mut key = ordered_place(place);
+            assert!(ordered_field(&FieldValue::Int64(rank), &mut key));
+            key
+        };
+        let entry = |id: &[u8], rank, at: u8, valid: ValidSlice| {
+            let mut key = bound(rank);
+            key.extend(ordered_place(id));
+            let version = VersionId { iid: [at; 16], system_from: i64::from(at), ordinal: 0 };
+            version.encode(&mut key);
+            valid.append(&mut key);
+            SignedEntry {
+                key, version, at: u64::from(at), time: i64::from(at), sign: Sign::Plus,
+                payload: i64::MAX.to_be_bytes().to_vec(), summary: Summary { rows: 1, ..Summary::default() },
+            }
+        };
+        let selected = ValidSlice { from: 0, to: 10 };
+        let erased = entry(b"family\0erased", 3, 5, selected);
+        let mask = EraseMask::new([erased.version]);
+        let sections = [Section::new(vec![
+            entry(b"family\0admitted", 2, 1, selected),
+            entry(b"family\0upper", 4, 2, selected),
+            entry(b"family\0later", 3, 3, ValidSlice { from: 10, to: 20 }),
+            entry(b"another\0family", 3, 4, selected),
+            erased,
+            entry(b"family\0future", 3, 7, selected),
+        ])];
+        let membership = MembershipRange {
+            section: SectionKey { table: TableRef::new("app", "registry"), identity: [2; 32], generation: 1 },
+            range: (bound(2), bound(4)), place: place.to_vec(), family: b"family".to_vec(),
+            arity: 1, valid: Some(ValidSlice { from: 8, to: 9 }),
+        };
+        let read = IndexRead::new(&sections, 6, &mask);
+        assert_eq!(membership.members_at(&read, Timestamp(6)).collect::<Vec<_>>(), vec![b"family\0admitted".to_vec()]);
+    }
 
     #[test]
     fn a_clamped_total_folds_quiet_changes_before_it_leaves_the_clamp() {

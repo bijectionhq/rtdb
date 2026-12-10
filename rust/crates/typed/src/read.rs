@@ -272,24 +272,18 @@ async fn indexed_members<S: SectionSource>(
         None
     } else {
         let mut keys = BTreeSet::new();
-        let temporal = dependency.valid.map(|window| (window, cut.system_time.0));
-        for entry in ordered_keys(&read, &dependency.range, ScanDirection::Forward, temporal) {
-            if let Some(member) = dependency.member(entry) {
-                let key = row_key(&membership.place, &member);
-                budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
-                keys.insert(key);
-            }
+        for member in dependency.members_at(&read, cut.system_time) {
+            let key = row_key(&membership.place, &member);
+            budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+            keys.insert(key);
         }
         Some(admitted_versions(captured, defined, keys, None, budget).await?)
     };
     let mut places = BTreeSet::new();
     let visible = read.with_admitted_versions(admitted.as_ref());
-    let temporal = dependency.valid.map(|window| (window, cut.system_time.0));
-    for entry in ordered_keys(&visible, &dependency.range, ScanDirection::Forward, temporal) {
-        if let Some(place) = dependency.member(entry) {
-            budget.charge((place.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
-            places.insert(place);
-        }
+    for place in dependency.members_at(&visible, cut.system_time) {
+        budget.charge((place.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+        places.insert(place);
     }
     Ok((places, dependency))
 }

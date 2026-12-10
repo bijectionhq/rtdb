@@ -114,6 +114,7 @@ The live matcher and `Guard.witnessed` invalidate when the net membership of any
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
 The current evaluator serves this operand on a single owner and refuses when the membership and data evidence would need independent shard routes.
 The transaction collector takes the ownership predicate of one pinned part under each section's table.
+Each part reads a changed registry row's history only where it owns that row's cell at the judging cut.
 It filters the data line before joining any membership commits, so a membership owner can report a grant even if it owns none of the selected data places.
 The unchanged judge folds the admitted owner parts into one version line at the ordered predecessor.
 An expiry matches the same keys and statistics as a signed withdrawal.
