@@ -1,7 +1,7 @@
 //! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
 use rtdb_typed::interest::Selection;
-use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
+use rtdb_typed::filter::{IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_typed::model::{SectionCoverage, StageLease};
@@ -500,6 +500,19 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
             membership: indexed_membership(set)?,
             residual: set.residual.as_ref().map(|operand| self::filter(operand).map(Box::new)).transpose()?,
         },
+        Wire::PlaceSetUnion(set) => {
+            let selectors = set.selectors.iter().map(|selector| {
+                let membership = selector.membership.as_ref().ok_or_else(|| invalid("missing registry selector"))?;
+                if selector.family.is_empty() || membership.residual.is_some() {
+                    return Err(invalid("a union selector names a family and a registry interval"));
+                }
+                Ok(PlaceSetSelector { family: selector.family.to_vec(), membership: indexed_membership(membership)? })
+            }).collect::<Result<Vec<_>, Status>>()?;
+            Filter::PlaceSetUnion {
+                union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("an empty place-set union"))?,
+                residual: set.residual.as_ref().map(|operand| self::filter(operand).map(Box::new)).transpose()?,
+            }
+        }
     })
 }
 

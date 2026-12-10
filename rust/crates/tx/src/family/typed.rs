@@ -17,7 +17,7 @@ use rtdb_typed::bound::RuntimeBound;
 use rtdb_typed::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
-use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
+use rtdb_typed::filter::{IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table(table: &TableName) -> proto::TypedTable {
@@ -374,6 +374,13 @@ fn filter(filter: &Filter) -> proto::Filter {
         Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
         Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
         Filter::PlaceSet { membership, residual } => Kind::PlaceSet(place_set(membership, residual.as_deref()).into()),
+        Filter::PlaceSetUnion { union, residual } => Kind::PlaceSetUnion(proto::filter::PlaceSetUnion {
+            selectors: union.selectors().map(|selector| proto::filter::place_set_union::Selector {
+                family: Some(selector.family.clone()),
+                membership: Some(place_set(&selector.membership, None).into()),
+            }).collect(),
+            residual: residual.as_deref().map(|operand| filter(operand).into()),
+        }.into()),
     };
     proto::Filter { kind: Some(kind) }
 }
@@ -402,7 +409,7 @@ fn place_set(membership: &IndexedMembership, residual: Option<&Filter>) -> proto
     }
 }
 
-fn place_set_of(set: proto::filter::PlaceSet) -> Result<Filter> {
+fn indexed_membership_of(set: proto::filter::PlaceSet) -> Result<IndexedMembership> {
     use proto::filter::place_set::OrderedSelector;
 
     if set.ordered_selector.is_some() && !set.group.is_empty() {
@@ -416,17 +423,18 @@ fn place_set_of(set: proto::filter::PlaceSet) -> Result<Filter> {
             upper: range.upper.map(|bound| values_of(bound.values)).transpose()?,
         },
     };
-    Ok(Filter::PlaceSet {
-        membership: IndexedMembership {
-            table: table_name_of(set.table)?,
-            index: required(set.index, "a membership index")?,
-            place: required(set.place, "a membership index place")?,
-            selector,
-            valid: set.valid.map(valid_select_of).transpose()?,
-            member_column: required(set.member_column.filter(|name| !name.is_empty()), "a membership member column")?,
-        },
-        residual: set.residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()?,
+    Ok(IndexedMembership {
+        table: table_name_of(set.table)?,
+        index: required(set.index, "a membership index")?,
+        place: required(set.place, "a membership index place")?,
+        selector,
+        valid: set.valid.map(valid_select_of).transpose()?,
+        member_column: required(set.member_column.filter(|name| !name.is_empty()), "a membership member column")?,
     })
+}
+
+fn residual_of(residual: Option<impl Into<Box<proto::Filter>>>) -> Result<Option<Box<Filter>>> {
+    residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()
 }
 
 fn filter_of(filter: proto::Filter) -> Result<Filter> {
@@ -454,7 +462,24 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
         Kind::And(and) => Filter::And(filters(and.filters)?),
         Kind::Or(or) => Filter::Or(filters(or.filters)?),
         Kind::Not(negated) => Filter::Not(Box::new(filter_of(unboxed::<proto::Filter>(negated))?)),
-        Kind::PlaceSet(set) => place_set_of(unboxed::<proto::filter::PlaceSet>(set))?,
+        Kind::PlaceSet(set) => {
+            let mut set = unboxed::<proto::filter::PlaceSet>(set);
+            let residual = residual_of(set.residual.take())?;
+            Filter::PlaceSet { membership: indexed_membership_of(set)?, residual }
+        }
+        Kind::PlaceSetUnion(set) => {
+            let set = unboxed::<proto::filter::PlaceSetUnion>(set);
+            let selectors = set.selectors.into_iter().map(|selector| {
+                let family = required(selector.family.filter(|family| !family.is_empty()), "a selector family")?;
+                let membership = unboxed::<proto::filter::PlaceSet>(required(selector.membership, "a registry selector")?);
+                if membership.residual.is_some() { return Err(invalid("A union selector has no residual")); }
+                Ok(PlaceSetSelector { family, membership: indexed_membership_of(membership)? })
+            }).collect::<Result<Vec<_>>>()?;
+            Filter::PlaceSetUnion {
+                union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("An empty place-set union"))?,
+                residual: residual_of(set.residual)?,
+            }
+        }
     })
 }
 
@@ -1302,6 +1327,25 @@ mod tests {
         let encoded = filter(&selected).encode_to_vec();
         let decoded = proto::Filter::decode(encoded.as_slice()).unwrap();
         assert_eq!(filter_of(decoded).unwrap(), selected);
+    }
+
+    #[test]
+    fn a_place_set_union_preserves_each_selector_in_the_outcome() {
+        let selector = |family: &[u8], rank| PlaceSetSelector {
+            family: family.to_vec(),
+            membership: IndexedMembership {
+                table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
+                place: b"registry".to_vec(), member_column: "member".into(),
+                selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(rank)]), upper: None },
+                valid: Some(ValidSelect::At(rank)),
+            },
+        };
+        let selected = Filter::PlaceSetUnion {
+            union: PlaceSetUnion::new([selector(b"first", 2), selector(b"second", 6)]).unwrap(),
+            residual: Some(Box::new(Filter::IsNull(Column::Expires))),
+        };
+        let encoded = filter(&selected).encode_to_vec();
+        assert_eq!(filter_of(proto::Filter::decode(encoded.as_slice()).unwrap()).unwrap(), selected);
     }
 
     #[test]

@@ -85,6 +85,13 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
         Filter::Or(terms) => Wire::Or(filters(terms)),
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
         Filter::PlaceSet { membership, residual } => Wire::PlaceSet(place_set_to_wire(membership, residual.as_deref()).into()),
+        Filter::PlaceSetUnion { union, residual } => Wire::PlaceSetUnion(proto::filter::PlaceSetUnion {
+            selectors: union.selectors().map(|selector| proto::filter::place_set_union::Selector {
+                family: Bytes::copy_from_slice(&selector.family),
+                membership: Some(place_set_to_wire(&selector.membership, None).into()),
+            }).collect(),
+            residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
+        }.into()),
     };
     proto::Filter {
         filter: Some(filter),

@@ -170,6 +170,39 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
 }
 
 #[test]
+fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
+    let registry = |family: &[u8], rank| PlaceSetSelector {
+        family: family.to_vec(),
+        membership: IndexedMembership {
+            table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(),
+            place: b"registry".to_vec(), member_column: "member".into(),
+            selector: MembershipSelector::Prefix(vec![Value::Int64(rank)]), valid: Some(ValidSelect::At(rank)),
+        },
+    };
+    let selected = Predicate {
+        places: BTreeSet::new(), families: BTreeSet::new(),
+        filter: Some(Filter::PlaceSetUnion {
+            union: PlaceSetUnion::new([registry(b"first", 1), registry(b"second", 3)]).unwrap(),
+            residual: Some(Box::new(Filter::IsNull(Column::Expires))),
+        }),
+        ..selection_predicate()
+    };
+    let wire = protobuf(predicate_to_wire(&selected));
+    assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+    for bad in ["empty", "no family", "inner residual"] {
+        let mut malformed = wire.clone();
+        let Some(proto::filter::Filter::PlaceSetUnion(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
+            else { unreachable!() };
+        match bad {
+            "empty" => union.selectors.clear(),
+            "no family" => union.selectors[0].family = Bytes::new(),
+            _ => union.selectors[0].membership.as_mut().unwrap().residual = union.residual.clone(),
+        }
+        assert!(predicate(Some(&malformed)).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn codec_round_trips_every_typed_query_shape() {
     let project = Projection::Columns(BTreeSet::from(["name".to_owned()]));
     let opaque = section();

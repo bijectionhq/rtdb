@@ -810,6 +810,14 @@ message Filter {
     }
     optional string member_column = 9;
   }
+  message PlaceSetUnion {
+    message Selector {
+      optional bytes family = 1;
+      optional PlaceSet membership = 2;
+    }
+    repeated Selector selectors = 1;
+    optional Filter residual = 2;
+  }
   oneof kind {
     Compare compare = 1;
     In in = 2;
@@ -821,6 +829,7 @@ message Filter {
     Filters or = 8;
     Filter not = 9;
     PlaceSet place_set = 10;
+    PlaceSetUnion place_set_union = 11;
   }
 }
 

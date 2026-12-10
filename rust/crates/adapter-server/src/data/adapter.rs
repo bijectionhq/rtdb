@@ -400,7 +400,7 @@ impl ReadCall {
             for (selection, answer) in selections.into_iter().zip(&read.answers) {
                 let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                 let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
-                    .is_some_and(|footprint| footprint.membership().is_some());
+                    .is_some_and(|footprint| footprint.memberships().next().is_some());
                 let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                     (Some(selection), Some(footprint))
                         if (read.local_sections || (indexed_members && speculative.is_none()))
@@ -1405,7 +1405,7 @@ mod tests {
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
             use rtdb_shard::WriterShards as _;
             use rtdb_typed::{
-                filter::{Filter, IndexedMembership, MembershipSelector, Predicate, ValidSelect},
+                filter::{Filter, IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
                 model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
                 query::{Query, Shape},
                 submit as typed,
@@ -1447,28 +1447,40 @@ mod tests {
                 valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
             })], Vec::new()).await.unwrap();
             let head = raw.confirmed_head().await.unwrap();
-            let registry_place = (0..256).map(|id| format!("registry-{id}").into_bytes()).find(|place| {
+            let registry_place = |owner| (0..256).map(|id| format!("registry-{id}").into_bytes()).find(|place| {
                 let key = rtdb_value::place::row_key(place, b"grant");
                 let cell = rtdb_tx::typed::placer::declared_cell(&head, &registry.table_ref(), &key);
-                head.meta.shard_placement().owner(cell).shard == ShardId(1)
+                head.meta.shard_placement().owner(cell).shard == owner
             }).unwrap();
+            let selector = |owner, family: &[u8], member: &[u8]| PlaceSetSelector {
+                family: family.to_vec(),
+                membership: IndexedMembership {
+                    table: registry.clone(), index: "by_member".into(), place: registry_place(owner),
+                    selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
+                    valid: None, member_column: "member".into(),
+                },
+            };
+            let home = selector(ShardId::HOME, b"other", b"other\0empty");
+            let remote = selector(ShardId(1), b"team", b"team\0empty");
+            let base = Query {
+                predicate: Predicate {
+                    table, places: Default::default(), families: [home.family.clone()].into(), valid: ValidSelect::All,
+                    filter: Some(Filter::PlaceSet { membership: home.membership.clone(), residual: None }),
+                },
+                shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
+                staged: Default::default(), section_after: None,
+            };
+            let placed = remote.membership.place.clone();
+            let union = Query {
+                predicate: Predicate {
+                    families: Default::default(),
+                    filter: Some(Filter::PlaceSetUnion { union: PlaceSetUnion::new([home, remote]).unwrap(), residual: None }),
+                    ..base.predicate.clone()
+                },
+                ..base.clone()
+            };
             let request = ReadRequest {
-                queries: vec![typed_wire::query_to_wire(&Query {
-                    predicate: Predicate {
-                        table, places: Default::default(), families: [b"team".to_vec()].into(),
-                        valid: ValidSelect::All,
-                        filter: Some(Filter::PlaceSet {
-                            membership: IndexedMembership {
-                                table: registry.clone(), index: "by_member".into(), place: registry_place.clone(),
-                                selector: MembershipSelector::Group(vec![Value::Binary(b"team\0empty".to_vec())]),
-                                valid: None, member_column: "member".into(),
-                            },
-                            residual: None,
-                        }),
-                    },
-                    shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
-                    staged: Default::default(), section_after: None,
-                }, None).unwrap()],
+                queries: [base, union].iter().map(|query| typed_wire::query_to_wire(query, None).unwrap()).collect(),
                 report_work: true,
                 ..read()
             };
@@ -1476,18 +1488,25 @@ mod tests {
             let read = reading(&writer, epoch).await;
             let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
-            let Some(proto::read_footprint::Dependency::Derived(sealed)) =
-                page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
-            else { panic!("expected an authenticated membership footprint"); };
+            let seal = |number: usize| {
+                let Some(proto::read_footprint::Dependency::Derived(sealed)) =
+                    page.answers[number].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+                else { panic!("expected an authenticated membership footprint"); };
+                sealed
+            };
+            let home_seal = seal(0);
+            let sealed = seal(1);
             let before = page.cut.unwrap().position;
             let port = feed(&writer).await;
             let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &sealed).await.unwrap();
             let mut interests = InterestIndex::default();
             interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
+            let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &home_seal).await.unwrap();
+            interests.register_target(9, Target::Witnessed(witness), admission, None).unwrap();
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
-                    id: b"grant".to_vec(), place: registry_place, units: Default::default(),
+                    id: b"grant".to_vec(), place: placed, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("member".into(), typed::Term::Value(Value::Binary(b"team\0empty".to_vec())))].into(),
                 },

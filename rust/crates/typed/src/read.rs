@@ -116,7 +116,7 @@ impl TypedAnswer {
         }
     }
 
-    fn attach_membership(&mut self, membership: MembershipRange) -> Result<()> {
+    fn attach_memberships(&mut self, memberships: Vec<MembershipRange>) -> Result<()> {
         let footprint = match &mut self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&mut page.footprint),
             Answer::Fused { page, .. } => Some(&mut page.footprint),
@@ -128,7 +128,7 @@ impl TypedAnswer {
         let Some(data) = footprint.derived.take() else {
             return Err(invalid_predicate("An indexed place set needs a signed read plan"));
         };
-        footprint.derived = Some(data.with_membership(membership));
+        footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));
         Ok(())
     }
 }
@@ -407,10 +407,16 @@ pub async fn answer<S: SectionSource>(
     }).collect::<Result<Vec<_>>>()?;
     let mut indexed = Vec::with_capacity(queries.len());
     for query in queries {
-        let selection = if let Some(membership) = query.predicate.membership() {
-            let defined = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
-            let family = query.predicate.families.first().expect("a checked place set names one family");
-            Some(indexed_members(captured, defined, membership, family, scope, cut, admission).await?)
+        let selection = if query.predicate.has_membership() {
+            let mut members = BTreeSet::new();
+            let mut dependencies = Vec::new();
+            for (family, membership) in query.predicate.memberships() {
+                let defined = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
+                let (places, dependency) = indexed_members(captured, defined, membership, family, scope, cut, admission).await?;
+                members.extend(places);
+                dependencies.push(dependency);
+            }
+            Some((members, dependencies))
         } else {
             None
         };
@@ -442,7 +448,7 @@ pub async fn answer<S: SectionSource>(
         if query.section_after.is_some() && !ordered_queries.contains_key(&number) {
             return Err(invalid_predicate("No ordered plan serves this section cursor"));
         }
-        if query.predicate.membership().is_some() && !ordered_queries.contains_key(&number) && !is_section_query(query) {
+        if query.predicate.has_membership() && !ordered_queries.contains_key(&number) && !is_section_query(query) {
             return Err(invalid_predicate("An indexed place set needs a signed read plan"));
         }
     }
@@ -697,7 +703,7 @@ pub async fn answer<S: SectionSource>(
         if let Some(telemetry) = work.get_mut(number) { telemetry.returned(&answer); }
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
         let mut answer = TypedAnswer { def: def.clone(), visibility_column, answer, section_footprint };
-        if let Some((_, dependency)) = membership { answer.attach_membership(dependency)?; }
+        if let Some((_, dependencies)) = membership { answer.attach_memberships(dependencies)?; }
         answers.push(answer);
     }
     Ok(ReadResult { answers, work })
@@ -1503,7 +1509,7 @@ async fn total_answer<S: SectionSource>(
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
     if *keeps_erased || folds_expiry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
-            if predicate.membership().is_some() && !members.contains(place) { continue; }
+            if predicate.has_membership() && !members.contains(place) { continue; }
             if !places.contains(place) {
                 budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
                 places.insert(place.to_vec());

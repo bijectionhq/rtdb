@@ -640,19 +640,22 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    let members = if let Some(membership) = query.predicate.membership() {
-        let Some(registry) = definitions.get(&membership.table) else { return Ok(conflict(true)); };
-        let registry_predicate = Predicate {
-            table: membership.table.clone(), places: BTreeSet::from([membership.place.clone()]),
-            families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
-        };
-        let registry_rows = sought_rows(view, registry, &registry_predicate)?;
-        let label = view.meta().visibility(&membership.table.table_ref()).map(|visibility| visibility.column.as_str());
-        let family = query.predicate.families.first().expect("a sealed membership names one family");
-        let Ok(places) = rtdb_typed::read::replay_members(
-            &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label, answer.witness().cut().system_time,
-        ) else { return Ok(conflict(true)); };
-        Some(places)
+    let members = if query.predicate.has_membership() {
+        let mut members = BTreeSet::new();
+        for (family, membership) in query.predicate.memberships() {
+            let Some(registry) = definitions.get(&membership.table) else { return Ok(conflict(true)); };
+            let registry_predicate = Predicate {
+                table: membership.table.clone(), places: BTreeSet::from([membership.place.clone()]),
+                families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+            };
+            let registry_rows = sought_rows(view, registry, &registry_predicate)?;
+            let label = view.meta().visibility(&membership.table.table_ref()).map(|visibility| visibility.column.as_str());
+            let Ok(places) = rtdb_typed::read::replay_members(
+                &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label, answer.witness().cut().system_time,
+            ) else { return Ok(conflict(true)); };
+            members.extend(places);
+        }
+        Some(members)
     } else {
         None
     };

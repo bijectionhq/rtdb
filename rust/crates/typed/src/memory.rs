@@ -341,7 +341,7 @@ impl MemoryDatabase {
         }
         submit.guards.iter().map(|guard| match guard {
             Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
-                if predicate.membership().is_some() { return Err(InvalidFootprint); }
+                if predicate.has_membership() { return Err(InvalidFootprint); }
                 Ok(Footprint::Predicate(predicate.clone()))
             }
             Guard::Witnessed { sealed } => {
@@ -1099,7 +1099,7 @@ impl Predecessor for PredecessorView<'_> {
         let access = self.scope.for_table(label.is_some());
         let is_total = matches!(query.shape, Shape::Total { .. });
         let ordered = answer.reads_ordered_candidates(&table.def.def, access);
-        let membership_erased = !self.erased.is_empty() && query.predicate.membership().is_some_and(|membership| {
+        let membership_erased = !self.erased.is_empty() && query.predicate.memberships().any(|(_, membership)| {
             before.tables.get(&membership.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
                 event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
             }))
@@ -1123,13 +1123,16 @@ impl Predecessor for PredecessorView<'_> {
             });
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
-        let members = if let Some(membership) = query.predicate.membership() {
-            let Some(registry) = self.db.state.tables.get(&membership.table) else { return Ok(conflict()); };
-            let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
-            let family = query.predicate.families.first().expect("a sealed membership names one family");
-            let rows = self.rows.iter().filter(|((name, _), _)| name == &membership.table).flat_map(|(_, rows)| rows);
-            let Ok(members) = read::replay_members(&registry.def.def, membership, family, rows, self.scope.for_table(label.is_some()), label, at.system_time)
-                else { return Ok(conflict()); };
+        let members = if query.predicate.has_membership() {
+            let mut members = BTreeSet::new();
+            for (family, membership) in query.predicate.memberships() {
+                let Some(registry) = self.db.state.tables.get(&membership.table) else { return Ok(conflict()); };
+                let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
+                let rows = self.rows.iter().filter(|((name, _), _)| name == &membership.table).flat_map(|(_, rows)| rows);
+                let Ok(places) = read::replay_members(&registry.def.def, membership, family, rows, self.scope.for_table(label.is_some()), label, at.system_time)
+                    else { return Ok(conflict()); };
+                members.extend(places);
+            }
             Some(members)
         } else {
             None
@@ -2639,6 +2642,91 @@ mod tests {
             membership.member_column = invalid_column.into();
             let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
             assert_eq!(refused.err().unwrap().code, crate::errors::INVALID_PREDICATE);
+        }
+    }
+
+    #[test]
+    fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
+        use crate::filter::{Filter, IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let scope = ReaderScope::Unrestricted;
+        let Mutation::Define(mut data) = definition() else { unreachable!() };
+        data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
+        let registry = TableName::new("app", "registry").unwrap();
+        apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(TableDef {
+            table: registry.clone(),
+            columns: vec![
+                ColumnDef { name: "rank".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "member".into(), ty: ColumnType::Id, nullable: false, backfill: None },
+            ],
+            indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
+            valid_time: true, expires: false, place_by: None,
+        })]);
+        let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
+            id: vec![id], place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
+            valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
+            columns: BTreeMap::from([
+                ("rank".into(), Term::Value(Value::Int64(rank))),
+                ("member".into(), Term::Value(Value::Id(member.to_vec()))),
+            ]),
+        } };
+        let member = |id, place: &[u8]| {
+            let Mutation::Put { table, mut row } = put(id, "note", b"data") else { unreachable!() };
+            row.place = place.to_vec();
+            Mutation::Put { table, row }
+        };
+        let a = b"team\0a";
+        let b = b"other\0b";
+        let c = b"other\0c";
+        apply(&mut db, 2, vec![
+            member(1, a), member(2, b), member(3, c),
+            grant(1, a, 10, 0), grant(2, a, 15, 0), grant(3, b, 40, 20),
+        ]);
+        let selector = |family: &[u8], lower, upper, at| PlaceSetSelector {
+            family: family.to_vec(),
+            membership: IndexedMembership {
+                table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(), member_column: "member".into(),
+                selector: MembershipSelector::Range {
+                    lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+                },
+                valid: Some(ValidSelect::At(at)),
+            },
+        };
+        let query = Query {
+            predicate: Predicate {
+                table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+                filter: Some(Filter::PlaceSetUnion {
+                    union: PlaceSetUnion::new([
+                        selector(b"team", 10, 12, 5), selector(b"team", 15, 17, 5), selector(b"other", 40, 45, 25),
+                    ]).unwrap(),
+                    residual: None,
+                }),
+            },
+            shape: Shape::Count, staged: Default::default(), section_after: None,
+        };
+        let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
+        let initial = read(&db);
+        assert_eq!(initial.result.answers[0].answer, Answer::Count(2));
+        let seal = initial.witnesses[0].as_ref().unwrap();
+        let watch = db.register_witness(seal, &scope).unwrap();
+        let recorded = initial.recorded_answers[0].as_ref().unwrap();
+        assert_eq!(watch.0.footprint().memberships().count(), 3);
+
+        apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
+        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(2));
+        apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(3));
+        for (retry, guard) in [
+            (5, Guard::Witnessed { sealed: seal.clone() }),
+            (6, Guard::Answer { sealed: recorded.clone() }),
+        ] {
+            let database_id = LogId::of(DatabaseId(db.id)).bytes();
+            assert_eq!(db.submit(&Submit {
+                database_id, retry_key: vec![retry; 16], guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
+            }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
         }
     }
 

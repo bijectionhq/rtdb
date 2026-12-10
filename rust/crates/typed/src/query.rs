@@ -159,7 +159,7 @@ impl Query {
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         self.predicate.check_read(def)?;
-        if self.predicate.membership().is_some() && !self.staged.is_empty() {
+        if self.predicate.has_membership() && !self.staged.is_empty() {
             return Err("An indexed place set requires a committed read".into());
         }
         self.staged.check(&self.predicate, def)?;

@@ -133,7 +133,7 @@ rule CommitTransaction {
 -- When the operand carries several selectors, each has its own signed ordered interval and valid window.
 -- An owner derives registry changes once for the selector places of each table it serves.
 -- The judge tests each selector against the complete commit, so opposite changes in disjoint selectors cannot cancel.
--- When either may have changed, ordering resolves the ordered membership interval at the registry place under the recorded read scope and replays the answer over the resulting members.
+-- When either may have changed, ordering resolves every selected membership interval at its registry place under the recorded read scope and replays one answer over the distinct resulting members.
 -- Ordered replay uses the predecessor's system cut and the membership valid window fixed by the observation.
 -- Replay derives each destination from the declared member column used by the signed dependency.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.

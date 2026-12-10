@@ -120,6 +120,34 @@ struct PlacedWitnessCut {
     _home: rtdb_shard::PinnedCut,
 }
 
+impl PlacedWitnessCut {
+    async fn pin_membership_union(
+        &self, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), cut: Cut,
+    ) -> Result<rtdb_shard::PinnedCut> {
+        let at = cut.basis.version();
+        let since = witness.cut().basis.position().min(at.0);
+        let data = witness.selection().table.table_ref();
+        let registry_places = witness.footprint().memberships()
+            .map(|membership| locate(&membership.section.table, &membership.place)).collect();
+        let registry = self.reads.pin_cut_for(&registry_places, at).await?;
+        let mut owners: BTreeSet<_> = registry.shards().collect();
+        let mut discovery = vec![registry];
+        for membership in witness.footprint().memberships() {
+            let pin = self.reads.pin_cut_for_membership(
+                &self.source, &data, &witness.selection().places, Some(membership), locate, since, at,
+            ).await?;
+            if pin.time(&self.source).await? != cut.system_time { return Err(missing_witness_owner()); }
+            owners.extend(pin.shards());
+            discovery.push(pin);
+        }
+        let pin = self.reads.pin_cut(&owners, at).await?;
+        pin.require_held()?;
+        drop(discovery);
+        Ok(pin)
+    }
+}
+
 impl AdapterWitnessHead {
     pub fn cut(&self) -> Cut { self.cut }
 
@@ -541,7 +569,7 @@ impl PlacedDatabase {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
-                if queries.iter().any(|query| query.predicate.membership().is_some()) {
+                if queries.iter().any(|query| query.predicate.has_membership()) {
                     return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
                 }
                 let (head, generation, position) = self.handle.writes.speculative_head()?;
@@ -611,7 +639,7 @@ impl PlacedDatabase {
                         }
                     };
                     let needs_shards = !head.shard_placement().is_absent() && queries.iter().any(|query| {
-                        query.predicate.membership().is_some() || rtdb_typed::read::is_ranked_query(query)
+                        query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
                     });
                     let shard_reads = if needs_shards {
@@ -741,13 +769,19 @@ impl PlacedDatabase {
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         self.serve(async {
             let head = &observed.head;
-            let (Some(placed), Some(membership)) = (&observed.placed, witness.footprint().membership()) else {
+            let mut memberships = witness.footprint().memberships().peekable();
+            let (Some(placed), Some(_)) = (&observed.placed, memberships.peek()) else {
                 return head.live_witness(&self.storage, witness, scope, now).await;
             };
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
-            let tables = [witness.selection().table.table_ref(), membership.section.table.clone()];
+            let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
+                .chain(memberships.map(|membership| membership.section.table.clone())).collect();
             let locate = |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-            let pin = placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, observed.cut.basis.version()).await?;
+            let pin = if witness.footprint().memberships().nth(1).is_some() {
+                placed.pin_membership_union(witness, &locate, observed.cut).await?
+            } else {
+                placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, observed.cut.basis.version()).await?
+            };
             if pin.time(&placed.source).await? != observed.cut.system_time {
                 return Err(missing_witness_owner());
             }

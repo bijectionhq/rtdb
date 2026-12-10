@@ -102,21 +102,25 @@ It seeks the changed keys at the selected places, reconstructs the signed commit
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
 An admitted write at a new family member invalidates the witness of the previous place enumeration.
 An indexed place-set filter selects one named family through an ordered membership index on another typed table.
-It accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
+A `PlaceSetUnion` carries a nonempty list of family and registry selectors under one outer filter with an optional residual.
+Each selector accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
 Unbounded range ends use the edge of the registry place.
 The host updates its membership rows in the same commit as the authority change.
 The operand declares an ordered Binary or Id column whose value names the destination in the family.
 Null, empty, oversized and out-of-family destinations admit no member.
-Distinct admitted destinations form the place set, which can select more than 64 members.
+Distinct admitted destinations across all selectors form the place set before data matching, ranking, aggregation or pagination.
 The reader opens the membership section at the data cut and applies the same reader scope independently to the membership table.
 For a bitemporal membership table, the reader selects the explicit valid instant or window, defaulting to the admitted cut's instant.
 The membership table can express validity with its valid timeline and requires a definition without row expiry.
-An index-served answer binds the membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.
-The live matcher and `Guard.witnessed` invalidate when the net membership of any member changes, including when a member joins an otherwise empty data range.
+An index-served answer binds each selector's membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.
+The live matcher and `Guard.witnessed` invalidate on a membership change inside any selected interval, family and window.
+The selector retains its dependency when another selector admits the same member or the data range is empty.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
 On a placed database the request uses the SHARD membership pin with the frame position as both placement bounds.
-The registry selector is resolved at the line time of that frame.
-The registry and nominated data owners stay held through answer projection, including the registry when the selected set is empty.
+Each registry selector is resolved at the line time of that frame.
+The registry and nominated data owners stay held through answer projection, including each registry for an empty selection.
+Live redemption holds the combined owner cut across the placement trail from observation to judgment.
+The adapter advertises this operand as `typed.place-set-union`.
 Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
 A committed placed answer can seal its membership dependency for a live interest.
 Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.

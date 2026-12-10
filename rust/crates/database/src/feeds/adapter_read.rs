@@ -98,7 +98,7 @@ pub(crate) async fn read_typed_at(
     shard_read: Option<(&ShardReads, &ReadAdmission)>, report_work: bool,
 ) -> Result<AdapterRows> {
     let placed_database = !head.shard_placement().is_absent();
-    let indexed = queries.iter().any(|query| query.predicate.membership().is_some());
+    let indexed = queries.iter().any(|query| query.predicate.has_membership());
     let mut admission = storage.read_budget()?;
     // The registry's generation and default valid instant both depend on the exact time of the version line.
     let _membership_clock = if placed_database && indexed {
@@ -114,7 +114,7 @@ pub(crate) async fn read_typed_at(
     };
     let registry = cells::definitions();
     let names: BTreeSet<TableName> = queries.iter().flat_map(|query| {
-        std::iter::once(query.predicate.table.clone()).chain(query.predicate.membership().map(|index| index.table.clone()))
+        std::iter::once(query.predicate.table.clone()).chain(query.predicate.memberships().map(|(_, index)| index.table.clone()))
     }).collect();
     let visible_table = |name: &TableName| {
         scope.for_table(visibility_at(head, &name.table_ref(), cut.system_time).is_some()) != RowAccess::Hidden
@@ -122,7 +122,7 @@ pub(crate) async fn read_typed_at(
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     opened.extend(queries.iter()
         .filter(|query| visible_table(&query.predicate.table)
-            && query.predicate.membership().is_none()
+            && !query.predicate.has_membership()
             && (!query.predicate.families.is_empty() || (query.predicate.every_place()
                 && (read::is_section_query(query) || matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })))))
         .map(|query| Index::Places.of(&query.predicate.table)));
@@ -170,7 +170,7 @@ fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Op
     let mut roots = BTreeSet::new();
     for query in queries {
         let table = query.predicate.table.table_ref();
-        if !placed.contains(&table) || query.predicate.membership().is_some() { continue; }
+        if !placed.contains(&table) || query.predicate.has_membership() { continue; }
         if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }
         let iids = head.row_iids(&table);
         roots.extend(query.predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
@@ -252,26 +252,27 @@ impl DurableSections<'_> {
         let mut selected_tables: BTreeSet<_> = placed_tables.iter().cloned().collect();
         for query in queries {
             let predicate = &query.predicate;
-            let Some(membership) = predicate.membership() else { continue };
+            if !predicate.has_membership() { continue; }
             let definitions = &self.derivation.definitions;
             let data = definitions.get(&predicate.table).ok_or_else(|| unknown_table(&predicate.table))?;
             query.check(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
-            let registry = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
-            let family = predicate.families.first().expect("a checked place set names one family");
-            let dependency = read::membership_dependency(
-                &registry.def, membership, family, self.generation(&membership.table.table_ref()), self.cut.system_time,
-            )?;
             let data = predicate.table.table_ref();
-            let pin = reads.pin_cut_for_membership(&source, &data, &predicate.places, Some(&dependency), &locate, at.0, at).await?;
-            if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }
-            owners.extend(pin.shards());
-            membership_pins.push(pin);
-            for table in [data, dependency.section.table] {
-                if head.row_iids(&table).class().is_home() { home_tables.insert(table.clone()); }
-                selected_tables.insert(table);
+            for (family, membership) in predicate.memberships() {
+                let registry = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
+                let dependency = read::membership_dependency(
+                    &registry.def, membership, family, self.generation(&membership.table.table_ref()), self.cut.system_time,
+                )?;
+                let pin = reads.pin_cut_for_membership(&source, &data, &predicate.places, Some(&dependency), &locate, at.0, at).await?;
+                if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }
+                owners.extend(pin.shards());
+                membership_pins.push(pin);
+                for table in [data.clone(), dependency.section.table] {
+                    if head.row_iids(&table).class().is_home() { home_tables.insert(table.clone()); }
+                    selected_tables.insert(table);
+                }
             }
         }
-        if queries.iter().any(|query| query.predicate.membership().is_none() && placed_tables.contains(&query.predicate.table.table_ref())) {
+        if queries.iter().any(|query| !query.predicate.has_membership() && placed_tables.contains(&query.predicate.table.table_ref())) {
             let roots = read_roots(head, queries, placed_tables);
             owners.extend(reads.owners_of_places(roots.as_ref(), at, at)?);
         }

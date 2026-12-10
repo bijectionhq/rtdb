@@ -57,7 +57,7 @@ A moving frame keeps the recorded offset between its expiry clock and valid inst
 Indexed place-set observations also seal the signed membership dependency.
 Each signed membership interval has its own matcher, even when intervals share a registry and member.
 The owner collects a registry table's changed row histories once across its selected places and contributes the signed changes to the complete commit.
-When either dependency may have changed, the ordered evaluator resolves the recorded ordered interval at its registry place under the reader's scope and re-answers over the resulting member places.
+When either dependency may have changed, the ordered evaluator resolves every recorded interval at its registry place under the reader's scope and re-answers over the distinct resulting member places.
 The predecessor supplies system time for the registry snapshot, while membership retains the observation's valid-time selection.
 Replay derives destinations from the declared member column used by the signed dependency.
 An observation of a staged row, count or group answer seals the overlay with the query.
@@ -154,7 +154,8 @@ The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_
 One submit is one batch and one log append, bounded by its envelope (`rtdb_typed::submit::SUBMIT_ENVELOPE`, published as `Capabilities.append_envelope`): at most 2048 guards and 2048 mutations (half each of Logkeeper's 4096 records per append, both arms and every condition member counted), a wire size of at most 4 MiB, and at most 4 MiB charged, being its encoding plus the key and value bytes of the typed row each put names, each time a put names it (`Row::charged_bytes`); one operation with the row it names is at most 2 MiB.
 The hosted transaction adapter checks at compile time that the portable submit envelope's combined guard and mutation count equals Logkeeper's append record limit.
 `rtdb-adapter-server` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
-A submit reads nothing but its guards, which the writer judges at the ordered predecessor (at most 2048 predicates, each over at most 64 places and families and 1024 filter terms); the reads a client makes to build it are separate `Read` calls of at most 64 queries at one cut, each answer page at most 4096 rows.
+A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 64 places and families and 1024 filter terms.
+The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place: `Absent` seeks the table whole and `Unchanged` the whole `changes` index, each as one range, and `rtdb-adapter-server` admits such a guard only to a submission bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized`.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `sys.held` under its hold; the erase ledger carries it to forks.

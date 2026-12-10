@@ -63,16 +63,16 @@ impl RecordedAnswer {
     }
 
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
-        Self::can_record(query) && match (query.predicate.membership(), footprint.membership()) {
-            (None, None) => true,
-            (Some(membership), Some(dependency)) => dependency.section.table == membership.table.table_ref()
+        let mut selectors = query.predicate.memberships().peekable();
+        if query.predicate.has_membership() && selectors.peek().is_none() { return false; }
+        let mut dependencies = footprint.memberships();
+        Self::can_record(query) && selectors.all(|(family, membership)| {
+            dependencies.next().is_some_and(|dependency| dependency.section.table == membership.table.table_ref()
                 && dependency.place == membership.place
-                && query.predicate.families.len() == 1
-                && query.predicate.families.contains(&dependency.family)
+                && family == dependency.family.as_slice()
                 && crate::read::membership_range(membership).as_ref().is_ok_and(|range| range == &dependency.range)
-                && dependency.valid.is_none_or(|window| crate::read::membership_valid(membership, captured).section_window() == window),
-            _ => false,
-        }
+                && dependency.valid.is_none_or(|window| crate::read::membership_valid(membership, captured).section_window() == window))
+        }) && dependencies.next().is_none()
     }
 
     pub fn capture(cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer) -> Result<Option<Self>> {
@@ -259,13 +259,13 @@ impl RecordedAnswer {
         {
             return Ok(Some(bytes));
         }
-        if self.query.predicate.membership().is_some() || matches!(self.query.shape, Shape::Total { .. }) { return Ok(None); }
+        if self.query.predicate.has_membership() || matches!(self.query.shape, Shape::Total { .. }) { return Ok(None); }
         *covered.witness.footprint_mut() = DerivedFootprint::place_selection();
         covered.try_encode()
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
-        let prefix = if self.query.predicate.membership().is_some() { Self::MEMBERSHIP_ENCODING } else { Self::ENCODING };
+        let prefix = if self.query.predicate.has_membership() { Self::MEMBERSHIP_ENCODING } else { Self::ENCODING };
         let size = witness_encoding().serialized_size(self).map_err(|_| AnswerReadToken::invalid())?;
         if size > (AnswerReadToken::MAX_BYTES - prefix.len()) as u64 { return Ok(None); }
         let mut bytes = prefix.to_vec();
@@ -281,7 +281,7 @@ impl RecordedAnswer {
         };
         let answer: Self = witness_encoding().with_limit(AnswerReadToken::MAX_BYTES as u64)
             .deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-        if answer.query.predicate.membership().is_some() != membership { return Err(AnswerReadToken::invalid()); }
+        if answer.query.predicate.has_membership() != membership { return Err(AnswerReadToken::invalid()); }
         if !Self::admits_dependency(&answer.query, answer.witness.footprint(), answer.witness.cut().system_time) {
             return Err(AnswerReadToken::invalid());
         }

@@ -156,6 +156,31 @@ pub enum Filter {
     Not(Box<Filter>),
     /// Resolve a single family through a typed membership index at the read cut.
     PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
+    /// Resolve the union of independently selected membership intervals at the read cut.
+    PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlaceSetSelector {
+    pub family: Vec<u8>,
+    pub membership: IndexedMembership,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlaceSetUnion {
+    first: PlaceSetSelector,
+    rest: Vec<PlaceSetSelector>,
+}
+
+impl PlaceSetUnion {
+    pub fn new(selectors: impl IntoIterator<Item = PlaceSetSelector>) -> Option<Self> {
+        let mut selectors = selectors.into_iter();
+        Some(Self { first: selectors.next()?, rest: selectors.collect() })
+    }
+
+    pub fn selectors(&self) -> impl Iterator<Item = &PlaceSetSelector> {
+        std::iter::once(&self.first).chain(&self.rest)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -187,7 +212,7 @@ impl Filter {
             Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
             Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
             Self::Not(term) => term.references_only(admits),
-            Self::PlaceSet { .. } => false,
+            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => false,
         }
     }
 
@@ -232,7 +257,7 @@ impl Filter {
             Self::And(terms) => terms.iter().all(|term| term.matches_columns(read)),
             Self::Or(terms) => terms.iter().any(|term| term.matches_columns(read)),
             Self::Not(term) => !term.matches_columns(read),
-            Self::PlaceSet { .. } => false,
+            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => false,
         }
     }
 
@@ -269,13 +294,13 @@ impl Filter {
                 nested.iter().try_for_each(|term| term.check_within(def, terms))
             }
             Self::Not(term) => term.check_within(def, terms),
-            Self::PlaceSet { .. } => Err("An indexed place set must be the outer filter of a typed read".to_owned()),
+            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => Err("An indexed place set must be the outer filter of a typed read".to_owned()),
         }
     }
 
     pub fn contains_place_set(&self) -> bool {
         match self {
-            Self::PlaceSet { .. } => true,
+            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => true,
             Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::contains_place_set),
             Self::Not(term) => term.contains_place_set(),
             _ => false,
@@ -359,35 +384,46 @@ impl Predicate {
         self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.row_filter().is_none_or(|filter| filter.matches(row))
     }
 
-    pub fn membership(&self) -> Option<&IndexedMembership> {
-        match &self.filter {
-            Some(Filter::PlaceSet { membership, .. }) => Some(membership),
-            _ => None,
-        }
+    pub fn has_membership(&self) -> bool {
+        matches!(&self.filter, Some(Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. }))
+    }
+
+    pub fn memberships(&self) -> impl Iterator<Item = (&[u8], &IndexedMembership)> {
+        let (single, union) = match &self.filter {
+            Some(Filter::PlaceSet { membership, .. }) => (self.families.first().map(|family| (family.as_slice(), membership)), None),
+            Some(Filter::PlaceSetUnion { union, .. }) => (None, Some(union)),
+            _ => (None, None),
+        };
+        single.into_iter().chain(union.into_iter().flat_map(|union| {
+            union.selectors().map(|selector| (selector.family.as_slice(), &selector.membership))
+        }))
     }
 
     pub fn row_filter(&self) -> Option<&Filter> {
         match &self.filter {
-            Some(Filter::PlaceSet { residual, .. }) => residual.as_deref(),
+            Some(Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. }) => residual.as_deref(),
             filter => filter.as_ref(),
         }
     }
 
-    /// Whether the predicate names neither a place nor a family, and so selects every place of its table.
-    pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
+    /// Whether the predicate selects every place of its table.
+    pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() && !self.has_membership() }
 
     pub fn spans_places(&self) -> bool { self.places.len() != 1 || !self.families.is_empty() }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
     /// every place.
     pub fn admits_place(&self, place: &[u8]) -> bool {
+        if self.has_membership() {
+            return self.memberships().any(|(family, _)| family == family_of(place));
+        }
         self.every_place() || self.places.contains(place) || self.families.contains(family_of(place))
     }
 
     /// The rows a predicate pins by id, as storage keys: each pinned id at each explicit place. A family, and the
     /// selection of every place, names no closed set of places, so such a predicate pins no key.
     pub fn pinned_keys(&self) -> Option<BTreeSet<Vec<u8>>> {
-        if !self.families.is_empty() || self.every_place() { return None; }
+        if self.has_membership() || !self.families.is_empty() || self.every_place() { return None; }
         let ids = self.pinned_ids()?;
         Some(self.places.iter().flat_map(|place| ids.iter().map(move |id| row_key(place, id))).collect())
     }
@@ -409,11 +445,17 @@ impl Predicate {
     }
 
     pub(crate) fn check_read(&self, def: &TableDef) -> Result<(), String> {
-        if let Some(membership) = self.membership()
-            && (!self.places.is_empty() || self.families.len() != 1 || self.families.first().is_none_or(Vec::is_empty)
-                || self.table == membership.table)
-        {
-            return Err("An indexed place set selects one named family through a different typed table".to_owned());
+        match &self.filter {
+            Some(Filter::PlaceSet { .. }) if !self.places.is_empty() || self.families.len() != 1 => {
+                return Err("An indexed place set selects one named family".to_owned());
+            }
+            Some(Filter::PlaceSetUnion { .. }) if !self.places.is_empty() || !self.families.is_empty() => {
+                return Err("A place-set union names its families within the selectors".to_owned());
+            }
+            _ => {}
+        }
+        if self.memberships().any(|(family, membership)| family.is_empty() || self.table == membership.table) {
+            return Err("An indexed selector resolves a named family through a different typed table".to_owned());
         }
         self.check_filter(def, self.row_filter())
     }
@@ -628,7 +670,12 @@ impl From<&Predicate> for WitnessSelection {
     fn from(predicate: &Predicate) -> Self {
         Self {
             table: predicate.table.clone(), places: predicate.places.clone(),
-            families: predicate.families.clone(), valid: predicate.valid,
+            families: if predicate.has_membership() {
+                predicate.memberships().map(|(family, _)| family.to_vec()).collect()
+            } else {
+                predicate.families.clone()
+            },
+            valid: predicate.valid,
         }
     }
 }

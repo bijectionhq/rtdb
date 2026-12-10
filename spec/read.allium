@@ -187,9 +187,10 @@ entity TypedRead {
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
-    -- An indexed place-set operand resolves one family through the admitted rows of an ordered membership index on another table at the same system cut as the data read.
-    -- The operand selects a complete tuple, a leading tuple prefix or a half-open tuple range at the registry place.
-    -- A bitemporal membership index uses the operand's valid selection, or the admitted cut's valid instant when omitted.
+    -- An indexed place-set operand resolves one or more family selectors through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
+    -- Each selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
+    -- A bitemporal membership index uses its selector's valid selection, or the admitted cut's valid instant when omitted.
+    -- The union admits each destination once before applying one residual, ranking, pagination or aggregation.
     -- The membership table's reader scope applies independently of the data table's scope.
     -- For a placed read, the registry and its nominated data owners are held at the admitted frame position and line time.
     -- An empty result still holds the registry owners until answer projection.
@@ -197,11 +198,12 @@ entity TypedRead {
     -- The operand names a Binary or Id column in the ordered index whose value names a logical place in the family.
     -- A null, empty, oversized or out-of-family destination admits no member.
     -- The explicit place limit does not bound the number of admitted members.
-    -- The derived dependency covers the membership section generation, interval, member column and fixed valid window as well as the selected data.
-    -- For each owner part, the data places and the registry place are admitted under their respective table routes at the common judging cut.
+    -- The derived dependency covers every selector's section generation, interval, member column and fixed valid window as well as the selected data.
+    -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.
-    -- A membership change for an admitted place conflicts with a witnessed guard and wakes a witnessed interest, even when no data row changed.
+    -- A membership change in any selector conflicts with a witnessed guard and wakes a witnessed interest, even when the union of destinations stays equal or no data row changed.
+    -- A registry edit outside every selected interval, family or valid window does not invalidate the membership dependency.
     -- A placed membership witness is redeemed at the certified line cut through the same SHARD membership route as the read.
     -- A witness feed observes registry-owner progress even when its row cursor has not advanced.
     -- A data change at a family place outside the admitted membership has no effect on that witness.

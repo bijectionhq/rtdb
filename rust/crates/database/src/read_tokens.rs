@@ -82,7 +82,7 @@ impl ReadTokens {
         }
         let footprint = match guard {
             Guard::Absent { predicate } | Guard::Unchanged { predicate, .. } => {
-                if predicate.membership().is_some() { return Err(ReservationConflictToken::invalid()); }
+                if predicate.has_membership() { return Err(ReservationConflictToken::invalid()); }
                 Footprint::Predicate(predicate.clone())
             }
             Guard::Witnessed { sealed } => {
