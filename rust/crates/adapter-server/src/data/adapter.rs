@@ -50,6 +50,7 @@ use rtdb_auth::chain::ChainAdmission;
 pub enum WriterPurpose {
     Serving,
     Erasure,
+    Speculative,
 }
 
 /// A pool member's ingress: the replica of a database another node may write, for a bounded read, and the writer's
@@ -320,6 +321,7 @@ impl ReadCall {
         use rtdb_typed::{filter::ValidSelect, recorded_answer::RecordedAnswer};
 
         let database = self.database_id();
+        let at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
         let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         if queries.iter().any(|query| query.query.is_describe()) {
@@ -345,19 +347,31 @@ impl ReadCall {
         let wait = Duration::from_millis(u64::from(request.wait_millis)).min(verbs::MAX_READ_WAIT);
         let until = self.monotonic.now().saturating_add(wait);
         let scope = self.principal.reader_scope(self.database.name());
-        let read = match (&self.database, request.min_cut) {
+        let ((read, view), speculative) = match (&self.database, at) {
+            (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
+            (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
+                let (rows, view, generation, position) = self.attachment().adapter_read_speculative(
+                    queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
+                    &scope, &self.cancellation, request.report_work,
+                ).await.map_err(|error| refusal_of(&error))?;
+                ((rows, view), Some(proto::SpeculativeReadHeader {
+                    generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
+                }))
+            }
             (Reading::Replica { attachment, read, .. }, _) => {
-                attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.report_work).await
+                (attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.report_work).await
+                    .map_err(|error| read_cut_refusal(database, at.exact(), &error))?, None)
             }
-            (Reading::Catalog(_), Some(position)) => {
+            (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
-                self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation, request.report_work).await
+                (self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation, request.report_work).await
+                    .map_err(|error| read_cut_refusal(database, None, &error))?, None)
             }
-            (Reading::Catalog(_), None) => {
-                self.attachment().adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation, request.report_work).await
+            (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
+                (self.attachment().adapter_read(queries, at.exact(), read_evidence, &scope, &self.cancellation, request.report_work).await
+                    .map_err(|error| read_cut_refusal(database, at.exact(), &error))?, None)
             }
         };
-        let (read, view) = read.map_err(|error| read_cut_refusal(database, request.at, &error))?;
         let cut = read_cut(database, &read);
         let evidence = match read_evidence {
             AdapterReadEvidence::Exact => {
@@ -394,16 +408,30 @@ impl ReadCall {
                 witnesses.push(witness);
             }
         }
+        if speculative.is_some() && read.answers.iter().any(|answer| {
+            use rtdb_typed::query::Answer;
+            match &answer.answer {
+                Answer::SectionRows { .. } | Answer::SectionAggregate { resume: Some(_), .. } => true,
+                Answer::Ranked(page) | Answer::Nearest { page, .. } => page.resume.is_some(),
+                Answer::Fused { page, .. } => page.resume.is_some(),
+                _ => false,
+            }
+        }) {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
+        }
         let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
-        for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
-            let Some(query) = query else { continue; };
-            let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, &query, answer)
-                .map_err(|error| refusal_of(&error))?;
-            if let Some(recorded) = recorded {
-                wire.recorded_answer = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?
-                    .unwrap_or_default().into();
+        if speculative.is_none() {
+            for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
+                let Some(query) = query else { continue; };
+                let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, &query, answer)
+                    .map_err(|error| refusal_of(&error))?;
+                if let Some(recorded) = recorded {
+                    wire.recorded_answer = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?
+                        .unwrap_or_default().into();
+                }
             }
         }
+        page.speculative = speculative;
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
     }
@@ -413,11 +441,12 @@ impl ReadCall {
     /// delivered.
     pub(crate) async fn checked_read(self: Arc<Self>, request: ReadRequest) -> Outcome<AdapterRead> {
         let reading = self;
-        reading.bound_scope().await?;
+        let speculative = typed_wire::ReadAt::from_wire(request.selector.as_ref()) == typed_wire::ReadAt::Speculative;
+        if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
         let read = match reading.read(request).await {
             Ok(read) => read,
             Err(reason) => {
-                reading.bound_scope().await?;
+                if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
                 return Err(reason);
             }
         };
@@ -425,7 +454,7 @@ impl ReadCall {
             let reading = Arc::clone(&reading);
             async move {
                 let snapshot = reading.monotonic.now();
-                reading.bound_scope_after_snapshot(snapshot).await?;
+                if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope_after_snapshot(snapshot).await?; }
                 chunk
             }
         });
@@ -828,17 +857,33 @@ impl WriteCall {
     fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.placed().adapter_lifecycle() }
 
     /// The writer the submit session binds at admission: its log and writer epoch.
-    pub(crate) async fn bind_writer(&self) -> Outcome<WriterBinding> {
+    pub(crate) async fn bind_writer(&self, basis_generation: Option<&proto::SpeculativeGeneration>) -> Outcome<WriterBinding> {
         let database = self.database_id();
-        let writer = self.attachment()
-            .adapter_writer(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        let writer = if let Some(basis_generation) = basis_generation {
+            typed_wire::speculative_generation(basis_generation).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+            self.check_reader_authority().await?;
+            self.attachment().adapter_speculative_writer(
+                self.principal.capability().map(|capability| capability.pool().as_str()),
+            ).await
+        } else {
+            self.bound_scope().await?;
+            let writer = self.attachment().adapter_writer(&self.cancellation).await;
+            self.bound_scope().await?;
+            writer
+        }.map_err(|error| refusal_of(&error))?;
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
     }
 
     /// One submission, resolved as one adapter operation in the database's ordered transaction pipeline under the
     /// authenticated principal, refused `Fenced` once `writer`'s epoch no longer holds the writer epoch. A typed submit
     /// carries erases by unit, so only a catalog write call submits.
-    async fn submit_bound(&self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
+    async fn submit_bound(
+        &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize,
+        decided: tokio::sync::oneshot::Sender<u64>,
+    ) -> Outcome<SubmitResult> {
+        let basis_generation = request.basis_generation.as_ref().map(typed_wire::speculative_generation).transpose()
+            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided) };
         let submit = lower_data_submit(&writer, &request, wire_bytes).map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
@@ -857,8 +902,8 @@ impl WriteCall {
         };
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
-                writer.epoch.0, principal, submit, seal, submit_grant(&self.principal),
-                self.principal.reader_scope(self.database.name()).for_decision(), turn, &self.cancellation,
+                self.writer_epoch.unwrap_or(writer.epoch.0), principal, submit, seal, submit_grant(&self.principal),
+                self.principal.reader_scope(self.database.name()).for_decision(), turn, speculation, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
@@ -991,9 +1036,11 @@ impl WriteCall {
     }
 
     /// One submission of the call's submit session, bound to `writer`.
-    pub(crate) async fn submit(&self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
-        self.bound_scope().await?;
-        self.submit_bound(writer, request, wire_bytes).await
+    pub(crate) async fn submit(
+        &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize, decided: tokio::sync::oneshot::Sender<u64>,
+    ) -> Outcome<SubmitResult> {
+        if request.basis_generation.is_some() { self.check_reader_authority().await?; } else { self.bound_scope().await?; }
+        self.submit_bound(writer, request, wire_bytes, decided).await
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
@@ -1166,7 +1213,8 @@ mod tests {
 
         /// The bounded read a request names: a replica is bound only to one.
         fn bounded(request: &ReadRequest) -> ReplicaRead {
-            match rtdb_database::ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) {
+            let at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
+            match rtdb_database::ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) {
                 rtdb_database::ReadConsistency::Bounded(read) => read,
                 rtdb_database::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),
             }
@@ -1180,7 +1228,7 @@ mod tests {
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
         /// checks over it.
         fn writer_reading(writer: &Arc<PlacedDatabase>) -> Reading {
-            replica(Arc::clone(writer), &ReadRequest { min_cut: Some(0), ..read() })
+            replica(Arc::clone(writer), &ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..read() })
         }
 
         /// A read call bound to `writer`'s database at the writer epoch `epoch`.
@@ -1682,7 +1730,7 @@ mod tests {
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
             let request = ReadRequest {
-                database: "orders".into(), at: Some(at), wait_millis: 10_000,
+                database: "orders".into(), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(at)), wait_millis: 10_000,
                 queries: vec![proto::Query {
                     predicate: Some(proto::Predicate { table: Some(wire_table.clone()), places: vec![place.clone()], ..Default::default() }),
                     shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -1742,13 +1790,13 @@ mod tests {
                 async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(request).await }
             };
 
-            let at_least = ReadRequest { min_cut: Some(defined), wait_millis: 10_000, ..typed_read() };
+            let at_least = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&at_least).await.unwrap().chunks;
             let page = chunks.next().await.expect("the follower answers").unwrap();
             let answered = page.cut.unwrap().position;
             assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
 
-            let ahead = ReadRequest { min_cut: Some(answered + 1), wait_millis: 0, ..typed_read() };
+            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
             let refused = read_on(&ahead).await.err();
             assert!(matches!(refused, Some(Reason::Unavailable(_))), "a follower behind the min cut refuses, to be retried");
         }
@@ -1771,12 +1819,12 @@ mod tests {
                 async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(request).await }
             };
 
-            let exact = ReadRequest { at: Some(defined), wait_millis: 10_000, ..typed_read() };
+            let exact = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&exact).await.unwrap().chunks;
             let page = chunks.next().await.expect("the replica answers once it applied the position").unwrap();
             assert_eq!(page.cut.unwrap().position, defined);
 
-            let ahead = ReadRequest { at: Some(defined + 1), wait_millis: 0, ..typed_read() };
+            let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined + 1)), wait_millis: 0, ..typed_read() };
             let refused = read_on(&ahead).await.err();
             assert!(matches!(refused, Some(Reason::Unavailable(_))), "a replica behind the exact position refuses, to be retried");
         }

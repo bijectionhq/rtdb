@@ -196,7 +196,7 @@ impl LogkeeperLogs {
             append_capacity: Arc::new(AppendCapacity::new(
                 NonZeroUsize::new(pipeline_depth).expect("the log tier validated the pipeline depth"),
                 Arc::clone(effects.monotonic()),
-            )),
+            ).with_burst_capacity(scale.burst_capacity)),
             advances: advance_reads::AdvanceReads::new(),
         }))
     }

@@ -66,7 +66,9 @@ impl Data {
     /// One submit session of `requests`, answered in request order.
     async fn submit(&mut self, requests: Vec<proto::SubmitRequest>) -> Result<Vec<proto::SubmitReply>, Status> {
         let request = self.request(stream::iter(requests));
-        self.client.submit(request).await?.into_inner().try_collect().await
+        self.client.submit(request).await?.into_inner()
+            .try_filter(|reply| futures::future::ready(!matches!(reply.outcome, Some(proto::submit_reply::Outcome::Decided(_)))))
+            .try_collect().await
     }
 }
 
@@ -332,7 +334,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
         let mut client = client.clone();
         let request = proto::ReadRequest {
             database: format!("db-{id}"), database_id: Some(Bytes::from(vec![id; 16])), require_cut_evidence: true,
-            min_cut: Some(0), ..Default::default()
+            selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..Default::default()
         };
         async move {
             let replies = client.read(request).await.unwrap();
@@ -444,7 +446,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     }), &[]).await;
     let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
     let read = |min_cut: Option<u64>| proto::ReadRequest {
-        database: "db-4".into(), database_id: Some(Bytes::from(vec![4; 16])), min_cut, wait_millis: 0,
+        database: "db-4".into(), database_id: Some(Bytes::from(vec![4; 16])), selector: min_cut.map(rtdb_adapter_api::data::v1::read_request::Selector::MinCut), wait_millis: 0,
         ..Default::default()
     };
 
@@ -660,8 +662,8 @@ async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_
     let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
     for request in [
         proto::ReadRequest { writer_epoch: Some(epoch), ..tenant_read() },
-        proto::ReadRequest { writer_epoch: Some(epoch), min_cut: Some(0), ..tenant_read() },
-        proto::ReadRequest { writer_epoch: Some(epoch), at: Some(head), ..tenant_read() },
+        proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..tenant_read() },
+        proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(head)), ..tenant_read() },
     ] {
         let outcome = client.read_outcome(request.clone()).await;
         assert!(matches!(outcome, proto::read_reply::Outcome::Page(_)), "the writer answers {request:?}: {outcome:?}");
@@ -669,7 +671,7 @@ async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_
     assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 0, "no epoch-bound read reaches a replica");
     assert_eq!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
 
-    let bounded = proto::ReadRequest { min_cut: Some(0), ..tenant_read() };
+    let bounded = proto::ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..tenant_read() };
     let _ = client.read(bounded).await;
     assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 1, "a read bounded by its own min cut may");
     drop(client);
@@ -1405,7 +1407,7 @@ mod writer_scope {
         let stale = Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(epoch) });
         for request in [
             read(),
-            proto::ReadRequest { at: Some(0), require_cut_evidence: true, ..read() },
+            proto::ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(0)), require_cut_evidence: true, ..read() },
             typed_read(),
         ] {
             let reply = scoped_read(&mut client, "tenant", epoch + 1, request).await;
@@ -1586,7 +1588,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             section_after: None,
         };
         let request = proto::ReadRequest {
-            database: "tenant".into(), database_id: Some(DATABASE.as_bytes().to_vec().into()), at, queries: vec![query],
+            database: "tenant".into(), database_id: Some(DATABASE.as_bytes().to_vec().into()), selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At), queries: vec![query],
             ..Default::default()
         };
         let reply = client.read_outcome(request).await;
@@ -1599,6 +1601,51 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     async fn start() -> Running {
         Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[]).await
+    }
+
+    #[tokio::test]
+    async fn a_speculative_submit_streams_decided_and_refuses_a_basis_from_before_erasure() {
+        let running = start().await;
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi("tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let read = || proto::ReadRequest {
+            database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
+            selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
+        };
+        let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes a snapshot") };
+        let basis = page.speculative.unwrap();
+        assert_eq!(basis.position, page.cut.unwrap().position);
+        assert!(page.evidence.is_none());
+        let write = proto::SubmitRequest {
+            database: "tenant".into(), basis_generation: basis.generation.clone(),
+            ..define_and_put(1, &[row(b"a", b"erased")])
+        };
+        let request = client.request(futures::stream::iter([write]));
+        let mut replies = client.client.submit(request).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
+            panic!("the staged decision is the first frame")
+        };
+        let Some(submit_reply::Outcome::Applied(applied)) = replies.message().await.unwrap().unwrap().outcome else {
+            panic!("the terminal frame reports durability")
+        };
+        assert!(decided.position > basis.position);
+        assert_eq!(decided.position, applied.cut.unwrap().position);
+        assert!(replies.message().await.unwrap().is_none());
+        let erased = send(&mut client, erase(2, &[b"erased"])).await;
+        let submit_reply::Outcome::Applied(erased) = erased else { panic!("the erase applied") };
+        let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes a fresh snapshot") };
+        assert_ne!(page.speculative.unwrap().generation, basis.generation);
+        let stale = proto::SubmitRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
+        assert!(matches!(send(&mut client, stale).await, submit_reply::Outcome::Refusal(refused)
+            if refused.effect() == proto::refusal::Effect::NotApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
+        let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the refused submit leaves the head available") };
+        assert_eq!(page.cut.unwrap().position, erased.cut.unwrap().position);
+        running.stop().await;
     }
 
     #[tokio::test]

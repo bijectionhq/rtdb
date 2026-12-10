@@ -614,7 +614,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
-    let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, None, &claims, None).await.unwrap()
+    let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, None, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
@@ -665,7 +665,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");
-    let crate::multi::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, None, &claims, None).await.unwrap()
+    let crate::multi::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, None, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
@@ -673,7 +673,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     // must clamp to 50_000.
     cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
-    let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, None, &claims, None).await.unwrap()
+    let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, None, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();
@@ -1001,6 +1001,39 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert!(retried.system_time > before);
     assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+}
+
+#[tokio::test]
+async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided() {
+    use crate::adapter_submit::SpeculativeSubmit;
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let old = writer.write_view().new_pipeline().unwrap().generation();
+    let stale = submission(&cell, &writer, 1, vec![], vec![put_value(b"stale", b"old")]);
+    let current = submission(&cell, &writer, 2, vec![], vec![put_value(b"current", b"new")]);
+    let writer = crate::WriterHandle::new(writer);
+    let (_, generation, before) = writer.speculative_head().unwrap();
+    assert_ne!(old.incarnation, generation.incarnation);
+    let old = rtdb_value::coord::SpeculativeGeneration { generation: generation.generation, ..old };
+    let (rejected_progress, rejected) = tokio::sync::oneshot::channel();
+    let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
+    let (refusal, receipt) = tokio::join!(
+        writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
+            DecisionVisibility::unrestricted(), Default::default(), SpeculativeSubmit {
+                basis_generation: Some(old), decided: Some(rejected_progress),
+            }),
+        writer.adapter_submit_ordered(epoch, PRINCIPAL, current, adapter::SubmitSeal::ReceiptOnly, None,
+            DecisionVisibility::unrestricted(), Default::default(), SpeculativeSubmit {
+                basis_generation: Some(generation), decided: Some(accepted_progress),
+            }),
+    );
+    assert!(refusal.unwrap_err().is(&Kind::Conflict(ConflictKind::GenerationEnded)));
+    assert!(rejected.await.is_err());
+    assert_eq!(accepted.await.unwrap(), before + 1);
+    assert_eq!(receipt.unwrap().0.basis.position(), before + 1);
 }
 
 #[tokio::test]
@@ -2539,7 +2572,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
 
     let before = typed(submission(&cell, &writer, 1, vec![], vec![put_unit(b"before", b"first", UNIT)]));
-    let crate::multi::writer::Planned::Append(before) = writer.writes().decide_one(&before, None, None, &claims, None).await.unwrap()
+    let crate::multi::writer::Planned::Append(before) = writer.writes().decide_one(&before, None, None, &claims, None, None).await.unwrap()
         else { panic!("a put ordered before the erase appends") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![before]).await.unwrap();
@@ -2550,13 +2583,13 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let unrelated_reads = writer.writes().prefetch_at_snapshot(&unrelated, &claims).await.unwrap();
 
     let erase = typed(submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]));
-    let crate::multi::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, None, None, &claims, None).await.unwrap()
+    let crate::multi::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, None, None, &claims, None, None).await.unwrap()
         else { panic!("the erase appends") };
 
-    let crate::multi::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, None, None, &claims, Some(late_reads)).await.unwrap()
+    let crate::multi::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, None, None, &claims, Some(late_reads), None).await.unwrap()
         else { panic!("the late put is answered refused, appending nothing") };
     assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
-    let crate::multi::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, None, None, &claims, Some(unrelated_reads)).await.unwrap()
+    let crate::multi::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, None, None, &claims, Some(unrelated_reads), None).await.unwrap()
         else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
 
     writer.writes().commit_group(writer_epoch, vec![erased, unrelated]).await.unwrap();

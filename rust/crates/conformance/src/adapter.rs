@@ -107,11 +107,11 @@ impl Runner for Adapter {
             database: target.name.clone(),
             database_id: Some(Bytes::copy_from_slice(&target.id)),
             writer_epoch: target.writer_epoch,
-            at,
+            selector: at.map(rtdb_adapter_api::data::v1::read_request::Selector::At),
             queries: vec![typed::query_to_wire(query, None)?],
             require_cut_evidence: false,
             seal_evidence: wire::SealKind::Covering as i32,
-            min_cut: None,
+
             wait_millis: 10_000,
             report_work: false,
         });

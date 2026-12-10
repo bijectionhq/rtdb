@@ -59,30 +59,36 @@ impl Mover {
     }
 
     pub async fn adapter_writer(
-        &self, db_id: DatabaseId, origin: AdapterOrigin, wake: WakeKind,
+        &self, db_id: DatabaseId, origin: AdapterOrigin, wake: Option<WakeKind>,
     ) -> Result<AdapterWriter> {
-        let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake)?.map(|hold| AdapterWriter::Local {
+        let unavailable = || match wake {
+            Some(_) => not_held(),
+            None => rtdb_writer::adapter_submit::not_seat(),
+        };
+        let local = || Ok::<_, Anomaly>(self.residency.use_holding_for(db_id, wake.unwrap_or(WakeKind::Demand))?.map(|hold| AdapterWriter::Local {
             catalog: peer::catalog_name(db_id),
             hold,
         }));
         if let Some(target) = local()? { return Ok(target); }
-        let AdapterOrigin::Client { proof, remote } = origin else { return Err(not_held()); };
+        let AdapterOrigin::Client { proof, remote } = origin else { return Err(unavailable()); };
         let verdict = if let Some(writer) = self.residency.remote_writer(Db(db_id.uuid())).await?
             && let Some(to) = self.presence.node_of(writer).await
         {
             Verdict::Redirect { to: Some(to) }
-        } else {
+        } else if let Some(wake) = wake {
             self.residency.wake(db_id, wake).await?
+        } else {
+            return Err(unavailable());
         };
         match verdict {
-            Verdict::Accept { .. } => local()?.ok_or_else(not_held),
+            Verdict::Accept { .. } => local()?.ok_or_else(unavailable),
             Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
                 let stream = self.dialer.open_adapter(&addr, &node, rtdb_identity::PoolRole::Member, proof, remote).await?;
                 Ok(AdapterWriter::Peer(stream))
             }
             Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
             Verdict::Moved { pool, route_generation } => Err(Anomaly::moved(pool.as_str(), route_generation.0)),
-            _ => Err(not_held()),
+            _ => Err(unavailable()),
         }
     }
 

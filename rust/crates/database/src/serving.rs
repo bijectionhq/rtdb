@@ -71,7 +71,20 @@ pub fn check_attachment(
     })
 }
 
-/// Where a typed read is answered.
+/// Rechecks the captured speculative generation before the answer is released.
+struct SpeculativeReadRelease {
+    database: Arc<crate::DatabaseHandle>,
+    generation: rtdb_value::coord::SpeculativeGeneration,
+    epoch: Option<u64>,
+    pool: Option<String>,
+}
+
+impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
+    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(self.database.writes.require_speculative_generation(self.generation, self.epoch, self.pool.as_deref()))
+    }
+}
+
 #[derive(Clone, Copy)]
 enum TypedCut {
     /// The writer's head, confirmed linearizable before it is captured.
@@ -482,6 +495,35 @@ impl PlacedDatabase {
         self.typed_read(queries, at, evidence, scope, cancellation, report_work).await
     }
 
+    /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
+    pub async fn adapter_read_speculative(
+        &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
+        scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
+        use crate::delivery::PlaintextReleaseCheck;
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
+                let (head, generation, position) = self.handle.writes.speculative_head()?;
+                let head = Arc::new(CapturedHead::from(head));
+                let release = Arc::new(SpeculativeReadRelease {
+                    database: Arc::clone(&self.handle), generation, epoch, pool: pool.map(str::to_owned),
+                });
+                let capture = async move {
+                    release.require_current().await?;
+                    Ok((head, release as Arc<dyn PlaintextReleaseCheck>))
+                };
+                let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), capture, |head, read_ctx| async move {
+                    let storage = self.storage.with_read_context(&read_ctx);
+                    let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
+                    let register = head.census_register().clone();
+                    crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, report_work).await
+                }).await?;
+                Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>, generation, position))
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     async fn typed_read(
         &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
@@ -509,7 +551,14 @@ impl PlacedDatabase {
                     }
                 };
                 let admission = &admission;
-                self.handle.protected_answer(Arc::clone(&self.memory), admission, |head, read_ctx| async move {
+                let capture = async {
+                    let head = Arc::new(admission.mask(&self.handle.current_head().await?));
+                    let release = Arc::new(crate::delivery::FamilyReadRelease {
+                        database: Arc::clone(&self.handle), basis: InflightBasis::of(&*head),
+                    });
+                    Ok((head, release as Arc<dyn crate::delivery::PlaintextReleaseCheck>))
+                };
+                self.handle.protected_answer(Arc::clone(&self.memory), capture, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,
@@ -714,6 +763,12 @@ impl PlacedDatabase {
         self.serve(async { self.handle.adapter_writer().await }).await
     }
 
+    pub async fn adapter_speculative_writer(
+        &self, pool: Option<&str>,
+    ) -> Result<rtdb_typed::submit::AdapterWriter> {
+        self.serve(self.handle.writes.bind_speculative_writer(pool)).await
+    }
+
     /// The adapter's submit, under the writer epoch its exchange bound. An Exact request returns its own frame with its
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
@@ -721,16 +776,17 @@ impl PlacedDatabase {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), cancellation).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), Default::default(), cancellation).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, cancellation: &CancellationToken,
+        turn: rtdb_typed::reservation::Turn, speculation: rtdb_writer::adapter_submit::SpeculativeSubmit,
+        cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn))
+            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation))
                 .await.ok_or_else(interrupted)?
         }).await
     }

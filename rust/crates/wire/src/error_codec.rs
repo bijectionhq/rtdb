@@ -121,6 +121,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::Erased { .. }) => ErrorKind::ConflictErased,
         Kind::Conflict(ConflictKind::Expired) => ErrorKind::ConflictExpired,
         Kind::Conflict(ConflictKind::RowAbsent) => ErrorKind::ConflictRowAbsent,
+        Kind::Conflict(ConflictKind::GenerationEnded) => ErrorKind::ConflictGenerationEnded,
         Kind::Conflict(ConflictKind::CapacityExceeded) => ErrorKind::ConflictCapacityExceeded,
         Kind::Conflict(ConflictKind::PoolNotEmpty) => ErrorKind::ConflictPoolNotEmpty,
         Kind::Conflict(ConflictKind::PoolClosed) => ErrorKind::ConflictPoolClosed,
@@ -144,6 +145,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Route(NativeRoute::Moved { .. }) => ErrorKind::RouteMoved,
         Kind::Route(NativeRoute::NotHere { .. }) => ErrorKind::RouteNotHere,
         Kind::Route(NativeRoute::WriterClosing) => ErrorKind::RouteWriterClosing,
+        Kind::Route(NativeRoute::NotSeat) => ErrorKind::RouteNotSeat,
         Kind::Route(NativeRoute::NoWriter) => ErrorKind::RouteNoWriter,
     }
 }
@@ -201,6 +203,7 @@ fn wire_route(kind: &Kind) -> Option<WireRoute> {
         }
         NativeRoute::WriterClosing => WireRouteOneof::WriterClosing(()),
         NativeRoute::NoWriter => WireRouteOneof::NoWriter(()),
+        NativeRoute::NotSeat => WireRouteOneof::NotSeat(()),
     };
     Some(WireRoute {
         refusal: Some(refusal),
@@ -412,6 +415,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         },
         ErrorKind::ConflictExpired => Kind::Conflict(ConflictKind::Expired),
         ErrorKind::ConflictRowAbsent => Kind::Conflict(ConflictKind::RowAbsent),
+        ErrorKind::ConflictGenerationEnded => Kind::Conflict(ConflictKind::GenerationEnded),
         ErrorKind::ConflictCapacityExceeded => Kind::Conflict(ConflictKind::CapacityExceeded),
         ErrorKind::ConflictPoolNotEmpty => Kind::Conflict(ConflictKind::PoolNotEmpty),
         ErrorKind::ConflictPoolClosed => Kind::Conflict(ConflictKind::PoolClosed),
@@ -451,6 +455,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Route(NativeRoute::NotHere { redirect })
         }
         ErrorKind::RouteWriterClosing => Kind::Route(NativeRoute::WriterClosing),
+        ErrorKind::RouteNotSeat => Kind::Route(NativeRoute::NotSeat),
         ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
     };
     // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source. No code

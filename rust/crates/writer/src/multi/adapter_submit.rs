@@ -12,7 +12,40 @@ use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
 use rtdb_tx::transact::{Receipt, GuardedWrite};
 use rtdb_typed::submit::AdapterHandoff;
 use rtdb_typed::submit::{self as adapter, AdapterWriter};
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, Result};
+use rtdb_value::{
+    coord::SpeculativeGeneration,
+    error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
+};
+
+/// The optional speculative basis and advisory position reply of one typed submit.
+#[derive(Default)]
+pub struct SpeculativeSubmit {
+    pub basis_generation: Option<SpeculativeGeneration>,
+    pub decided: Option<tokio::sync::oneshot::Sender<u64>>,
+}
+
+pub fn not_seat() -> Anomaly {
+    Anomaly::from_code(Kind::Route(RouteRefusal::NotSeat).code(), "The seat publishes no speculative head")
+}
+
+pub(super) fn generation_ended() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(), "The speculative basis generation ended")
+}
+
+impl super::WriterCore {
+    /// Called by the writer before receipt lookup, retry joining or allocating a position.
+    pub(super) fn require_speculative_basis(&self, basis: Option<SpeculativeGeneration>) -> Result<()> {
+        if let Some(basis) = basis
+            && (self.is_sharded() || !self.write_state.writer.as_ref().is_some_and(|writer| {
+                !writer.recovering && writer.pipeline.generation() == basis
+            }))
+        {
+            return Err(generation_ended());
+        }
+        Ok(())
+    }
+}
+
 
 
 use super::{writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
@@ -78,7 +111,7 @@ impl Writes<'_> {
     /// Resolves one submission by `principal` under the writer epoch its exchange bound, alone in the serial order.
     /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
-        self.database.apply_serial_transaction(&GuardedWrite::adapter(principal, submit), TransactionOrder::Bound { epoch }).await
+        self.database.apply_serial_transaction(&GuardedWrite::adapter(principal, submit), TransactionOrder::Bound { epoch }, None, &mut None).await
     }
 }
 

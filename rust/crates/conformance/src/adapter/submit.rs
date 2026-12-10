@@ -26,19 +26,28 @@ impl Adapter {
             alternative: None,
             within: batch.within,
         };
-        let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact)?;
+        let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None)?;
         let request = self.request(stream::iter([body]));
         let mut replies = match self.data.submit(request).await {
             Ok(reply) => reply.into_inner(),
             Err(status) => return Ok(Decision::Refused(cause(status_reason(&status)?)?)),
         };
-        let reply = match replies.message().await {
-            Ok(reply) => reply.ok_or("empty adapter submit stream")?,
-            Err(status) => return Ok(Decision::Refused(cause(status_reason(&status)?)?)),
+        let mut decided = None;
+        let reply = loop {
+            let reply = match replies.message().await {
+                Ok(reply) => reply.ok_or("adapter submit stream ended before its terminal reply")?,
+                Err(status) => return Ok(Decision::Refused(cause(status_reason(&status)?)?)),
+            };
+            if reply.database_id.as_ref() != self.target.id { return Err("submit replied for another database".into()); }
+            if let Some(Outcome::Decided(progress)) = &reply.outcome {
+                if progress.position == 0 || decided.replace(progress.position).is_some() {
+                    return Err("invalid Decided progress".into());
+                }
+            } else {
+                break reply;
+            }
         };
-        if reply.database_id.as_ref() != self.target.id || replies.message().await?.is_some() {
-            return Err("expected one reply for the submitted database".into());
-        }
+        if replies.message().await?.is_some() { return Err("extra submit reply after the terminal outcome".into()); }
         Ok(
             match reply.outcome.ok_or("missing adapter submit outcome")? {
                 Outcome::Applied(applied) => {
@@ -48,6 +57,7 @@ impl Adapter {
                         .ok_or("applied receipt lacks its exact seal")?;
                     if applied.frame.is_none()
                         || applied.took_alternative
+                        || decided.is_some_and(|position| position != cut.position)
                         || cut.database_id.as_ref() != self.target.id
                     {
                         return Err("invalid applied receipt".into());
@@ -79,6 +89,7 @@ impl Adapter {
                             .collect(),
                     })
                 }
+                Outcome::Decided(_) => return Err("Decided is not a terminal reply".into()),
                 Outcome::Validated(_) => Decision::Validated,
                 Outcome::Refusal(refusal) => {
                     let reason = refusal.reason.ok_or("submit refusal lacks its reason")?;

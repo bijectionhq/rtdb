@@ -550,7 +550,8 @@ entity RelayedRead {
 }
 
 entity PoolRead {
-    -- One read of a pool's database, routed by the one consistency its request asks for.
+    -- One applied read of a pool's database, routed by the consistency its request asks for.
+    -- Speculative reads are governed by writer.SpeculativeBasis and use the hot seat's published snapshot.
     -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of
     -- seal evidence it asks: an optimistic base, a writer's opening head read, a sealed head), is linearizable.
     -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.

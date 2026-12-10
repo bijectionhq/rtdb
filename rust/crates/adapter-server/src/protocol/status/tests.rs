@@ -108,6 +108,8 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::Moved(refusal::Moved { pool: "p2".into(), route_generation: 2 }),
         Reason::NotWriter(Empty {}),
+        Reason::NotSeat(Empty {}),
+        Reason::GenerationEnded(Empty {}),
         Reason::Redirect(refusal::Redirect {
             node: Some("n1".into()),
             addr: None,

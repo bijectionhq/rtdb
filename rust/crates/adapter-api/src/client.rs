@@ -156,7 +156,8 @@ where
         self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), ProstCodec::default()).await
     }
 
-    /// One submit session: replies in request order; the stream ends after a session-ending refusal.
+    /// One submit session in request order. Each request may first emit advisory `Decided` progress.
+    /// A terminal `Applied`, `Validated` or `Refusal` completes the request, and a session-ending refusal closes the stream.
     pub async fn submit(
         &mut self,
         requests: impl IntoStreamingRequest<Message = data::SubmitRequest>,

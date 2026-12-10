@@ -151,6 +151,13 @@ pub struct LogCut {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterEpoch(pub u64);
 
+/// The identity of a speculative head generation within one incarnation of the head.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpeculativeGeneration {
+    pub incarnation: [u8; 16],
+    pub generation: u64,
+}
+
 /// The coordinates of a verified query continuation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PageToken {

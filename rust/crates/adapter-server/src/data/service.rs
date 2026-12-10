@@ -288,7 +288,7 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &proto::ReadR
     if !relayed {
         return Err(forbidden_status("A read index requires a pool peer relay"));
     }
-    if values.next().is_some() || request.at.is_some() || request.min_cut.is_some() {
+    if values.next().is_some() || request.selector.is_some() {
         return Err(invalid_request_status("A certified head read carries one peer read index"));
     }
     if covers.next().is_some() || covering.is_some() && crate::protocol::read_seal_kind(request) != Some(proto::SealKind::Covering) {
@@ -501,7 +501,8 @@ impl DataService {
     /// Through pool ingress, a caller-bounded read may use a followed handle here or be relayed to a follower.
     async fn reader(&self, admitted: &Admitted, request: &proto::ReadRequest) -> Result<Placed<ReadCall>, Status> {
         let name = &request.database;
-        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) else {
+        let at = rtdb_adapter_api::typed::ReadAt::from_wire(request.selector.as_ref());
+        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {
             return self.at_writer(admitted, name, request.writer_epoch).await;
         };
         self.admit(admitted, name, Right::Read)?;
@@ -556,14 +557,16 @@ impl DataService {
         verbs::data::read(&body)?;
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &body)?;
         let describes = body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::Describe(_))));
-        let (reading, held) = if describes {
-            match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
+        let speculative = matches!(body.selector.as_ref(), Some(proto::read_request::Selector::Speculative(_)));
+        let (reading, held) = if speculative || describes {
+            let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
+            match self.at_writer_for(&admitted, &body.database, body.writer_epoch, purpose).await? {
                 Placed::Here(reading, held) => (reading, held),
                 Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None).await,
             }
         } else if let Some(index) = read_index {
             self.certified_reader(&admitted, &body, index).await?
-        } else if body.at.is_none() && body.min_cut.is_none() && let Some(routing) = self.read_indexes() {
+        } else if body.selector.is_none() && let Some(routing) = self.read_indexes() {
             if admitted.origin().relayed {
                 return Err(forbidden_status("A relayed head read requires its writer's read index"));
             }
@@ -655,9 +658,15 @@ impl DataService {
     /// credentials must grant Read on the database: a feed's opener authorises only that, and is bound under no writer
     /// epoch; a read is bound under its own. The call holds its database while open. No replica serves it.
     async fn at_writer(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
+        self.at_writer_for(admitted, name, writer_epoch, WriterPurpose::Serving).await
+    }
+
+    async fn at_writer_for(
+        &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, purpose: WriterPurpose,
+    ) -> Result<Placed<ReadCall>, Status> {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
-            Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await.map_err(pre)? {
+            Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await.map_err(pre)? {
                 WriterTarget::Local { catalog, hold } => self.attachment(admitted, &catalog, Some(hold))?,
                 WriterTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
@@ -908,15 +917,22 @@ impl DataService {
             return Ok(Response::new(futures::stream::empty().boxed()));
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
+        let purpose = if first.basis_generation.is_some() { WriterPurpose::Speculative } else { WriterPurpose::Serving };
         self.admit(&admitted, &name, Right::Write)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => {
-                let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {
+                let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await {
+                    Err(error) if purpose == WriterPurpose::Speculative && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NotSeat)) => {
+                        return Err(status_from_refusal(
+                            proto::Refusal::new(Reason::GenerationEnded(proto::Empty {}), RefusalEffect::NotApplied),
+                            "The speculative basis generation ended",
+                        ));
+                    }
                     // A parked suspended database refuses a Serving wake. A submit session under the database's own
                     // authority whose first submit asks only erasure wakes it for erasure instead: a suspension never
                     // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
                     // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
-                    Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
+                    Err(error) if purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
                         match suspended_submit_purpose(&first) {
                             Some(purpose) => ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await,
                             None => Err(error),
@@ -933,12 +949,9 @@ impl DataService {
         };
         let call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
         let binding = run(&admitted, async {
-            call.bound_scope().await?;
-            let binding = call.bind_writer().await;
-            call.bound_scope().await?;
-            let binding = binding?;
+            let binding = call.bind_writer(first.basis_generation.as_ref()).await?;
             match call.writer_epoch {
-                Some(epoch) if epoch != binding.epoch.0 => {
+                Some(epoch) if first.basis_generation.is_none() && epoch != binding.epoch.0 => {
                     Err(Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
                 }
                 _ => Ok(binding),
@@ -966,8 +979,28 @@ impl DataService {
                 }
                 let wire_bytes = request.encoded_len();
                 let _charged = charge(admitted.memory(), wire_bytes, 32)?;
-                let submitted = session.submit(request, wire_bytes, |writer, request, wire_bytes| call.submit(writer, request, wire_bytes));
-                let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied).await??;
+                let database_id = request.database_id.clone();
+                let (decided, mut progress) = tokio::sync::oneshot::channel();
+                let submitted = session.submit(request, wire_bytes, |writer, request, wire_bytes| call.submit(writer, request, wire_bytes, decided));
+                let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied);
+                tokio::pin!(submitted);
+                let progress_reply = |position| proto::SubmitReply {
+                    database_id: database_id.clone(), refusal_site: None,
+                    outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided { position })),
+                };
+                let (progress, result) = tokio::select! {
+                    biased;
+                    decided = &mut progress => (decided.ok(), None),
+                    result = &mut submitted => (progress.try_recv().ok(), Some(result)),
+                };
+                if let Some(position) = progress {
+                    service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
+                    yield progress_reply(position);
+                }
+                let submitted = match result {
+                    Some(result) => result,
+                    None => submitted.await,
+                }??;
                 service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
                 yield submitted.reply;
                 if submitted.end_session {
@@ -1217,7 +1250,7 @@ mod tests {
     #[test]
     fn required_feature_headers_are_forwarded_and_refuse_with_the_missing_name() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease".parse().unwrap());
+        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read".parse().unwrap());
         require_features(&metadata).unwrap();
         metadata.append(REQUIRE_FEATURES, "typed.total-frame, typed.future".parse().unwrap());
 
@@ -1242,7 +1275,7 @@ mod tests {
         metadata.insert_bin(READ_INDEX_HEADER, value.clone());
         assert!(peer_read_index(false, &metadata, &request).is_err());
         assert_eq!(peer_read_index(true, &metadata, &request).unwrap(), Some(CertifiedCut { basis, covering_seal: None }));
-        let pinned = proto::ReadRequest { at: Some(43), ..Default::default() };
+        let pinned = proto::ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(43)), ..Default::default() };
         assert!(peer_read_index(true, &metadata, &pinned).is_err());
         let covering = proto::SealEvidence::default();
         metadata.insert_bin(READ_INDEX_COVERING_HEADER, tonic::metadata::MetadataValue::from_bytes(&covering.encode_to_vec()));

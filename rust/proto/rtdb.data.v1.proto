@@ -735,6 +735,12 @@ message HistoryWindow {
   optional sint64 before_micros = 2;
 }
 
+// An opaque incarnation and its generation counter. Both fields must be passed back unchanged.
+message SpeculativeGeneration {
+  bytes incarnation = 1;
+  uint64 generation = 2;
+}
+
 message SubmitRequest {
   bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
@@ -758,6 +764,8 @@ message SubmitRequest {
   // The opaque 32-byte reservation classes this submission yields to.
   // The caller supplies the set. RTDB compares tokens for equality at ordering.
   repeated bytes yields_to = 13;
+  // When present, the live speculative head must still be in this generation at decision.
+  SpeculativeGeneration basis_generation = 14;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.
@@ -977,12 +985,19 @@ enum SubmitSite {
   SUBMIT_SITE_ALTERNATIVE = 3;
 }
 
+// Advisory progress after a write is staged on the speculative head. It promises no durability.
+// A final reply or stream failure can still report withdrawal or an unknown outcome.
+message Decided {
+  uint64 position = 1;
+}
+
 message SubmitReply {
   bytes database_id = 100;
   oneof outcome {
     Applied applied = 1;
     Validated validated = 2;
     Refusal refusal = 3;
+    Decided decided = 5;
   }
   // On a conditional refusal, the list addressed by mutation_index:
   // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
@@ -1165,13 +1180,19 @@ message Query {
 }
 
 message ReadRequest {
-  // Omit both bounds for a linearizable head read. A pool writer certifies the
+  // Omit the selector for a linearizable head read. A pool writer certifies the
   // cut and a follower answers at that exact cut after applying it. Naming a position requires
   // a database id and returns Exact frame evidence while the cut is within
   // the published history window or retained by a pin.
   // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
-  optional uint64 at = 2;
+  oneof selector {
+    uint64 at = 2;
+    // The least applied cut the read may see, potentially served by a follower.
+    uint64 min_cut = 12;
+    // The live seat's published speculative head. No durable cut evidence is available.
+    Empty speculative = 15;
+  }
   // At most 64 queries, all answered at one cut. A read with none reads the
   // cut alone, as a writer's opening head read does.
   repeated Query queries = 3;
@@ -1188,11 +1209,7 @@ message ReadRequest {
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 11;
-  // The least cut the read must see, which addresses the read to a node that has applied it. The read is answered at
-  // the serving node's admitted cut, at or above min_cut, and never below it: a pool read is served by the
-  // database's follower, which waits up to wait_millis (at most 30 s) to apply min_cut and otherwise refuses
-  // Unavailable, to be retried. Requires a database id; exclusive with at.
-  optional uint64 min_cut = 12;
+  // A bounded replica read waits up to this many milliseconds (at most 30 s) to apply its bound.
   uint32 wait_millis = 13;
   // Include one logical work report per query.
   bool report_work = 14;
@@ -1452,6 +1469,11 @@ message Answer {
   bytes recorded_answer = 24;
 }
 
+message SpeculativeReadHeader {
+  SpeculativeGeneration generation = 1;
+  uint64 position = 2;
+}
+
 message ReadPage {
   Cut cut = 1;
   // One answer per query, in request order.
@@ -1473,6 +1495,8 @@ message ReadPage {
   // One report per query, in request order, when requested. Counts apply the caller's
   // visibility and the family erase mask at this cut.
   repeated QueryWork work = 10;
+  // Present on speculative answers. Position is the same as cut.position.
+  SpeculativeReadHeader speculative = 11;
 }
 
 message ReadReply {
@@ -2962,6 +2986,10 @@ message Refusal {
     // DEFINITE (NOT_APPLIED): the writer cannot observe the constraint's domain.
     Empty constraint_above_writer = 83;
     StageHeld stage_held = 84;
+    // No published speculative head is available at this seat.
+    Empty not_seat = 85;
+    // DEFINITE (NOT_APPLIED): the submit's speculative basis generation ended before decision.
+    Empty generation_ended = 86;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

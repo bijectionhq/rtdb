@@ -170,7 +170,8 @@ where
     Ok(async_stream::try_stream! {
         let query_count = request.queries.len();
         let expected_database = request.database_id.clone();
-        let expected_at = request.at;
+        let read_at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
+        let expected_at = read_at.exact();
         let seal_kind = super::read_seal_kind(&request);
         let require_cut_evidence = seal_kind.is_some();
         let report_work = request.report_work;
@@ -192,7 +193,7 @@ where
                 return;
             }
         };
-        let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>, u32, bytes::Bytes)> = None;
+        let mut basis = None;
         loop {
             let response = responses.next().await
                 .ok_or_else(|| internal_status("adapter read ended before its terminal chunk", RefusalEffect::NotApplied))?;
@@ -208,15 +209,23 @@ where
             let cut = page.cut.as_ref()
                 .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
             let evidence = page.evidence.as_ref();
+            let speculative = page.speculative.as_ref().map(typed_wire::SpeculativeReadHeader::try_from).transpose()
+                .map_err(|_| internal_status("invalid speculative read header", RefusalEffect::NotApplied))?;
+            if speculative.is_some() != (read_at == typed_wire::ReadAt::Speculative)
+                || speculative.is_some_and(|header| header.position != cut.position || evidence.is_some())
+            {
+                Err(internal_status("adapter read answered at the wrong speculative cut", RefusalEffect::NotApplied))?;
+            }
             fields::read_provenance(cut, evidence, require_cut_evidence)?;
             if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {
-                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone())
+                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative)
             });
             if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)
+                || admitted.4 != speculative
                 || &admitted.0 != cut
                 || admitted.1.as_ref() != evidence
                 || admitted.2 != page.register_version

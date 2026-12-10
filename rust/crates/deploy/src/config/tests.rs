@@ -166,10 +166,13 @@ fn a_node_reads_logkeepers_scale_unless_its_section_names_another() {
     assert_eq!(node("").unwrap(), Scale::default());
     assert_eq!(
         node(", nodeBuckets: 2, witnessReuseMs: 0, pipelineDepth: 64").unwrap(),
-        Scale { node_buckets: NonZeroUsize::new(2).unwrap(), witness_reuse: Duration::ZERO, pipeline_depth: NonZeroUsize::new(64) },
+        Scale { node_buckets: NonZeroUsize::new(2).unwrap(), witness_reuse: Duration::ZERO, pipeline_depth: NonZeroUsize::new(64), ..Scale::default() },
     );
     assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, crate::errors::INVALID_CONFIG, "a node reads at least one leaf per zone");
     assert_eq!(node(", pipelineDepth: 0").unwrap_err().code, crate::errors::INVALID_CONFIG, "a writer keeps at least one append in flight");
+    assert_eq!(node("").unwrap().burst_capacity.get(), 64);
+    assert_eq!(node(", burstCapacity: 192").unwrap().burst_capacity.get(), 192);
+    assert_eq!(node(", burstCapacity: 0").unwrap_err().code, crate::errors::INVALID_CONFIG);
 }
 
 #[test]

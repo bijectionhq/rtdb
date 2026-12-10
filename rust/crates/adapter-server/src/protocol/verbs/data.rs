@@ -125,6 +125,9 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
 
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
+    if let Some(basis) = &request.basis_generation {
+        rtdb_adapter_api::typed::speculative_generation(basis)?;
+    }
     if let Some(window) = &request.within {
         if let (Some(not_before), Some(before)) = (window.not_before_micros, window.before_micros) {
             require(
@@ -239,11 +242,13 @@ pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), 
 }
 
 pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
+    use rtdb_adapter_api::typed::ReadAt;
+    let at = ReadAt::from_wire(request.selector.as_ref());
     match &request.database_id {
         Some(bytes) => database(bytes)?,
         None => require(
-            request.at.is_none() && request.min_cut.is_none(),
-            "exact and min-cut adapter reads require a database id",
+            at == ReadAt::Head,
+            "a selected typed read cut requires a database id",
         )?,
     }
     require_limit(
@@ -259,12 +264,13 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
             None => return Err(invalid_request_status("a query names its shape")),
         };
     }
+    if at == ReadAt::Speculative {
+        require(!request.require_cut_evidence && request.seal_evidence() == proto::SealKind::Covering
+            && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()),
+            "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
+    }
     require(
-        request.at.is_none() || request.min_cut.is_none(),
-        "a read names an exact position or a min cut, not both",
-    )?;
-    require(
-        request.at.is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
+        at.exact().is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
         "an exact adapter seal is asked for with the cut evidence",
     )
 }

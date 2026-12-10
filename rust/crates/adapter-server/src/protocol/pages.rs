@@ -298,6 +298,7 @@ pub async fn typed_read_page(
         register_version: read.register.version(),
         register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
         definitions,
+        speculative: None,
     })
 }
 

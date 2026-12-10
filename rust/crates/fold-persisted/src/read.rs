@@ -64,6 +64,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
     if suffix.is_none() && cut != root.cut() {
         root.meta.check_not_undone(cut.basis.position())?;
     }
+    let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
         None if cut == root.cut() => (snapshot, Arc::clone(&root.meta)),
         None => (snapshot.with_system_time_cap(Some(cut.system_time))?, Arc::clone(&root.meta)),
@@ -75,8 +76,9 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         }
     };
     let masks = Arc::clone(snapshot.lineage_erasures());
+    let label_time = if reads_suffix { meta.head().system_time } else { cut.system_time };
     let label_columns = meta
-        .tables_at(cut.system_time)
+        .tables_at(label_time)
         .filter_map(|(table, definition)| {
             definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
         })

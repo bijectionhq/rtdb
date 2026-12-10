@@ -329,8 +329,9 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
             AdapterOrigin::Client { proof: origin.proof, remote: origin.remote }
         };
         let wake = match purpose {
-            WriterPurpose::Serving => WakeKind::Demand,
-            WriterPurpose::Erasure => WakeKind::Erasure,
+            WriterPurpose::Serving => Some(WakeKind::Demand),
+            WriterPurpose::Erasure => Some(WakeKind::Erasure),
+            WriterPurpose::Speculative => None,
         };
         Ok(match agent.mover().adapter_writer(db_id, origin, wake).await? {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },

@@ -12,6 +12,7 @@ use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
 
 const WINDOW_SECONDS: usize = 60;
+pub const DEFAULT_BURST_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 pub const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
 
 /// A batch from RTDB's writer queue has exactly one record per staged submit, even after a log-limit split.
@@ -33,6 +34,7 @@ struct Bucket {
 /// Shared by the node's seats for one pool. Feedback changes the per-seat admission limit for future sends.
 pub struct AppendCapacity {
     cap: NonZeroUsize,
+    burst_capacity: NonZeroUsize,
     clock: Arc<dyn Monotonic>,
     origin: Tick,
     state: Mutex<CapacityState>,
@@ -98,8 +100,17 @@ impl AppendCapacity {
             depth: 1, generation: 0, round_time: None, buckets: [Bucket::default(); WINDOW_SECONDS],
             demand: RecentCounts::default(),
         };
-        Self { cap, origin: clock.now(), clock, state: Mutex::new(state) }
+        Self { cap, burst_capacity: DEFAULT_BURST_CAPACITY, origin: clock.now(), clock, state: Mutex::new(state) }
     }
+
+    pub fn with_burst_capacity(mut self, capacity: NonZeroUsize) -> Self {
+        self.burst_capacity = capacity;
+        self
+    }
+
+    pub fn burst_capacity(&self) -> NonZeroUsize { self.burst_capacity }
+
+    pub fn pipeline_depth(&self) -> NonZeroUsize { self.cap }
 
     pub(crate) fn has_room(&self, occupancy: &PipelineOccupancy) -> bool {
         occupancy.claimed.load(Ordering::Acquire) < self.state.lock().depth

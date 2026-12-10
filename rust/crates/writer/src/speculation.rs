@@ -8,7 +8,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
@@ -30,7 +30,7 @@ use rtdb_tx::{
     },
 };
 use rtdb_value::{
-    coord::{Cut as Basis, TimedCut as Cut, Version},
+    coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version},
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
@@ -75,20 +75,26 @@ struct WrittenDecision {
 /// staged decision or its acknowledgement ends, and the position its cut ends at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SnapshotMark {
-    generation: u64,
+    pub(crate) generation: SpeculativeGeneration,
     pub(crate) position: u64,
 }
 
-/// Passive: the speculative head as the writer last published it, for a caller to prefetch a write's reads on its own
-/// task ([`Self::prefetch`]) before the write joins the writer's queue.
+/// Passive: the speculative head as the writer last published it, shared by typed reads and callers prefetching writes.
+/// Both read on the caller's task.
 pub(crate) struct DecisionSnapshot {
     pub(crate) mark: SnapshotMark,
     head: HeadState,
+    /// Only the live head owns this generation's strong reference.
+    live: Weak<()>,
     memory: Arc<MemoryBudget>,
     adapter_receipt_retention: std::time::Duration,
 }
 
 impl DecisionSnapshot {
+    pub(crate) fn head(&self) -> &HeadState { &self.head }
+
+    pub(crate) fn is_live(&self) -> bool { self.live.strong_count() != 0 }
+
     /// Every read a decision of `request` makes at this snapshot, round by round as the pure decision asks for them,
     /// charged to `admission`. The decision itself is discarded: the writer decides again at its own head with these
     /// reads brought forward ([`ReadSet::touched`], [`ReadSet::rebase`]).
@@ -146,7 +152,8 @@ pub(crate) struct SpeculativeHead {
     erasures: Arc<LineageErasures>,
     deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
     /// Ends with every change to the head other than a staged decision or its acknowledgement.
-    generation: u64,
+    generation: SpeculativeGeneration,
+    live: Arc<()>,
     /// What the latest decisions wrote, in position order, across both sides of the acknowledgement boundary.
     written: VecDeque<WrittenDecision>,
     written_bytes: u64,
@@ -167,7 +174,8 @@ impl SpeculativeHead {
             staging_room: u64::MAX,
             erasures: LineageErasures::none(),
             deadline_index: None,
-            generation: 0,
+            generation: SpeculativeGeneration { incarnation: uuid::Uuid::new_v4().into_bytes(), generation: 0 },
+            live: Arc::new(()),
             written: VecDeque::new(),
             written_bytes: 0,
         })
@@ -193,22 +201,28 @@ impl SpeculativeHead {
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
     pub(crate) fn set_lineage_erasures(&mut self, erasures: Arc<LineageErasures>) {
-        self.erasures = erasures;
-        self.next_generation();
+        if !Arc::ptr_eq(&self.erasures, &erasures) {
+            self.erasures = erasures;
+            self.next_generation();
+        }
     }
 
     /// Ends every [`DecisionSnapshot`] taken so far: a read set prefetched at one is read again at the writer's head.
-    fn next_generation(&mut self) {
-        self.generation += 1;
+    pub(crate) fn next_generation(&mut self) {
+        self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");
+        self.live = Arc::new(());
         self.written.clear();
         self.written_bytes = 0;
     }
+
+    pub(crate) fn generation(&self) -> SpeculativeGeneration { self.generation }
 
     /// The head as a caller may prefetch at it: the speculative head, its position and generation.
     pub(crate) fn decision_snapshot(&self) -> Result<DecisionSnapshot> {
         Ok(DecisionSnapshot {
             mark: SnapshotMark { generation: self.generation, position: self.predecessor().basis.position() },
             head: self.speculative()?,
+            live: Arc::downgrade(&self.live),
             memory: Arc::clone(self.durable.memory()),
             adapter_receipt_retention: self.durable.adapter_receipt_retention(),
         })
@@ -653,6 +667,22 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         SpeculativeHead::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8).unwrap()
+    }
+
+    #[test]
+    fn rebuilding_the_head_never_reuses_its_generation() {
+        let store = rtdb_unit_store::memory::writer();
+        let mut original = speculative(&store);
+        let old = original.decision_snapshot().unwrap();
+        assert!(old.is_live());
+        original.withdraw();
+        assert!(!old.is_live());
+        let replacement = speculative(&store);
+        let new = replacement.decision_snapshot().unwrap();
+        assert_eq!(old.mark.generation.generation, new.mark.generation.generation);
+        assert_ne!(old.mark.generation, new.mark.generation);
+        drop(replacement);
+        assert!(!new.is_live());
     }
 
     fn delete(key: &[u8]) -> GuardedWrite {

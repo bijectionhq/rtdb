@@ -30,6 +30,8 @@ pub struct Scale {
     /// `LogConfig::pipeline_depth`: the most appends one writer keeps claimed and undelivered (EG5.1); Logkeeper's
     /// default (16) when `None`. Logkeeper bounds it at 1024, and [`LogTier::new`] refuses a deeper one.
     pub pipeline_depth: Option<NonZeroUsize>,
+    /// Writes a single-owner writer may hold in one burst across its pending batches.
+    pub burst_capacity: NonZeroUsize,
 }
 
 impl Default for Scale {
@@ -38,6 +40,7 @@ impl Default for Scale {
             node_buckets: NonZeroUsize::new(NODE_BUCKETS).expect("positive default bucket count"),
             witness_reuse: WITNESS_REUSE,
             pipeline_depth: None,
+            burst_capacity: crate::append_capacity::DEFAULT_BURST_CAPACITY,
         }
     }
 }

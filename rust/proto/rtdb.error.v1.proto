@@ -158,6 +158,8 @@ enum ErrorKind {
   ERROR_KIND_UNAVAILABLE_VECTOR_UNCALIBRATED = 128;
   ERROR_KIND_CONFLICT_CAPACITY_EXCEEDED = 129;
   ERROR_KIND_FORBIDDEN_CONSTRAINT_ABOVE_WRITER = 130;
+  ERROR_KIND_ROUTE_NOT_SEAT = 131;
+  ERROR_KIND_CONFLICT_GENERATION_ENDED = 132;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
@@ -196,6 +198,7 @@ message RouteRefusal {
     string not_here_redirect = 2;
     google.protobuf.Empty writer_closing = 3;
     google.protobuf.Empty no_writer = 4;
+    google.protobuf.Empty not_seat = 7;
     google.protobuf.Empty gone = 5;
     Moved moved = 6;
   }

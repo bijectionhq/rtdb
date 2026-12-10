@@ -28,6 +28,76 @@ mod submit;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, sealed_answer_to_wire};
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
 pub use submit::submit_to_wire;
+pub use rtdb_value::coord::SpeculativeGeneration;
+
+/// The cut selected by a typed Data Read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadAt {
+    Head,
+    Exact(u64),
+    AtLeast(u64),
+    Speculative,
+}
+
+impl ReadAt {
+    pub fn from_wire(at: Option<&proto::read_request::Selector>) -> Self {
+        use proto::read_request::Selector;
+        match at {
+            None => Self::Head,
+            Some(Selector::At(position)) => Self::Exact(*position),
+            Some(Selector::MinCut(position)) => Self::AtLeast(*position),
+            Some(Selector::Speculative(_)) => Self::Speculative,
+        }
+    }
+
+    pub fn to_wire(self) -> Option<proto::read_request::Selector> {
+        use proto::read_request::Selector;
+        match self {
+            Self::Head => None,
+            Self::Exact(position) => Some(Selector::At(position)),
+            Self::AtLeast(position) => Some(Selector::MinCut(position)),
+            Self::Speculative => Some(Selector::Speculative(proto::Empty {})),
+        }
+    }
+
+    pub fn exact(self) -> Option<u64> {
+        if let Self::Exact(position) = self { Some(position) } else { None }
+    }
+
+    pub fn at_least(self) -> Option<u64> {
+        if let Self::AtLeast(position) = self { Some(position) } else { None }
+    }
+}
+
+/// The position and generation of the speculative head that answered a typed read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpeculativeReadHeader {
+    pub generation: SpeculativeGeneration,
+    pub position: u64,
+}
+
+impl TryFrom<&proto::SpeculativeReadHeader> for SpeculativeReadHeader {
+    type Error = Status;
+
+    fn try_from(header: &proto::SpeculativeReadHeader) -> Result<Self, Status> {
+        Ok(Self {
+            generation: speculative_generation(header.generation.as_ref().ok_or_else(|| invalid("missing speculative generation"))?)?,
+            position: header.position,
+        })
+    }
+}
+
+pub fn speculative_generation(wire: &proto::SpeculativeGeneration) -> Result<SpeculativeGeneration, Status> {
+    Ok(SpeculativeGeneration {
+        incarnation: wire.incarnation.as_ref().try_into().map_err(|_| invalid("a speculative incarnation holds 16 bytes"))?,
+        generation: wire.generation,
+    })
+}
+
+pub fn speculative_generation_to_wire(generation: SpeculativeGeneration) -> proto::SpeculativeGeneration {
+    proto::SpeculativeGeneration { incarnation: Bytes::copy_from_slice(&generation.incarnation), generation: generation.generation }
+}
+
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
@@ -747,12 +817,13 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
             _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),
         };
         let database = cut.database_id();
-        if request.min_cut.is_some() || request.at.is_some_and(|at| at != cut.position())
+        let at = ReadAt::from_wire(request.selector.as_ref());
+        if !(at == ReadAt::Head || at == ReadAt::Exact(cut.position()))
             || request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
         {
             return Err(invalid("a cursor must agree with the exact cut of the read"));
         }
-        request.at = Some(cut.position());
+        request.selector = ReadAt::Exact(cut.position()).to_wire();
         request.database_id = Some(Bytes::copy_from_slice(&database));
     }
     Ok(())
@@ -880,12 +951,11 @@ mod tests {
                 ..Default::default()
             };
             pin_typed_read(&mut request).unwrap();
-            assert_eq!(request.at, Some(21));
+            assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(21));
             assert_eq!(request.database_id.as_deref(), Some(&[1; 16][..]));
-            request.min_cut = Some(20);
+            request.selector = ReadAt::AtLeast(20).to_wire();
             assert!(pin_typed_read(&mut request).is_err());
-            request.min_cut = None;
-            request.at = Some(22);
+            request.selector = ReadAt::Exact(22).to_wire();
             assert!(pin_typed_read(&mut request).is_err());
         }
     }
@@ -904,9 +974,9 @@ mod tests {
             ..Default::default()
         };
         pin_typed_read(&mut request).unwrap();
-        assert_eq!(request.at, Some(17));
+        assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(17));
         assert_eq!(request.database_id.as_deref(), Some(&[2; 16][..]));
-        request.at = Some(18);
+        request.selector = ReadAt::Exact(18).to_wire();
         assert!(pin_typed_read(&mut request).is_err());
     }
 }

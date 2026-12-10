@@ -207,7 +207,7 @@ A database with placed shards needs a home-certified complete cut across the own
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
 The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay installs on its downstream connection before forwarding any page.
 
-A hosted `rtdb.data.v1.Data.Read` naming neither `min_cut` nor `at` is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
+A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
 The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
 The writer checks the caller's Read authority and any bound writer epoch, certifies one exact cut, and returns it with the database's follower fanout.
 The writer checks the managed epoch and suspension in the same certification command under the probed tenure.

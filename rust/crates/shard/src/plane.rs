@@ -410,7 +410,7 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
                 Err(error) => drop(reply.send(Err(error))),
             }
         }
-        Origin::Typed { epoch, grant, seal, reply } => {
+        Origin::Typed { epoch, grant, seal, reply, .. } => {
             let request = match database.shard_adapter(epoch, request, grant).await {
                 Ok(request) => request,
                 Err(error) => return drop(reply.send(Err(error))),

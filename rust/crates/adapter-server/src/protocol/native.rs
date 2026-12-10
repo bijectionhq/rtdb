@@ -556,7 +556,7 @@ mod tests {
                 }),
                 within: tx::HistoryWindow::between(Timestamp(10), Timestamp(20)),
             };
-            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact).unwrap();
+            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
             assert_eq!(wire.database, "named");
             assert_eq!(wire.database_id.as_ref(), database.0);
             assert_eq!(wire.writer_epoch, Some(4));

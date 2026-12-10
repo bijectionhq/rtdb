@@ -985,7 +985,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     });
     let request = proto::ReadRequest {
         database_id: Some(Bytes::from_static(&DATABASE)),
-        at: Some(11),
+        selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(11)),
         ..Default::default()
     };
     let reader = {
@@ -2087,7 +2087,7 @@ fn adapter_held_read_checks_its_cut_evidence() {
 async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let request = proto::ReadRequest {
         database_id: Some(Bytes::from_static(&DATABASE)),
-        at: Some(8),
+        selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(8)),
         require_cut_evidence: true,
         ..Default::default()
     };
@@ -2660,7 +2660,7 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
 
 #[tokio::test]
 async fn adapter_read_returns_cut_retired_with_the_requested_position() {
-    let request = proto::ReadRequest { database_id: Some(Bytes::from_static(&DATABASE)), at: Some(5), ..Default::default() };
+    let request = proto::ReadRequest { database_id: Some(Bytes::from_static(&DATABASE)), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(5)), ..Default::default() };
     assert_eq!(crate::protocol::read_seal_kind(&request), Some(proto::SealKind::Exact));
     let retired = proto::refusal::Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(5)) });
     let expected = retired.clone();
@@ -2678,7 +2678,7 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
     });
     let expected = undone.clone();
-    let request = proto::ReadRequest { database_id: Some(id.clone()), at: Some(6), ..Default::default() };
+    let request = proto::ReadRequest { database_id: Some(id.clone()), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(6)), ..Default::default() };
     let mut output = read_with(move |_| async move { Err(undone) }, request);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));

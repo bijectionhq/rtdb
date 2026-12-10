@@ -39,6 +39,10 @@ The prepared group carries an `acknowledged::Cut` with its log number, writer ep
 The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
+The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
+The `rtdb::writer::burst` tracing target emits drained batch size, average ordering and staging time per drained write in microseconds, in-flight batches with the configured pipeline depth, and time waiting for the log in microseconds.
+Enable these samples with `RTDB_LOGGING_LEVEL_WRITER_BURST=debug`.
+Pipeline depth is reported as zero when the seat has no configured depth.
 A `Busy` send claims nothing and goes first again once room returns.
 Deadline arms and cancellations join the same contiguous groups as their neighbours.
 A group that edits deadlines waits for older groups before it reserves a head, then holds later sends until settlement.
@@ -47,6 +51,31 @@ A group whose later appends wait for a segment roll also holds later sends.
 When a batch fails, the burst drains every later batch in flight: if all failed definitely it sends them again, as prepared, once per burst; otherwise later writes are withdrawn (definite) or unknown, and the writer recovers once.
 A submission carries an admitted time window, never an instant: home's sequencer assigns the instant at grant and judges it against the window once (`time_window.rs`, `Grant::fit`), and the decision fills every acceptance-relative term from the granted instant (SHARD-v2 §6, R55).
 Erases and validation-only writes stay alone between groups, and at N > 1 the shard writers group-commit typed submits the same way (SHARD-v2): one grant and one append per batch, and a cross-shard transaction shares its grant and its append with the writes queued ahead of it (X4, R56).
+
+## Speculative typed reads and submits
+
+Data advertises `typed.speculative-read`.
+`ReadAt::Speculative` uses the hot single-owner seat's published `DecisionSnapshot`, including its retained suffix, under the usual typed read work and page limits.
+Pool ingress can relay the read to the current seat and a speculative read never wakes a parked database.
+A missing or invalidated snapshot is refused `NotSeat`.
+The answer's `ReadPage.speculative` contains the generation and position.
+Historical and sealed reads use their applied cuts, and speculative reads carry no seal or recorded answer evidence.
+A speculative read can use keyset bounds, while a query that needs a continuation pinned to a retained cut requires an applied read.
+The plaintext delivery check revalidates the live seat, generation and lineage marks before it releases the answer.
+
+A generation combines a fresh head incarnation with a checked counter.
+Withdrawal, recovery, relevant ordered controls and new lineage erasures retire the generation.
+A rebuild or a writer restart gives the new head a fresh incarnation even when it starts from the same applied cut.
+The writer compares `SubmitRequest.basis_generation` to the live generation before deciding, including after any refresh that changed the head.
+A mismatch returns `GenerationEnded` with effect `NOT_APPLIED` for that submit, without taking a position or affecting its batch mates.
+A valid basis read at position `s` precedes its write's decision position, and `Applied` implies durability of the prefix through that basis.
+Write-free validation uses an applied cut and accepts no speculative basis.
+
+The single-owner writer publishes the staged head before emitting the optional `SubmitReply.decided` progress frame for a burst write.
+`Decided { position }` gives the ordered position and is advisory.
+The terminal reply can still report a withdrawal or an unknown outcome and retains its existing durability and receipt semantics.
+A replayed receipt or a write-free validation has no new staged position.
+The snapshot and its generation exist only with the hot writer, and parking releases them.
 
 ## Expired typed rows
 

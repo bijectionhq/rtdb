@@ -24,12 +24,12 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter,
         ) => Code::PermissionDenied,
-        Kind::Conflict(ConflictKind::CapacityExceeded) => Code::FailedPrecondition,
+        Kind::Conflict(ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded) => Code::FailedPrecondition,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
         | Kind::Route(
-            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter,
+            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,
         ) => Code::Unavailable,
         Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Equivocated) => Code::Cancelled,
         Kind::Interrupted(InterruptedKind::DeadlineExceeded) => Code::DeadlineExceeded,

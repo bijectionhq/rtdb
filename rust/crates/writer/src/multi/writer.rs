@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_store::register::{Cell, Db, RegisterStore};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
 use rtdb_format::log_record::{Record, shard::ShardRecord};
@@ -48,6 +48,7 @@ use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 use crate::publication::PublicationAdmission;
+use super::adapter_submit::{SpeculativeSubmit, not_seat};
 
 use super::flush::UploadedCut;
 use super::ingest::BindSourceRequest;
@@ -58,7 +59,8 @@ use super::{
     sequencer::Sequencer,
 };
 
-const CAPACITY: usize = 64;
+const SUBMISSION_QUEUE_CAPACITY: usize = 64;
+
 pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
@@ -132,11 +134,26 @@ pub enum Origin {
         epoch: u64,
         grant: Option<rtdb_typed::submit::SubmitGrant>,
         seal: rtdb_typed::submit::SubmitSeal,
+        speculation: SpeculativeSubmit,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
 }
 
 impl Origin {
+    fn basis_generation(&self) -> Option<SpeculativeGeneration> {
+        match self {
+            Self::Typed { speculation, .. } => speculation.basis_generation,
+            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
+        }
+    }
+
+    fn take_decided(&mut self) -> Option<oneshot::Sender<u64>> {
+        match self {
+            Self::Typed { speculation, .. } => speculation.decided.take(),
+            Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
+        }
+    }
+
     /// Answers the write this origin owes a reply with `error`.
     pub fn refuse(self, error: Anomaly) {
         match self {
@@ -305,7 +322,7 @@ impl WriterCore {
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
         pages.finish().await?;
-        self.apply_serial_transaction(&request, order).await
+        self.apply_serial_transaction(&request, order, None, &mut None).await
     }
 
     async fn begin_publication(
@@ -360,13 +377,16 @@ impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(test)]
     pub(crate) async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.apply_serial_transaction(request, TransactionOrder::Local).await
+        self.apply_serial_transaction(request, TransactionOrder::Local, None, &mut None).await
     }
 
-    pub(super) async fn apply_serial_transaction(&mut self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<Receipt> {
+    pub(super) async fn apply_serial_transaction(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+        decided: &mut Option<oneshot::Sender<u64>>,
+    ) -> Result<Receipt> {
         let mut attempts = 0usize;
         let receipt = loop {
-            match Box::pin(self.resolve_serial_transaction(request, order)).await {
+            match Box::pin(self.resolve_serial_transaction(request, order, basis, decided)).await {
                 Ok(receipt) => break receipt,
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
@@ -413,13 +433,16 @@ impl WriterCore {
     async fn resolve_serial_transaction(
         &mut self,
         request: &GuardedWrite,
-        order: TransactionOrder<'_>,
+        order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>, decided: &mut Option<oneshot::Sender<u64>>,
     ) -> Result<Receipt> {
-        if request.validates_only() {
-            self.refresh().await?;
-        } else {
-            self.refresh_for_write().await?;
+        self.require_speculative_basis(basis)?;
+        if basis.is_some() && request.validates_only() {
+            return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                "A speculative basis requires a write decision"));
         }
+        let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
+        self.require_speculative_basis(basis)?;
+        refreshed?;
         self.require_transaction_order(request, order).await?;
         let scope = order.scope();
         let claims = verify_claims_in(
@@ -429,12 +452,12 @@ impl WriterCore {
             scope.map(|scope| scope.labels),
         )
         .await;
-        let planned = match self.writes().decide_one(request, scope, order.visibility(), &claims, None).await {
+        let planned = match self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_one(request, scope, order.visibility(), &claims, None).await?
+                self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await?
             }
             planned => planned?,
         };
@@ -455,6 +478,12 @@ impl WriterCore {
         };
         let writer_epoch = self.authority()?;
         let original = write.at;
+        if request.uses_erasure() {
+            self.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline.next_generation();
+        }
+        if let Some(decided) = decided.take() {
+            drop(decided.send(write.version.0));
+        }
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
         if request.uses_erasure() {
@@ -513,7 +542,7 @@ pub struct WriterHandle {
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     status: watch::Receiver<WriterStatus>,
     /// The speculative head the writer last published, at which [`Self::order`] prefetches a write's reads.
-    snapshot: watch::Receiver<Option<Arc<DecisionSnapshot>>>,
+    snapshot: watch::Receiver<Option<Arc<PublishedSnapshot>>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
@@ -551,7 +580,14 @@ impl WriterStatus {
 struct Observations {
     status: watch::Sender<WriterStatus>,
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
-    snapshot: watch::Sender<Option<Arc<DecisionSnapshot>>>,
+    snapshot: watch::Sender<Option<Arc<PublishedSnapshot>>>,
+}
+
+struct PublishedSnapshot {
+    decision: DecisionSnapshot,
+    seat: rtdb_log::segment_log::SeatedLog,
+    admission: super::WriterAdmission,
+    erasures: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
 }
 
 impl Observations {
@@ -560,10 +596,21 @@ impl Observations {
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         self.status.send_replace(WriterStatus::of(database));
-        let snapshot = match (&database.write_state.writer, database.is_sharded()) {
-            (Some(writer), false) if !writer.recovering => writer.pipeline.decision_snapshot().ok().map(Arc::new),
-            _ => None,
-        };
+        self.publish_snapshot(database);
+    }
+
+    fn publish_snapshot(&self, database: &WriterCore) {
+        let snapshot = (|| {
+            let writer = database.write_state.writer.as_ref().filter(|writer| !writer.recovering)?;
+            if database.is_sharded() || database.require_locally_clear().is_err() { return None; }
+            let decision = writer.pipeline.decision_snapshot().ok()?;
+            Some(Arc::new(PublishedSnapshot {
+                decision,
+                seat: database.db_log.seat()?.clone(),
+                admission: database.seat.admission.suspension,
+                erasures: Arc::clone(&database.erasure_reader),
+            }))
+        })();
         self.snapshot.send_replace(snapshot);
     }
 }
@@ -624,7 +671,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default()).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), SpeculativeSubmit::default()).await
     }
 
     /// [`Self::adapter_submit`] under the caller's reservation `turn` (SHARD-v2 R40, K1): the attempt it holds and the class
@@ -633,12 +680,12 @@ impl WriterHandle {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn,
+        turn: rtdb_typed::reservation::Turn, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn)
             .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;
         let claims = self.verify_claims(&request, None).await;
-        self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await
+        self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await
     }
 
     /// Binds the database's external source between ordered writes.
@@ -666,7 +713,7 @@ impl WriterHandle {
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
         let sharded = Arc::new(std::sync::atomic::AtomicBool::new(database.options.shards.get() > 1));
-        let (input, receive) = mpsc::channel(CAPACITY);
+        let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
         let (snapshots, snapshot) = watch::channel(None);
@@ -780,11 +827,66 @@ impl WriterHandle {
         result.await.map_err(|_| pipeline_closed())?
     }
 
+    /// The same published head used by write prefetch, with its generation and position.
+    pub fn speculative_head(&self) -> Result<(HeadState, SpeculativeGeneration, u64)> {
+        let snapshot = self.snapshot.borrow();
+        let snapshot = &snapshot.as_ref().filter(|snapshot| snapshot.decision.is_live())
+            .ok_or_else(not_seat)?.decision;
+        Ok((snapshot.head().clone(), snapshot.mark.generation, snapshot.mark.position))
+    }
+
+    /// Binds a submit to the seat that currently publishes a speculative head.
+    pub async fn bind_speculative_writer(
+        &self, pool: Option<&str>,
+    ) -> Result<rtdb_typed::submit::AdapterWriter> {
+        let snapshot = self.snapshot.borrow().clone().filter(|snapshot| snapshot.decision.is_live())
+            .ok_or_else(super::adapter_submit::generation_ended)?;
+        let current = Self::check_snapshot_scope(&snapshot, None, pool).await.map_err(|error| {
+            if error.is(&Kind::Route(rtdb_value::error::RouteRefusal::NotSeat)) {
+                super::adapter_submit::generation_ended()
+            } else { error }
+        })?;
+        Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch: current })
+    }
+
+    /// Rechecks the seat, scope and erasure closure on the caller's task, even with appends in flight.
+    pub async fn require_speculative_generation(
+        &self, generation: SpeculativeGeneration, epoch: Option<u64>, pool: Option<&str>,
+    ) -> Result<()> {
+        let snapshot = self.snapshot.borrow().clone().filter(|snapshot| {
+            snapshot.decision.mark.generation == generation && snapshot.decision.is_live()
+        }).ok_or_else(not_seat)?;
+        Self::check_snapshot_scope(&snapshot, epoch, pool).await?;
+        let masks = snapshot.decision.head().snapshot().lineage_erasures();
+        let ledger_mark = snapshot.erasures.mark_for(masks).ok_or_else(not_seat)?;
+        if snapshot.erasures.advanced_since(&ledger_mark).await? || !snapshot.decision.is_live() {
+            return Err(not_seat());
+        }
+        Ok(())
+    }
+
+    async fn check_snapshot_scope(snapshot: &PublishedSnapshot, epoch: Option<u64>, pool: Option<&str>) -> Result<u64> {
+        let seat = &snapshot.seat;
+        if pool.is_some_and(|pool| pool != seat.log.db.pool.as_str()) {
+            return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
+        }
+        let (current, owns_head) = if seat.has_head_lease().is_some() {
+            (seat.epoch.0, true)
+        } else {
+            let (recorded, owns_head) = seat.writer.observe_head(&seat.log).await.map_err(rtdb_log::log_error)?;
+            (if owns_head { seat.epoch.0 } else { recorded }, owns_head)
+        };
+        if !owns_head || seat.stand().fence_seen() { return Err(not_seat()); }
+        snapshot.admission.require_scope_for(&seat.log.db, current, epoch.unwrap_or(current), RequestKind::Write)?;
+        Ok(current)
+    }
+
     /// Every read a decision of `request` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. `None` when the writer publishes none, or the read fails: the writer then reads the write at its
     /// own head, where a failing read fails the write.
     async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims, visibility: Option<&DecisionVisibility>) -> Option<Prefetched> {
         let snapshot = self.snapshot.borrow().clone()?;
+        let snapshot = &snapshot.decision;
         let mut admission = Admission::read(&self.memory).ok()?;
         let reads = snapshot.prefetch(request, self.write_features, claims, visibility, &self.buffers, &mut admission).await.ok()?;
         Some(Prefetched { mark: snapshot.mark, reads, admission })
@@ -1398,7 +1500,10 @@ impl Writer {
             let submission = if database.is_sharded() {
                 match submission {
                     Submission::Write(Work { request, origin, .. }) => {
-                        Box::pin(database.plane().write(&mut database, &seal_jobs, request, origin)).await;
+                        match database.require_speculative_basis(origin.basis_generation()) {
+                            Ok(()) => Box::pin(database.plane().write(&mut database, &seal_jobs, request, origin)).await,
+                            Err(error) => origin.refuse(error),
+                        }
                         continue;
                     }
                     Submission::Flush(reply) => {
@@ -1428,8 +1533,11 @@ impl Writer {
                     status.publish(&database);
                 }
                 Submission::Write(work) => {
-                    let Work { request, origin, .. } = work;
-                    let result = Box::pin(database.apply_serial_transaction(&request, origin.transaction())).await;
+                    let Work { request, mut origin, .. } = work;
+                    let mut decided = origin.take_decided();
+                    let result = Box::pin(database.apply_serial_transaction(
+                        &request, origin.transaction(), origin.basis_generation(), &mut decided,
+                    )).await;
                     status.publish(&database);
                     Box::pin(origin.reply(&database, result)).await;
                     if upload.is_none() {
@@ -1709,11 +1817,16 @@ async fn burst(
     pending: &mut Option<Control>,
     first: Work,
 ) {
+    let capacity = database.write_view().burst_capacity();
+    let pipeline_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+        .map_or(0, |capacity| capacity.pipeline_depth().get());
+    let clock = database.monotonic();
     let mut queued = vec![first];
-    fill(input, barrier, &mut queued, CAPACITY);
+    fill(input, barrier, &mut queued, capacity);
     let mut staged = VecDeque::new();
     let mut joined = JoinedRetries::default();
     stage_batch(database, &mut staged, &mut joined, queued).await;
+    publish_decided(database, status, &mut staged);
     let mut authority: Option<Authority> = None;
     // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
@@ -1748,7 +1861,7 @@ async fn burst(
                     let mut writes: Vec<Append> = Vec::new();
                     let mut waiters: Vec<Work> = Vec::new();
                     let mut position = front.write.at;
-                    while writes.len() < CAPACITY
+                    while writes.len() < capacity
                         && staged.front().is_some_and(|next| next.write.at == position)
                     {
                         let Staged {
@@ -1773,7 +1886,10 @@ async fn burst(
                 break;
             }
             match authority.send(batch, AppendKind::Submits).await {
-                Sending::Sent(sent) => flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent }),
+                Sending::Sent(sent) => {
+                    flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });
+                    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, batches_in_flight = flight.len(), pipeline_depth);
+                }
                 Sending::Busy(batch) => {
                     unclaimed.push_front((waiters, batch));
                     break;
@@ -1803,10 +1919,14 @@ async fn burst(
                 return;
             }
             if !unclaimed.is_empty() && let Some(authority) = &authority {
+                let waiting = clock.now();
                 authority.ready().await;
+                tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
+                    log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
             }
             continue;
         };
+        let waiting = clock.now();
         let landed = tokio::select! {
             landed = &mut front.sent => landed,
             control = controls.recv(), if controls_open && pending.is_none() => {
@@ -1815,12 +1935,13 @@ async fn burst(
                 continue;
             }
             submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
-                && occupied < CAPACITY && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
+                && occupied < capacity && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 match submission {
                     Some(Submission::Write(work)) if work.batchable() => {
                         let mut group = vec![work];
-                        fill(input, barrier, &mut group, CAPACITY - occupied);
+                        fill(input, barrier, &mut group, capacity - occupied);
                         stage_batch(database, &mut staged, &mut joined, group).await;
+                        publish_decided(database, status, &mut staged);
                     }
                     Some(submission) => *barrier = Some(submission),
                     None => input_open = false,
@@ -1829,6 +1950,8 @@ async fn burst(
             }
         };
         let InFlight { waiters, writer_epoch, .. } = flight.pop_front().expect("the batch that landed");
+        tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, batches_in_flight = flight.len(), pipeline_depth,
+            log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
         let Appended { accepted, frame_digests, .. } = match landed {
             Ok(appended) => appended,
             Err(failed) => {
@@ -1965,16 +2088,36 @@ fn fill(
     }
 }
 
+fn publish_decided(database: &WriterCore, status: &Observations, staged: &mut VecDeque<Staged>) {
+    status.publish_snapshot(database);
+    for Staged { work, write } in staged {
+        if let Some(decided) = work.origin.take_decided() {
+            drop(decided.send(write.version.0));
+        }
+    }
+}
+
 async fn stage_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
 ) {
+    let clock = database.monotonic();
+    let deciding = clock.now();
+    let drained_batch_size = queued.len();
     let mut distinct = Vec::new();
     let mut keys = BTreeSet::new();
     for work in queued {
+        if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) {
+            work.origin.refuse(error);
+            continue;
+        }
         let key = work.key();
         if keys.contains(&key) {
             stage_distinct_batch(database, staged, joined, std::mem::take(&mut distinct)).await;
             keys.clear();
+            if let Err(error) = database.require_speculative_basis(work.origin.basis_generation()) {
+                work.origin.refuse(error);
+                continue;
+            }
         }
         if database.write_state.writer.as_ref().is_some_and(|writer| writer.pipeline.is_deciding(&key.key, key.namespace)) {
             joined.0.entry(key).or_default().push(work);
@@ -1986,6 +2129,8 @@ async fn stage_batch(
     if !distinct.is_empty() {
         stage_distinct_batch(database, staged, joined, distinct).await;
     }
+    tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
+        decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);
 }
 
 /// Decides `queued`, writes of distinct keys in arrival order, on the speculative head: each is decided at the head every
@@ -2007,7 +2152,7 @@ async fn stage_distinct_batch(
             .all(|work| work.origin.scope().is_none())
     {
         let requests: Vec<_> = ordered.iter_mut()
-            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned()))
+            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned(), work.origin.basis_generation()))
             .collect();
         let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
         let decisions = database.writes().decide_group(requests, &claims).await;
@@ -2023,6 +2168,7 @@ async fn stage_distinct_batch(
                 work.origin.visibility(),
                 &work.claims,
                 prefetched,
+                work.origin.basis_generation(),
             ).await;
             stage(database, staged, joined, work, decision).await;
         }
@@ -2489,7 +2635,7 @@ impl Writes<'_> {
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.database.apply_serial_transaction(request, TransactionOrder::Local).await
+        self.database.apply_serial_transaction(request, TransactionOrder::Local, None, &mut None).await
     }
 
     pub(super) async fn apply_source(&mut self, step: &SourceStep) -> Result<Receipt> {
@@ -2602,15 +2748,21 @@ impl Writes<'_> {
         scope: Option<ScopedTransact<'_>>,
         visibility: Option<&DecisionVisibility>,
         claims: &dyn ClaimVerifier,
-        prefetched: Option<Prefetched>,
+        prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
-        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
+        self.database.require_speculative_basis(basis)?;
+        if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
         }
         if request.uses_erasure() {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
-        self.database.erasure_work().hold_family_closure().await?;
+        let closure = self.database.erasure_work().hold_family_closure().await;
+        self.database.require_speculative_basis(basis)?;
+        closure?;
+        if basis.is_some() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
+            return Ok(Planned::Answer(receipt));
+        }
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
@@ -2675,19 +2827,19 @@ impl Writes<'_> {
     /// when it has them ([`first_reads`]).
     async fn decide_group(
         &mut self,
-        requests: Vec<(GuardedWrite, Option<Prefetched>, Option<DecisionVisibility>)>,
+        requests: Vec<(GuardedWrite, Option<Prefetched>, Option<DecisionVisibility>, Option<SpeculativeGeneration>)>,
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
-        if let Err(error) = self.database.erasure_work().hold_family_closure().await {
-            return requests.iter().map(|_| Err(error.clone())).collect();
-        }
+        let closure = self.database.erasure_work().hold_family_closure().await;
         let mut group_commit_time = None;
-        for (request, prefetched, visibility) in requests {
+        for (request, prefetched, visibility, basis) in requests {
             let request = &request;
             let decision = async {
+                self.database.require_speculative_basis(basis)?;
+                closure.as_ref().map_err(Clone::clone)?;
                 if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {
                     return Ok(Planned::Answer(receipt));
                 }
@@ -3022,10 +3174,15 @@ impl WriteView<'_> {
         FEATURES
     }
 
+    fn burst_capacity(&self) -> usize {
+        self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
+            .map_or(rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY, |capacity| capacity.burst_capacity()).get()
+    }
+
     pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
         let state = self.database.state();
         let durable = state.transactions.clone();
-        let mut pipeline = SpeculativeHead::new(durable, CAPACITY)?;
+        let mut pipeline = SpeculativeHead::new(durable, self.burst_capacity())?;
         pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
             pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());
@@ -3281,7 +3438,9 @@ impl Writes<'_> {
         {
             return Err(record.unsupported());
         }
-        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let at = writer.reserve()?;
+        writer.pipeline.next_generation();
         Ok(Append {
             genesis: None,
             version: self.database.state().stream.version(at)?,
@@ -3782,9 +3941,9 @@ mod waiting_tests {
         let claims = VerifiedClaims::default();
         let request = put(1, 1, "unavailable");
 
-        let single = writer.writes().decide_one(&request, None, None, &claims, None).await;
+        let single = writer.writes().decide_one(&request, None, None, &claims, None, None).await;
         assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
-        let group = writer.writes().decide_group(vec![(request, None, None), (put(2, 2, "unavailable"), None, None)], &claims).await;
+        let group = writer.writes().decide_group(vec![(request, None, None, None), (put(2, 2, "unavailable"), None, None, None)], &claims).await;
         assert_eq!(group.len(), 2);
         assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
     }
@@ -3806,7 +3965,7 @@ mod waiting_tests {
         assert_eq!(retry, Receipt { replayed: true, ..original });
 
         let claims = VerifiedClaims::default();
-        let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None, None), (put(2, 2, "new"), None, None)], &claims).await.into_iter();
+        let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None, None, None), (put(2, 2, "new"), None, None, None)], &claims).await.into_iter();
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
         assert_eq!(writer.db_log.head().await.unwrap(), before);
@@ -3879,7 +4038,7 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
-        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None).await.unwrap()
+        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None, None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };

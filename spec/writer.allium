@@ -197,11 +197,15 @@ rule AdmitGuardedWrite {
 }
 
 rule GroupCommitQueuedWrites {
-    -- Every write enters one ordered queue, typed submits and serving writes included, each carrying the order it is decided under: local, scoped, a grant, or a typed submit's bound epoch.
+    -- Every write enters one ordered queue, typed submits and serving writes included, each carrying the order it is decided under: local, scoped, a grant, or a typed submit's bound epoch and optional speculative basis.
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
-    -- A write whose order fails at its decision (a typed submit's bound epoch, a grant's scope or expiry) is refused before it is decided and takes no position; the rest of its group is unaffected.
+    -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.
+    -- The rest of its group is unaffected.
+    -- A staged typed submit on the single-owner writer may emit Decided at its position after the speculative head is published.
+    -- Decided is advisory: a later terminal reply may report a withdrawal or an unknown outcome.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
+    -- A burst holds at most burst_capacity writes (64 by default) across its queued decisions, joined retries and pending batches.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
     -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
     -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
@@ -233,6 +237,24 @@ rule GroupCommitQueuedWrites {
 
     ensures:
         writer.head_version.value = writer.head_version.value + decided
+}
+
+rule SpeculativeBasis {
+    -- A speculative read answers only from the single-owner seat's published decision snapshot, at its (generation, position).
+    -- It carries no durable cut evidence and cannot wake a parked database.
+    -- The generation names a fresh head incarnation and a checked monotone counter within it.
+    -- A head rebuild or writer restart allocates a fresh incarnation, so a reset counter cannot make an earlier basis live again.
+    -- (I-5) A write based on (G, s) is decided only in generation G at a position strictly greater than s.
+    -- Applied outcomes form a prefix, so an Applied write's entire basis was applied before it.
+    -- (I-6) Withdrawal, recovery, control changes affecting decisions and new lineage erasures end G.
+    -- A submit carrying an ended basis is refused GenerationEnded, with effect NOT_APPLIED, before it takes a position or records a receipt.
+    -- (I-11) At answer release, the seat still holds the generation and its captured masks cover every applied lineage erasure.
+    -- A missing or invalidated snapshot is refused NotSeat.
+    when: SpeculativeBasisEndedAtDecision(writer, retry_key)
+    requires: writer.active
+    ensures:
+        writer.head_version unchanged
+        writer.receipts unchanged
 }
 
 rule DeferBeforeWindowOpens {

@@ -95,6 +95,9 @@ pub struct NodeProcess {
     /// Logkeeper's default (16) when absent.
     #[serde(default)]
     pub pipeline_depth: Option<usize>,
+    /// How many writes a single-owner writer can hold in a burst. Defaults to 64.
+    #[serde(default)]
+    pub burst_capacity: Option<usize>,
     /// How long an idle database stays awake; `0` never parks. Absent: the agent's default, and never in a local cell.
     #[serde(default)]
     pub park_after_secs: Option<u64>,
@@ -291,10 +294,15 @@ impl NodeProcess {
             Some(depth) => Some(NonZeroUsize::new(depth).ok_or_else(|| invalid("pipelineDepth must be positive"))?),
             None => defaults.pipeline_depth,
         };
+        let burst_capacity = match self.burst_capacity {
+            Some(capacity) => NonZeroUsize::new(capacity).ok_or_else(|| invalid("burstCapacity must be positive"))?,
+            None => defaults.burst_capacity,
+        };
         Ok(Scale {
             node_buckets,
             witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
             pipeline_depth,
+            burst_capacity,
         })
     }
 
@@ -372,6 +380,7 @@ impl FollowerProcess {
             node_buckets,
             witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
             pipeline_depth: defaults.pipeline_depth,
+            burst_capacity: defaults.burst_capacity,
         })
     }
 

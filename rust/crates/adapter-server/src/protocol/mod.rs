@@ -32,7 +32,7 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
 
 /// A named position always carries Exact evidence. A head lookup can opt into either kind.
 pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
-    if request.at.is_some() {
+    if matches!(request.selector.as_ref(), Some(proto::read_request::Selector::At(_))) {
         Some(proto::SealKind::Exact)
     } else {
         request.require_cut_evidence.then(|| request.seal_evidence())

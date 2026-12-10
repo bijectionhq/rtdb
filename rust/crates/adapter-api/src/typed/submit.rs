@@ -10,7 +10,7 @@ use rtdb_typed::{
 use rtdb_value::coord::{DatabaseId, LogId};
 use tonic::Status;
 
-use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, stage_to_wire, table_to_wire};
+use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, stage_to_wire, table_to_wire};
 
 /// Encode a typed submission as one complete Data Submit request.
 ///
@@ -18,10 +18,12 @@ use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, stage_to_wi
 /// The primary and alternative arms share one Arrow stream per table, with a row ordinal for each put.
 /// Literal values determine the Arrow column types, and commit terms travel with their put for the writer to resolve.
 /// The writer checks the request against the definitions at ordering and authorizes it under the authenticated caller.
+/// Pass the generation returned by a speculative read to bind the write to that head generation.
 ///
 /// Returns InvalidRequest for a mismatched log identity, unencodable rows or an internal expiry sweep.
 pub fn submit_to_wire(
     submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>, seal_evidence: proto::SealKind,
+    basis_generation: Option<SpeculativeGeneration>,
 ) -> Result<proto::SubmitRequest, Status> {
     if submit.database_id != LogId::of(database).bytes() {
         return Err(invalid("a typed submission must bind the routed database log"));
@@ -61,6 +63,7 @@ pub fn submit_to_wire(
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),
         writer_epoch,
+        basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_key: Bytes::copy_from_slice(&submit.retry_key),
         guards: submit.guards.iter().map(guard_to_wire).collect(),
         mutations,

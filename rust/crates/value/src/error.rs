@@ -241,6 +241,7 @@ pub enum ConflictKind {
     RowAbsent,
     /// An ordered capacity condition has no room for this batch.
     CapacityExceeded,
+    GenerationEnded,
     /// A route register entry still names the pool requested for retirement.
     PoolNotEmpty,
     /// A route admission targets a pool that has closed permanently.
@@ -340,6 +341,7 @@ pub enum RouteRefusal {
     NotHere { redirect: Option<String> },
     WriterClosing,
     NoWriter,
+    NotSeat,
 }
 
 impl RouteRefusal {
@@ -350,6 +352,7 @@ impl RouteRefusal {
             Self::NotHere { .. } => NOT_HELD,
             Self::WriterClosing => "rtdb.session/writer-closing",
             Self::NoWriter => "rtdb/no-writer",
+            Self::NotSeat => "rtdb/not-seat",
         }
     }
 }
@@ -425,7 +428,7 @@ impl Kind {
             Self::Interrupted(_) => AnomalyCategory::Interrupted,
             Self::Fault(_) => AnomalyCategory::Fault,
             Self::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => AnomalyCategory::NotFound,
-            Self::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter) => {
+            Self::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat) => {
                 AnomalyCategory::Unavailable
             }
         }
@@ -464,6 +467,7 @@ impl Kind {
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
                 | ConflictKind::CapacityExceeded
+                | ConflictKind::GenerationEnded
                 | ConflictKind::PoolNotEmpty
                 | ConflictKind::PoolClosed
                 | ConflictKind::GrantRootRotationStale
@@ -502,7 +506,7 @@ impl Kind {
             Self::Route(RouteRefusal::Gone) => Retry::Never,
             // The pool the refusal names takes the request.
             Self::Route(
-                RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter,
+                RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,
             ) => Retry::Now,
         }
     }
@@ -610,6 +614,7 @@ impl Kind {
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
+            Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",
             Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",

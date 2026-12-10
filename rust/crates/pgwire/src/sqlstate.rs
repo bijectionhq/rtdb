@@ -78,6 +78,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ReadExpired
             | ConflictKind::KeyConflict => SqlState("40001"),
             ConflictKind::AssertFailed => SqlState("P0004"),
+            ConflictKind::GenerationEnded => SqlState("40001"),
             ConflictKind::CapacityExceeded => SqlState("23514"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
             ConflictKind::Conflict
@@ -152,7 +153,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             RouteRefusal::Gone => SqlState("3D000"),
             // The connection reached a pool that no longer holds the database: the ErrorResponse names the pool.
             RouteRefusal::Moved { .. } => SqlState("08004"),
-            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter => SqlState("57P01"),
+            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat => SqlState("57P01"),
         },
     }
 }

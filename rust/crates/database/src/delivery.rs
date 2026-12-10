@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use super::{ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis};
+use super::{read_capture::CapturedHead, read_progress::InflightBasis};
 use rtdb_effects::{Monotonic, Tick, WallClock};
 pub use rtdb_unit_store::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{
@@ -137,9 +137,9 @@ impl AnswerRead {
 }
 
 /// Rechecks the family closure of the exact view that produced a typed answer.
-struct FamilyReadRelease {
-    database: Arc<super::DatabaseHandle>,
-    basis: InflightBasis,
+pub(crate) struct FamilyReadRelease {
+    pub(crate) database: Arc<super::DatabaseHandle>,
+    pub(crate) basis: InflightBasis,
 }
 
 impl PlaintextReleaseCheck for FamilyReadRelease {
@@ -150,8 +150,9 @@ impl PlaintextReleaseCheck for FamilyReadRelease {
 
 impl super::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
-    pub fn protected_answer<T, F>(
-        self: &Arc<Self>, memory: Arc<MemoryBudget>, admission: &ReadAdmission,
+    pub(crate) fn protected_answer<T, F>(
+        self: &Arc<Self>, memory: Arc<MemoryBudget>,
+        capture: impl Future<Output = Result<(Arc<CapturedHead>, Arc<dyn PlaintextReleaseCheck>)>>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
@@ -164,9 +165,7 @@ impl super::DatabaseHandle {
         let cutoff = DeliveryDeadline::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
-            let head = self.current_head().await?;
-            let head = Arc::new(admission.mask(&head));
-            let release = Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) });
+            let (head, release) = capture.await?;
             answer.0.track_release_check_until([0; 32], release, cutoff)?;
             let held = HeldView::new(head.clone());
             answer.track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;

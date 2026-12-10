@@ -59,6 +59,9 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             current_scope: serving_scope(error),
         }));
     }
+    if error.is(&Kind::Route(RouteRefusal::NotSeat)) {
+        return Some(Reason::NotSeat(Empty {}));
+    }
     if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
         return Some(Reason::NotWriter(Empty {}));
     }
@@ -90,6 +93,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::Erased { ref unit }) => Reason::Erased(Erased { mutation_index: None, unit: unit.clone().into() }),
         Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
+        Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(Empty {}),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),

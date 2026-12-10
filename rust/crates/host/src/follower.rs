@@ -82,8 +82,11 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     }
 
     async fn writer(
-        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose,
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
     ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
+        if matches!(purpose, rtdb_adapter_server::data::adapter::WriterPurpose::Speculative) {
+            return Err(rtdb_writer::adapter_submit::not_seat());
+        }
         Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves caller-bounded and writer-certified reads"))
     }
 

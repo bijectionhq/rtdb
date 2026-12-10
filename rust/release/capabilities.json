@@ -25,6 +25,7 @@
     "typed.on-expire-fold",
     "typed.place-keyed-bounded-add",
     "typed.stage-lease",
+    "typed.speculative-read",
     "typed.total-frame"
   ]
 }
