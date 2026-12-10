@@ -82,7 +82,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the rolled segment archives evidence before its per-record punctures": "let\\ writes\\ =\\ database\\.write_view\\(\\);\\s*writes\\.keep_segment_evidence\\(writer_epoch,\\ log,\\ head,\\ \\&segment,\\ end\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.puncture_segment_records\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.drop_admitted_history\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\?;"
+        "the rolled segment archives evidence before its per-record punctures": "let\\ writes\\ =\\ database\\.write_view\\(\\);\\s*writes\\.keep_segment_evidence\\(writer_epoch,\\ log,\\ head,\\ \\&segment,\\ end\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.puncture_segment_records\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.drop_admitted_history\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\s*\\}\\)\\.await;"
       }
     },
     {

@@ -7510,6 +7510,9 @@ class ShellTests(unittest.TestCase):
              "if birth && (first != genesis.base || first_batch.last != first) { return Err(malformed()); }", ""),
             ("the rolled segment archives evidence before its per-record punctures",
              "writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await.map_err(DropCoveredError::Evidence)?;", ""),
+            ("the rolled segment archives evidence before its per-record punctures",
+             "writes.puncture_segment_records(log, &segment, end, checkpoint).await.map_err(DropCoveredError::Evidence)?;",
+             ""),
             ("archive retirement applies to birth packs", retired,
              f"{retired}.filter(|pack| !pack.birth)"),
             ("disposal sweeps the archive under the tombstone", "for key in listed {\n            family.refresh(db_id).await?;",
@@ -8010,6 +8013,9 @@ class ShellTests(unittest.TestCase):
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
         for law, original, replacement in (
             ("a fresh lost head waits on the release marker",
+             "CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log, None).await?;",
+             ""),
+            ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
             ("a fresh lost head waits on the release marker",
@@ -8017,7 +8023,7 @@ class ShellTests(unittest.TestCase):
              "return match Ok(Collected::default()) {"),
             ("a fresh lost head waits on the release marker",
              ")) => Ok(Collected { deleted: 0, pending: 1 }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
-             ")) => self.collect_after_head(log.database(), false, Some(head)).await,\n"
+             ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
              "                Err(error) => Err(error.into_anomaly(log.database())),"),
             ("the collector locates the declared predecessor and obtains its checked log witness",
              "let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };",
@@ -8429,7 +8435,7 @@ class ShellTests(unittest.TestCase):
              "LostEnd::checked(Uuid::nil(), &head.value)"),
             ("collection gets its database from the log whose head it used",
              "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
-             "self.collect_after_head(Uuid::nil(), lost, Some(head)).await"),
+             "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.position())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
@@ -10027,6 +10033,10 @@ class ShellTests(unittest.TestCase):
             ("dropping covered segments honours suspension retention",
              "drop_covered_with(&coverage, roots.as_ref(), database.drop_limit(),",
              "drop_covered_with(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
+            ("dropping covered segments honours suspension retention",
+             "writes.drop_admitted_history(log, &segment, end, checkpoint).await\n        }).await;",
+             "let _ = writes.drop_admitted_history(log, &segment, end, checkpoint).await?;\n"
+             "            Ok(DropDisposition::Dropped)\n        }).await;"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
