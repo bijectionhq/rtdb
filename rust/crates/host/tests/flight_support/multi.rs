@@ -168,7 +168,7 @@ impl Running {
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let mut ports = setup.ports.clone();
         if let Some(roots) = setup.grpc.as_ref().and_then(|grpc| grpc.trust_roots.clone()) {
-            ports.chains = Some(rtdb_session::admission::chain::ChainAdmission::new(auth.clone(), roots));
+            ports.chains = Some(rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots));
         }
         let sessions = pool_sessions(&node);
         let (server, driver) = ServerDriver::bind_with_clock(transport, ports, sessions.clone(), auth.clone(), clock.clone()).await.unwrap();

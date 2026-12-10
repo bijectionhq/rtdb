@@ -3,6 +3,7 @@
 mod http;
 mod oidc;
 mod password;
+pub mod chain;
 pub mod errors;
 
 use std::collections::BTreeMap;

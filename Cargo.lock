@@ -4741,7 +4741,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-format",
  "rtdb-net",
- "rtdb-session",
  "rtdb-tx",
  "rtdb-value",
  "rtdb-wire",

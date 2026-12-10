@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Status, body::Body, server::NamedService};
 use tower::{Layer, Service, util::BoxCloneSyncService};
 
-use rtdb_session::admission::chain::ChainAdmission;
+use rtdb_auth::chain::ChainAdmission;
 
 use super::{
     login::{self, Credentials},

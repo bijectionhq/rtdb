@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use rtdb_auth::{Authenticator, ChainBearer, MethodOutcome, Principal, TrustRootLookup};
+use crate::{Authenticator, ChainBearer, MethodOutcome, Principal, TrustRootLookup};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
 use rtdb_value::error::Result;
@@ -68,7 +68,7 @@ impl ChainAdmission {
 mod tests {
     use std::time::Duration;
 
-    use rtdb_auth::AuthConfig;
+    use crate::AuthConfig;
     use rtdb_trust::trust_roots::TrustRootFreshness;
     use rtdb_budget::memory::MemoryBudget;
 

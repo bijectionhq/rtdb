@@ -1621,6 +1621,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(grpc): move Arrow Flight frames to grpc` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc arrow` and `cargo test --locked -p rtdb-host --features multi --test flight`.
 
+- `tidy(auth): move capability-chain admission into auth` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-auth chain`, `cargo test --locked -p rtdb-grpc admission` and `cargo test --locked -p rtdb-host --features multi --test flight chain`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

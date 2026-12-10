@@ -241,7 +241,7 @@ impl ServerDriver {
                 // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
                 #[cfg(feature = "multi")]
                 chains: config.trust_roots.clone()
-                    .map(|roots| rtdb_session::admission::chain::ChainAdmission::new(auth.clone(), roots)),
+                    .map(|roots| rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots)),
                 #[cfg(not(feature = "multi"))]
                 chains: None,
             };

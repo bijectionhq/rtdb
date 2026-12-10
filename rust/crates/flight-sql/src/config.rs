@@ -66,7 +66,7 @@ impl FlightTransport {
 pub struct FlightPorts {
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
     /// Admits a capability chain opening a session; absent (no trust roots), a chain is refused.
-    pub chains: Option<rtdb_session::admission::chain::ChainAdmission>,
+    pub chains: Option<rtdb_auth::chain::ChainAdmission>,
 }
 
 impl std::fmt::Debug for FlightPorts {

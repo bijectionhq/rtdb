@@ -1,5 +1,3 @@
-pub mod chain;
-
 use std::sync::Arc;
 
 use {

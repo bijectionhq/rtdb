@@ -40,7 +40,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::Status;
 
 use rtdb_grpc::origin::RequestOrigin;
-use rtdb_session::admission::chain::ChainAdmission;
+use rtdb_auth::chain::ChainAdmission;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {

@@ -34,7 +34,7 @@ use crate::protocol::{
     },
     verbs,
 };
-use rtdb_session::admission::chain::ChainAdmission;
+use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::feeds::{AdapterReadDelivery, AdapterReadGrant};

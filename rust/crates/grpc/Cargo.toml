@@ -26,7 +26,6 @@ rtdb-budget.workspace = true
 rtdb-cell.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
-rtdb-session.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tower = { version = "=0.5.3", features = ["util"] }

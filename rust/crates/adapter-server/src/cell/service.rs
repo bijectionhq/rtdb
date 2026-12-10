@@ -21,7 +21,7 @@ use rtdb_adapter_api::cell_paths;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
-use rtdb_session::admission::chain::ChainAdmission;
+use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},
     origin::RequestOrigin,
