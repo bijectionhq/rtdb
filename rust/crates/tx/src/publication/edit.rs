@@ -1,12 +1,11 @@
 //! Wire representation of one acknowledged edit to a keyed publication.
 
 use prost::Message as _;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::LogId, hash::Digest};
 
 use crate::family::proto::{PublicationEdit, publication_edit};
 
-use super::{PartKey, PartError};
+use super::{PartCell, PartError, PartKey};
 
 /// Scope of one publication and of the receipt its successful decision will write.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -33,7 +32,7 @@ impl Edit {
     pub fn encode(&self) -> Vec<u8> {
         let change = match &self.change {
             Change::Stage { address, expected, bytes } => publication_edit::Change::Stage(publication_edit::Stage {
-                participant: Some(address.participant.0),
+                cell: Some(address.cell.encode()),
                 name: Some(address.name.clone()),
                 expected_part: expected.map(|digest| digest.to_vec()),
                 part: Some(bytes.clone()),
@@ -62,7 +61,11 @@ impl Edit {
             change: match wire.change.ok_or(invalid)? {
                 publication_edit::Change::Stage(stage) => Change::Stage {
                     address: PartKey {
-                        participant: ShardId(stage.participant.ok_or(invalid)?),
+                        cell: {
+                            let (cell, rest) = PartCell::decode_prefix(stage.cell.as_deref().ok_or(invalid)?)?;
+                            if !rest.is_empty() { return Err(invalid); }
+                            cell
+                        },
                         name: stage.name.filter(|name| !name.is_empty() && name.len() <= rtdb_typed::model::MAX_KEY_BYTES)
                             .ok_or(invalid)?,
                     },
@@ -84,13 +87,14 @@ fn digest(bytes: Option<Vec<u8>>) -> Result<Digest, PartError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::cell::{Cell, CellRange};
 
     fn stage() -> Edit {
         Edit {
             publication: PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] },
             predecessor_manifest: [4; 32],
             change: Change::Stage {
-                address: PartKey { participant: ShardId::HOME, name: vec![5] },
+                address: PartKey { cell: PartCell::HOME, name: vec![5] },
                 expected: Some([6; 32]),
                 bytes: Vec::new(),
             },
@@ -104,6 +108,24 @@ mod tests {
         for edit in [stage, abandon] {
             assert_eq!(Edit::decode(&edit.encode()), Ok(edit));
         }
+    }
+
+    #[test]
+    fn publication_edits_bind_the_actual_cell_range() {
+        let mut edit = stage();
+        let Change::Stage { address, .. } = &mut edit.change else { panic!("stage") };
+        let upper = CellRange::new(u64::MAX - 1, None).unwrap();
+        address.cell = PartCell::range(upper).unwrap();
+        assert!(address.cell.contains(Cell::At(u64::MAX)));
+        assert!(!address.cell.contains(Cell::At(u64::MAX - 2)));
+        assert_eq!(address.cell.cells(), Some(upper));
+        let encoded = edit.encode();
+        assert_eq!(Edit::decode(&encoded), Ok(edit));
+
+        let mut wire = PublicationEdit::decode(encoded.as_slice()).unwrap();
+        let Some(publication_edit::Change::Stage(stage)) = &mut wire.change else { panic!("stage") };
+        stage.cell.as_mut().unwrap().push(0);
+        assert_eq!(Edit::decode(&wire.encode_to_vec()), Err(PartError::InvalidEncoding));
     }
 
     #[test]

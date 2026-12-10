@@ -948,10 +948,13 @@ message PublicationPart {
 // One edit admitted against the current manifest of a database-local publication.
 message PublicationEdit {
   message Stage {
-    optional uint32 participant = 1;
+    reserved 1;
+    reserved "participant";
     optional bytes name = 2;
     optional bytes expected_part = 3;
     optional bytes part = 4;
+    // The canonical Home or cell-range prefix of the part's directory key.
+    optional bytes cell = 5;
   }
   optional bytes database = 1;
   optional bytes principal = 2;

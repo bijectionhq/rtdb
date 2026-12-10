@@ -26,6 +26,10 @@ const WITH_EMBEDDED_PART_DESCRIPTOR: SchemaId = SchemaId([
     0x17, 0xbd, 0x17, 0x40, 0xc9, 0xb7, 0x8d, 0x40, 0x86, 0x5a, 0xa0, 0xa9, 0x4c, 0x08, 0x31, 0xec,
     0xea, 0x91, 0x41, 0x7d, 0xdb, 0xd8, 0xb1, 0xb6, 0xb9, 0x27, 0xb7, 0x9c, 0x7a, 0x1d, 0xc9, 0x2a,
 ]); // 91d5aea321
+const BEFORE_CELL_KEYED_PARTS: SchemaId = SchemaId([
+    0xc9, 0x93, 0x39, 0x26, 0xbb, 0x85, 0xfa, 0x3f, 0x54, 0x5c, 0xbb, 0xd3, 0x13, 0x2c, 0x2d, 0x85,
+    0xb8, 0x90, 0xdf, 0x5e, 0xeb, 0xc1, 0xb2, 0x60, 0xc8, 0x2c, 0xaf, 0xa2, 0x53, 0xa3, 0x5d, 0xeb,
+]); // 192fcf9e17
 
 /// One resolved transaction batch: its transaction record's bytes, which rtdb-tx encodes and decodes (the tx
 /// outcome/retry family's `rtdb.tx.TransactionRecord`), and its referenced object keys.
@@ -43,6 +47,7 @@ impl Schema for TxBatch {
         Ancestor { id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode },
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -171,7 +176,10 @@ mod tests {
     #[test]
     fn batches_signed_under_the_publication_intent_descriptor_transitions_open_exactly() {
         let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
-        for id in [BEFORE_PUBLICATION_INTENT, WITH_PUBLICATION_INTENT, WITH_ESCROWED_BOUND, WITH_EMBEDDED_PART_DESCRIPTOR] {
+        for id in [
+            BEFORE_PUBLICATION_INTENT, WITH_PUBLICATION_INTENT, WITH_ESCROWED_BOUND, WITH_EMBEDDED_PART_DESCRIPTOR,
+            BEFORE_CELL_KEYED_PARTS,
+        ] {
             let frame = rtdb_value::schema::Framed::from_parts(TxBatch::NAME.to_owned(), id, batch.encode().unwrap());
             assert_eq!(frame.decode::<TxBatch>().unwrap(), batch);
         }

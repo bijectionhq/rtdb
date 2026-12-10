@@ -374,9 +374,12 @@ entity TypedSubmit {
 }
 
 -- A staged publication assembles one TypedSubmit from the exact keyed manifest and its terminal operations.
+-- Each manifest entry binds the stable cell range and part name to the authenticated body.
+-- The joint publication checks each body's row addresses under the declarations of the corresponding arm.
+-- The placement owner at the order point determines who takes part in the decision.
 -- Its condition members and selected mutations compose across parts under one assigned version and history time.
 -- A unit closed by any selected part is closed against every write of the selected arm.
--- A participant fragment never has its own time window or receipt.
+-- A staged part has no separate time window or receipt.
 -- The publication has one receipt key in its database, scoped to the principal and publication key.
 -- The receipt fingerprint includes the exact manifest as well as the ordered submission it assembled.
 -- The same receipt key with a different manifest conflicts even if the assembled operations match.

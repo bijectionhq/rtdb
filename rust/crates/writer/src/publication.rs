@@ -99,7 +99,7 @@ impl StagedPublication {
             return Ok(StageDecision::AlreadyDurable(digest));
         }
         if previous.map(|part| part.digest) != expected { return Err(PublicationError::PartMoved); }
-        let bytes = (encoded.len() as u64).checked_add(address.name.len() as u64)
+        let bytes = (encoded.len() as u64).checked_add(address.charged_bytes())
             .ok_or(PublicationError::StagingExhausted)?;
         let prior = previous.map_or(0, |part| part.bytes);
         if bytes.saturating_sub(prior) > available
@@ -227,7 +227,8 @@ impl PublicationJournal {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_tx::publication::PartCell;
+    use rtdb_value::cell::Cell;
     use rtdb_typed::submit::Mutation;
     use rtdb_typed::model::TableName;
 
@@ -239,7 +240,7 @@ mod tests {
         }).unwrap()
     }
 
-    fn address(participant: ShardId, name: u8) -> PartKey { PartKey { participant, name: vec![name] } }
+    fn address(cell: PartCell, name: u8) -> PartKey { PartKey { cell, name: vec![name] } }
 
     fn body(id: u8) -> Part {
         Part::new(Vec::new(), vec![Mutation::Delete {
@@ -255,12 +256,12 @@ mod tests {
     #[test]
     fn a_staged_part_charges_after_acknowledgement_and_its_retry_does_not_spend_twice() {
         let mut staging = publication();
-        let key = address(ShardId::HOME, 5);
+        let key = address(PartCell::HOME, 5);
         let write = replacement(staging.stage(key.clone(), None, body(5), 512).unwrap());
         let mut recovered = publication();
         let replay = replacement(recovered.recover_stage(key.clone(), None, write.bytes()).unwrap());
         let digest = write.digest();
-        let bytes = write.bytes().len() as u64 + 1;
+        let bytes = write.bytes().len() as u64 + key.charged_bytes();
         assert_eq!(staging.charged_bytes(), 0);
         staging.apply_durable(write).unwrap();
         recovered.apply_durable(replay).unwrap();
@@ -269,7 +270,7 @@ mod tests {
         assert!(matches!(staging.stage(key.clone(), None, body(5), 0).unwrap(),
             StageDecision::AlreadyDurable(held) if held == digest));
         assert!(matches!(staging.stage(key.clone(), None, body(6), 512), Err(PublicationError::PartMoved)));
-        assert!(matches!(staging.stage(address(ShardId::HOME, 9), None, body(6), 0), Err(PublicationError::StagingExhausted)));
+        assert!(matches!(staging.stage(address(PartCell::HOME, 9), None, body(6), 0), Err(PublicationError::StagingExhausted)));
         let previous = staging.manifest();
         let changed = replacement(staging.stage(key, Some(digest), body(6), 0).unwrap());
         staging.apply_durable(changed).unwrap();
@@ -281,8 +282,8 @@ mod tests {
     #[test]
     fn a_publish_is_one_decision_with_every_part_in_manifest_order() {
         let mut staging = publication();
-        for (participant, name, id) in [(ShardId(1), 1, 3), (ShardId::HOME, 2, 2), (ShardId::HOME, 1, 1)] {
-            let write = replacement(staging.stage(address(participant, name), None, body(id), 512).unwrap());
+        for (cell, name, id) in [(PartCell::at(Cell::At(1)), 1, 3), (PartCell::HOME, 2, 2), (PartCell::HOME, 1, 1)] {
+            let write = replacement(staging.stage(address(cell, name), None, body(id), 512).unwrap());
             staging.apply_durable(write).unwrap();
         }
         let terminal = body(4);
@@ -301,9 +302,9 @@ mod tests {
         let id = publication().id;
         let mut journal = PublicationJournal::new(id.database);
         let mut recovered = PublicationJournal::new(id.database);
-        let key = address(ShardId::HOME, 5);
+        let key = address(PartCell::HOME, 5);
         let first = replacement(journal.stage(&id, key.clone(), None, body(5), 512).unwrap());
-        let bytes = first.bytes().len() as u64 + 1;
+        let bytes = first.bytes().len() as u64 + key.charged_bytes();
         let digest = first.digest();
         let first = first.edit();
         assert_eq!(journal.charged_bytes(), 0);

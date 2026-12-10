@@ -11,7 +11,7 @@
 //! writer transports an opaque request to the actor task and an opaque answer back, and interprets neither, so it is not
 //! a way into the core.
 //!
-//! Staged-publication participant seam: `PublicationId` and `PartKey` identify each durable contribution,
+//! Staged-publication participant seam: `PublicationId` and `PartKey.cell` identify the durable contribution's placement span,
 //! and [`crate::publication::Directory::prepare_publish`] assembles the manifest-bound write passed to [`Plane::write`].
 //! SHARD's Xact must supply the participant directory and retain the same joint receipt at its single granted version.
 

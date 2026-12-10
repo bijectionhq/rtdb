@@ -6,9 +6,10 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
     history::{StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
+    snapshot::Snapshot,
 };
-use rtdb_format::{cow_page::{RootRef, Row}, log_record::shard::ShardId};
-use rtdb_tx::{publication::{self, Part, PartKey, PublicationId}, transact::GuardedWrite};
+use rtdb_format::cow_page::{RootRef, Row};
+use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 
@@ -53,10 +54,10 @@ impl<'a> Directory<'a> {
         if previous.map(|part| part.digest) != expected {
             return Err(moved());
         }
-        let (body_bytes, name_bytes) = (encoded.len() as u64, address.name.len() as u64);
-        let old_charge = previous.map_or(0, |part| part.body_bytes.saturating_add(name_bytes));
+        let (body_bytes, address_bytes) = (encoded.len() as u64, address.charged_bytes());
+        let old_charge = previous.map_or(0, |part| part.body_bytes.saturating_add(address_bytes));
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
-        let next_charge = remaining.checked_add(body_bytes).and_then(|bytes| bytes.checked_add(name_bytes)).ok_or_else(exhausted)?;
+        let next_charge = remaining.checked_add(body_bytes).and_then(|bytes| bytes.checked_add(address_bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
             return Err(exhausted());
         }
@@ -103,7 +104,7 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, StagingPartRef>,
     ) -> Result<(u64, StagingRootEdit)> {
         let released = parts.iter().try_fold(0u64, |sum, (key, part)| {
-            sum.checked_add(part.body_bytes)?.checked_add(key.name.len() as u64)
+            sum.checked_add(part.body_bytes)?.checked_add(key.charged_bytes())
         }).ok_or_else(|| invalid("The publication charge overflowed"))?;
         let remaining = root.charged_bytes().checked_sub(released).ok_or_else(|| invalid("The publication exceeds its staging balance"))?;
         let edits = parts.keys().map(|key| Edit::Delete(entry_key(id, key))).collect();
@@ -111,10 +112,10 @@ impl<'a> Directory<'a> {
         Ok((released, edit))
     }
 
-    /// Reads the exact authenticated participant bodies, ready to be judged as one publication.
+    /// Reads the exact authenticated cell-keyed bodies, ready to be judged as one publication.
     pub async fn prepare_publish(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
         let bytes = entries.values().try_fold(0usize, |used, part| {
@@ -127,6 +128,10 @@ impl<'a> Directory<'a> {
         }
         let submit = publication::join(id.database, id.key.clone(), within, parts.iter().chain(tail))
             .map_err(|_| invalid("The publication parts do not form one submission"))?;
+        let placements = PublicationPlacements::new(&submit);
+        for (address, part) in entries.keys().zip(&parts) {
+            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;
+        }
         let (_, settlement) = self.remove(root, id, &entries).await?;
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
             .settle_publication(settlement)?;
@@ -149,12 +154,12 @@ impl<'a> Directory<'a> {
         let prefix = range.start.clone();
         let entries = cow_tree::scan(self.pages, directory, range, self.memory).await?;
         entries.into_iter().map(|row| {
-            let (participant, name) = row.key.strip_prefix(prefix.as_slice()).and_then(|key| key.split_first_chunk::<4>())
-                .ok_or_else(|| invalid("A staged part key lacks its participant"))?;
+            let key = row.key.strip_prefix(prefix.as_slice()).ok_or_else(|| invalid("A staged part key is outside its publication"))?;
+            let (cell, name) = PartCell::decode_prefix(key).map_err(|_| invalid("A staged part key lacks its cell range"))?;
             if name.is_empty() || name.len() > rtdb_typed::model::MAX_KEY_BYTES {
                 return Err(invalid("A staged part name is outside its bounds"));
             }
-            let address = PartKey { participant: ShardId(u32::from_be_bytes(*participant)), name: name.to_vec() };
+            let address = PartKey { cell, name: name.to_vec() };
             let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
             Ok((address, part))
         }).collect()
@@ -250,7 +255,7 @@ fn entry_range(id: &PublicationId) -> Range<Vec<u8>> {
 
 fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
     let mut key = entry_range(id).start;
-    key.extend_from_slice(&address.participant.0.to_be_bytes());
+    key.extend_from_slice(&address.cell.encode());
     key.extend_from_slice(&address.name);
     key
 }
@@ -272,7 +277,7 @@ mod tests {
     use super::*;
     use rtdb_blob::key::ObjectKey;
     use rtdb_fold_persisted::cow_tree::PackedPageStore;
-    use rtdb_value::coord::LogId;
+    use rtdb_value::{cell::Cell, coord::LogId};
 
     #[tokio::test]
     async fn publication_directory_recovers_the_manifest_and_releases_only_its_parts() {
@@ -281,26 +286,37 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
         let directory = Directory::new(&pages, &memory);
         let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { participant: ShardId(1), name: vec![3] }, None, body.clone(), 32, None).await.unwrap();
+        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 32, None).await.unwrap();
         let root = edit.unwrap().next;
-        let (second, edit) = directory.stage(&root, &id, PartKey { participant: ShardId::HOME, name: vec![2] }, None, body.clone(), 32, None).await.unwrap();
+        assert_eq!(root.charged_bytes(), 18);
+        assert_eq!(directory.stage(&root, &id, PartKey { cell: PartCell::at(Cell::At(8)), name: vec![2] }, None, body.clone(), 32, None).await.unwrap_err().code,
+            crate::errors::STAGING_EXHAUSTED);
+        let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 32, None).await.unwrap();
         let root = edit.unwrap().next;
         let other = PublicationId { key: vec![5; 16], ..id.clone() };
-        let address = PartKey { participant: ShardId::HOME, name: vec![2] };
+        let address = PartKey { cell: PartCell::HOME, name: vec![2] };
         let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 32, None).await.unwrap();
         let root = edit.unwrap().next;
         drop(directory);
         let pages = PackedPageStore::from_bytes(pages.into_bytes());
         let recovered = Directory::new(&pages, &memory);
+        let store = rtdb_unit_store::memory::writer();
+        let head = rtdb_tx::transact::HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
         let body_keys = |parts: BTreeMap<PartKey, StagingPartRef>| parts.into_values()
             .map(|part| ObjectKey::new(part.root.object_key()).unwrap()).collect::<std::collections::BTreeSet<_>>();
+        let entries = recovered.entries(&root, &id).await.unwrap();
+        assert_eq!(entries.keys().map(|key| key.cell).collect::<Vec<_>>(), [PartCell::HOME, PartCell::at(Cell::At(7))]);
         let abandoned_bodies = body_keys(recovered.entries(&root, &id).await.unwrap());
         let retained_bodies = body_keys(recovered.entries(&root, &other).await.unwrap());
         let reachable = root.reachable_objects(&pages).await.unwrap();
         assert!(abandoned_bodies.is_subset(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
         assert!(recovered.abandon(&root, &id, first.manifest, Timestamp(1), Timestamp(5)).await.is_err());
-        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot()).await.unwrap();
         assert_eq!(write.key, publication::receipt_key(&id.principal, &id.key));
         let (released, abandon) = recovered.abandon(&root, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
         let abandon = abandon.unwrap();
@@ -309,15 +325,15 @@ mod tests {
         assert!(reachable.contains(&receipt_root));
         assert!(abandoned_bodies.is_disjoint(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
-        assert_eq!(released, 2);
-        assert_eq!(abandon.next.charged_bytes(), 1);
-        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted()).await.is_ok());
-        assert_eq!(recovered.abandon(&abandon.next, &id, second.manifest, Timestamp(4), Timestamp(8)).await.unwrap(), (2, None));
+        assert_eq!(released, 20);
+        assert_eq!(abandon.next.charged_bytes(), 2);
+        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot()).await.is_ok());
+        assert_eq!(recovered.abandon(&abandon.next, &id, second.manifest, Timestamp(4), Timestamp(8)).await.unwrap(), (20, None));
         assert!(recovered.abandon(&abandon.next, &id, first.manifest, Timestamp(4), Timestamp(8)).await.is_err());
         assert!(recovered.stage(&abandon.next, &id, address.clone(), None, body.clone(), 32, Some(Timestamp(4))).await.is_err());
         let (_, edit) = recovered.stage(&abandon.next, &id, address, None, body, 32, Some(Timestamp(5))).await.unwrap();
         let next = edit.unwrap().next;
         assert!(next.abandoned().is_none());
-        assert_eq!(next.charged_bytes(), 2);
+        assert_eq!(next.charged_bytes(), 4);
     }
 }

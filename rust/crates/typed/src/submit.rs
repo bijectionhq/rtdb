@@ -381,6 +381,30 @@ impl HistoryWindow {
     }
 }
 
+/// Physical storage addresses in either mutation arm and the primary condition's adds.
+pub fn row_addresses<'a>(
+    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
+) -> BTreeSet<(TableName, Vec<u8>)> {
+    let mut rows: BTreeSet<_> = condition_adds.iter().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
+    for op in ops {
+        match op {
+            Mutation::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
+            Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => {
+                rows.insert((table.clone(), row_key(place, id)));
+            }
+            Mutation::RowDeadline(edit) => {
+                if let Some(table) = edit.address.key.typed_table() {
+                    rows.insert((table, edit.address.key.bytes.to_vec()));
+                }
+            }
+            Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
+            Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_) => {}
+        }
+    }
+    rows
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Submit {
     pub database_id: [u8; 32],
@@ -499,23 +523,7 @@ impl Submit {
 
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
-        let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
-        for op in self.all_ops() {
-            match op {
-                Mutation::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
-                Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => {
-                    rows.insert((table.clone(), row_key(place, id)));
-                }
-                Mutation::RowDeadline(edit) => {
-                    if let Some(table) = edit.address.key.typed_table() {
-                        rows.insert((table, edit.address.key.bytes.to_vec()));
-                    }
-                }
-                Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
-                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
-            }
-        }
-        rows
+        row_addresses(self.all_ops(), self.selected_adds(Branch::Primary))
     }
 
     /// A sweep page selected at `basis`. Repeating the selection at that cut keeps its retry key.

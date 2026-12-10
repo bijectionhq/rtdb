@@ -12,6 +12,15 @@
       }
     },
     {
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
+      "require": {
+        "a publication manifest binds the cell range independently of the part name": "digest\\.update\\(key\\.cell\\.encode\\(\\)\\);\\s*digest\\.update\\(\\(key\\.name\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);",
+        "each staged row address must lie within the claimed cell range": "if !scope\\.contains\\(crate::typed::placer::cell_in\\(keys, &table, place, &key\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/publication/edit.rs"],
       "require": {
         "the durable edit requires a canonical representation": "if edit\\.encode\\(\\) != bytes \\{ return Err\\(invalid\\); \\}"
@@ -51,7 +60,7 @@
         "rust/crates/fold-persisted/src/sections/rows.rs"
       ],
       "require": {
-        "transaction replay keeps the recent publication batch descriptor IDs": "const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode \\}"
+        "transaction replay keeps the recent publication batch descriptor IDs": "(?s)const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode \\}.*?Ancestor \\{ id: BEFORE_CELL_KEYED_PARTS, decode_and_upgrade: Self::try_decode \\}"
       }
     },
     {
@@ -111,6 +120,7 @@
     {
       "paths": ["rust/crates/writer/src/publication/directory.rs"],
       "require": {
+        "Publish rechecks every opened part's cell range before preparing settlement": "(?s)let placements = PublicationPlacements::new\\(&submit\\);\\s*for \\(address, part\\) in entries\\.keys\\(\\)\\.zip\\(&parts\\) \\{\\s*part\\.validate_publish_cell\\(snapshot, address\\.cell, &placements\\)\\.map_err\\(\\|_\\| moved\\(\\)\\)\\?;\\s*\\}\\s*let \\(_, settlement\\) = self\\.remove",
         "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
         "a part load authenticates the body size and digest": "if body\\.len\\(\\) as u64 != part\\.body_bytes \\|\\| publication::part_digest\\(&body\\) != part\\.digest",
         "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let body = self\\.write_body\\(&encoded\\).await\\?",

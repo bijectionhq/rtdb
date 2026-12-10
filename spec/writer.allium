@@ -12,6 +12,7 @@
 entity PublicationStage {
     durable: Boolean
     expected_manifest_held: Boolean
+    named_cell_covers_rows: Boolean
     staged_bytes: Integer
     replacement_bytes: Integer
     prior_part_bytes: Integer
@@ -19,9 +20,9 @@ entity PublicationStage {
 
 rule FoldAcknowledgedPublicationPart {
     -- Stage records have no row effects.
-    -- A replacement binds the publication, predecessor manifest, participant and part name.
+    -- A replacement binds the publication, predecessor manifest, placement cell or cell range, and part name.
     when: PublicationPartAcknowledged(stage)
-    requires: stage.durable and stage.expected_manifest_held
+    requires: stage.durable and stage.expected_manifest_held and stage.named_cell_covers_rows
     ensures:
         stage.staged_bytes = stage.staged_bytes - stage.prior_part_bytes + stage.replacement_bytes
 }
@@ -35,6 +36,7 @@ rule AdmitPublicationGrowth {
     -- One database's open publications share the staging stock.
     -- A replacement charges only the bytes above its replaced part's charge.
     when: StageSubmitted(stock, stage)
+    requires: stage.named_cell_covers_rows
     requires: stage.replacement_bytes - stage.prior_part_bytes <= max(0, stock.limit_bytes - stock.charged_bytes)
     ensures: PublicationStageAdmitted(stage)
 }
@@ -49,7 +51,10 @@ rule ReleaseAbandonedPublication {
         stage.staged_bytes = 0
 }
 
--- A directory leaf binds one participant and part key to its bounded body pages, digest and charge.
+-- A directory leaf binds one cell range and part name to its bounded body pages, digest and charge.
+-- Home is an explicit unsplit cell, and a placed row is checked against its full cell coordinate.
+-- Both mutation arms and the condition's adds contribute row addresses to the check.
+-- The charge includes the canonical cell address, part name and body.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
 -- Replacing one part changes only its own body and the path to its directory slot.
 -- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.

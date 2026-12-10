@@ -71,9 +71,9 @@ Anchored receipt status reads the seated writer's fresh cut, and a forwarded era
 
 `rtdb_writer::publication::PublicationJournal` owns the passive fold of acknowledged edits and their staging-stock balance.
 `rtdb_writer::publication::StagedPublication` holds the keyed parts of one still-open publication.
-A stage proposes a compare-and-replace of one participant and part key, bound to the predecessor manifest.
+A stage proposes a compare-and-replace of one placement-cell span and part name, bound to the predecessor manifest.
 The fold takes a proposal only after its durable acknowledgement, and a duplicate part returns the existing digest.
-It charges the canonical bytes and name of each live part, admitting only the increase against available staging stock.
+It charges the canonical cell address, name and body bytes of each live part, admitting only the increase against available staging stock.
 The canonical `rtdb.tx.PublicationEdit` binds both Stage and Abandon to the database, principal, publication key and current manifest.
 An acknowledged Abandon drops that manifest and releases the sum of its live part charges.
 Replay reconstructs the balance from acknowledged records independently of the current stock limit.
@@ -82,11 +82,14 @@ The edit compares the predecessor root and balance and installs the new root and
 It leaves the row cut at the preceding transaction.
 The catalog checkpoint retains the directory reference and the balance across log trim.
 A fork starts without the parent's pending publications, and restore drops the pending directory of the restored database.
-A terminal decision requires the exact manifest and orders the home or participant parts lexicographically by participant and key.
-`rtdb_tx::publication::PartKey` is the participant seam for SHARD-v2: a local publication can hold many parts at home, and an `Xact` can assign one part to each owner.
+A terminal decision requires the exact manifest and orders the parts by their placement cell span and name.
+`rtdb_tx::publication::PartKey.cell` holds a `PartCell` covering the rows of either arm and of condition adds.
+The R57 placement map resolves those cells to their current owners for handoff and Xact.
+The home cell is explicit and unsplit.
 `WriterCore::stage_publication_part` and `WriterCore::abandon_publication` order the edits produced by the passive `Directory`.
 The directory stores small part references in its keyed copy-on-write tree and keeps bodies in separate bounded pages through an allocated-page store.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
+It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 The single-log writer allocates immutable sealed units and records their log-tail claims before uploading them.
 It publishes the allocation keyring before ordering a staging-root transition.
 The claims protect an acknowledged staging edit through writer change until a checkpoint can take over reachability.

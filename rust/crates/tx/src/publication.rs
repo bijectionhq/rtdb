@@ -1,23 +1,89 @@
-//! Assemble the authenticated participant parts of one staged publication into one typed decision.
+//! Assemble the authenticated cell-keyed parts of one staged publication into one typed decision.
 
-use rtdb_format::log_record::shard::ShardId;
-use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, Guard, HistoryWindow, Mutation, Submit};
-use rtdb_value::{coord::LogId, hash::Digest};
+use std::collections::BTreeMap;
+
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit};
+use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}};
 use sha2::{Digest as _, Sha256};
 
 mod edit;
 pub use edit::{Change, Edit, PublicationId};
 
-/// One participant may contribute many named parts. A database by itself uses the home participant.
-///
-/// R57-L3/R37: SHARD-v2 R57 §8.1 keys staged parts by cell, so a handoff moves them with their cells and a Publish spanning
-/// several owners is the many-owner Xact. A part here is named by its participant shard and carries no cell, so the participant is
-/// the part's only owner; a part keyed by cell is a change of this key's persisted form and of `Directory::prepare_publish`, which the
-/// wr-stage lane owns, and it is not made here.
+/// A durable contribution has the same address when the owner of its cells moves.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PartKey {
-    pub participant: ShardId,
+    pub cell: PartCell,
     pub name: Vec<u8>,
+}
+
+/// A nonempty span of the placement space, or the unsplit home cell.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct PartCell(Option<(u64, u64)>);
+
+impl PartCell {
+    const HOME_TAG: u8 = 0xfe;
+    const RANGE_TAG: u8 = 0xff;
+
+    pub const HOME: Self = Self(None);
+
+    pub fn at(cell: Cell) -> Self {
+        Self(cell.number().map(|number| (number, number)))
+    }
+
+    pub fn range(range: CellRange) -> Result<Self, PartError> {
+        let last = range.end_wide().checked_sub(1).ok_or(PartError::InvalidEncoding)? as u64;
+        if range.start > last {
+            return Err(PartError::InvalidEncoding);
+        }
+        Ok(Self(Some((range.start, last))))
+    }
+
+    pub fn cells(self) -> Option<CellRange> {
+        self.0.map(|(start, last)| CellRange { start, end: last.checked_add(1) })
+    }
+
+    pub fn contains(self, cell: Cell) -> bool {
+        match self.cells() {
+            None => cell == Cell::Home,
+            Some(range) => range.contains(cell),
+        }
+    }
+
+    pub fn encoded_len(self) -> usize {
+        if self.0.is_none() { 1 } else { 17 }
+    }
+
+    pub fn encode(self) -> Vec<u8> {
+        match self.0 {
+            None => vec![Self::HOME_TAG],
+            Some((start, last)) => {
+                let mut bytes = Vec::with_capacity(self.encoded_len());
+                bytes.push(Self::RANGE_TAG);
+                bytes.extend_from_slice(&start.to_be_bytes());
+                bytes.extend_from_slice(&last.to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    pub fn decode_prefix(bytes: &[u8]) -> Result<(Self, &[u8]), PartError> {
+        match bytes.split_first() {
+            Some((&Self::HOME_TAG, rest)) => Ok((Self::HOME, rest)),
+            Some((&Self::RANGE_TAG, rest)) => {
+                let (start, rest) = rest.split_first_chunk::<8>().ok_or(PartError::InvalidEncoding)?;
+                let (last, rest) = rest.split_first_chunk::<8>().ok_or(PartError::InvalidEncoding)?;
+                let (start, last) = (u64::from_be_bytes(*start), u64::from_be_bytes(*last));
+                if last < start { return Err(PartError::InvalidEncoding); }
+                Ok((Self(Some((start, last))), rest))
+            }
+            _ => Err(PartError::InvalidEncoding),
+        }
+    }
+}
+
+impl PartKey {
+    pub fn charged_bytes(&self) -> u64 { (self.cell.encoded_len() + self.name.len()) as u64 }
 }
 
 /// An immutable part of one decision. Its contents carry neither a receipt key nor a time window.
@@ -34,6 +100,7 @@ pub enum PartError {
     InvalidEncoding,
     MixedConditions,
     DuplicateAddCell,
+    CellMismatch,
 }
 
 impl Part {
@@ -67,17 +134,96 @@ impl Part {
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)
     }
+
+    fn ops(&self) -> impl Iterator<Item = &Mutation> {
+        self.primary.iter().chain(self.alternative.iter().flat_map(|arm| &arm.on_false))
+    }
+
+    fn condition_adds(&self) -> &[BoundedAdd] {
+        match self.alternative.as_ref().map(|arm| &arm.condition) {
+            Some(Condition::Adds(group)) => group.adds(),
+            Some(Condition::Guards(_)) | None => &[],
+        }
+    }
+
+    /// Validate both arms and condition adds before admitting durable bytes.
+    pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
+        let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        Self::check_cell(snapshot, scope, self.ops(), self.condition_adds(), |table| {
+            if snapshot.contains_table(table) || scope == PartCell::HOME {
+                snapshot.placement(table)
+            } else {
+                // A definition can arrive in a different part. Verify its actual class again at Publish.
+                &placed
+            }
+        })
+    }
+
+    /// Recheck a durable part under the complete publication's catalog declarations.
+    pub fn validate_publish_cell(&self, snapshot: &Snapshot, scope: PartCell, placements: &PublicationPlacements) -> Result<(), PartError> {
+        Self::check_cell(snapshot, scope, &self.primary, self.condition_adds(), |table| {
+            placements.primary.get(table).unwrap_or_else(|| snapshot.placement(table))
+        })?;
+        if let Some(alternative) = &self.alternative {
+            Self::check_cell(snapshot, scope, &alternative.on_false, &[], |table| {
+                placements.alternative.get(table).unwrap_or_else(|| snapshot.placement(table))
+            })?;
+        }
+        Ok(())
+    }
+
+    fn check_cell<'a>(
+        snapshot: &Snapshot, scope: PartCell, ops: impl IntoIterator<Item = &'a Mutation>,
+        adds: &[BoundedAdd], class: impl Fn(&TableRef) -> &'a PlacementClass,
+    ) -> Result<(), PartError> {
+        let ops: Vec<_> = ops.into_iter().collect();
+        if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. }
+            | Mutation::DropTable { .. } | Mutation::Erase(_))) {
+            return Err(PartError::CellMismatch);
+        }
+        let keys = snapshot.lineage_keys();
+        for (table, key) in rtdb_typed::submit::row_addresses(ops, adds) {
+            let table = table.table_ref();
+            let (place, _) = rtdb_value::place::split_key(&key).ok_or(PartError::InvalidEncoding)?;
+            let place = crate::typed::placer::place_in(keys, class(&table), place);
+            if !scope.contains(crate::typed::placer::cell_in(keys, &table, place, &key)) {
+                return Err(PartError::CellMismatch);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Placement declarations that can locate a staged row, indexed by selected arm.
+pub struct PublicationPlacements {
+    primary: BTreeMap<TableRef, PlacementClass>,
+    alternative: BTreeMap<TableRef, PlacementClass>,
+}
+
+impl PublicationPlacements {
+    pub fn new(submit: &Submit) -> Self {
+        let placements = |branch| submit.selected_ops(branch).into_iter().flatten().filter_map(|op| {
+            match op {
+                Mutation::Define(definition) | Mutation::DefineGoverned { def: definition, .. } if definition.place_by.is_some() => {
+                    Some((definition.table.table_ref(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() }))
+                }
+                _ => None,
+            }
+        }).collect();
+        Self { primary: placements(Branch::Primary), alternative: placements(Branch::Alternative) }
+    }
 }
 
 pub fn part_digest(bytes: &[u8]) -> Digest {
     Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part\0").chain_update(bytes).finalize().into()
 }
 
-/// Commitment to the exact keyed parts of a publication. The input is in ascending participant/name order.
+/// Commitment to the exact keyed parts of a publication. The input is in ascending cell/name order.
 pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Digest)>) -> Digest {
-    let mut digest = Sha256::new_with_prefix(b"rtdb.tx/staged-publication/manifest\0");
+    let mut digest = Sha256::new_with_prefix(b"rtdb.tx/staged-publication/cell-manifest\0");
     for (key, part) in parts {
-        digest.update(key.participant.0.to_be_bytes());
+        digest.update(key.cell.encode());
         digest.update((key.name.len() as u64).to_be_bytes());
         digest.update(&key.name);
         digest.update(part);
@@ -160,4 +306,57 @@ pub fn join<'a>(
     Ok(Submit {
         database_id: database.bytes(), retry_key, guards, ops, alternative: condition.finish(on_false)?, within,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_index::total::Overflow;
+    use rtdb_typed::model::TableName;
+
+    #[test]
+    fn a_publication_part_checks_condition_and_fallback_rows_against_its_cell() {
+        let store = rtdb_unit_store::memory::writer();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let head = crate::transact::HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(memory), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let table = TableName::new("app", "counter").unwrap();
+        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let snapshot = head.snapshot().with_declared_placements(&[(table.table_ref(), class.clone())].into()).unwrap();
+        let place = b"place";
+        let cell = |id: &[u8]| {
+            let keys = snapshot.lineage_keys();
+            let place_at = crate::typed::placer::place_in(keys, &class, place);
+            crate::typed::placer::cell_in(keys, &table.table_ref(), place_at, &rtdb_value::place::row_key(place, id))
+        };
+        let left = cell(b"left");
+        let right = cell(b"right");
+        assert_ne!(left, right);
+        assert_eq!(left.place(), right.place());
+        let span = CellRange::new(left.number().unwrap().min(right.number().unwrap()),
+            left.number().unwrap().max(right.number().unwrap()).checked_add(1)).unwrap();
+        let part = Part::new(Vec::new(), Vec::new(), Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
+                table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),
+                delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+            }]).unwrap()),
+            on_false: vec![Mutation::Delete { table, place: place.to_vec(), id: b"right".to_vec() }],
+        })).unwrap();
+        assert_eq!(part.validate_cell(&snapshot, PartCell::at(left)), Err(PartError::CellMismatch));
+        assert_eq!(part.validate_cell(&snapshot, PartCell::at(right)), Err(PartError::CellMismatch));
+        assert_eq!(part.validate_cell(&snapshot, PartCell::range(span).unwrap()), Ok(()));
+    }
+
+    #[test]
+    fn a_publication_manifest_changes_if_only_the_cells_change() {
+        let left = PartKey { cell: PartCell::at(Cell::At(0)), name: vec![2] };
+        let right = PartKey { cell: PartCell::at(Cell::At(1)), name: left.name.clone() };
+        let body = part_digest(&[]);
+        assert_ne!(manifest_digest([(&left, &body)]), manifest_digest([(&right, &body)]));
+        assert_ne!(PartCell::at(Cell::Home), PartCell::at(Cell::At(0)));
+        assert!(PartCell::range(CellRange { start: 0, end: Some(0) }).is_err());
+    }
 }
