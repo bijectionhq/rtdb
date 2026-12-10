@@ -151,6 +151,11 @@ rule CommitTransaction {
 -- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its visibility label.
 -- Missing clearance produces ConstraintAboveWriter without reporting occupancy.
 
+-- An embedded guard conflict issues reservation evidence for the common guards it judged.
+-- A signed observation supplies its authenticated dependency, including membership where present.
+-- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
+-- A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
+
 rule RefuseOutsideWindowOrFailedGuard {
     -- Outside(Early | Late) and failed guards produce a terminal refused receipt with NOT_APPLIED and apply no row or catalog effects.
     when: TransactionRefused(tx, code)

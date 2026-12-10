@@ -2,9 +2,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 
+use rtdb_index::{footprint::{Effect, Use}, section::IndexDelta, witness::DerivedFootprint};
 use rtdb_value::{hash::Digest, timestamp::Timestamp};
 
-use crate::{filter::Predicate, submit::TableChanges};
+use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ClassToken(pub [u8; 32]);
@@ -21,6 +22,39 @@ pub struct AfterConflict {
     pub(crate) database: [u8; 16],
     pub(crate) principal: Digest,
     pub(crate) incarnation: u64,
+    pub(crate) footprint: Result<Vec<Footprint>, Refusal>,
+}
+
+#[derive(Debug)]
+pub(crate) enum Footprint {
+    Predicate(Predicate),
+    Signed { predicate: Predicate, dependency: DerivedFootprint<SummaryWitness> },
+}
+
+impl Footprint {
+    pub(crate) fn predicate(&self) -> &Predicate {
+        match self {
+            Self::Predicate(predicate) | Self::Signed { predicate, .. } => predicate,
+        }
+    }
+
+    fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
+        let predicate = self.predicate();
+        let change = changes.get(&predicate.table);
+        if change.is_some_and(|change| change.wholesale.is_some()) { return true; }
+        let Self::Signed { dependency, .. } = self else {
+            return change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)));
+        };
+        let membership = dependency.membership();
+        let invalidated = if let Some(membership) = membership {
+            TableName::new(&membership.section.table.schema, &membership.section.table.table)
+                .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
+        } else {
+            change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)
+                && (dependency.is_place_selection() || !predicate.families.is_empty() && !dependency.covers_place(&row.place))))
+        };
+        dependency.matcher(Use::Unchanged).commit(delta, invalidated, |_, _| true, |_| true) == Effect::Recheck
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -57,7 +91,7 @@ pub struct Order<'a> {
 struct Reservation {
     principal: Digest,
     class: ClassToken,
-    footprint: Vec<Predicate>,
+    footprint: Vec<Footprint>,
     lapse: Timestamp,
 }
 
@@ -71,10 +105,11 @@ pub(crate) struct Book {
 
 impl Book {
     pub(crate) fn reserve(
-        &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict, footprint: Vec<Predicate>, class: ClassToken,
+        &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict, class: ClassToken,
         now: Timestamp, deadline: Timestamp, limits: Limits,
     ) -> Result<Grant, Refusal> {
         if conflict.database != database || conflict.incarnation != incarnation { return Err(Refusal::InvalidTicket); }
+        let footprint = conflict.footprint?;
         if footprint.is_empty() { return Err(Refusal::EmptyFootprint); }
         let lease = i64::try_from(limits.attempt_lease_micros.get()).unwrap_or(i64::MAX);
         let lapse = deadline.min(Timestamp(now.0.saturating_add(lease)));
@@ -106,14 +141,13 @@ impl Book {
 
     pub(crate) fn next_turn(
         &self, own_turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
-        changes: &BTreeMap<crate::model::TableName, TableChanges>,
+        changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
     ) -> Option<Timestamp> {
         let own_lapse = own_turn.and_then(|own| self.entries.get(&own)).map(|turn| turn.lapse);
         self.entries.iter().find_map(|(&sequence, other)| {
             (own_turn.is_none_or(|own| sequence < own) && yields_to.contains(&other.class)
-                && other.footprint.iter().any(|predicate| changes.get(&predicate.table).is_some_and(|change| {
-                    change.wholesale.is_some() || change.images.iter().any(|(_, row)| predicate.matches(row))
-                }))).then(|| own_lapse.map_or(other.lapse, |lapse| lapse.min(other.lapse)))
+                && other.footprint.iter().any(|footprint| footprint.changed(changes, delta)))
+                .then(|| own_lapse.map_or(other.lapse, |lapse| lapse.min(other.lapse)))
         })
     }
 

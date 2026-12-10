@@ -314,18 +314,46 @@ impl MemoryDatabase {
 
     /// Acquires a turn before the next attempt reads, using the caller's most recent conflict evidence.
     pub fn reserve_after_conflict(
-        &mut self, previous: AfterConflict, footprint: Vec<Predicate>, class: ClassToken,
+        &mut self, previous: AfterConflict, class: ClassToken,
         now: Timestamp, deadline: Timestamp,
     ) -> Result<reservation::Grant, reservation::Refusal> {
         if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
         let limits = self.reservation_limits.ok_or(reservation::Refusal::Disabled)?;
-        if footprint.len() > crate::submit::SUBMIT_ENVELOPE.max_guards as usize || footprint.iter().any(|predicate| {
-            predicate.membership().is_some()
-                || self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check(&table.def.def).is_err())
+        let footprint = previous.footprint.as_ref().map_err(|refusal| *refusal)?;
+        if footprint.iter().any(|entry| {
+            let predicate = entry.predicate();
+            self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err())
         }) {
             return Err(reservation::Refusal::InvalidFootprint);
         }
-        self.reservations.reserve(self.id, self.state.incarnation, previous, footprint, class, now, deadline, limits)
+        self.reservations.reserve(self.id, self.state.incarnation, previous, class, now, deadline, limits)
+    }
+
+    fn reservation_footprint(&self, submit: &Submit, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
+        use reservation::{Footprint, Refusal::InvalidFootprint};
+        let invalid = |_| InvalidFootprint;
+        if submit.guards.len() > crate::submit::SUBMIT_ENVELOPE.max_guards as usize {
+            return Err(InvalidFootprint);
+        }
+        submit.guards.iter().map(|guard| match guard {
+            Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
+                if predicate.membership().is_some() { return Err(InvalidFootprint); }
+                Ok(Footprint::Predicate(predicate.clone()))
+            }
+            Guard::Witnessed { sealed } => {
+                let witness = self.open_witness(sealed).map_err(invalid)?;
+                witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
+                self.retained(witness.cut().basis.position()).map_err(invalid)?;
+                Ok(Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() })
+            }
+            Guard::Answer { sealed } => {
+                let answer = self.open_recorded_answer(sealed).map_err(invalid)?;
+                let witness = answer.witness();
+                witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
+                self.retained(witness.cut().basis.position()).map_err(invalid)?;
+                Ok(Footprint::Signed { predicate: answer.query().predicate.clone(), dependency: witness.footprint().clone() })
+            }
+        }).collect()
     }
 
     /// A deferred decision has no effects. The owner may order it again after the earlier turn ends or lapses.
@@ -352,7 +380,10 @@ impl MemoryDatabase {
             Err(refusal @ Refusal::AssertFailed { .. }) => SubmitOrder::Conflict {
                 refusal, previous: {
                     self.reservations.finish(turn);
-                    AfterConflict { database: self.id, principal, incarnation: self.state.incarnation }
+                    AfterConflict {
+                        database: self.id, principal, incarnation: self.state.incarnation,
+                        footprint: self.reservation_footprint(request, visibility.read_scope()),
+                    }
                 },
             },
             Err(refusal) => {
@@ -389,7 +420,7 @@ impl MemoryDatabase {
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
-        if let Some(until) = self.reservations.next_turn(turn, yields_to, &effects.changes) {
+        if let Some(until) = self.reservations.next_turn(turn, yields_to, &effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
         }
         if let Some(recorded) = evidence.recorded(head) {
@@ -532,6 +563,11 @@ impl MemoryDatabase {
         witness.check_context(self.id, self.state.incarnation, scope)?;
         self.retained(witness.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
         Ok(RegisteredWitness(witness))
+    }
+
+    fn open_recorded_answer(&self, sealed: &[u8]) -> Result<RecordedAnswer> {
+        let payload = TokenSealer::new(self.id).open::<AnswerReadToken>(0, &self.key, sealed)?;
+        RecordedAnswer::decode(&payload)
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
@@ -1023,8 +1059,7 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn answer_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let invalid = |_| Refusal::InvalidReadWitness;
-        let payload = TokenSealer::new(self.db.id).open::<AnswerReadToken>(0, &self.db.key, sealed).map_err(invalid)?;
-        let answer = RecordedAnswer::decode(&payload).map_err(invalid)?;
+        let answer = self.db.open_recorded_answer(sealed).map_err(invalid)?;
         let witness = answer.witness();
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
         let query = answer.query();
@@ -1380,10 +1415,10 @@ mod tests {
             previous
         };
         let previous = conflict(&mut db, 3);
-        let first = db.reserve_after_conflict(previous, vec![predicate.clone()], early, Timestamp(3), Timestamp(9)).unwrap();
+        let first = db.reserve_after_conflict(previous, early, Timestamp(3), Timestamp(9)).unwrap();
         assert_eq!((first.lapse, first.count, first.lease_micros), (Timestamp(9), 1, 6));
         let previous = conflict(&mut db, 4);
-        let second = db.reserve_after_conflict(previous, vec![predicate.clone()], late, Timestamp(4), Timestamp(20)).unwrap();
+        let second = db.reserve_after_conflict(previous, late, Timestamp(4), Timestamp(20)).unwrap();
         assert_eq!((second.lapse, second.lease_micros), (Timestamp(14), 10));
         let write = |key| Submit {
             database_id, retry_key: vec![key; 16], guards: Vec::new(),
@@ -1400,7 +1435,7 @@ mod tests {
         assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
         assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield), SubmitOrder::Settled(_)));
         let previous = conflict(&mut db, 9);
-        let lapsed = db.reserve_after_conflict(previous, vec![predicate], early, Timestamp(9), Timestamp(11)).unwrap();
+        let lapsed = db.reserve_after_conflict(previous, early, Timestamp(9), Timestamp(11)).unwrap();
         let predecessor = db.cut();
         let order = reservation::Order { attempt: Some(&lapsed.ticket), yields_to: Default::default() };
         assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
@@ -1408,6 +1443,45 @@ mod tests {
         assert_eq!(db.cut(), predecessor);
         assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(15), &early_yield), SubmitOrder::Settled(_)));
         assert_eq!(db.cut(), predecessor);
+    }
+
+    #[test]
+    fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
+        use crate::filter::{Column, Compare, Filter};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
+            outstanding: std::num::NonZeroU32::new(1).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(10).unwrap(),
+        });
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![put(1, "kept", b"subject")]);
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("kept".into()),
+        });
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Count(1));
+        let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
+        apply(&mut db, 3, vec![put(2, "kept", b"subject")]);
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let request = Submit {
+            database_id, retry_key: vec![4; 16], guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
+            &request, [4; 32], &visibility, Timestamp(4), &reservation::Order::default(),
+        ) else { panic!("expected an answer conflict"); };
+        let class = ClassToken([5; 32]);
+        db.reserve_after_conflict(previous, class, Timestamp(4), Timestamp(9)).unwrap();
+        let order = reservation::Order { attempt: None, yields_to: [class].into() };
+        let write = |id, body| Submit {
+            database_id, retry_key: vec![id; 16], guards: Vec::new(), ops: vec![put(id, body, b"subject")],
+            alternative: None, within: None,
+        };
+        assert!(matches!(db.submit_ordered(&write(5, "other"), [6; 32], &visibility, Timestamp(5), &order), SubmitOrder::Settled(_)));
+        assert!(matches!(db.submit_ordered(&write(6, "kept"), [6; 32], &visibility, Timestamp(6), &order),
+            SubmitOrder::Deferred { until: Timestamp(9) }));
     }
 
     #[test]
