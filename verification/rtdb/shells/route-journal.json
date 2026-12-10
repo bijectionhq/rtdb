@@ -136,7 +136,18 @@
       "require": {
         "a class successor inherits the exact work of the prior tenure": "let observed = tenures\\.read\\(&key\\)\\.await\\?;[\\s\\S]*?rtdb_value::rendezvous::rank\\(b\"rtdb\\.cell\\.class-balancer\\.v1\\\\0\", class\\.as_str\\(\\), &live, MemberRecord::rank_id\\)[\\s\\S]*?member\\.instance == self\\.instance[\\s\\S]*?work: previous\\.as_ref\\(\\)\\.and_then\\(\\|record\\| record\\.value\\.work\\.clone\\(\\)\\),[\\s\\S]*?tenures\\.cas\\(&key, tag, &value\\)",
         "only the exact class tenure orders and advances work": "let Some\\(tag\\) = tenures\\.cas\\(&key, Some\\(&held\\.tag\\), &value\\)\\.await\\?\\.applied\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?tenures\\.cas\\(&key, Some\\(&work\\.tag\\), &ClassTenure \\{ holder: self\\.instance, work: next \\}\\)",
-        "adoption under its exact route reservation precedes the class publication phase": "if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}[\\s\\S]*?BalanceWork::Publish\\(plan\\) => \\{\\s+self\\.desk\\.finish_pool_move[\\s\\S]*?let generation = match records\\.reserve_route_move\\(cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner\\)\\.await[\\s\\S]*?self\\.desk\\.execute_admitted_pool_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, work\\.to\\.clone\\(\\), generation\\)\\.await\\?"
+        "adoption under its exact route reservation precedes the class publication phase": "if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}[\\s\\S]*?BalanceWork::Publish\\(plan\\) => \\{\\s+self\\.desk\\.finish_pool_move[\\s\\S]*?let generation = match records\\.reserve_route_move\\(cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner\\)\\.await[\\s\\S]*?self\\.desk\\.execute_admitted_pool_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, work\\.to\\.clone\\(\\), generation\\)\\.await\\?",
+        "class balancing wakes on membership changes": "let mut changes = self\\.membership\\(\\)\\.changes\\(\\);[\\s\\S]*?self\\.balance_cell\\(&mut journals\\)\\.await[\\s\\S]*?if changes\\.changed\\(\\)\\.await\\.is_err\\(\\) \\{ break; \\}",
+        "a hot database selects an open destination with spare headroom in the domain": "async fn find_pressure_work\\([\\s\\S]*?records\\.require_open_route_pool\\(cell, pool\\)\\.await[\\s\\S]*?if route\\.value\\.pool != \\*source \\{ continue; \\}[\\s\\S]*?pool != source && candidate_domain == domain && pressure\\[pool\\]\\.accepts\\(source_load, database\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/balancer/pressure.rs"
+      ],
+      "require": {
+        "journal pressure uses the elapsed advance of the settled position": "let tip = records\\.snapshot_route_tip\\(cell, pool\\)\\.await\\?;[\\s\\S]*?let per_minute = \\|count: u64\\| count\\.saturating_mul\\(MINUTE\\) / elapsed as u64;\\s+let mut demand = Demand \\{ total: per_minute\\(tip\\.0 - previous_tip\\.0\\),",
+        "demand after admission must leave the destination below the balancing threshold": "self\\.occupancy\\(self\\.demand\\.total\\.saturating_add\\(incoming\\), self\\.largest\\(\\)\\.max\\(incoming\\)\\) <= DESTINATION_THRESHOLD[\\s\\S]*?None => incoming == 0,"
       }
     }
   ]

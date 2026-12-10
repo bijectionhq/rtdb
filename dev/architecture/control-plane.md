@@ -53,6 +53,12 @@ The route reservation records the move identity and exact source generation.
 Control records successful adoption before publishing and recording the completed departure on the source.
 Tenure transfer keeps the same work and its publication phase so a restart can resume without a client retry key.
 When the class owner finds a Closed pool without references, its journal appender verifies the scan at the same bounds CAS that retires the pool.
+After Closed-pool work, the owner uses the newest pool envelopes to balance Open pools.
+It compares physical appends with R20 capacity, ingress reads with R13 serving capacity, and settled journal position changes with a one-hour cursor retention budget.
+At 85 percent occupancy it ranks database contributions in the pressured dimensions.
+The same-class and same-domain destination must retain its placement headroom and stay at or below 70 percent after the move.
+An unobserved destination dimension cannot accept an incoming load in that dimension.
+The journal observer samples on membership publications and the balancer runs without a timer.
 
 Nodes include their [writer append capacity and submit grouping estimates](log.md) in member renewals.
 The observation follows the lease into the membership summary and does not enter the membership log.

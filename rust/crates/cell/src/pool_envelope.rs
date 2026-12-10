@@ -122,7 +122,7 @@ impl PoolWriterCapacity {
 }
 
 impl PoolView {
-    fn writer_capacity(&self, now: Millis) -> Option<PoolWriterCapacity> {
+    pub(crate) fn writer_capacity(&self, now: Millis) -> Option<PoolWriterCapacity> {
         if now >= self.refresh_by() {
             return None;
         }

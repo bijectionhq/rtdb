@@ -1424,6 +1424,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
+    def test_pool_pressure_moves_only_into_measured_spare_capacity(self):
+        for law, original, mutants in (
+            ("class balancing wakes on membership changes",
+             "changes.changed().await.is_err()", ("changes.has_changed().is_err()",)),
+            ("a hot database selects an open destination with spare headroom in the domain",
+             "candidate_domain == domain && pressure[pool].accepts(source_load, database)",
+             ("pressure[pool].accepts(source_load, database)", "candidate_domain == domain")),
+            ("journal pressure uses the elapsed advance of the settled position",
+             "total: per_minute(tip.0 - previous_tip.0)", ("total: per_minute(tip.0)",)),
+            ("demand after admission must leave the destination below the balancing threshold",
+             "self.demand.total.saturating_add(incoming)", ("self.demand.total",)),
+            ("demand after admission must leave the destination below the balancing threshold",
+             "None => incoming == 0,", ("None => true,",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
+
     def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
         for law, original, mutants in (
             ("fork attachment is owned by the original reservation",

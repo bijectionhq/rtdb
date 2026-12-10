@@ -1,4 +1,6 @@
-//! A class owner drains closed pools through the ordinary, journalled pool move.
+//! A class owner balances placement through the ordinary, journalled pool move.
+
+mod pressure;
 
 use std::collections::BTreeMap;
 
@@ -7,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::records::{MemberRecord, Relocation, RouteGeneration};
+use crate::records::{MemberRecord, Relocation, RouteGeneration, RouteRecord};
+
+use pressure::{JournalWindow, PoolPressure};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,12 +40,13 @@ struct BalanceMove {
 }
 
 impl ControlPlane {
-    /// Active Object driven by published membership. Each wake re-evaluates the closed pools.
+    /// Active Object driven by published membership.
     pub async fn run_balancer(&self, cancellation: CancellationToken) {
         let mut changes = self.membership().changes();
+        let mut journals = BTreeMap::new();
         cancellation.run_until_cancelled(async {
             loop {
-                if let Err(error) = self.balance_cell().await {
+                if let Err(error) = self.balance_cell(&mut journals).await {
                     tracing::debug!(code = %error.code, "The balance view was unavailable");
                 }
                 if changes.changed().await.is_err() { break; }
@@ -49,16 +54,26 @@ impl ControlPlane {
         }).await;
     }
 
-    async fn balance_cell(&self) -> Result<()> {
+    async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<()> {
         let records = self.desk.records();
+        let cell = self.desk.cell();
+        let now = crate::wall_millis(self.wall.as_ref());
         let mut classes = BTreeMap::<PoolClass, Vec<Pool>>::new();
-        for (pool, _) in self.membership().pool_views() {
+        let mut pressure = BTreeMap::new();
+        for (pool, view) in self.membership().pool_views() {
             if let Some(class) = records.pool_class(&pool).await? {
+                let journal = journals.entry(pool.clone()).or_default();
+                if let Err(error) = journal.refresh(records, cell, &pool, now).await {
+                    tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
+                }
+                pressure.insert(pool.clone(), PoolPressure::observe(&view, journal, now));
                 classes.entry(class).or_default().push(pool);
             }
         }
+        journals.retain(|pool, _| pressure.contains_key(pool));
+        let pressure = &pressure;
         stream::iter(classes).for_each_concurrent(CANDIDATES, |(class, pools)| async move {
-            if let Err(error) = self.balance_class(&class, pools).await {
+            if let Err(error) = self.balance_class(&class, &pools, pressure).await {
                 tracing::debug!(class = class.as_str(), code = %error.code, "The class balance step was deferred");
             }
         }).await;
@@ -69,7 +84,7 @@ impl ControlPlane {
         self.desk.records().store().family(ControlFamily::PoolClassBalance.declaration())
     }
 
-    async fn balance_class(&self, class: &PoolClass, pools: Vec<Pool>) -> Result<()> {
+    async fn balance_class(&self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>) -> Result<()> {
         let key = ControlFamily::PoolClassBalance.key(self.desk.cell().as_str(), &[class.as_str()])?;
         let tenures = self.class_tenures();
         let observed = tenures.read(&key).await?;
@@ -99,7 +114,11 @@ impl ControlPlane {
         let work = match held.value.work {
             Some(work) => Tagged { tag: held.tag, value: work },
             None => {
-                let Some(work) = self.find_drain_work(class, pools).await? else { return Ok(()) };
+                let available = match self.find_drain_work(class, pools).await? {
+                    Some(work) => Some(work),
+                    None => self.find_pressure_work(pools, pressure, now).await?,
+                };
+                let Some(work) = available else { return Ok(()) };
                 let value = ClassTenure { holder: self.instance, work: Some(work.clone()) };
                 let Some(tag) = tenures.cas(&key, Some(&held.tag), &value).await?.applied() else { return Ok(()) };
                 Tagged { tag, value: work }
@@ -126,48 +145,92 @@ impl ControlPlane {
         Ok(())
     }
 
-    async fn find_drain_work(&self, class: &PoolClass, pools: Vec<Pool>) -> Result<Option<BalanceWork>> {
+    async fn find_drain_work(&self, class: &PoolClass, pools: &[Pool]) -> Result<Option<BalanceWork>> {
         let records = self.desk.records();
         let cell = self.desk.cell();
         for pool in pools {
-            if records.route_pool_draining(cell, &pool).await?.is_none() || records.route_pool_retired(cell, &pool).await?.is_some() {
+            if records.route_pool_draining(cell, pool).await?.is_none() || records.route_pool_retired(cell, pool).await?.is_some() {
                 continue;
             }
-            let Some(domain) = records.pool_domain(&pool).await? else { continue };
+            let Some(domain) = records.pool_domain(pool).await? else { continue };
             let mut cursor = None;
             loop {
-                let snapshot = records.route_snapshot(cell, &pool, cursor, 128).await?;
+                let snapshot = records.route_snapshot(cell, pool, cursor, 128).await?;
                 for route in snapshot.routes {
-                    let to = match self.choose_pool(class, route.database, Some(&domain), Some(&pool)).await {
+                    let to = match self.choose_pool(class, route.database, Some(&domain), Some(pool)).await {
                         Ok(to) => to,
                         Err(error) if error.code == crate::errors::NO_NODE => break,
                         Err(error) => return Err(error),
                     };
-                    let Some(binding) = records.binding(cell, route.database).await? else { continue };
-                    if matches!(binding.access, Some(rtdb_database::attached::TenantAccess::Hidden)) { continue; }
-                    if !self.desk.may_balance(&pool, route.database).await? { continue; }
-                    let name = match binding.birth.name {
-                        Some(name) if records.read_named_route(cell, &name).await?
-                            .is_some_and(|bound| bound.value.database == route.database) => Some(DatabaseName::parse(&name)?),
-                        _ => None,
-                    };
-                    return Ok(Some(BalanceWork::Move(BalanceMove {
-                        db: route.database,
-                        name,
-                        from: pool,
-                        to,
-                        generation: route.generation,
-                        order: Uuid::new_v4(),
-                    })));
+                    if let Some(work) = self.plan_move(route, to).await? {
+                        return Ok(Some(work));
+                    }
                 }
                 let Some(after) = snapshot.after else { break };
                 cursor = Some((snapshot.position, after));
             }
-            if !records.route_pool_has_entries(cell, &pool).await? {
-                return Ok(Some(BalanceWork::Retire(pool)));
+            if !records.route_pool_has_entries(cell, pool).await? {
+                return Ok(Some(BalanceWork::Retire(pool.clone())));
             }
         }
         Ok(None)
+    }
+
+    async fn find_pressure_work(
+        &self, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>, now: i64,
+    ) -> Result<Option<BalanceWork>> {
+        let records = self.desk.records();
+        let cell = self.desk.cell();
+        let mut open = BTreeMap::new();
+        for pool in pools {
+            match records.require_open_route_pool(cell, pool).await {
+                Ok(()) => {}
+                Err(error) if error.code == crate::errors::POOL_CLOSED => continue,
+                Err(error) => return Err(error),
+            }
+            if let Some(domain) = records.pool_domain(pool).await? {
+                let weight = self.membership().pool(pool).and_then(|view| view.headroom(now).placement_weight(now));
+                open.insert(pool.clone(), (domain, weight));
+            }
+        }
+        for (source, (domain, _)) in &open {
+            let source_load = &pressure[source];
+            for database in source_load.hot_databases() {
+                let Some(route) = records.read_route(cell, database).await? else { continue };
+                if route.value.pool != *source { continue; }
+                let candidates = open.iter().filter_map(|(pool, (candidate_domain, weight))| {
+                    let weight = (*weight)?;
+                    (pool != source && candidate_domain == domain && pressure[pool].accepts(source_load, database))
+                        .then(|| (pool.clone(), weight))
+                }).collect();
+                if let Some(destination) = placement_pool(database, candidates)
+                    && let Some(work) = self.plan_move(route.value, destination).await?
+                {
+                    return Ok(Some(work));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    async fn plan_move(&self, route: RouteRecord, to: Pool) -> Result<Option<BalanceWork>> {
+        let records = self.desk.records();
+        let cell = self.desk.cell();
+        let Some(binding) = records.binding(cell, route.database).await? else { return Ok(None) };
+        if matches!(binding.access, Some(rtdb_database::attached::TenantAccess::Hidden))
+            || !self.desk.may_balance(&route.pool, route.database).await?
+        {
+            return Ok(None);
+        }
+        let name = match binding.birth.name {
+            Some(name) if records.read_named_route(cell, &name).await?
+                .is_some_and(|bound| bound.value.database == route.database) => Some(DatabaseName::parse(&name)?),
+            _ => None,
+        };
+        Ok(Some(BalanceWork::Move(BalanceMove {
+            db: route.database, name, from: route.pool, to, generation: route.generation,
+            order: Uuid::new_v4(),
+        })))
     }
 
     async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {

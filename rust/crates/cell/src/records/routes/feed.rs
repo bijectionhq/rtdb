@@ -4,7 +4,7 @@ use super::*;
 
 impl ControlRecords {
     /// The materialized feed position a read-only pool may use to begin its snapshot.
-    async fn snapshot_route_tip(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
+    pub(crate) async fn snapshot_route_tip(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
         let Some(bounds) = self.route_bounds(cell, pool).await? else { return Ok(RoutePosition::ORIGIN) };
         let page = bounds.page;
         if self.route_journal().read(&self.route_page_key(cell, pool, page.tip())?).await?.is_some() {

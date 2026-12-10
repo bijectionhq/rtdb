@@ -304,6 +304,10 @@ impl PoolView {
         self.nodes.iter().filter(move |candidate| candidate.record.expires_at_millis > now)
     }
 
+    pub(crate) fn live_follower_count(&self, now: Millis) -> usize {
+        self.followers.iter().filter(|candidate| candidate.record.expires_at_millis > now && !candidate.record.draining()).count()
+    }
+
     /// The nodes a failed shard may be re-seated on (SHARD-v2 §7): the live data-plane nodes that take placement, by node id.
     /// [`live_nodes`](Self::live_nodes) holds only `Node` members (never workers, followers or control members) with an
     /// unexpired lease, and the draining ones are left out, as the pool envelope's capacity estimate does.

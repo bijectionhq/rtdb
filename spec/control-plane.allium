@@ -703,12 +703,27 @@ rule PoolAdmissionClosesBeforeDrain {
 rule PoolClassOwnerDrainsClosedPools {
     -- Rendezvous over live control members on the pool class selects the balancer's process incarnation.
     -- The class tenure CAS preserves any unfinished work when a different member takes ownership.
-    -- A membership observation wakes the balancer, which plans departure from Closed pools only to an Open pool of the same class and storage domain.
+    -- A membership observation wakes the balancer without a timer.
+    -- The balancer plans departure from Closed pools only to an Open pool of the same class and storage domain.
     -- The move reservation names the database id, source generation, destination and persistent class work identity.
     -- The class owner records successful adoption under its tenure before publishing and releasing the move.
     -- A successor continues the same accepted work and can retire a Closed pool after its journal appender verifies that no references remain.
     when: ClosedPoolDatabaseDrained(db, chosen_pool, class_matches, admission_held)
     requires: class_matches and admission_held
+
+    ensures:
+        db.pool = chosen_pool
+}
+
+rule PoolClassOwnerMovesObservedHotDatabases {
+    -- The class owner gives Closed pools priority and also balances Open pools that exceed the headroom envelope.
+    -- It uses the R20 physical append rate and pool writer capacity, the R13 read rate and follower target, and the per-pool journal rate at its cursor retention budget.
+    -- The owner ranks databases by observed load in the pressured dimensions.
+    -- An Open destination of the same class and storage domain must remain below its lower admission threshold after accounting for the incoming load.
+    -- Missing destination capacity cannot authorize a move of an observed load.
+    -- The same tenure, exact source generation and durable relocation phase apply to these moves.
+    when: HotDatabasePlaced(db, chosen_pool, class_matches, admission_held, destination_fits)
+    requires: class_matches and admission_held and destination_fits
 
     ensures:
         db.pool = chosen_pool
