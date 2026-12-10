@@ -1250,3 +1250,88 @@ async fn a_merged_giver_s_epoch_sets_are_published_by_home_before_the_giver_is_d
         "home flushes for the epoch set though it folded no kept count, and the giver is disposed of after");
     assert_eq!(documents_at(&home.head().meta, b"moved").map(|(_, documents)| documents), Some(640));
 }
+
+// SHARD-v2 R57 §3.1: per-owner kept-count partials of a place split between two shards. GUESSED fixtures (unrun): `split` lies at
+// place 0x50, in shard 1's quarter, and home's `Place` gives the upper half of its cells to shard 2 before the tests start.
+
+const SPLIT: Place = Place::At([0x50, 0, 0, 0]);
+
+fn split_places(_: &HeadState, _: &TableRef, name: &[u8]) -> Place {
+    if name == b"split" { SPLIT } else { Place::Home }
+}
+
+/// The lower (`false`) or upper half of the cells of `SPLIT`.
+fn split_half(upper: bool) -> PlaceRange {
+    let first = 0x5000_0000u64 << 32;
+    let middle = first | 0x8000_0000;
+    let (start, end) = if upper { (middle, first + (1 << 32)) } else { (first, middle) };
+    PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }
+}
+
+fn hold_carries(writer: &mut ShardWriter, carries: &rtdb_fold_persisted::history::KeptCarries) {
+    let head = writer.head().clone();
+    let meta = head.meta.with_handed_carries(|_, _| true, carries).unwrap();
+    writer.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
+}
+
+/// A place split between a giver and a receiver keeps one partial at each: the giver's counts the erases it decided before the
+/// split, the receiver's the erase of a moved row it decided after. A total of the place sums both at the cut, and neither
+/// owner's alone is the place's.
+#[tokio::test]
+async fn a_split_place_s_kept_total_sums_the_giver_s_and_the_receiver_s_partials_after_an_erase_at_the_receiver() {
+    use rtdb_fold_persisted::history::KeptCarries;
+    use crate::writer::OwnerPartials;
+    use rtdb_tx::transact::OwnerKept;
+    use rtdb_value::timestamp::Timestamp;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![split_half(true)], ShardId(2), 1).await.unwrap();
+    let home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(split_places);
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(split_places);
+    let mut two = database.writer(ShardId(2), 1).await.with_typed_places(split_places);
+    one.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let at = |time: i64| (key.clone(), b"split".to_vec(), Timestamp(time));
+    hold_carries(&mut one, &KeptCarries::from([(at(100), 3)]));
+    hold_carries(&mut two, &KeptCarries::from([(at(200), 1)]));
+    let partials = OwnerPartials {
+        heads: vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone()), (ShardId(2), two.head().clone())],
+        placement: database.home.placement(),
+        locator: rtdb_tx::typed::placer::Locator::new(home.head(), split_places),
+        before: two.head().cut().basis.version(),
+    };
+    assert_eq!(partials.timeline(&key, b"split", Timestamp(1_000)).unwrap(), vec![(Timestamp(100), 3), (Timestamp(200), 1)],
+        "the place's total is the giver's partial and the receiver's, each counted once");
+    assert_eq!(partials.timeline(&key, b"split", Timestamp(150)).unwrap(), vec![(Timestamp(100), 3)],
+        "the receiver's erase is not counted at a time before it");
+}
+
+/// The giver hands its last cell of a split place to the receiver, which owns the other half: the receiver absorbs the giver's
+/// partial under (giver, `Place` version) beside its own, end to end through the handoff, and a replay of the handoff sets the
+/// same entry rather than adding it again.
+#[tokio::test]
+async fn an_absorbed_partial_is_set_once_by_a_handoff_and_its_replay() {
+    use rtdb_fold_persisted::history::KeptCarries;
+    use rtdb_value::timestamp::Timestamp;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![split_half(true)], ShardId(2), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(split_places);
+    let mut two = database.writer(ShardId(2), 1).await.with_typed_places(split_places);
+    one.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let at = |time: i64| (key.clone(), b"split".to_vec(), Timestamp(time));
+    hold_carries(&mut one, &KeptCarries::from([(at(100), 3)]));
+    hold_carries(&mut two, &KeptCarries::from([(at(200), 2)]));
+    let total = |writer: &ShardWriter| writer.head().meta.kept_erased_total(&key, b"split", Timestamp(1_000), Timestamp::MAX).unwrap().count;
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![split_half(false)]).await.unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None)
+        .await.unwrap().unwrap();
+    assert_eq!(total(&two), 5, "the receiver's own partial and the giver's absorbed one");
+    two.carry_kept_totals(one.head(), handoff.place, &[split_half(false)]).unwrap();
+    assert_eq!(total(&two), 5, "a replay of the handoff sets the absorbed entry again, never adds it twice");
+}

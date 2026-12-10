@@ -227,3 +227,25 @@ async fn a_router_of_a_split_place_is_staged_and_activated_on_every_owner_by_one
         .count();
     assert_eq!(xacts, 2, "the stage and the activation are each one committed Xact the coordinator appended");
 }
+
+/// A read at a cut between a cell handoff's `Place` and its `Adopted` would sum a receiver that does not yet hold the partials the
+/// giver moved (SHARD-v2 R57 §3.1): it waits, bounded by the reader's patience, then refuses retryably, and is answered once the
+/// receiver adopts. A cut below the `Place` waits for nothing. GUESS (unrun): the receiver's catch-up folds the `Place` and marks
+/// the handoff pending before it adopts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_read_between_a_cell_handoff_and_its_adopted_is_refused_after_the_bounded_wait() {
+    let (database, registry, _home, mut two) = quarter_owner().await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let (handoff, mut three) = split_upper(&database, &registry, &mut two, &far).await;
+    three.catch_up().await.unwrap();
+    let reader = three.reader().with_patience(std::time::Duration::from_millis(50));
+    let refused = reader.await_adopted(handoff.place).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE, "the bounded wait ends in a retryable refusal, never a hang");
+    reader.await_adopted(Version(handoff.place.0 - 1)).await.unwrap();
+
+    let giver_log = own_log_of(&database, ShardId(2)).await;
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), two.head(), &handoff, &mut three, Version(0), ROOMY, None)
+        .await.unwrap().unwrap();
+    reader.await_adopted(handoff.place).await.unwrap();
+}
