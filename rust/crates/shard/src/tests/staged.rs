@@ -21,6 +21,58 @@ pub(super) fn ground() -> StagingGround {
     StagingGround { pages: Arc::new(PackedPageStore::default()), memory: MemoryBudget::new(1 << 22), limit: 1 << 24 }
 }
 
+/// Passive: the key custody of the writer's staging pages, kept as the writer's ground keeps it (SHARD-v2 R37, R57 §7): a
+/// protected payload a root once named is claimed, and `retire_unheld_payloads` retires, once, each claimed key that no root of
+/// the owners it is given names. Guessed fixture (unrun): claims are taken from the roots a test shows it, standing for the
+/// writer's allocation of the payload at its Stage.
+pub(super) struct Custody {
+    pages: PackedPageStore,
+    claimed: std::sync::Mutex<std::collections::BTreeSet<rtdb_value::object::PhysicalObjectName>>,
+    retired: std::sync::Mutex<Vec<rtdb_value::object::PhysicalObjectName>>,
+}
+
+impl Custody {
+    pub(super) fn new() -> Arc<Self> {
+        Arc::new(Self { pages: PackedPageStore::default(), claimed: Default::default(), retired: Default::default() })
+    }
+
+    /// A ground over these pages.
+    pub(super) fn ground(self: &Arc<Self>) -> StagingGround {
+        StagingGround { pages: Arc::clone(self) as Arc<dyn rtdb_writer::publication::StagingPages>, memory: MemoryBudget::new(1 << 22), limit: 1 << 24 }
+    }
+
+    /// Claims every protected payload `root` names.
+    pub(super) async fn claim(&self, root: &StagingRoot) -> std::collections::BTreeSet<rtdb_value::object::PhysicalObjectName> {
+        let held = root.protected_payloads(&self.pages).await.unwrap();
+        self.claimed.lock().unwrap().extend(held.iter().cloned());
+        held
+    }
+
+    /// The keys retired so far, in order.
+    pub(super) fn retired(&self) -> Vec<rtdb_value::object::PhysicalObjectName> { self.retired.lock().unwrap().clone() }
+}
+
+#[async_trait::async_trait]
+impl rtdb_writer::publication::StagingPages for Custody {
+    fn store(&self) -> &dyn rtdb_fold_persisted::cow_tree::AllocatedPageStore { &self.pages }
+
+    async fn finish(&self) -> rtdb_value::error::Result<()> { Ok(()) }
+
+    async fn retire_unheld_payloads(&self, roots: &[StagingRoot]) -> rtdb_value::error::Result<()> {
+        let mut held = std::collections::BTreeSet::new();
+        for root in roots {
+            held.extend(root.protected_payloads(&self.pages).await?);
+        }
+        let mut claimed = self.claimed.lock().unwrap();
+        let unheld: Vec<_> = claimed.iter().filter(|name| !held.contains(*name)).cloned().collect();
+        for name in unheld {
+            claimed.remove(&name);
+            self.retired.lock().unwrap().push(name);
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn publication(writer: &ShardWriter) -> PublicationId {
     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.head().cut().basis.database_id()));
     PublicationId { database, principal: [4; 32], key: vec![9; 16] }

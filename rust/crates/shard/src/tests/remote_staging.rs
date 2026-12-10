@@ -219,3 +219,62 @@ async fn a_stage_retried_after_home_lost_its_queue_lands_one_part() {
     let manifest = manifest_across(&BTreeMap::from([(SEAT, holding)])).unwrap().expect("one part is held");
     assert_eq!(staged.manifest, manifest, "the retry answers the manifest of the one part");
 }
+
+/// SHARD-v2 R37, R57 §7 (974aa8f1d1 `StagingWork`, d0c527867b `retire_unheld_payloads`): the key custody of a protected part staged
+/// at an owner seated elsewhere. Home builds the edit on its own ground and posts it; the key is claimed at the Stage, and a
+/// retirement judged over the roots as they are once the seat appended the edit keeps it, however many times the edit is
+/// redelivered; the Abandon the seat appends releases the part, and the next retirement retires its keys exactly once, a
+/// redelivered Abandon and a repeated retirement retiring nothing more. GUESSED fixtures (unrun): `staged::Custody` as home's
+/// ground, the protected part prepared with `at_attach_grant` over the seat's placement without anchors, home's own root empty
+/// (no part lies at home).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_seated_owner_s_protected_part_keeps_its_keys_until_its_abandon_is_appended_and_retires_them_once() {
+    use rtdb_writer::publication::{PreparedStagePart, StagingPages as _};
+
+    let Seated { loopback, side, port } = seated().await;
+    let home = Arc::clone(&loopback.database.home);
+    let mut seat = loopback.database.writer_on(SEAT, 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
+    let custody = super::staged::Custody::new();
+    let (ground, id) = (custody.ground(), publication(&seat));
+    let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
+    let key = PartKey { cell: PartCell::at(cell_of(&seat, &place, b"r1")), name: vec![1] };
+    let part = Part::new(Vec::new(), vec![super::placed::put_with(&place, b"r1", &[b"unit/seated"], None)], None).unwrap();
+    let prepared = PreparedStagePart::at_attach_grant(part, seat.head().meta.shard_placement(), None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
+    let (_, edit) = ground.directory().stage(seat.head().meta.staging_root(), &id, key, None, prepared, ground.limit, None).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    let edit = edit.expect("a new part edits the root");
+    let keys = custody.claim(&edit.next).await;
+    assert!(!keys.is_empty(), "the protected part names its payload keys");
+    let roots = |seat: &ShardWriter| vec![StagingRoot::EMPTY, seat.head().meta.staging_root().clone()];
+
+    // Nothing the seat appended yet names the keys, but a retirement is judged only over the roots read after the seat
+    // appended: once it did (and again after a redelivery), the key survives.
+    home.post_staging(SEAT, &edit).unwrap();
+    assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
+    ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
+    home.post_staging(SEAT, &edit).unwrap();
+    assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "redelivered, it lands nothing");
+    ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
+    assert!(custody.retired().is_empty(), "the seat's root names the keys while the part is held");
+
+    // The Abandon the seat appends releases the part; only then do its keys retire.
+    let directory = ground.directory();
+    let holding = directory.holding(seat.head().meta.staging_root(), &id).await.unwrap();
+    let manifest = manifest_across(&BTreeMap::from([(SEAT, holding)])).unwrap().expect("the owner holds the part");
+    let holding = directory.holding(seat.head().meta.staging_root(), &id).await.unwrap();
+    let (_, abandon) = directory.abandon_held(&holding, &id, manifest, Timestamp(10), Timestamp(1_000)).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    let abandon = abandon.expect("a held part is released by an edit");
+    home.post_staging(SEAT, &abandon).unwrap();
+    ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
+    assert!(custody.retired().is_empty(), "posted is not appended: the seat's stream still names the part");
+    assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1);
+    ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
+    assert_eq!(custody.retired().into_iter().collect::<std::collections::BTreeSet<_>>(), keys, "the released part's keys retire");
+    assert_eq!(custody.retired().len(), keys.len(), "each one time");
+
+    home.post_staging(SEAT, &abandon).unwrap();
+    assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "a redelivered Abandon lands nothing");
+    ground.pages.retire_unheld_payloads(&roots(&seat)).await.unwrap();
+    assert_eq!(custody.retired().len(), keys.len(), "a repeated retirement retires nothing more");
+}

@@ -1611,3 +1611,101 @@ async fn a_split_moves_the_staged_parts_of_the_moved_cells_and_the_giver_retires
     assert!(!one.retire_staged_parts(&places).await.unwrap(), "repeated, the giver finds none left");
     drop(giver_log);
 }
+
+/// SHARD-v2 R37, R57 §7 (c1cba72496 carry, d0c527867b `retire_unheld_payloads`): the custody of a protected part's payload keys
+/// across a real split handoff. A key is retired exactly once, and only when no owner's root names it: while the receiver holds
+/// the moved part (before or after the giver retired its copy) its key survives a retirement judged over both roots; once the
+/// receiver's part is released a retirement over the giver alone retires it, one time, and a repeat retires nothing more; the
+/// part that never moved keeps its key until its own root drops it. GUESSED fixtures (unrun): `staged::Custody` stands for the
+/// writer's ground (claims taken from the roots shown to it), the protected parts are prepared with `at_attach_grant` over the
+/// giver's placement and no anchors, and the part rows are puts with no columns.
+#[tokio::test]
+async fn a_split_keeps_a_protected_part_s_keys_while_any_owner_holds_it_and_retires_them_once() {
+    use rtdb_fold_persisted::history::StagingRoot;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{model::TableName, submit::{Mutation, PutRow}};
+    use rtdb_value::{coord::LogId, id::{KEY_PLACE_COLUMN, PlacementClass}};
+    use rtdb_writer::publication::PreparedStagePart;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let table = TableName::new("app", "counter").unwrap();
+    let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+    let declared = [(table.table_ref(), class.clone())].into();
+    let declare = |head: &HeadState| head.with_declared_placements(&declared).unwrap();
+    let head = declare(one.head());
+    one.rebase(head.clone()).unwrap();
+    let keys = head.snapshot().lineage_keys();
+    let cell_of = |place: &[u8]| {
+        let at = rtdb_tx::typed::placer::place_in(keys, &class, place);
+        rtdb_tx::typed::placer::cell_in(keys, &table.table_ref(), at, &rtdb_value::place::row_key(place, b"row"))
+    };
+    let place_where = |inside: bool| -> Vec<u8> {
+        (0u32..).map(|n| format!("place-{n}").into_bytes())
+            .find(|place| ((cell_of(place).number().unwrap() >> 56) as u8 >= 0x40 && (cell_of(place).number().unwrap() >> 56) as u8 < 0x60) == inside)
+            .unwrap()
+    };
+    let (inside, outside) = (place_where(true), place_where(false));
+
+    let custody = super::staged::Custody::new();
+    let ground = custody.ground();
+    let directory = ground.directory();
+    let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+    let placement = one.head().meta.shard_placement().clone();
+    let stage = |root: StagingRoot, place: Vec<u8>, name: u8, unit: &'static [u8]| {
+        let (directory, id, table, cell, placement) = (&directory, &id, table.clone(), cell_of(&place), placement.clone());
+        async move {
+            let row = PutRow {
+                id: b"row".to_vec(), place, units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            };
+            let part = Part::new(Vec::new(), vec![Mutation::Put { table, row }], None).unwrap();
+            let prepared = PreparedStagePart::at_attach_grant(part, &placement, None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
+            let address = PartKey { cell: PartCell::at(cell), name: vec![name] };
+            directory.stage(&root, id, address, None, prepared, 1 << 20, None).await.unwrap().1.unwrap().next
+        }
+    };
+    let moving = stage(StagingRoot::EMPTY, inside, 1, b"unit/moving").await;
+    let giver_root = stage(moving.clone(), outside, 2, b"unit/kept").await;
+    let moved_keys = custody.claim(&moving).await;
+    let kept_keys: std::collections::BTreeSet<_> = custody.claim(&giver_root).await.difference(&moved_keys).cloned().collect();
+    assert!(!moved_keys.is_empty() && !kept_keys.is_empty(), "each protected part names its payload keys");
+    let meta = one.head().meta.with_handed_staging(&StagingRoot::EMPTY, giver_root.clone()).unwrap();
+    one.rebase(one.head().clone().with_meta(Arc::new(meta))).unwrap();
+    let places = [prefixes(0x40, 0x60)];
+
+    let handoff = split(&database.home, &mut one, ShardId(2), places.to_vec()).await.unwrap();
+    let mut receiving = parts(&database, ShardId(2), 1).await;
+    receiving.port = Arc::new(Grounded { port: Arc::clone(&receiving.port), ground: ground.clone() });
+    let mut two = ShardWriter::new(receiving).unwrap().with_typed_places(slot_places);
+    two.rebase(declare(two.head())).unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
+    assert_eq!(custody.claim(two.head().meta.staging_root()).await, moved_keys, "the receiver names the moved part's keys, and only them");
+
+    // Both own the moved part: nothing is retired, whichever owners' roots are judged.
+    let roots = |writers: &[&ShardWriter]| writers.iter().map(|writer| writer.head().meta.staging_root().clone()).collect::<Vec<_>>();
+    ground.pages.retire_unheld_payloads(&roots(&[&one, &two])).await.unwrap();
+    assert!(custody.retired().is_empty(), "the giver still holds everything and the receiver the moved part");
+
+    // The giver released its copy: the receiver's root alone keeps the moved keys alive.
+    assert!(one.retire_staged_parts(&places).await.unwrap());
+    ground.pages.retire_unheld_payloads(&roots(&[&one, &two])).await.unwrap();
+    assert!(custody.retired().is_empty(), "the receiver's root names the moved keys, the giver's the kept ones");
+
+    // Judged without the receiver's root (its part released), the moved keys retire, once, and the kept ones stay.
+    ground.pages.retire_unheld_payloads(&roots(&[&one])).await.unwrap();
+    let after_release = custody.retired();
+    assert_eq!(after_release.iter().cloned().collect::<std::collections::BTreeSet<_>>(), moved_keys, "exactly the moved keys retired");
+    assert_eq!(after_release.len(), moved_keys.len(), "each retired one time");
+    ground.pages.retire_unheld_payloads(&roots(&[&one])).await.unwrap();
+    assert_eq!(custody.retired(), after_release, "a repeated retirement retires nothing more");
+
+    // The part that never moved keeps its key until its own root drops it.
+    ground.pages.retire_unheld_payloads(&[]).await.unwrap();
+    let all = custody.retired();
+    assert_eq!(all.len(), moved_keys.len() + kept_keys.len());
+    assert!(kept_keys.iter().all(|key| all.contains(key)));
+    assert_eq!(&all[..after_release.len()], after_release.as_slice(), "the moved keys retired first, never again");
+    drop(giver_log);
+}
