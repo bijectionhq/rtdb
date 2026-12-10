@@ -848,6 +848,11 @@ class ShellTests(unittest.TestCase):
 
     def test_text_statistics_axis_publication_and_exact_postings(self):
         for law, original, mutants in (
+            ("a SQL validity transition applies the signed difference under ordinary drift",
+             "previous.apply(at, observed.corpus, floor)?",
+             ("CorpusEpochs::from_corpus(at, observed.corpus)?",)),
+            ("a SQL validity transition applies the signed difference under ordinary drift",
+             "observed.corpus.documents -= live.documents;", ("",)),
             ("each scoring denominator independently checks its own drift and zero boundary",
              "advance_count(&mut next.length, at, counts.length);",
              ("advance_count(&mut next.length, at, counts.documents);", "")),
@@ -882,8 +887,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "only touched partitions publish from a complete signed label delta",
-            "let epoch = match self.images.partitions.get(&label) {",
-            ("let epoch = match self.images.partitions.get(&None) {",),
+            "let epoch = match self.images.partitions.get(&label) {\n                Some(previous) => previous.apply",
+            ("let epoch = match self.images.partitions.get(&None) {\n                Some(previous) => previous.apply",),
         )
         self.check_rejected_replacements(
             shell, "each sign uses the visibility of the version that produced it",

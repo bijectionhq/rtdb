@@ -286,6 +286,7 @@ SQL apply groups signed corpus changes and valid-time boundaries by the row's ca
 An owner carries those same keys at handoff.
 SQL erasure drops the affected place's epoch history and the signed corpus supplies exact statistics until publication resumes.
 SQL uses each partition's deadline timeline for tagged valid-slice boundaries and checks those boundaries against its statement valid clock.
+Reconciliation folds the difference between the due partition's new image and its previous live state under the ordinary drift rules.
 Unlabelled rows occupy their own partition.
 The ordered transaction stage and replay derive the same signed commit and fold both signs by their own source version's label.
 A checkpoint holds the live corpus and the epoch selected at each retained cut.

@@ -113,7 +113,7 @@ pub(super) fn derive_write<'a>(
                         partitions.entry(label).or_default();
                     }
                     let mut next = previous.apply(Version(at), time, changes, floor)?;
-                    next.replace_partitions(Version(at), floor, partitions)?;
+                    next.reconcile_partitions(Version(at), floor, partitions)?;
                     next
                 } else {
                     let next = PlaceEpochs::from_partitions(Version(at), visibility_column, partitions)?;

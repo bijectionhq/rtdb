@@ -132,6 +132,14 @@
       "require": {
         "SQL reads rare document frequencies from admitted postings at the pinned place": "(?s)let labels = label_index_versions\\(source\\.owner\\.snapshot\\(\\).*?source\\.admitted = Some\\(labels\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\)\\);.*?let section = source\\.read\\(\\);\\s*for entry in place_entries\\(&section, source, place, TEXT_TERM, Some\\(term\\)\\) \\{.*?if mode\\.admits\\(label\\) \\{ count \\+= 1; \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/text/epochs.rs"
+      ],
+      "require": {
+        "a SQL validity transition applies the signed difference under ordinary drift": "(?s)pub fn reconcile_partitions\\(.*?observed\\.corpus\\.documents -= live\\.documents;\\s*observed\\.corpus\\.length -= live\\.length;\\s*for \\(term, &count\\) in &live\\.terms \\{\\s*\\*observed\\.corpus\\.frequencies\\.entry\\(term\\.clone\\(\\)\\)\\.or_default\\(\\) -= count;\\s*\\}\\s*previous\\.apply\\(at, observed\\.corpus, floor\\)\\?"
+      }
     }
   ]
 }

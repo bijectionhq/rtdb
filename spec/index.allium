@@ -177,6 +177,7 @@ rule ReadTotal {
 -- A non-temporal text projection admits the physical from-commit slice at the relevant cut or commit instant.
 -- A partition checkpoint binds the earliest physically held expiry at each retained cut.
 -- For SQL text projections the same partition timeline binds future valid-time boundaries.
+-- Reconciliation at a SQL valid-time boundary applies the signed difference to that label partition under the usual per-axis publication rules.
 -- Each SQL text checkpoint uses the place key of its signed document entries and the source version's visibility label.
 -- A handoff carries the same place keys to its receiving owner.
 -- An erased SQL version invalidates the epoch history of its place, whose readers use the exact corpus until publication resumes.

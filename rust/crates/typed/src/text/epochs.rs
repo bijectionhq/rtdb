@@ -370,28 +370,31 @@ impl PlaceEpochs {
             .collect()
     }
 
-    /// Replaces only the rebuilt partitions. Retained cuts keep their images and deadline observations.
-    pub fn replace_partitions(
+    /// Reconciles scheduled SQL valid-time transitions with the partition's live counts.
+    /// The caller supplies the new exact image of just the due labels.
+    pub fn reconcile_partitions(
         &mut self, at: Version, floor: Version, partitions: BTreeMap<TextLabel, PartitionDelta>,
     ) -> Result<()> {
-        for (label, delta) in partitions {
-            let mut epoch = CorpusEpochs::from_corpus(at, delta.corpus)?;
-            if let Some(previous) = self.images.partitions.get(&label) {
-                epoch = previous.with_restored_successor(epoch);
-                epoch.documents.prune(floor);
-                epoch.length.prune(floor);
-            }
+        for (label, mut observed) in partitions {
+            let epoch = match self.images.partitions.get(&label) {
+                Some(previous) => {
+                    let live = previous.live.as_ref().ok_or_else(invalid)?;
+                    observed.corpus.documents -= live.documents;
+                    observed.corpus.length -= live.length;
+                    for (term, &count) in &live.terms {
+                        *observed.corpus.frequencies.entry(term.clone()).or_default() -= count;
+                    }
+                    previous.apply(at, observed.corpus, floor)?
+                }
+                None => CorpusEpochs::from_corpus(at, observed.corpus)?,
+            };
             self.images.partitions.insert(label, Arc::new(epoch));
-            let mut timeline = ExpiryTimeline::empty().apply(at, delta.expiries, floor)?;
-            if let Some(previous) = self.expiry.get(&label) {
-                let earliest = timeline.earliest(at);
-                timeline.minima.clone_from(&previous.minima);
-                timeline.minima.insert(at, earliest);
-                if let Some((&baseline, _)) = timeline.minima.range(..=floor).next_back() {
-                    timeline.minima = timeline.minima.split_off(&baseline);
+            if let Some(previous) = self.expiry.get(&label).and_then(|history| history.live.as_ref()) {
+                for (deadline, count) in previous {
+                    *observed.expiries.entry(*deadline).or_default() -= count;
                 }
             }
-            self.expiry.insert(label, Arc::new(timeline));
+            self.apply_expiries(label, at, observed.expiries, floor)?;
         }
         self.images.through = at;
         Ok(())
@@ -772,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn replacing_due_partitions_preserves_the_other_labels_and_retained_cuts() {
+    fn reconciling_sql_valid_time_keeps_in_bound_axes_and_other_labels() {
         let visible = Some([1; 32]);
         let moving = Some([2; 32]);
         let corpus = |documents| CorpusDelta { documents, length: documents * 3, frequencies: BTreeMap::new() };
@@ -783,12 +786,15 @@ mod tests {
         let before = epochs.select(Version(10), 10, Some([visible]), &[], 64).unwrap().unwrap();
         assert_eq!(epochs.due_partitions(20), BTreeSet::from([moving]));
         assert!(epochs.select(Version(10), 20, Some([moving]), &[], 64).unwrap().is_none());
-        epochs.replace_partitions(Version(11), Version(0), BTreeMap::from([(moving, delta(corpus(3)))])).unwrap();
+        epochs.reconcile_partitions(Version(11), Version(0), BTreeMap::from([(moving, delta(corpus(3)))])).unwrap();
         let after = epochs.select(Version(11), 20, Some([visible]), &[], 64).unwrap().unwrap();
         assert_eq!(after.epochs, before.epochs);
         assert_eq!(after.statistics, before.statistics);
         assert_eq!(epochs.select(Version(10), 10, Some([moving]), &[], 64).unwrap().unwrap().statistics.documents, 2);
-        assert_eq!(epochs.select(Version(11), 20, Some([moving]), &[], 64).unwrap().unwrap().statistics.documents, 3);
+        let reconciled = epochs.select(Version(11), 20, Some([moving]), &[], 64).unwrap().unwrap();
+        assert_eq!(reconciled.statistics.documents, 2);
+        assert_eq!(reconciled.statistics.length, 9);
+        assert_eq!(epochs.earliest_expiry(&reconciled.epochs, Version(11)), None);
     }
 
     #[test]
