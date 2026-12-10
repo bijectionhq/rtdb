@@ -363,6 +363,39 @@ pub async fn report_shard_routers(
     keys.publish().await
 }
 
+/// Every witness the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`, still owes
+/// (SHARD-v2 ix-routers): each erase entry of `issuer`'s ledger that names router models and lists `database` among its
+/// shards, and for which `database` has no witness among the erase's progress records, is reported by
+/// [`report_shard_routers`]. A shard host calls it when its shard folds an erase and again on wake, so a restart before
+/// the report loses nothing: what is owed is read from the ledger and the progress records, never from what one process
+/// happened to fold. A repeat records the same witnesses, keyed by the erase entry and the shard's database. An entry
+/// whose erase the shard has not applied is refused retryably by the shard, and does not hold back the others.
+pub async fn report_owed_shard_routers(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db,
+) -> Result<()> {
+    use rtdb_erasure::progress::EraseProgressRecords;
+    use rtdb_fold_persisted::ledger::erase_ledger;
+
+    let store = opener.store();
+    let domain = opener.domain_name();
+    let progress = EraseProgressRecords::new(store.as_ref(), domain);
+    let model_table = rtdb_tx::typed::routers::router_models_table();
+    let own = std::collections::BTreeSet::from([*database.as_bytes()]);
+    let mut pending = None;
+    for position in erase_ledger::listed(store.as_ref(), domain, issuer.0).await? {
+        let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, position).await? else { continue };
+        if !entry.tables.iter().any(|(table, _)| *table == model_table) || !entry.shards().contains(&database) { continue; }
+        let (_, subjects) = erase_ledger::subjects(store.as_ref(), domain, issuer.0, position).await?;
+        let models: std::collections::BTreeSet<rtdb_value::id::Iid> = subjects.reach(&model_table).unwrap_or_default().keys().copied().collect();
+        let evidence = progress.evidence(issuer.0, position).await?;
+        if evidence.retired_routers(&own, rtdb_value::coord::Version(position), models.iter().copied()).is_some() { continue; }
+        if let Err(error) = report_shard_routers(opener, shard, database, issuer, position, &models).await {
+            pending.get_or_insert(error);
+        }
+    }
+    pending.map_or(Ok(()), Err)
+}
+
 fn family_resolution_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED, "A live fork-family member still owes its ordered erase resolution")
 }

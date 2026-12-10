@@ -78,7 +78,9 @@
         "the erase job asks the writer to retire for every member (SHARD-v2 ix-routers I3)": "retire_erased_routers\\(at,\\s*members,\\s*models\\.into_keys\\(\\)\\.collect\\(\\)\\)",
         "the erase job stays pending until every member, a shard another node runs included, has a witness (SHARD-v2 ix-routers I3)": "\\.retired_routers\\(&member_bytes,\\s*at,\\s*model_ids\\.iter\\(\\)\\.copied\\(\\)\\)\\.is_none\\(\\)\\s*\\{\\s*return Err\\(router_retirement_pending\\(\\)\\);",
         "a node that runs a shard retires its models in the shard's own stream (SHARD-v2 ix-routers I3)": "shard\\.router_witnesses\\(database,\\s*rtdb_value::coord::Version\\(position\\),\\s*models\\)\\.await\\?",
-        "a node that runs a shard records its witness among the erase's progress records, which the erase job reads (SHARD-v2 ix-routers I3)": "progress\\.write\\(issuer\\.0,\\s*position,\\s*&EraseProgress::RouterRetired\\(witness\\)\\)\\.await\\?"
+        "a node that runs a shard records its witness among the erase's progress records, which the erase job reads (SHARD-v2 ix-routers I3)": "progress\\.write\\(issuer\\.0,\\s*position,\\s*&EraseProgress::RouterRetired\\(witness\\)\\)\\.await\\?",
+        "a node that runs a shard reports every witness it still owes, read from the ledger and the progress records, so a restart loses none (SHARD-v2 ix-routers I3)": "entry\\.shards\\(\\)\\.contains\\(&database\\)[\\s\\S]*?evidence\\.retired_routers\\(&own,[\\s\\S]*?\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*if let Err\\(error\\) = report_shard_routers\\(opener,\\s*shard,\\s*database,\\s*issuer,\\s*position,\\s*&models\\)",
+        "report_shard_routers has a caller: the owed pass of a node that runs a shard (SHARD-v2 ix-routers I3)": "report_shard_routers\\(opener,\\s*shard,\\s*database,\\s*issuer,\\s*position,\\s*&models\\)\\.await"
       }
     },
     {
