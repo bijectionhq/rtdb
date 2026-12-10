@@ -23,6 +23,11 @@ A query naming no place and no family selects every place and seeks its table wh
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
+For unrestricted row pages at one explicit place on a table without valid time, a compatible order streams the unpinned suffix and id directly from those ranges.
+An ascending order uses the implicit ascending id tie break.
+A descending order specifies the id as descending, so the reader can reverse the complete suffix.
+The keyset bounds each range before scanning, and the reader merges the ordered ranges and resolves points in batches for the limit and one lookahead.
+The read counts logical candidates independent of the number of files and refuses on the candidate bound.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.

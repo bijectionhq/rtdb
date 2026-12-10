@@ -34,7 +34,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::index_key::{
-    KeyRange, ordered_field, ordered_instant, ordered_place, split_ordered_place, successor,
+    KeyRange, ordered_bytes, ordered_field, ordered_instant, ordered_place, split_ordered_place, successor,
 };
 use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -42,7 +42,7 @@ use rtdb_value::id::TableRef;
 use crate::erased_units::UnitDigest;
 
 use super::{
-    filter::{Column, Compare, Filter, Predicate},
+    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
     model::{IndexKind, Row, TableDef, TableName, Value},
 };
 
@@ -451,6 +451,69 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
     (lo, hi)
 }
 
+/// An order served directly by an ordered section at one place.
+/// The leading values are pinned and the order reads all the remaining indexed fields and the row id.
+pub struct OrderedPage {
+    pub index: String,
+    pub arity: usize,
+    pub reverse: bool,
+    /// Bounds paired with the length of their place and pinned prefix, to merge runs by order suffix.
+    pub ranges: Vec<(KeyRange, usize)>,
+}
+
+pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>) -> Option<OrderedPage> {
+    if def.valid_time || predicate.places.len() != 1 || !predicate.families.is_empty() {
+        return None;
+    }
+    let place = predicate.places.first()?;
+    let explicit_id = order.last().filter(|key| key.column == Column::Id);
+    let reverse = explicit_id.is_some_and(|key| key.descending);
+    let order_fields = &order[..order.len() - usize::from(explicit_id.is_some())];
+    if order_fields.iter().any(|key| key.descending != reverse) {
+        return None;
+    }
+    let mut resume = Vec::new();
+    if let Some(after) = after {
+        let Value::Id(id) = after.0.last()? else { return None };
+        if explicit_id.is_some() && after.0.get(order_fields.len()) != after.0.last() {
+            return None;
+        }
+        for value in after.0.get(..order_fields.len())? {
+            if !ordered_field(&value.field(), &mut resume) { return None; }
+        }
+        ordered_bytes(id, &mut resume);
+    }
+    let filter = predicate.filter.as_ref();
+    for (name, columns) in ordered_indexes(def) {
+        let Some(leading) = columns.len().checked_sub(order_fields.len()) else { continue };
+        if !columns[leading..].iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
+            continue;
+        }
+        let sets = columns[..leading].iter().map(|column| filter.and_then(|filter| pinned(filter, column))).collect::<Option<Vec<_>>>();
+        let Some(sets) = sets else { continue };
+        if sets.iter().fold(1usize, |product, values| product.saturating_mul(values.len().max(1))) > MAX_ORDERED_PREFIXES {
+            continue;
+        }
+        let offsets = columns.get(leading).and_then(|column| filter.map(|filter| next_range(filter, column))).unwrap_or_default();
+        let ranges = pinned_prefixes(sets).iter().filter_map(|values| {
+            let (prefix, prefix_end) = ordered_prefix(place, values)?;
+            let mut lo = [prefix.as_slice(), &offsets.0].concat();
+            let mut hi = if offsets.1.is_empty() { prefix_end } else { [prefix.as_slice(), &offsets.1].concat() };
+            if after.is_some() {
+                let cursor = [prefix.as_slice(), &resume].concat();
+                if reverse {
+                    hi = hi.min(cursor);
+                } else {
+                    lo = lo.max(successor(&cursor));
+                }
+            }
+            (lo < hi).then_some(((lo, hi), prefix.len()))
+        }).collect();
+        return Some(OrderedPage { index: name.to_owned(), arity: columns.len(), reverse, ranges });
+    }
+    None
+}
+
 /// Chooses the longest equality prefix, followed by a range on the next indexed column when the filter supplies one.
 /// A query without a usable leading constraint seeks its selected places.
 pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
@@ -475,7 +538,12 @@ pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
         }
     }
     let Some((index, arity, sets, next)) = best else { return ReadSeek::Places };
-    let mut prefixes: Vec<Vec<Value>> = vec![Vec::new()];
+    let prefixes = pinned_prefixes(sets);
+    ReadSeek::Ordered { index: index.to_owned(), arity, window: OrderedWindow { prefixes, next } }
+}
+
+fn pinned_prefixes(sets: Vec<BTreeSet<Value>>) -> Vec<Vec<Value>> {
+    let mut prefixes = vec![Vec::new()];
     for values in sets {
         prefixes = prefixes.into_iter().flat_map(|prefix| values.iter().map(move |value| {
             let mut next = prefix.clone();
@@ -483,7 +551,7 @@ pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
             next
         })).collect();
     }
-    ReadSeek::Ordered { index: index.to_owned(), arity, window: OrderedWindow { prefixes, next } }
+    prefixes
 }
 
 /// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
@@ -719,6 +787,34 @@ mod tests {
                 for rank in [1, 2, 3, 4, 5] {
                     let (key, _) = ordered_prefix(place, &[part(name), Value::Int64(rank)]).unwrap();
                     assert_eq!(ranges.iter().any(|range| within(range, &key)), place == b"home" && name != b"c" && (3..=4).contains(&rank));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_ordered_page_intersects_each_pinned_prefix_with_its_cursor() {
+        let part = |name: u8| Value::Binary(vec![name]);
+        let rank = Column::Field("rank".into());
+        let mut predicate = every_place(Some(Filter::And(vec![
+            Filter::In { column: Column::Field("part".into()), values: vec![part(b'a'), part(b'b')] },
+            Filter::Compare { column: rank.clone(), op: Compare::Ge, value: Value::Int64(2) },
+        ])));
+        predicate.places.insert(b"home".to_vec());
+        let cursor = Keyset(vec![Value::Int64(3), Value::Id(b"m".to_vec()), Value::Id(b"m".to_vec())]);
+        for descending in [false, true] {
+            let order = [OrderKey { column: rank.clone(), descending }, OrderKey { column: Column::Id, descending }];
+            let plan = ordered_page(&parts_table(), &predicate, &order, Some(&cursor)).unwrap();
+            assert_eq!(plan.index, "by_part_rank");
+            assert_eq!(plan.ranges.len(), 2);
+            for name in [b'a', b'b', b'c'] {
+                for rank in [1, 2, 3, 4] {
+                    for id in [b'a', b'm', b'z'] {
+                        let (mut key, _) = ordered_prefix(b"home", &[part(name), Value::Int64(rank)]).unwrap();
+                        ordered_bytes(&[id], &mut key);
+                        let admitted = if descending { (rank, id) < (3, b'm') } else { (rank, id) > (3, b'm') };
+                        assert_eq!(plan.ranges.iter().any(|(range, _)| within(range, &key)), name != b'c' && rank >= 2 && admitted);
+                    }
                 }
             }
         }

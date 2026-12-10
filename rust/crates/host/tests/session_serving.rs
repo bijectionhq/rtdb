@@ -1153,7 +1153,7 @@ async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
 }
 
 fn notes() -> rtdb_tx::typed::model::TableName {
-    rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() }
+    rtdb_tx::typed::model::TableName::new("app", "notes").unwrap()
 }
 
 fn notes_definition() -> rtdb_tx::adapter_request::Mutation {
@@ -1207,7 +1207,7 @@ macro_rules! submit_typed {
     }};
 }
 
-/// One query over `public.notes` at the place `public`.
+/// One query over `app.notes` at the place `public`.
 fn notes_query(shape: rtdb_tx::typed::query::Shape) -> rtdb_tx::typed::query::Query {
     use rtdb_tx::typed::filter::{Predicate, ValidSelect};
     rtdb_tx::typed::query::Query {
@@ -1247,7 +1247,7 @@ fn note_text(row: &rtdb_tx::typed::model::Row) -> Option<&str> {
     }
 }
 
-/// A typed-table writer that defines `public.notes`, then flushes after each of its writes but the last, so that
+/// A typed-table writer that defines `app.notes`, then flushes after each of its writes but the last, so that
 /// each earlier write lands in a file of its own and the last stays live. The clock passes the cell's flush age
 /// before each flush, so every flush cuts, and nothing compacts: the cell runs no compaction job.
 async fn notes_table(
@@ -1479,6 +1479,42 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
         let mut expected = keys.map(<[u8]>::to_vec).to_vec();
         if descending { expected.reverse(); }
         assert_eq!(seen, expected, "the pages partition the table in order, descending: {descending}");
+    }
+}
+
+#[tokio::test]
+async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{Projection, Shape}},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let mut definition = notes_definition();
+    let Mutation::Define(def) = &mut definition else { unreachable!() };
+    def.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    let (_cell, driver) = notes_table(definition, &[
+        (b"b", Some("x")), (b"a", Some("x")), (b"c", Some("z")), (b"skip", Some("a")), (b"d", Some("z")),
+    ]).await;
+    let cancel = CancellationToken::new();
+    for (descending, expected) in [(false, [b"a", b"b", b"c", b"d"]), (true, [b"d", b"c", b"b", b"a"])] {
+        let order = [Column::Field("text".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending }).collect();
+        let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("text".into()), op: Compare::Ge, value: Value::Utf8("x".into()),
+        });
+        let mut seen = Vec::new();
+        for _ in 0..expected.len() {
+            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+            let (rows, resume) = answered_rows(&page);
+            assert_eq!(rows.len(), 1);
+            seen.push(rows[0].0.id.clone());
+            let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
+            *after = resume;
+        }
+        assert_eq!(seen, expected.map(|id| id.to_vec()));
+        assert!(matches!(query.shape, Shape::Rows { after: None, .. }));
     }
 }
 

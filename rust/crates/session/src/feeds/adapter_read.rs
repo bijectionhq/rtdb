@@ -21,7 +21,7 @@
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
 //! valid time, not its retained history.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_format::index_key::{KeyRange, split_ordered_place};
@@ -33,7 +33,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::{read_capture::CapturedHead, visibility::visibility_at};
 use rtdb_value::labels::{ReaderScope, RowAccess};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, SectionKey};
+use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, ScanDirection, SectionKey};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::typed::{
@@ -41,7 +41,8 @@ use rtdb_tx::typed::{
     derive::{TypedDerivation, VersionId, section_key, version_of},
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
-    query::{Answer, Query, RankedCursor, Shape, ranked_limit},
+    filter::Keyset,
+    query::{Answer, Query, RankedCursor, Shape, effective_limit, ranked_limit},
     text::{Hit, TextRead},
 };
 use rtdb_format::place::{family_of, split_key};
@@ -142,7 +143,18 @@ pub(crate) async fn read_typed_at(
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
     }
-    let seeks = ordered_seeks(&captured, queries.iter().filter(|query| visible_table(&query.predicate.table)), &definitions);
+    let ordered_pages: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
+        let Shape::Rows { order, after, .. } = &query.shape else { return None };
+        let def = &definitions.get(&query.predicate.table)?.def;
+        let access = scope.for_table(visibility_at(head, &query.predicate.table.table_ref(), cut.system_time).is_some());
+        if access != RowAccess::All { return None; }
+        let plan = index::ordered_page(def, &query.predicate, order, after.as_ref())?;
+        Some((number, plan))
+    }).collect();
+    let remaining = queries.iter().enumerate().filter(|(number, query)| {
+        !ordered_pages.contains_key(number) && visible_table(&query.predicate.table)
+    }).map(|(_, query)| query);
+    let seeks = ordered_seeks(&captured, remaining, &definitions);
     let entry_tables: BTreeSet<TableRef> = seeks.values().flatten().flatten()
         .filter_map(|seek| match &seek.key { EntryKey::Units { .. } => Some(seek.table.clone()), EntryKey::Ordered { .. } => None }).collect();
     let indexed = if entry_tables.is_empty() { None } else { Some(OrderedRanges::open(head, storage, cut, &entry_tables).await?) };
@@ -193,6 +205,13 @@ pub(crate) async fn read_typed_at(
             }
         }
         for &(number, query) in &selected {
+            if let Some(plan) = ordered_pages.get(&number) {
+                let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &derivation, &mut admission).await?;
+                section_answers.insert(number, answer);
+                pages = pages.saturating_add(cost.ordered_pages);
+                versions = versions.saturating_add(cost.ordered_versions);
+                continue;
+            }
             match &query.shape {
                 Shape::Text { .. } => {
                     let places = section_places(&query.predicate, &members);
@@ -213,7 +232,8 @@ pub(crate) async fn read_typed_at(
                 _ => {}
             }
         }
-        let selected: Vec<_> = selected.into_iter().filter(|(_, query)| !is_section_query(query)).map(|(_, query)| &query.predicate).collect();
+        let selected: Vec<_> = selected.into_iter().filter(|(number, query)| !ordered_pages.contains_key(number) && !is_section_query(query))
+            .map(|(_, query)| &query.predicate).collect();
         // A query no index serves reads every row at its places, or the whole table where it selects every place; one
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
@@ -305,6 +325,94 @@ fn section_places(
 
 fn invalid_predicate(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
+}
+
+/// One range's next ordered entry. Each heap merges either ascending suffixes or descending suffixes.
+#[derive(PartialEq, Eq)]
+struct OrderedEntry<'a> {
+    key: &'a [u8],
+    suffix: &'a [u8],
+    range: usize,
+    reverse: bool,
+}
+
+impl<'a> OrderedEntry<'a> {
+    fn new(key: &'a [u8], range: usize, plan: &index::OrderedPage) -> Self {
+        Self { key, suffix: &key[plan.ranges[range].1..], range, reverse: plan.reverse }
+    }
+}
+
+impl Ord for OrderedEntry<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.reverse.cmp(&other.reverse).then_with(|| {
+            let order = (self.suffix, self.range, self.key).cmp(&(other.suffix, other.range, other.key));
+            if self.reverse { order } else { order.reverse() }
+        })
+    }
+}
+
+impl PartialOrd for OrderedEntry<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+const ORDERED_PAGE_CANDIDATES: usize = 1 << 16;
+
+async fn ordered_answer(
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
+    derivation: &TypedDerivation, budget: &mut ReadBudget,
+) -> Result<(Answer<AdapterRow>, AdapterWork)> {
+    let Shape::Rows { project, order, limit, .. } = &query.shape else { unreachable!() };
+    let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
+    let mut rows = Vec::new();
+    let Some(lo) = plan.ranges.iter().map(|(range, _)| &range.0).min() else {
+        return Ok((Answer::Rows { rows, resume: None }, work));
+    };
+    let hi = plan.ranges.iter().map(|(range, _)| &range.1).max().expect("a range has both bounds");
+    let table = defined.def.table.table_ref();
+    let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
+    let held = captured.index_sections(&section, &(lo.clone(), hi.clone()), derivation, budget).await?;
+    let read = held.read();
+    let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
+    let mut runs: Vec<_> = plan.ranges.iter().map(|(range, _)| read.entries(range, direction)).collect();
+    let mut heap = BinaryHeap::new();
+    for (range, run) in runs.iter_mut().enumerate() {
+        if let Some(next) = run.next() { heap.push(OrderedEntry::new(&next.key, range, plan)); }
+    }
+    let mut candidates = std::iter::from_fn(|| {
+        let current = heap.pop()?;
+        if let Some(next) = runs[current.range].next() {
+            heap.push(OrderedEntry::new(&next.key, current.range, plan));
+        }
+        Some(current.key)
+    });
+    let limit = effective_limit(*limit);
+    let mut examined = 0usize;
+    let mut last = None;
+    loop {
+        let batch = candidates.by_ref().take((limit + 1 - rows.len()).min(32)).map(|key| {
+            rtdb_tx::typed::derive::entry_row(key, plan.arity).ok_or_else(|| invalid_predicate("An ordered entry names no row"))
+        }).collect::<Result<Vec<_>>>()?;
+        if batch.is_empty() { break; }
+        examined += batch.len();
+        if examined > ORDERED_PAGE_CANDIDATES {
+            return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered read exceeds its candidate limit"));
+        }
+        let found = seek_ranges(captured, &table, batch.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+        work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
+        work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
+        for (id, events) in found.entries.into_iter().flatten() {
+            for (_, (row, origin)) in row_versions(captured, cut, defined, &id, &events, |_| true).await? {
+                if query.predicate.matches(&row) {
+                    if rows.len() == limit {
+                        return Ok((Answer::Rows { rows, resume: last }, work));
+                    }
+                    last = Some(Keyset::of(order, &row));
+                    rows.push((project.apply(row), origin));
+                }
+            }
+        }
+    }
+    Ok((Answer::Rows { rows, resume: None }, work))
 }
 
 async fn text_answer(

@@ -96,6 +96,9 @@ entity TypedRead {
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
     -- An empty intersection seeks nothing.
+    -- For unrestricted rows at one place on a table without valid time, a compatible order reads the unpinned index suffix and id in order.
+    -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
+    -- The section page counts logical candidate entries and refuses once it exceeds its candidate limit.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked.
     -- A missing or damaged file section is derived again.

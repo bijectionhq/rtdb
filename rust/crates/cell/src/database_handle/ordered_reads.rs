@@ -3,6 +3,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, range_work}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation, SectionKey};
+pub use rtdb_fold_core::index::section::ScanDirection;
 use rtdb_format::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
