@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
-| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-pgwire` |
+| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `source` | [source.allium](../../spec/source.allium) | `RTDB.Source` | [source.md](source.md) | `rtdb-source-state`, `rtdb-record-decode`, `rtdb-pg-codec`, `rtdb-outbound`, `rtdb-source`, `rtdb-source-postgres`, `rtdb-source-kafka` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-search` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
@@ -48,15 +48,17 @@ Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-pl
 **Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-record-decode`, `rtdb-seal`, `rtdb-source-state`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
-`rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON, generic schema framing and claim footprints.
+`rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
+Its `claim` module owns the bounded claim footprint and the `ClaimReads` accumulator for one transaction's reads.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
+`rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM and HKDF-SHA256.
-`rtdb-effects` owns narrow host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew (`Skew`, `Skewed`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+`rtdb-effects` owns the host-effect ports (`Monotonic`, `WallClock`, `Entropy`, `CpuMeter`), constant keeper-clock skew (`Skew`, `Skewed`), the production `SystemEffects`, and the paused-runtime builder `DeterministicEffects`.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, and physical erasure time bounds.
 `rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the plaintext log record encoding in `log_record`.
-It also owns funded diagnostics and their persisted JSON encoding.
+It also owns funded batch IPC framing, Arrow IPC page layout, funded diagnostics and their persisted JSON encoding.
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
@@ -65,12 +67,14 @@ It also owns funded diagnostics and their persisted JSON encoding.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-source-state` owns kind-agnostic persisted source values (`SourceKindId`, `Mark`, `Cursor`, `Frontier`, `UpstreamId`, `DecodeEnvironment`, `UpstreamLease`, `PendingRelease`, `SourceBinding`), source-family schemas, and the passive `SourceRegister`.
+`rtdb-text` owns text analysis, the text query grammar and BM25 scoring primitives shared by indexing and querying.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.shard.v1` and the signed-birth messages in `rtdb.history`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
 `rtdb-typed` owns the portable typed table and query models, signed derived sections, and cut-pinned query execution through its section source.
 
-**Forbidden knowledge.** Database operation, provider clients, scheduling, I/O and ambient clocks belong outside Foundation.
+**Forbidden knowledge.** Keep database operation, provider clients and database scheduling outside Foundation.
+Foundation's value and decision code receives time as data or through a port, and `rtdb-effects` supplies the clock and runtime implementations.
 Observation recorders and exporters belong at the roots.
 
 **Allowed dependencies.** Foundation only.
@@ -141,7 +145,6 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
 - `rtdb-azure`, `rtdb-gcs` and `rtdb-s3` use `rtdb-outbound` for the process-provided Infrastructure client and may use `rtdb-net` in transport contract tests.
 - `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
-- `rtdb-trust` may use `rtdb-log` for evidence in capability proofs.
 
 The host assembles certificate identity with the keeper transport.
 
@@ -150,8 +153,8 @@ The host assembles certificate identity with the keeper transport.
 **Crates.** `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
-It uses the shared typed index model, which owns projections, signed version-exact entries, exact additive summaries and index generations.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
+It stores the projections, signed version-exact entries, additive summaries and generations used by the shared index model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 It owns copy-on-write traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
 
@@ -172,6 +175,7 @@ The verified certificate supplies the caller role: a follower certificate, and a
 A follower handle of a database with placed shards holds a port to home, attached when it is opened or on the first read that sees the placement placing a shard, so a handle opened before sharding gains it without being reopened; one port per database.
 The writer opens its home front as it wakes and closes it on park or drop.
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
+It declares the `JobWorkers` port that the cell implements for remote job dispatch.
 `rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim`.
 
 **Forbidden knowledge.** Keep SQL syntax, planning, expression evaluation, query execution, connection policy and transport out of write application.
@@ -192,9 +196,11 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
-`rtdb-columnar` owns funded batch layouts, cursors, cells and selections the schema translation bound (`rtdb_columnar::ipc::schema_translation_bound`), and the one document normaliser (`rtdb_columnar::documents`: the row and Arrow document values `Documents` and `ArrowDocuments`, their admission, layout, canonical floats and struct backfill), `rtdb-format` owns batch IPC framing and Arrow IPC page layout, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
+`rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
+`rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query-scan::side_index` owns the passive plug-in contract.
-`rtdb-query` assembles the registry and opens claims against the active declarations of the captured SQL partition.
+`rtdb-query` owns the registry and opens claims against the active declarations of the captured SQL partition.
+The host assembles the registry from the installed plug-ins.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement the SQL spec, claim and read ports for signed projections.
 Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
@@ -205,16 +211,17 @@ Bound SQL operands requiring exact evaluation keep their candidate IIDs in the s
 Keep writer orchestration, lifecycle and provider implementations out of query execution.
 
 **Allowed dependencies.** Every crate in this layer may use Foundation.
-The executor, query operators, scans, resolver and side-index plug-ins may also use Index and the named `rtdb-unit-store`, `rtdb-scratch` and `rtdb-store` ports for admitted page access and always-sealed spill.
-`rtdb-ordered-index` is the exception: it defines its own section media ports, which Roots implement, and never uses `rtdb-store` or `tokio` (see [Forbidden edges](#forbidden-edges)).
+The executor, query operators, scans, resolver and side-index plug-ins may also use Index and their named storage ports for admitted page access, lineage IDs and always-sealed spill.
+`rtdb-ordered-index` reads sections through the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool (see [Forbidden edges](#forbidden-edges)).
 Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
-- `rtdb-plan -> rtdb-keys` derives the places and row keys a bound plan can read.
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
+- `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types, with `rtdb-keys` used in its tests.
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
-- `rtdb-sql -> rtdb-eval`, `rtdb-sql -> rtdb-lang`, `rtdb-sql -> rtdb-plan` and `rtdb-sql -> rtdb-xtql` supply expression folding, language definitions, plan binding and embedded XTQL binding respectively.
+- `rtdb-sql` uses `rtdb-lang`, `rtdb-plan` and `rtdb-xtql` for language definitions, plan binding and embedded XTQL binding respectively.
+- `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.
 - `rtdb-xtql` may use `rtdb-lang` and `rtdb-plan` for shared language definitions, expression, schema and plan contracts.
-- `rtdb-query-scan` may use `rtdb-eval` and `rtdb-plan` to evaluate batch expressions over `rtdb-columnar`.
+- `rtdb-query-scan` uses `rtdb-plan` for scan contracts and `rtdb-columnar` for batch access.
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query`, `rtdb-resolve` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 - `rtdb-resolve -> rtdb-sql` binds submitted SQL, and `rtdb-resolve -> rtdb-tx` implements the resolution port declared by the consumer of resolved writes.
@@ -223,8 +230,10 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 
 **Crates.** `rtdb-source`, `rtdb-source-kafka`, `rtdb-source-postgres`.
 
-**Owns.** `rtdb-source` owns the ingestion core: closed `SourceKinds` registry, `SourceSupervisor` Active Object, per-site fault classification and `UpstreamOutage`, `SourceStatus` Monitor, `Mirror` and `RowTransform`s, quarantine routing, lease-release dispatch, and the `SourceCredentials` port implementing `rtdb-tx::ingest::SourceRuntime`.
-`rtdb-source-postgres` and `rtdb-source-kafka` are passive source adapters over `rtdb-source`, `rtdb-outbound`, `rtdb-record-decode`, and `rtdb-pg-codec`; they never depend on `rtdb-tx` or `rtdb-unit-store`.
+**Owns.** `rtdb-source` owns the closed `SourceKinds` registry, `SourceSupervisor` Active Object, per-site fault classification and `UpstreamOutage`, `SourceStatus` Monitor, `Mirror` and `RowTransform`s, quarantine routing, lease-release dispatch and the `SourceCredentials` port.
+`SourceKinds` implements `rtdb-tx::ingest::SourceRuntime`.
+`rtdb-source-postgres` and `rtdb-source-kafka` are passive source adapters using `rtdb-source`, `rtdb-outbound` and `rtdb-record-decode`.
+The PostgreSQL adapter uses `rtdb-pg-codec` for upstream values.
 
 **Forbidden knowledge.** Keep transaction application and query execution behind their owning ports.
 Only Roots assemble `SourceKinds` with the concrete `rtdb-source-postgres` and `rtdb-source-kafka` adapters, including in tests.
@@ -263,15 +272,16 @@ The cell owns the peer protocol, including adapter and shard relay admission.
 The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.
 
 **Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index, Write path and Database serving to carry out lifecycle work.
+It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for grants and signing contracts.
 `rtdb-edge` may use Foundation, `rtdb-cell` for routing and `rtdb-identity` for peer authentication.
-`rtdb-edge` uses `rtdb-net` for sockets, TLS and listener supervision.
+`rtdb-edge` uses the host's network and TLS configuration through `rtdb-net` for sockets, TLS and listener supervision.
 
 ## 9. Data plane
 
 **Crates.** `rtdb-auth`, `rtdb-session`.
 
 **Owns.** `rtdb-auth` owns native credentials, OIDC authentication, `Principal`, rights-based authorization, and capability admission against `rtdb-trust`.
-`rtdb-session` owns connections, session state, SQL transaction resolution, prepared-statement caching and held query delivery.
+`rtdb-session` owns connections, session state, SQL transaction orchestration, prepared-statement caching and held query delivery.
 
 **Forbidden knowledge.** Keep client framing, concrete backends and side-index implementations out of the session.
 Session gets placement, read admission and ordered submission from `rtdb-database`.
@@ -320,13 +330,14 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 **Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-source-import`, `rtdb-xtdb-import`.
 
-**Owns.** Roots wire parts together and own no library logic.
+**Owns.** Roots select concrete implementations, assemble processes and provide operator and compatibility tools.
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, bitemporal history, recovery, and ingest acceptance tiers.
 - `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, GCP ADC, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
   It selects and opens the real storage providers, `rtdb-cloud-identity` supplies their cloud credential implementations, and `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each `aws/terraform/rtdb-pool` root (control-plane record, "Deployment roots").
+  The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-ffi` starts an embedded node from a configuration document through `rtdb-deploy` (or ephemerally over `MemoryMedia`) and binds its runtime to the C ABI.
 - `rtdb-ffi` uses `rtdb-session` for SQL classification, preparation, Arrow results, and writes.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the ephemeral node settings over its own memory media.
@@ -378,7 +389,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 ## Cross-cutting rules
 
-- Foundation, the index fold and Query engine's decision and execution code are pure.
+- Foundation's value and decision code, the index fold and the Query engine's decision and execution code are pure.
   Supply time, scheduling, transport and byte access through explicit values or ports.
   Roots inject effect implementations, including side-index implementations, into the consumers of those ports.
 - `#[path]` must stay within the owning crate, including in tests.
