@@ -1418,7 +1418,7 @@ async fn total_answer<S: SectionSource>(
     access: RowAccess<'_>, label_column: Option<&str>, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     if let Some(work) = &mut work { work.path(AccessPath::Total, Some(name)); }
-    let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire }) = defined.def.index(name).map(|index| &index.kind) else {
+    let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, .. }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
     let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))

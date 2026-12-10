@@ -2084,7 +2084,7 @@ mod tests {
             def.valid_time = moving;
             def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
                 group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
-                on_expire: Default::default(),
+                on_expire: Default::default(), bound: None,
             } }];
             apply(&mut db, 1, vec![Mutation::Define(def)]);
             let Mutation::Put { table, mut row } = put(1, "fox", b"subject") else { unreachable!() };
@@ -2127,7 +2127,7 @@ mod tests {
         def.valid_time = true;
         def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
             group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
-            on_expire: Default::default(),
+            on_expire: Default::default(), bound: None,
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let slice = |id, from, to| {
@@ -2250,7 +2250,7 @@ mod tests {
         let Mutation::Define(mut data) = definition() else { unreachable!() };
         data.expires = true;
         data.indexes.push(IndexDef { name: "events".into(), kind: IndexKind::Total {
-            group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: OnExpire::Fold,
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
         } });
         let grants = TableName::new("app", "grants").unwrap();
         apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(TableDef {
@@ -2317,7 +2317,7 @@ mod tests {
         def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
         def.indexes.push(IndexDef { name: "total".into(), kind: IndexKind::Total {
             group_by: Vec::new(), sums: vec!["n".into()], keeps_erased: false, overflow: Default::default(),
-            on_expire: Default::default(),
+            on_expire: Default::default(), bound: None,
         } });
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let put_n = |id, n| {
@@ -2393,7 +2393,7 @@ mod tests {
         def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
         def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
             group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased: false,
-            overflow: Default::default(), on_expire: Default::default(),
+            overflow: Default::default(), on_expire: Default::default(), bound: None,
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let event = |id, amount, expires| {
@@ -2434,7 +2434,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.expires = true;
         def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
-            group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold,
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let Mutation::Put { table, mut row } = put(1, "event", b"subject") else { unreachable!() };

@@ -1133,6 +1133,7 @@ fn total_index(on_expire: OnExpire) -> IndexDef {
             keeps_erased: on_expire == OnExpire::Fold,
             overflow: Overflow::Refuse,
             on_expire,
+            bound: None,
         },
     }
 }

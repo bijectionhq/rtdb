@@ -283,7 +283,7 @@ fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
     });
     def.indexes.push(IndexDef {
         name: "total".into(),
-        kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), },
+        kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), bound: None, },
     });
     let wire = protobuf(definition_to_wire(&def, None));
     assert_eq!(definition(&wire).unwrap().def, def);
@@ -429,4 +429,28 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
             reply
         );
     }
+}
+
+// SHARD-v2 R59 (fixture is a guess, unrun): a total's bound crosses data.v1 and back, and a total without one is unchanged.
+#[test]
+fn a_totals_bound_round_trips_through_its_declaration() {
+    let mut def = schema();
+    def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: Some(Value::Int64(0)) });
+    let total = |bound| IndexDef {
+        name: "total".into(),
+        kind: IndexKind::Total {
+            group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(),
+            on_expire: Default::default(), bound,
+        },
+    };
+    def.indexes.push(total(Some(rtdb_typed::model::TotalBound { sum: "amount".into(), max: 500, scope: Vec::new() })));
+    let wire = protobuf(definition_to_wire(&def, None));
+    assert_eq!(definition(&wire).unwrap().def, def);
+    let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
+    assert_eq!(total_wire.bound.as_ref().map(|bound| bound.max), Some(500));
+    let mut unbounded = def.clone();
+    unbounded.indexes = vec![total(None)];
+    let wire = protobuf(definition_to_wire(&unbounded, None));
+    let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
+    assert_eq!(total_wire.bound, None, "a total without a bound sends none");
 }

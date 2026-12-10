@@ -250,7 +250,7 @@ mod tests {
                 table: TableName::new("app", "events").unwrap(), columns: Vec::new(), valid_time: false,
                 place_by: None, expires: true,
                 indexes: vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
-                    group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased, on_expire,
+                    group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased, on_expire, bound: None,
                 } }],
             };
             rtdb_typed::index_projection::section_key(&def, "events", 1).unwrap()

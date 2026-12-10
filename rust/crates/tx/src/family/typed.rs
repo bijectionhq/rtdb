@@ -161,8 +161,11 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
         name: Some(index.name.clone()),
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-            IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire } => Kind::Total(Total {
+            IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
                 group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
+                bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {
+                    sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                }),
                 overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
                 on_expire: match on_expire {
                     rtdb_typed::model::OnExpire::Drop => proto::typed_index_def::total::OnExpire::Drop,
@@ -218,6 +221,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
             Kind::Total(total) => IndexKind::Total {
                 group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased,
+                bound: total.bound.map(|bound| rtdb_typed::model::TotalBound { sum: bound.sum, max: bound.max, scope: bound.scope }),
                 on_expire: match proto::typed_index_def::total::OnExpire::try_from(total.on_expire) {
                     Ok(proto::typed_index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                     Ok(proto::typed_index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
@@ -1312,7 +1316,7 @@ mod definition_round_trip {
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
             name: "by_note_total".to_owned(),
-            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true, overflow: Default::default(), on_expire: Default::default(), },
+            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true, overflow: Default::default(), on_expire: Default::default(), bound: None, },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
@@ -1328,7 +1332,7 @@ mod definition_round_trip {
         });
         def.indexes.push(IndexDef {
             name: "total".into(),
-            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), },
+            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), bound: None, },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();

@@ -37,7 +37,7 @@ fn definition() -> Mutation {
             IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![rtdb_typed::model::WRITTEN_COLUMN.into(), "tag".into()] } },
             IndexDef {
                 name: "by_tag".into(),
-                kind: IndexKind::Total { group_by: vec!["tag".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), },
+                kind: IndexKind::Total { group_by: vec!["tag".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
             },
         ],
         valid_time: false,

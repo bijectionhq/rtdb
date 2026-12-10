@@ -9039,6 +9039,26 @@ class ShellTests(unittest.TestCase):
             shell, "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)",
             slot_tail, (slot_tail + "use rtdb_budget::escrow::LEASE_TTL;\n", slot_tail + "const T: u64 = SPEND_TTL;\n"))
 
+    def test_a_total_declares_an_optional_escrowed_bound_that_a_redefine_moves_but_never_re_keys(self):
+        shell = "total-bound"
+        valid = "a total's bound is validated against the total it is declared on: an Int64 sum or the count, a scope inside the group, a positive i64 maximum (SHARD-v2 R59, R45)"
+        redefine = "a redefine moves a bound's maximum and never its sum or its scope, which its parents are keyed by (SHARD-v2 R59)"
+        fixed = "a bound's sum and scope are the whole of what a redefine keeps fixed: the maximum is free, so lowering it reclaims (SHARD-v2 R59)"
+        additive = "a total without a bound encodes as it did before (SHARD-v2 R59, additive)"
+        data = "data.v1 carries a total's bound both ways, additively (SHARD-v2 R59)"
+        recorded = "a recorded definition carries a total's bound both ways (SHARD-v2 R59)"
+        for law, original, mutants in (
+            (valid, "bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums,", ("bound.as_ref().is_none_or(|bound| true || bound.fits(group_by, sums,",)),
+            (redefine, "if !was.evolves_to(now) {", ("if false {",)),
+            (fixed, "self.sum == next.sum && self.scope == next.scope", ("self.sum == next.sum", "true")),
+            (additive, "#[serde(default, skip_serializing_if = \"Option::is_none\")]\n        bound: Option<TotalBound>", ("#[serde(default)]\n        bound: Option<TotalBound>",)),
+            (data, "bound: total.bound.as_ref().map(|bound| rtdb_typed::model::TotalBound {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
+            (data, "bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {", ("bound: None, /* proto::index_def::total::Bound {",)),
+            (recorded, "bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {", ("bound: None, /* proto::typed_index_def::total::Bound {",)),
+            (recorded, "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_shard_holds_a_leased_block_of_the_database_quota_and_refuses_only_at_u(self):
         shell = "shard-quota"
         bound = "an owner's bound is the least of U and the block it holds, so a shard refuses on its own only while its block is full and home has not lent more (SHARD-v2 R59)"

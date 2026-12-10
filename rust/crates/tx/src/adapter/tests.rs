@@ -684,7 +684,7 @@ fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
     use rtdb_typed::model::{IndexDef, IndexKind};
     let total = |group_by: Vec<String>, sums: Vec<String>, keeps_erased| IndexDef {
         name: "total".into(),
-        kind: IndexKind::Total { group_by, sums, keeps_erased, overflow: Default::default(), on_expire: Default::default(), },
+        kind: IndexKind::Total { group_by, sums, keeps_erased, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     };
     for (group, sums) in [(vec!["owner".into()], Vec::new()), (Vec::new(), vec!["balance".into()])] {
         let mut table = def();
@@ -706,7 +706,7 @@ fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_car
         def.columns.iter_mut().find(|column| column.name == "balance").unwrap().ty = ty;
         def.indexes = vec![IndexDef {
             name: "total".into(),
-            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["balance".into()], keeps_erased, overflow: Overflow::Refuse, on_expire: Default::default(), },
+            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["balance".into()], keeps_erased, overflow: Overflow::Refuse, on_expire: Default::default(), bound: None, },
         }];
         Mutation::Define(def)
     };

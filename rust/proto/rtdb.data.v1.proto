@@ -214,6 +214,23 @@ message IndexDef {
     Overflow overflow = 4;
     // Fold retains the admitted contribution after an event's lifetime.
     OnExpire on_expire = 5;
+    // An optional bound on the total (SHARD-v2 R59, R45's capacity condition
+    // over a declared total). A write, or a BoundedAdd, that takes the bounded
+    // quantity above max refuses CapacityExceeded, only after every owner's
+    // unspent block was reclaimed at one cut. Refunds and credits are negative
+    // amounts and are never refused. The quantity is read through an ordinary
+    // Total read. Absent: the total is unbounded.
+    Bound bound = 6;
+    message Bound {
+      // One of sums, an Int64 column; empty bounds the total's row count.
+      string sum = 1;
+      // At most int64 max. Lowering it on a redefine reclaims every block.
+      uint64 max = 2;
+      // A subset of group_by: each distinct value of these columns is its own
+      // bound. Empty is one bound over the whole total. A redefine cannot
+      // change sum or scope.
+      repeated string scope = 3;
+    }
   }
   string name = 1;
   oneof kind {

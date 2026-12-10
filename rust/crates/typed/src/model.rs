@@ -351,7 +351,44 @@ pub enum IndexKind {
         overflow: Overflow,
         #[serde(default)]
         on_expire: OnExpire,
+        /// An optional escrowed bound on the total (SHARD-v2 R59): R45's capacity condition over a declared total.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bound: Option<TotalBound>,
     },
+}
+
+/// A bound on a declared total (SHARD-v2 R59), the escrowed form of R45's capacity condition. Every write, and every `BoundedAdd`, that
+/// changes the bounded quantity spends against it; a spend that would take the quantity above `max` refuses `CapacityExceeded`, only
+/// after a reclaim of every block at one cut. Refunds and credits are negative amounts and are never refused. Escrow is invisible to a
+/// caller: at one owner the whole of `max` is the owner's block, so every spend is a local add.
+///
+/// The quantity is read through an ordinary `Total` read, under the read's visibility, at one cut: there is no special "used" read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalBound {
+    /// The `Int64` sum the bound limits, one of the total's `sums`; empty bounds the total's row count.
+    #[serde(default)]
+    pub sum: String,
+    /// The most the bounded quantity may reach, at most `i64::MAX`. Lowering it on a redefine reclaims every block above it.
+    pub max: u64,
+    /// The `group_by` columns that scope the bound: each distinct value of them is its own bound, one parent each. Empty is one bound over
+    /// the whole total. It is a subset of the total's `group_by`, and a redefine cannot change it.
+    #[serde(default)]
+    pub scope: Vec<String>,
+}
+
+impl TotalBound {
+    /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope
+    /// is distinct columns of `group_by`, and its maximum is a positive `i64`.
+    pub fn fits(&self, group_by: &[String], sums: &[String], column: impl Fn(&str) -> Option<ColumnType>) -> bool {
+        (self.sum.is_empty() || (sums.contains(&self.sum) && column(&self.sum) == Some(ColumnType::Int64)))
+            && self.max > 0
+            && i64::try_from(self.max).is_ok()
+            && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
+            && self.scope.iter().all(|scoped| group_by.contains(scoped))
+    }
+
+    /// Whether `next` may replace this bound in a redefine: the `max` moves freely (lowering reclaims), the sum and the scope never do.
+    pub fn evolves_to(&self, next: &Self) -> bool { self.sum == next.sum && self.scope == next.scope }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -509,6 +546,15 @@ impl TableDef {
                 return Err(format!("Column {} added to {table} is neither nullable nor backfilled", column.name));
             }
         }
+        // A bound's maximum moves freely on a redefine; its sum and its scope are what its parents are keyed by, and never change.
+        for index in &current.indexes {
+            let (IndexKind::Total { bound: Some(was), .. }, Some(IndexDef { kind: IndexKind::Total { bound: Some(now), .. }, .. })) =
+                (&index.kind, self.index(&index.name))
+            else { continue };
+            if !was.evolves_to(now) {
+                return Err(format!("Index {} of {table} cannot change the sum or the scope of its bound", index.name));
+            }
+        }
         let mut evolved = self.clone();
         for column in &mut evolved.columns {
             if let Some(kept) = current.column(&column.name) { column.backfill.clone_from(&kept.backfill); }
@@ -560,11 +606,12 @@ impl TableDef {
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
                         && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
                 }
-                IndexKind::Total { group_by, sums, on_expire, .. } => {
+                IndexKind::Total { group_by, sums, on_expire, bound, .. } => {
                     if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time) {
                         return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
                     }
-                    group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
+                    bound.as_ref().is_none_or(|bound| bound.fits(group_by, sums, |name| self.column(name).map(|column| column.ty.clone())))
+                        && group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
                         && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
                         && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()
                         && sums.iter().all(|column| fits(column, &|ty| matches!(ty, ColumnType::Int64 | ColumnType::Decimal { .. })))
@@ -884,5 +931,52 @@ mod tests {
         assert!(row(None).live_at(i64::MAX));
         assert_eq!(row(Some(10)).live_at(9), crate::filter::Filter::live_at(9).matches(&row(Some(10))));
         assert_eq!(row(Some(10)).live_at(10), crate::filter::Filter::live_at(10).matches(&row(Some(10))));
+    }
+
+    // SHARD-v2 R59 (fixtures are guesses, unrun): a declared total carries an optional escrowed bound.
+    fn bounded(group_by: &[&str], bound: Option<TotalBound>) -> TableDef {
+        let mut def = backfilled(None);
+        def.indexes = vec![IndexDef {
+            name: "spent".to_owned(),
+            kind: IndexKind::Total {
+                group_by: group_by.iter().map(|column| (*column).to_owned()).collect(), sums: vec!["count".to_owned()],
+                keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound,
+            },
+        }];
+        def
+    }
+
+    fn bound(sum: &str, max: u64, scope: &[&str]) -> Option<TotalBound> {
+        Some(TotalBound { sum: sum.to_owned(), max, scope: scope.iter().map(|column| (*column).to_owned()).collect() })
+    }
+
+    #[test]
+    fn a_bound_fits_an_int64_sum_or_the_count_and_a_scope_inside_the_group() {
+        assert!(bounded(&[], bound("count", 100, &[])).validate().is_ok(), "a bound on a sum");
+        assert!(bounded(&[], bound("", 100, &[])).validate().is_ok(), "a bound on the count");
+        assert!(bounded(&["count"], bound("count", 100, &["count"])).validate().is_ok(), "a scope inside the group");
+        assert!(bounded(&[], bound("missing", 100, &[])).validate().is_err(), "a sum the total does not keep");
+        assert!(bounded(&[], bound("count", 0, &[])).validate().is_err(), "a bound of nothing");
+        assert!(bounded(&[], bound("count", u64::MAX, &[])).validate().is_err(), "a bound above i64::MAX");
+        assert!(bounded(&[], bound("count", 100, &["count"])).validate().is_err(), "a scope outside the group");
+    }
+
+    #[test]
+    fn a_redefine_moves_the_maximum_and_never_the_sum_or_the_scope() {
+        let current = bounded(&["count"], bound("count", 100, &["count"]));
+        assert!(bounded(&["count"], bound("count", 40, &["count"])).evolution(&current).is_ok(), "lowering reclaims");
+        assert!(bounded(&["count"], bound("count", 400, &["count"])).evolution(&current).is_ok(), "raising makes room");
+        assert!(bounded(&["count"], bound("", 100, &["count"])).evolution(&current).is_err(), "the sum is fixed");
+        assert!(bounded(&["count"], bound("count", 100, &[])).evolution(&current).is_err(), "the scope is fixed");
+        assert!(bounded(&["count"], None).evolution(&current).is_ok(), "a bound may be lifted");
+        assert!(current.evolution(&bounded(&["count"], None)).is_ok(), "a bound may be declared on a total that had none");
+    }
+
+    #[test]
+    fn a_total_without_a_bound_encodes_as_it_did_before() {
+        let json = serde_json::to_string(&bounded(&[], None)).unwrap();
+        assert!(!json.contains("bound"), "{json}");
+        let with = serde_json::to_string(&bounded(&[], bound("count", 7, &[]))).unwrap();
+        assert_eq!(serde_json::from_str::<TableDef>(&with).unwrap(), bounded(&[], bound("count", 7, &[])));
     }
 }

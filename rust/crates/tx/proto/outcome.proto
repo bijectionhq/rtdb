@@ -612,6 +612,13 @@ message TypedIndexDef {
     // Omitted means Refuse, including for previously recorded definitions.
     optional Overflow overflow = 4;
     OnExpire on_expire = 5;
+    // SHARD-v2 R59: the bound a total declares, mirroring data.v1 IndexDef.Total.bound.
+    Bound bound = 6;
+    message Bound {
+      string sum = 1;
+      uint64 max = 2;
+      repeated string scope = 3;
+    }
   }
   optional string name = 1;
   oneof kind {

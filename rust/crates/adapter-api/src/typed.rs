@@ -217,6 +217,9 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
                 Kind::Total(total) => IndexKind::Total {
                     group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased,
+                    bound: total.bound.as_ref().map(|bound| rtdb_typed::model::TotalBound {
+                        sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                    }),
                     on_expire: match proto::index_def::total::OnExpire::try_from(total.on_expire) {
                         Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                         Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
@@ -270,8 +273,11 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
             name: index.name.clone(),
             kind: Some(match &index.kind {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-                IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire } => Kind::Total(Total {
+                IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
                     group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
+                    bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {
+                        sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                    }),
                     on_expire: match on_expire {
                         rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
                         rtdb_typed::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
