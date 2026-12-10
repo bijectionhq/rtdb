@@ -264,7 +264,7 @@ impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
 }
 
 struct DifferentialCell {
-    logs: rtdb_writer::cell_logs::CellLogs,
+    logs: crate::test_support::cell_logs::CellLogs,
     _lease: Arc<rtdb_keys::memory::ManualLeaseClock>,
 }
 
@@ -314,12 +314,12 @@ impl DifferentialCell {
             Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
         ));
         let store = Arc::clone(storage.store());
-        let logs = rtdb_writer::cell_logs::CellLogs::new(storage, jobs, store).with_limits(CELL_LIMITS);
+        let logs = crate::test_support::cell_logs::CellLogs::new(storage, jobs, store).with_limits(CELL_LIMITS);
         logs.set_keeper_interval(0, 1);
         Self { logs, _lease: lease }
     }
 
-    fn logs(&self) -> &rtdb_writer::cell_logs::CellLogs {
+    fn logs(&self) -> &crate::test_support::cell_logs::CellLogs {
         &self.logs
     }
 

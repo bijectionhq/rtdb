@@ -1172,130 +1172,6 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
         "a later put of a row in range: {moved:?}");
 }
 
-/// At N = 2 home's writer runs adapter submissions and granted serving writes: a receipt-only submission is answered
-/// when home's writer gives it, an exact retry replays it, an epoch other than home's writer epoch is fenced, and a
-/// grant is checked against home's writer epoch and its expiry as today's writer checks it.
-#[tokio::test]
-async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on_home_s_writer() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
-    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
-    let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
-
-    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-    assert!(seal.is_none());
-    let (retried, _) = pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(retried.replayed);
-    assert_eq!(retried.basis, receipt.basis);
-
-    let fenced = pipeline.adapter_submit(epoch + 1, PRINCIPAL, second.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap_err();
-    assert_eq!(fenced.code.name, ADAPTER_FENCED);
-    let (written, _) = pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(written.basis.position() > receipt.basis.position());
-
-    let expired = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MIN).await.unwrap_err();
-    assert_eq!(expired.code.name, "rtdb.auth/workload-grant");
-    let committed = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MAX).await.unwrap();
-    assert!(!committed.replayed);
-    let replayed = pipeline.transact_at_epoch(granted, epoch, Timestamp::MAX).await.unwrap();
-    assert!(replayed.replayed);
-    assert_eq!(replayed.basis, committed.basis);
-}
-
-/// At N = 2 a granted write's expiry is judged on the keepers' witnessed upper bound, never on a wall clock. A grant
-/// whose expiry the witnessed interval may already have reached is refused, even while the wall clock stands before it.
-/// A grant is never honoured at or past its expiry.
-#[tokio::test]
-async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expire_whatever_the_wall_clock() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
-    let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
-    let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
-
-    // The wall clock stays at `wall` while the keepers witness [wall, wall + 1_000].
-    let wall = cell.time.load(std::sync::atomic::Ordering::SeqCst);
-    cell.set_keeper_interval(wall, wall + 1_000);
-    let straddled = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 500)).await.unwrap_err();
-    assert_eq!(straddled.code.name, "rtdb.auth/workload-grant", "the wall clock says the grant is live; the keepers may not");
-    let at_upper = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 1_000)).await.unwrap_err();
-    assert_eq!(at_upper.code.name, "rtdb.auth/workload-grant", "a grant is never honoured at its expiry");
-    let committed = pipeline.transact_at_epoch(granted, epoch, Timestamp(wall + 1_001)).await.unwrap();
-    assert!(!committed.replayed);
-}
-
-/// At N = 2 an adapter submission asking for an Exact seal gets the seal of an append home made of its frame alone,
-/// read through the database's merged view of home's log at the position home appended it, as today's submit is its
-/// own append; its exact retry answers the same seal.
-#[tokio::test]
-async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_own_append() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
-    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, id)| submission(&cell, &writer, retry, vec![], vec![put_value(id, b"v")]));
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
-
-    for write in writes {
-        let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-        let exact = exact.expect("the seal of the append holding the submission");
-        let seal = exact.witness.seal.clone().expect("an exact seal");
-        assert!(seal.verifies_batch(&exact.witness.genesis.header()), "signed by the segment's writer key");
-        assert_eq!(seal.last.0, seal.previous_last.0 + 1, "home appended the submission's frame alone");
-        let (retried, again) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
-        assert!(retried.replayed);
-        assert_eq!(again.and_then(|again| again.witness.seal).map(|again| again.last), Some(seal.last), "a retry answers the same seal");
-    }
-}
-
-/// At N = 2 concurrent Exact submits no longer reach the shard lane one at a time: the actor queues each and returns, and
-/// the seal is made off the loop once the answer, which follows durability, arrived. Each submit still gets its own
-/// Exact seal, the original seal of the batch holding its frame (`previous_last < position <= last`), the submits that
-/// shared a batch share its seal, and a refused submit does not fail its batch-mates.
-#[tokio::test]
-async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_seal() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
-    let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, n, vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
-    let refused = submission(&cell, &writer, 7, vec![Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: 0 }], vec![put_value(b"never", b"v")]);
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = crate::WriterHandle::new(writer);
-
-    let submits = writes.iter().cloned().chain(std::iter::once(refused))
-        .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()));
-    let answers = futures::future::join_all(submits).await;
-    let mut lasts = std::collections::BTreeSet::new();
-    for answer in &answers[..writes.len()] {
-        let (receipt, exact) = answer.as_ref().expect("a submit beside a refused one commits");
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-        let seal = exact.as_ref().expect("its own Exact seal").witness.seal.clone().expect("an exact seal");
-        let position = receipt.basis.position();
-        assert!(seal.previous_last.0 < position && position <= seal.last.0, "the seal is of the batch holding its own frame");
-        lasts.insert(seal.last.0);
-    }
-    assert!(lasts.len() < writes.len(), "concurrent Exact submits shared batches: {lasts:?}");
-    if let Ok((receipt, _)) = &answers[writes.len()] {
-        assert!(!matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the refused submit is not applied: {receipt:?}");
-    }
-}
-
 #[tokio::test]
 async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let cell = Cell::new();
@@ -1630,26 +1506,6 @@ async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_ser
         let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Shard(record)]).await.unwrap_err();
         assert_eq!(refused.code.name, SHARD_RECORD_UNSUPPORTED);
     }
-    writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
-}
-
-#[tokio::test]
-async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
-    use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
-    use rtdb_value::id::Place;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
-    let writer_epoch = writer.authority().unwrap();
-    assert!(writer.head().meta.shard_placement().is_absent(), "a database of one shard has no placement");
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1, seat: None });
-    let at = writer.writes().append_group(writer_epoch, vec![place]).await.unwrap();
-    let placement = writer.head().meta.shard_placement().clone();
-    assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");
-    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
-    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).epoch, Some(1));
-    assert_eq!(placement.owner(Place::Home).shard, ShardId::HOME);
     writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }
 
@@ -2930,38 +2786,6 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
             .any(|event| matches!(&event.operation, StoredOperation::Put(_)));
         assert!(!owns_put(adapter_key(b"own")));
         assert!(owns_put(adapter_key(b"kept")));
-    }
-}
-
-/// R5c on shards (SHARD-v2 §5): a member of more than one shard resolves a family erase the root acknowledged after its
-/// shards started before a shard flush freezes any rows, and before a park merges its shards, as the unsharded cut does.
-/// Nothing is owed afterwards, and the park, which hands the merged head to one stream, is not refused for a
-/// resolution that stream could not run while the database is configured for shards.
-#[tokio::test]
-async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_before_its_park() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-
-    for park in [false, true] {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let (mut root, root_epoch) = writer_with_history(&cell).await;
-        let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-        assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"own", UNIT).await);
-        member.options.shards = std::num::NonZeroU32::new(2).unwrap();
-        member.start_shards().await.unwrap();
-
-        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
-        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-        let position = newest_erase(&root, DATABASE).await;
-        assert_eq!(resolution_of(&member, CHILD, DATABASE, position).await, None);
-
-        if park {
-            member.park_shards().await.unwrap();
-        } else {
-            member.shard_flush().await.unwrap();
-        }
-        assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some(), "the flush or park resolved the erase (park: {park})");
-        assert!(member.erasure_reader.current().unresolved().is_empty(), "nothing is owed (park: {park})");
     }
 }
 

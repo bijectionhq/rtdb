@@ -71,6 +71,10 @@ mod writer;
 pub(crate) mod model;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
+mod writer_tests;
 
 use std::sync::Arc;
 

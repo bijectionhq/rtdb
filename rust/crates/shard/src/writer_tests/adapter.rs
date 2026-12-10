@@ -1,0 +1,390 @@
+use rtdb_value::labels::DecisionVisibility;
+use bytes::Bytes;
+use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
+use rtdb_fold_persisted::census::Totals;
+use rtdb_fold_persisted::placed_roots::recovery::Won;
+use rtdb_format::census::COUNTER_FIELD;
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Overflow, Refusal};
+use rtdb_tx::transact::Receipt;
+use rtdb_tx::transaction_api::settlement::Outcome;
+use rtdb_value::error::ADAPTER_FENCED;
+
+use super::*;
+
+crate::test_support::cases::typed_submission_fixture!();
+
+/// The erasure unit the versions an erase reaches carry.
+const UNIT: &[u8] = b"unit/subject";
+
+/// Every adapter row `database` reads at `cut` with its newest version a put, as (storage key, stored cells).
+async fn stored_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::ReadKey;
+    use rtdb_format::event::StoredOperation;
+    let table = adapter_table().table_ref();
+    let head = database.head();
+    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
+    let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), cut, &mut admission).await.unwrap();
+    events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
+        let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
+        Some((key.clone(), cells.clone()))
+    }).collect()
+}
+
+async fn stored_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
+    stored_rows_at(database, database.head().cut()).await
+}
+
+fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
+    let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+    row.place = place.to_vec();
+    row.expires = Some(adapter::Instant::At(expires));
+    adapter::Mutation::Put { table, row }
+}
+
+/// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
+async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
+    stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {
+        let (_, id) = rtdb_value::place::split_key(&key)?;
+        let Some(Value::Binary(value)) = cells.get("value") else { return None; };
+        Some((id.to_vec(), value.clone()))
+    }).collect()
+}
+
+/// The adapter rows holding a value that `database`'s head reads, as (id, value).
+async fn adapter_rows(database: &WriterCore) -> Vec<(Vec<u8>, Vec<u8>)> {
+    adapter_rows_at(database, database.head().cut()).await
+}
+
+/// The counter column of the adapter row `id` at `database`'s head.
+async fn counter_of(database: &WriterCore, id: &[u8]) -> Option<i64> {
+    let key = adapter_key(id);
+    stored_rows(database).await.into_iter().find(|(stored, _)| *stored == key).and_then(|(_, cells)| match cells.get(COUNTER_FIELD) {
+        Some(Value::I64(value)) => Some(*value),
+        _ => None,
+    })
+}
+
+/// The census totals of `rows`, recounted from their stored cells as the census measures a row of a table without
+/// declared indexes: its storage key, and its document without `_id` or the written basis.
+fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -> Totals {
+    use rtdb_value::canonical_size::document_bytes;
+    rows.fold(Totals::default(), |mut total, (key, cells)| {
+        let mut document = cells.clone();
+        document.remove("_id");
+        document.remove(rtdb_format::SystemColumn::WrittenBasis.name());
+        document.retain(|_, value| !matches!(value, Value::Undefined));
+        total.live_keys += 1;
+        total.logical_key_bytes += key.len() as u64 + 1;
+        total.logical_value_bytes += document_bytes(&document).unwrap();
+        total
+    })
+}
+
+/// The census totals of the stored `rows` the census group `group` holds.
+fn recount_group(rows: &[(Vec<u8>, StructFields<Value>)], group: &rtdb_format::census::CensusGroup) -> Totals {
+    let table = adapter_table().table_ref();
+    recount(rows.iter().filter(|(key, _)| group.admits(&table, key)))
+}
+
+/// The place of the test row named `name`: a member of the family its name names up to its first slash, so a family
+/// census group or fork filter entry holds exactly the rows whose names start with the family and a slash.
+fn family_place(name: &[u8]) -> Vec<u8> {
+    match name.iter().position(|byte| *byte == b'/') {
+        Some(split) => [&name[..split], b"\0".as_slice(), &name[split + 1..]].concat(),
+        None => name.to_vec(),
+    }
+}
+
+/// A put of the adapter row named `name` at its [`family_place`], carrying `units`.
+fn put_in_family(name: &[u8], value: &[u8], units: &[&[u8]]) -> adapter::Mutation {
+    let mut op = adapter_put(name, value, units);
+    if let adapter::Mutation::Put { row, .. } = &mut op {
+        row.place = family_place(name);
+    }
+    op
+}
+
+fn delete_in_family(name: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Delete { table: adapter_table(), place: family_place(name), id: name.to_vec() }
+}
+
+/// The census group `name` of the adapter rows `selector` admits.
+fn adapter_group(name: &str, selector: rtdb_value::place::Selector) -> rtdb_format::census::CensusGroup {
+    rtdb_format::census::CensusGroup { name: name.into(), table: adapter_table().table_ref(), selector }
+}
+
+fn family(bytes: &[u8]) -> rtdb_value::place::Selector { rtdb_value::place::Selector::Family(bytes.to_vec()) }
+
+fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
+    rtdb_value::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
+}
+
+/// The fork filter entry of the adapter rows `selector` admits, with ids in `ids` when given.
+fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_history::fork_filter::ForkFilterEntry {
+    let ids = ids.map(|(start, end)| rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
+    rtdb_history::fork_filter::ForkFilterEntry::new(adapter_table().table_ref(), selector, ids).unwrap()
+}
+
+fn assert_filtered_genesis(
+    log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
+    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
+) {
+    use rtdb_value::schema::Schema;
+    use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
+    use rtdb_tx::log_entry::RecordLog;
+
+    let entry = log.decode(at, opened).unwrap();
+    assert_eq!(entry.record, rtdb_format::log_record::Record::Beacon);
+    let genesis = entry.fork.unwrap();
+    assert_eq!(genesis.parent(), rtdb_value::coord::DatabaseId::from(DATABASE));
+    assert_eq!(genesis.catalog(), ForkCatalog {
+        through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
+    });
+    let framed = rtdb_log::segment_log::unframe(opened).unwrap();
+    let body = Entry::try_decode(&framed.record).unwrap();
+    let opening: ForkFilterOpening = body.section(ForkFilterOpening::NAME).unwrap().decode().unwrap();
+    assert_eq!(opening.filter, filter);
+    assert!(opening.verifies(genesis.filter().unwrap()).unwrap());
+}
+
+/// At N = 2 home's writer runs adapter submissions and granted serving writes: a receipt-only submission is answered
+/// when home's writer gives it, an exact retry replays it, an epoch other than home's writer epoch is fenced, and a
+/// grant is checked against home's writer epoch and its expiry as today's writer checks it.
+#[tokio::test]
+async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on_home_s_writer() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"l", b"two")]);
+    let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 3, vec![], vec![put_value(b"m", b"three")]));
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    assert!(seal.is_none());
+    let (retried, _) = pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!(retried.basis, receipt.basis);
+
+    let fenced = pipeline.adapter_submit(epoch + 1, PRINCIPAL, second.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap_err();
+    assert_eq!(fenced.code.name, ADAPTER_FENCED);
+    let (written, _) = pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(written.basis.position() > receipt.basis.position());
+
+    let expired = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MIN).await.unwrap_err();
+    assert_eq!(expired.code.name, "rtdb.auth/workload-grant");
+    let committed = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MAX).await.unwrap();
+    assert!(!committed.replayed);
+    let replayed = pipeline.transact_at_epoch(granted, epoch, Timestamp::MAX).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, committed.basis);
+}
+
+/// At N = 2 a granted write's expiry is judged on the keepers' witnessed upper bound, never on a wall clock. A grant
+/// whose expiry the witnessed interval may already have reached is refused, even while the wall clock stands before it.
+/// A grant is never honoured at or past its expiry.
+#[tokio::test]
+async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expire_whatever_the_wall_clock() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"g", b"granted")]);
+    let granted = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    // The wall clock stays at `wall` while the keepers witness [wall, wall + 1_000].
+    let wall = cell.time.load(std::sync::atomic::Ordering::SeqCst);
+    cell.set_keeper_interval(wall, wall + 1_000);
+    let straddled = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 500)).await.unwrap_err();
+    assert_eq!(straddled.code.name, "rtdb.auth/workload-grant", "the wall clock says the grant is live; the keepers may not");
+    let at_upper = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 1_000)).await.unwrap_err();
+    assert_eq!(at_upper.code.name, "rtdb.auth/workload-grant", "a grant is never honoured at its expiry");
+    let committed = pipeline.transact_at_epoch(granted, epoch, Timestamp(wall + 1_001)).await.unwrap();
+    assert!(!committed.replayed);
+}
+
+/// At N = 2 an adapter submission asking for an Exact seal gets the seal of an append home made of its frame alone,
+/// read through the database's merged view of home's log at the position home appended it, as today's submit is its
+/// own append; its exact retry answers the same seal.
+#[tokio::test]
+async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_own_append() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writes = [(1, b"a"), (2, b"b"), (3, b"c")].map(|(retry, id)| submission(&cell, &writer, retry, vec![], vec![put_value(id, b"v")]));
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    for write in writes {
+        let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        let exact = exact.expect("the seal of the append holding the submission");
+        let seal = exact.witness.seal.clone().expect("an exact seal");
+        assert!(seal.verifies_batch(&exact.witness.genesis.header()), "signed by the segment's writer key");
+        assert_eq!(seal.last.0, seal.previous_last.0 + 1, "home appended the submission's frame alone");
+        let (retried, again) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(retried.replayed);
+        assert_eq!(again.and_then(|again| again.witness.seal).map(|again| again.last), Some(seal.last), "a retry answers the same seal");
+    }
+}
+
+/// At N = 2 concurrent Exact submits no longer reach the shard lane one at a time: the actor queues each and returns, and
+/// the seal is made off the loop once the answer, which follows durability, arrived. Each submit still gets its own
+/// Exact seal, the original seal of the batch holding its frame (`previous_last < position <= last`), the submits that
+/// shared a batch share its seal, and a refused submit does not fail its batch-mates.
+#[tokio::test]
+async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_seal() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, n, vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
+    let refused = submission(&cell, &writer, 7, vec![Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: 0 }], vec![put_value(b"never", b"v")]);
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let submits = writes.iter().cloned().chain(std::iter::once(refused))
+        .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()));
+    let answers = futures::future::join_all(submits).await;
+    let mut lasts = std::collections::BTreeSet::new();
+    for answer in &answers[..writes.len()] {
+        let (receipt, exact) = answer.as_ref().expect("a submit beside a refused one commits");
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        let seal = exact.as_ref().expect("its own Exact seal").witness.seal.clone().expect("an exact seal");
+        let position = receipt.basis.position();
+        assert!(seal.previous_last.0 < position && position <= seal.last.0, "the seal is of the batch holding its own frame");
+        lasts.insert(seal.last.0);
+    }
+    assert!(lasts.len() < writes.len(), "concurrent Exact submits shared batches: {lasts:?}");
+    if let Ok((receipt, _)) = &answers[writes.len()] {
+        assert!(!matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the refused submit is not applied: {receipt:?}");
+    }
+}
+
+/// `exact`, checked: signed under its genesis, and of the batch that holds `position`; its seal.
+fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
+    let exact = exact.expect("the seal of the batch holding the cut");
+    let seal = exact.seal.expect("an exact seal");
+    assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
+    assert!(seal.span_valid(exact.genesis.base), "a batch of its segment");
+    assert!(seal.holds(logkeeper_contract::Lsn(position)), "the batch holds the cut");
+    seal
+}
+
+/// The seal of a submit's Exact evidence, after checking that its frame proof opens the submit's own frame, at
+/// `position`, under that seal.
+fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, position: u64) -> logkeeper_contract::BatchSeal {
+    let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
+    exact.verify().expect("the frame opens under its batch's seal");
+    let at = exact.position().unwrap();
+    assert_eq!(exact.frame.opening.header.coordinates().version(at).unwrap().0, position, "the submit's own frame");
+    seals_exactly(Some(exact.witness), position)
+}
+
+#[tokio::test]
+async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
+    use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+    use rtdb_value::id::Place;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writer_epoch = writer.authority().unwrap();
+    assert!(writer.head().meta.shard_placement().is_absent(), "a database of one shard has no placement");
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1, seat: None });
+    let at = writer.writes().append_group(writer_epoch, vec![place]).await.unwrap();
+    let placement = writer.head().meta.shard_placement().clone();
+    assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");
+    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
+    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).epoch, Some(1));
+    assert_eq!(placement.owner(Place::Home).shard, ShardId::HOME);
+    writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
+}
+
+/// A plain put of the docs row `id` whose `_units` cell carries `units`.
+fn put_carrying(key: u8, id: i64, units: &[&[u8]]) -> GuardedWrite {
+    let mut transact = put(key, id, "carried");
+    let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
+    let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(Value::Binary(unit.to_vec())))).unwrap();
+    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::List(units)));
+    transact
+}
+
+fn refused_erased(receipt: &Receipt) -> Option<Vec<u8>> {
+    match &receipt.adapter {
+        Some(Evidence::Unrecorded(Refusal::Erased { mutation: 0, unit })) => Some(unit.clone()),
+        _ => None,
+    }
+}
+
+/// A writer of `child`, a fork of `parent` taken from `from` and born now, with its adapter epoch.
+async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) -> (WriterCore, u64) {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::put_birth_root};
+    let origin = parent.forks().fork_root(child, from).await.unwrap();
+    let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), child, &birth).await.unwrap();
+    cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    let mut writer = cell.writer(child, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    (writer, epoch)
+}
+
+/// Whether a typed put of a row carrying `unit` on `writer` is refused `Erased` naming it; a put that applies answers
+/// false.
+async fn put_refused(cell: &Cell, writer: &mut WriterCore, epoch: u64, retry: u8, id: &[u8], unit: &[u8]) -> bool {
+    let put = submission(cell, writer, retry, vec![], vec![put_unit(id, b"late", unit)]);
+    let receipt = submit(writer, epoch, put).await;
+    match refused_erased(&receipt) {
+        Some(refused) => { assert_eq!(refused, unit); true }
+        None => { assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}"); false }
+    }
+}
+
+/// The position of the newest entry of `database`'s erase ledger.
+async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
+    *rtdb_fold_persisted::ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, database).await.unwrap().last().unwrap()
+}
+
+/// The position of `member`'s entry resolving the erase `issuer` issued at `position`, where it holds one.
+async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position: u64) -> Option<u64> {
+    rtdb_fold_persisted::ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
+}
+
+/// R5c on shards (SHARD-v2 §5): a member of more than one shard resolves a family erase the root acknowledged after its
+/// shards started before a shard flush freezes any rows, and before a park merges its shards, as the unsharded cut does.
+/// Nothing is owed afterwards, and the park, which hands the merged head to one stream, is not refused for a
+/// resolution that stream could not run while the database is configured for shards.
+#[tokio::test]
+async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_before_its_park() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for park in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"own", UNIT).await);
+        member.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        assert_eq!(resolution_of(&member, CHILD, DATABASE, position).await, None);
+
+        if park {
+            member.park_shards().await.unwrap();
+        } else {
+            member.shard_flush().await.unwrap();
+        }
+        assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some(), "the flush or park resolved the erase (park: {park})");
+        assert!(member.erasure_reader.current().unresolved().is_empty(), "nothing is owed (park: {park})");
+    }
+}
