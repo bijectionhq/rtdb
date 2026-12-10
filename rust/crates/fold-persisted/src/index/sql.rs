@@ -144,13 +144,14 @@ pub struct SqlDerivation {
 }
 
 impl SqlDerivation {
-    pub fn at(meta: &DbHead, snapshot: &Snapshot, time: Timestamp, declarations: &[IndexDeclaration]) -> Result<Self> {
+    pub fn at(meta: &DbHead, snapshot: &Snapshot, time: Timestamp) -> Result<Self> {
         let mut targets = BTreeMap::new();
-        for declaration in declarations {
-            if !snapshot.placement(&declaration.table).is_home() { continue; }
-            let Some(definition) = meta.definition_at(&declaration.table, time) else { continue; };
-            for target in self::targets(declaration, definition.generation)? {
-                targets.insert(target.key.clone(), target);
+        for (table, definition) in meta.tables_at(time) {
+            if !snapshot.placement(table).is_home() { continue; }
+            for declaration in definition.maintained_sql_indexes() {
+                for target in self::targets(declaration, definition.generation)? {
+                    targets.insert(target.key.clone(), target);
+                }
             }
         }
         Ok(Self { targets })
@@ -205,6 +206,50 @@ mod tests {
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
     };
+
+    #[test]
+    fn sql_stages_are_maintained_but_only_activated_declarations_resolve_at_a_cut() {
+        use std::sync::Arc;
+
+        use crate::{index::declarations_at, live::LiveIndex, meta::BranchTable};
+        use rtdb_format::trie::TrieConfig;
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        let database = [1; 16];
+        let table = TableRef::new("public", "scores");
+        let declaration = IndexDeclaration {
+            table: table.clone(),
+            name: "by_score".into(),
+            kind: ORDERED_KIND,
+            columns: vec!["score".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: vec![1],
+        };
+        let definition = BranchTable {
+            staged_side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
+            ..BranchTable::default()
+        };
+        let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(10 * version as i64) };
+        let head = DbHead::genesis(database).advance(at(1)).unwrap()
+            .define(table.clone(), definition.clone(), Timestamp::MIN).unwrap();
+        let live = Arc::new(LiveIndex::new(None, TrieConfig::default()));
+        let snapshot = Snapshot::new(Arc::default(), Arc::default(), live, rtdb_keys::memory::lineage_keys());
+        let key = targets(&declaration, 0).unwrap().pop().unwrap().key;
+        assert!(SqlDerivation::at(&head, &snapshot, at(1).system_time).unwrap().maintains(&key));
+        assert!(declarations_at(&head, at(1).system_time).is_empty());
+
+        let activated = IndexDeclaration { generation: 2, ..declaration };
+        let definition = BranchTable {
+            side_indexes: BTreeMap::from([(activated.name.clone(), activated.clone())]),
+            staged_side_indexes: BTreeMap::new(),
+            ..definition
+        };
+        let head = head.advance(at(2)).unwrap().define(table, definition, Timestamp::MIN).unwrap();
+        assert!(SqlDerivation::at(&head, &snapshot, at(2).system_time).unwrap().maintains(&key));
+        assert!(declarations_at(&head, at(1).system_time).is_empty());
+        assert_eq!(declarations_at(&head, at(2).system_time), [activated]);
+    }
 
     #[test]
     fn sql_spatial_sections_retain_rows_without_a_cover_and_retract_old_partitions() {

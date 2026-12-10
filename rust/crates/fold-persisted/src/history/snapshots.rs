@@ -443,6 +443,14 @@ fn decode_defined(table: &TableRef, defined: proto::DefinedEntry) -> Result<Defi
 }
 
 pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntry {
+    let encode_index = |(key, declaration): (&String, &rtdb_format::derived::IndexDeclaration)| proto::SideIndexEntry {
+        key: Some(key.clone()),
+        kind: Some(declaration.kind.to_string()),
+        columns: declaration.columns.clone(),
+        partition_columns: declaration.partition_columns.clone(),
+        generation: Some(declaration.generation),
+        spec: Some(declaration.spec.clone()),
+    };
     proto::BranchTableEntry {
         schema: Some(encode_table_schema(&table.schema)),
         indexes: table.indexes.iter().map(|(key, index)| proto::IndexDefinitionEntry {
@@ -451,14 +459,8 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
             column: Some(index.column.clone()),
             additional_columns: index.additional_columns.clone(),
         }).collect(),
-        side_indexes: table.side_indexes.iter().map(|(key, declaration)| proto::SideIndexEntry {
-            key: Some(key.clone()),
-            kind: Some(declaration.kind.to_string()),
-            columns: declaration.columns.clone(),
-            partition_columns: declaration.partition_columns.clone(),
-            generation: Some(declaration.generation),
-            spec: Some(declaration.spec.clone()),
-        }).collect(),
+        side_indexes: table.side_indexes.iter().map(encode_index).collect(),
+        staged_side_indexes: table.staged_side_indexes.iter().map(encode_index).collect(),
         ttl_micros: table.ttl_micros,
         constraints: table.constraints.iter().map(|(key, range)| proto::CountRangeEntry {
             key: Some(key.clone()),
@@ -503,22 +505,30 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         };
         unique(&mut indexes, required(entry.key, "an index's key")?, index, "index")?;
     }
-    let mut side_indexes = BTreeMap::new();
-    for entry in table.side_indexes {
-        let key = required(entry.key, "a side index's key")?;
-        let kind = required(entry.kind, "a side index's kind")?
-            .parse::<rtdb_format::derived::KindId>()
-            .map_err(|_| invalid("A side index's kind is invalid"))?;
-        let declaration = rtdb_format::derived::IndexDeclaration {
-            table: table_ref.clone(),
-            name: key.clone(),
-            kind,
-            columns: entry.columns,
-            partition_columns: entry.partition_columns,
-            generation: required(entry.generation, "a side index's generation")?,
-            spec: entry.spec.unwrap_or_default(),
-        };
-        unique(&mut side_indexes, key, declaration, "side index")?;
+    let decode_indexes = |entries: Vec<proto::SideIndexEntry>| {
+        let mut indexes = BTreeMap::new();
+        for entry in entries {
+            let key = required(entry.key, "a side index's key")?;
+            let kind = required(entry.kind, "a side index's kind")?
+                .parse::<rtdb_format::derived::KindId>()
+                .map_err(|_| invalid("A side index's kind is invalid"))?;
+            let declaration = rtdb_format::derived::IndexDeclaration {
+                table: table_ref.clone(),
+                name: key.clone(),
+                kind,
+                columns: entry.columns,
+                partition_columns: entry.partition_columns,
+                generation: required(entry.generation, "a side index's generation")?,
+                spec: entry.spec.unwrap_or_default(),
+            };
+            unique(&mut indexes, key, declaration, "side index")?;
+        }
+        Ok::<_, rtdb_value::error::Anomaly>(indexes)
+    };
+    let side_indexes = decode_indexes(table.side_indexes)?;
+    let staged_side_indexes = decode_indexes(table.staged_side_indexes)?;
+    if staged_side_indexes.keys().any(|name| side_indexes.contains_key(name) || indexes.contains_key(name)) {
+        return Err(invalid("A staged index collides with an active index"));
     }
     let mut constraints = BTreeMap::new();
     for entry in table.constraints {
@@ -556,6 +566,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
         schema: decode_table_schema(required(table.schema, "a table's schema")?)?,
         indexes,
         side_indexes,
+        staged_side_indexes,
         ttl_micros: table.ttl_micros,
         constraints,
         grouped_constraints,
@@ -892,6 +903,15 @@ mod tests {
                 partition_columns: vec![],
                 generation: 2,
                 spec: vec![1, 1, 0, 0, 0, 8],
+            })].into(),
+            staged_side_indexes: [("body_search".to_owned(), rtdb_format::derived::IndexDeclaration {
+                table: TableRef::new("public", "docs"),
+                name: "body_search".into(),
+                kind: crate::index::sql::SEARCH_KIND,
+                columns: vec!["body".into()],
+                partition_columns: vec![],
+                generation: 4,
+                spec: rtdb_text::spec::SearchSpec::named("simple", false).unwrap().encode(),
             })].into(),
             ttl_micros: Some(5),
             constraints: [("few".to_owned(), CountRange {

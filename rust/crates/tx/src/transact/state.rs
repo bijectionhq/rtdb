@@ -225,7 +225,7 @@ impl TransactState {
             let sql = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                 .or_else(|| self.head.meta.table(table))
                 .filter(|definition| !definition.dropped && snapshot.placement(table).is_home());
-            let sql_indexes = || sql.into_iter().flat_map(|definition| definition.side_indexes.values());
+            let sql_indexes = || sql.into_iter().flat_map(BranchTable::maintained_sql_indexes);
             if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
                 continue;
             }

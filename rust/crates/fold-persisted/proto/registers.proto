@@ -330,6 +330,7 @@ message BranchTableEntry {
   optional bool erasable = 11;
   optional HistoryAccessKind history = 12;
   repeated SideIndexEntry side_indexes = 13;
+  repeated SideIndexEntry staged_side_indexes = 14;
 }
 
 message IndexSinceEntry {

@@ -213,7 +213,7 @@ pub fn derive_write(
     let router_tables = [router_generations_table(), router_models_table()];
     let sql_routes = || write.tables().iter().any(|(table, written)| {
         written.batch().is_some() && snapshot.placement(table).is_home()
-            && meta.table(table).is_some_and(|definition| !definition.dropped && definition.side_indexes.values()
+            && meta.table(table).is_some_and(|definition| !definition.dropped && definition.maintained_sql_indexes()
                 .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND))
     });
     let routers = if snapshot.contains_table(&router_tables[0]) && (!typed.is_empty() || sql_routes()) {
@@ -607,7 +607,7 @@ impl TypedProjections {
         }
         // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, time);
-        let sql = SqlDerivation::at(&head.meta, head.snapshot(), time, &declarations)?;
+        let sql = SqlDerivation::at(&head.meta, head.snapshot(), time)?;
         keys.extend(sql.keys().cloned());
         for router in &routers {
             if sql.router_target(router)?.is_some() {

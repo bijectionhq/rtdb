@@ -22,7 +22,7 @@ pub(super) fn derive_write<'a>(
         if !snapshot.placement(table).is_home() { continue; }
         let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
         let mut targets = BTreeMap::new();
-        for declaration in definition.side_indexes.values() {
+        for declaration in definition.maintained_sql_indexes() {
             for target in sql::targets(declaration, definition.generation)? {
                 targets.insert(target.key.clone(), target);
             }

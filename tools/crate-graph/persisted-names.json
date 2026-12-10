@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
@@ -38,14 +38,14 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
@@ -59,14 +59,14 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
@@ -108,7 +108,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
@@ -136,7 +136,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:838c4d5f43053bb9111c4daf6b4b95c8f7865f84fed94a72c3dbdca23fec50b6",
+   "schema_id": "proto:a9808585ce0d3200978182ba49a99358f81a42da1eb64e3f1126e9a40475b55c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
@@ -150,7 +150,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:9a851674fdcd7d70eb17e59f3c4091b139357d3ff2931de3800b7c29f758b408",
+   "schema_id": "proto:5553f4424e8e027a63e00ee389f6f0fcfd1b8c8426c4ae645cf42241f56dc7ac",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
@@ -171,7 +171,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:9a851674fdcd7d70eb17e59f3c4091b139357d3ff2931de3800b7c29f758b408",
+   "schema_id": "proto:5553f4424e8e027a63e00ee389f6f0fcfd1b8c8426c4ae645cf42241f56dc7ac",
    "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
@@ -3722,6 +3722,7 @@
    "rtdb.fold.BranchTableEntry.schema=1",
    "rtdb.fold.BranchTableEntry.side_indexes=13",
    "rtdb.fold.BranchTableEntry.single_label_per_tx=10",
+   "rtdb.fold.BranchTableEntry.staged_side_indexes=14",
    "rtdb.fold.BranchTableEntry.ttl_micros=4",
    "rtdb.fold.BranchTableEntry.visibility_column=9",
    "rtdb.fold.CatalogHeadSnapshot.last_root_publish=3",

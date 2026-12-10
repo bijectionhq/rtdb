@@ -440,6 +440,9 @@ rule RefuseDefineWhileBuilding {
 -- Its place prefix precedes the declared partition values and the cover key.
 -- A non-null location without a derivable cover is retained for exact residual evaluation, with the same signed visibility as its row version.
 
+-- A pinned SQL table definition holds the staged declarations that apply and backfill maintain alongside the active declarations.
+-- Claim providers resolve active declarations as they stood at the read cut.
+
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
     -- release. A committed schema never names an uncovered index and nothing is Building.

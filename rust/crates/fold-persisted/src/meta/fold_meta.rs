@@ -104,6 +104,8 @@ pub struct BranchTable {
     pub indexes: BTreeMap<String, IndexDefinition>,
     #[serde(default)]
     pub side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
+    #[serde(default)]
+    pub staged_side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
     pub ttl_micros: Option<u64>,
     pub constraints: BTreeMap<String, CountRange>,
     #[serde(default)]
@@ -119,6 +121,13 @@ pub struct BranchTable {
     /// Declared history readability of the table; defaults to [`HistoryAccess::Current`].
     #[serde(default)]
     pub history: HistoryAccess,
+}
+
+impl BranchTable {
+    /// SQL declarations the writer and backfill maintain, including those hidden from query binding.
+    pub fn maintained_sql_indexes(&self) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
+        self.side_indexes.values().chain(self.staged_side_indexes.values())
+    }
 }
 
 /// The declared history readability of a table (Pass A §2).
