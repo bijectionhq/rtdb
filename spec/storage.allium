@@ -22,6 +22,12 @@ value KeyGeneration {
     id: Integer
 }
 
+-- A hosted cell's storage domain has one home account and one serving region in a residency regime.
+-- The home account owns the registers, data bucket, key buckets and domain KMS key including its recovery replica.
+-- Each member account uses the home domain under the same conditional-write and process-role restrictions.
+-- Member access is scoped by the cell's account set and the owning account's pool namespace.
+-- Only home administers the domain KMS key.
+
 entity UnitStore {
     -- Owns sealed unit publication (Frames and Record AEAD) and conditional register CAS.
     published_objects: Map<ObjectKey, ContentDigest>

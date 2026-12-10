@@ -1135,6 +1135,51 @@ class ShellTests(unittest.TestCase):
             ("let want = crate::fired_dues::LIST_PAGE;",),
         )
 
+    def test_member_storage_authority_stays_with_the_cell_and_account(self):
+        for law, original, mutant in (
+            (
+                "storage membership is scoped to the cell OU",
+                "\"ForAnyValue:StringEquals\" = { \"aws:PrincipalOrgPaths\" = var.membership.organization_path }",
+                "\"ForAnyValue:StringLike\" = { \"aws:PrincipalOrgPaths\" = \"*\" }",
+            ),
+            (
+                "the pool tag is scoped to the authenticated member account",
+                "StringLike = { \"aws:PrincipalTag/rtdb_pool\" = \"m-$${aws:PrincipalAccount}-*\" }",
+                "StringLike = { \"aws:PrincipalTag/rtdb_pool\" = \"m-*\" }",
+            ),
+            (
+                "member grants bind the tagged pool to its process role ARN",
+                "ArnLike = { \"aws:PrincipalArn\" = \"arn:${local.partition}:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${role}\" }",
+                "ArnLike = { \"aws:PrincipalArn\" = \"*\" }",
+            ),
+            (
+                "a member follower can only decrypt through S3",
+                "role == \"follower\" ? [\"kms:Decrypt\"] : [\"kms:GenerateDataKey\", \"kms:Decrypt\"]",
+                "[\"kms:GenerateDataKey\", \"kms:Decrypt\"]",
+            ),
+            (
+                "member grants extend the existing key bucket policy",
+                "jsondecode(data.aws_iam_policy_document.bucket[\"replica_${each.key}\"].json).Statement,",
+                "[],",
+            ),
+            (
+                "the recovery key stays in the home account",
+                "data.aws_caller_identity.replica.account_id == local.account",
+                "true",
+            ),
+            (
+                "only the home account can obtain the control certificate",
+                "[\"rtdb\", cell, \"control\"] if home =>",
+                "[\"rtdb\", cell, \"control\"] =>",
+            ),
+            (
+                "the issuer rejects another accounts pool namespace",
+                "if (home && member_account.is_some()) || (!home && member_account != Some(account)) {",
+                "if home && member_account.is_some() {",
+            ),
+        ):
+            self.check_rejected_replacements("member-storage", law, original, (mutant,))
+
     def test_pool_feed_horizons_are_scoped_to_delivered_shards(self):
         for law, original, mutant in (
             (

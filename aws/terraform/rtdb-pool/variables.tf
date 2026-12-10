@@ -4,6 +4,9 @@ variable "cell" {
     name                      = string
     cell                      = string
     region                    = string
+    home_account              = string
+    member_accounts           = set(string)
+    home_zones                = map(string)
     vpc_id                    = string
     cluster_arn               = string
     cluster_name              = string
@@ -22,6 +25,24 @@ variable "cell" {
     grants                    = object({ node = string, worker = string, follower = string, node_disposal = string })
     client_hostname           = string
   })
+}
+
+variable "member_cluster_arn" {
+  description = "The Control-provisioned ECS cluster in the member account and cell region. Omit for a home-account pool."
+  type        = string
+  default     = null
+}
+
+variable "member_node_configuration_secret" {
+  description = "The member account's node engine secret, required there when home uses a node engine secret."
+  type        = string
+  default     = null
+}
+
+variable "member_secrets_kms_key_arns" {
+  description = "The member account's KMS keys needed by ECS to read the pool's node engine secret."
+  type        = set(string)
+  default     = []
 }
 
 variable "pool" {

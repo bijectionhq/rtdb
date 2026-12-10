@@ -186,7 +186,7 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
 #[test]
 fn the_cell_root_names_no_pool() {
     let template = terraform_template(Root::Cell);
-    assert!(!template.contains("pool}") && !template.contains("pools"), "{template}");
+    assert!(!template.contains("pools"), "{template}");
     for (_, statements) in concrete(Root::Cell, &facts(None)).as_object().expect("sections") {
         for statement in statements.as_array().expect("a statement list") {
             assert!(!statement.to_string().contains("rtdb.c1.p"), "{statement}");
@@ -201,10 +201,20 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names.sort();
         names
     };
-    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress"]);
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "member_follower", "member_node", "member_worker"]);
     assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
+    }
+}
+
+#[test]
+fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
+    let cell = concrete(Root::Cell, &facts(Some("other")));
+    let pool = concrete(Root::Pool, &facts(Some("${aws:PrincipalTag/rtdb_pool}")));
+    for role in ["node", "worker", "follower"] {
+        let section = format!("member_{role}");
+        assert_eq!(cell[section.as_str()], pool[role]);
     }
 }
 

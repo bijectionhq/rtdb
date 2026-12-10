@@ -132,6 +132,7 @@ resource "aws_lambda_function" "issuer" {
   environment {
     variables = {
       RTDB_ISSUER_ACCOUNT       = local.account
+      RTDB_ISSUER_MEMBERS       = join(",", sort(tolist(local.member_accounts)))
       RTDB_ISSUER_CELL          = var.cell
       RTDB_ISSUER_CA_ARN        = aws_acmpca_certificate_authority.cell[0].arn
       RTDB_ISSUER_SUBJECT_CODEC = "logkeeper"
@@ -154,11 +155,27 @@ resource "aws_lambda_function_url" "issuer" {
   authorization_type = "AWS_IAM"
 }
 
-# No resource policy names the callers. The function is in the cell's account, where a caller's identity policy alone
-# admits a function URL call: every pool's node and worker role grants itself `lambda:InvokeFunctionUrl` and
-# `lambda:InvokeFunction` on this function (rtdb-pool iam.tf), and so does the control role (registers.tf). A resource
-# policy naming each caller would list every pool's roles and grow with the pool count. The function maps only roles
-# named `rtdb.<cell>.<pool>.node`, `.worker` and `rtdb.<cell>.control` to a certificate and refuses every other caller.
+# Lambda's permission API delegates to each admitted account; the issuer derives a pool identity from a task role
+# in that account's pool namespace. Home-account callers continue to use their IAM identity grants.
+resource "aws_lambda_permission" "member_url" {
+  for_each               = local.member_accounts
+  statement_id           = "MemberUrl${each.key}"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = local.issuer_arn
+  principal              = each.key
+  principal_org_id       = local.member_org
+  function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "member_invoke" {
+  for_each                 = local.member_accounts
+  statement_id             = "MemberInvoke${each.key}"
+  action                   = "lambda:InvokeFunction"
+  function_name            = local.issuer_arn
+  principal                = each.key
+  principal_org_id          = local.member_org
+  invoked_via_function_url  = true
+}
 
 # A supplied identity's CA, read for the trust anchors when no `ca_trust_pem` is given.
 data "aws_acmpca_certificate_authority" "supplied" {

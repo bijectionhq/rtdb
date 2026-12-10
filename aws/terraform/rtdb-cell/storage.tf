@@ -5,6 +5,10 @@ data "aws_region" "replica" {
   provider = aws.replica
 }
 
+data "aws_caller_identity" "replica" {
+  provider = aws.replica
+}
+
 locals {
   bucket_suffix = "${local.account}-${local.region}"
   key_admin = {
@@ -14,6 +18,45 @@ locals {
     Action    = "kms:*"
     Resource  = "*"
   }
+  # A member can use the key through a pool role and can never administer the key.
+  member_key_use = flatten([
+    for role, conditions in local.member_conditions : [
+      {
+        Sid       = "Member${title(role)}KeyDescribe"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = "kms:DescribeKey"
+        Resource  = "*"
+        Condition = conditions
+      },
+      {
+        Sid       = "Member${title(role)}DomainEnvelope"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = role == "node" ? ["kms:Encrypt", "kms:Decrypt"] : ["kms:Decrypt"]
+        Resource  = "*"
+        Condition = merge(conditions, {
+          StringEquals = merge(conditions.StringEquals, { "kms:EncryptionContext:domain" = local.domain })
+        })
+      },
+      {
+        Sid       = "Member${title(role)}BucketEncryption"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = role == "follower" ? ["kms:Decrypt"] : ["kms:GenerateDataKey", "kms:Decrypt"]
+        Resource  = "*"
+        Condition = merge(conditions, {
+          StringEquals = merge(conditions.StringEquals, {
+            "kms:ViaService" = [
+              "s3.${local.region}.${data.aws_partition.current.dns_suffix}",
+              "s3.${data.aws_region.replica.region}.${data.aws_partition.current.dns_suffix}",
+            ]
+          })
+        })
+      },
+    ]
+  ])
+  key_policy = jsonencode({ Version = "2012-10-17", Statement = concat([local.key_admin], local.member_key_use) })
 }
 
 resource "aws_kms_key" "domain" {
@@ -21,7 +64,7 @@ resource "aws_kms_key" "domain" {
   multi_region            = true
   enable_key_rotation     = true
   deletion_window_in_days = 30
-  policy                  = jsonencode({ Version = "2012-10-17", Statement = [local.key_admin] })
+  policy                  = local.key_policy
   tags                    = var.tags
 }
 
@@ -30,11 +73,15 @@ resource "aws_kms_replica_key" "domain" {
   description             = "${var.name} domainStorage key replica"
   primary_key_arn         = aws_kms_key.domain.arn
   deletion_window_in_days = 30
-  policy                  = jsonencode({ Version = "2012-10-17", Statement = [local.key_admin] })
+  policy                  = local.key_policy
   lifecycle {
     precondition {
       condition     = data.aws_region.replica.region == var.recovery_region && var.recovery_region != data.aws_region.current.region
       error_message = "Configure the aws.replica provider for recovery_region, a region other than the primary's."
+    }
+    precondition {
+      condition     = data.aws_caller_identity.replica.account_id == local.account
+      error_message = "Configure aws.replica in the cell's home account."
     }
   }
   tags = var.tags
@@ -69,6 +116,53 @@ locals {
     { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { keys = role == "keys" }) },
     { for role, bucket in local.replica_buckets : "replica_${role}" => merge(bucket, { keys = true }) },
   )
+  member_due_key_read = {
+    Sid      = "ReadPoolDueSigningKeys"
+    Effect   = "Allow"
+    Action   = ["s3:GetObject"]
+    Resource = [for home in local.key_homes : "${home}/due-signing/v1/${var.cell}/${local.pool_tag}/*"]
+  }
+  member_session_key_read = {
+    Sid      = "ReadPoolSessionStateKey"
+    Effect   = "Allow"
+    Action   = ["s3:GetObject"]
+    Resource = [for home in local.key_homes : "${home}/session-state/v1/${var.cell}/${local.pool_tag}/*"]
+  }
+  member_storage_grants = {
+    node = concat(local.grants.node, local.grants.node_disposal, [
+      local.member_due_key_read, local.member_session_key_read,
+      merge(local.member_session_key_read, {
+        Sid       = "StagePoolSessionStateKey"
+        Action    = ["s3:PutObject"]
+        Condition = local.key_create_only
+      }),
+    ])
+    worker   = local.grants.worker
+    follower = concat(local.grants.follower, [local.member_due_key_read, local.member_session_key_read])
+  }
+  member_storage_policy = {
+    for name, bucket in local.buckets : name => flatten([
+      for role, statements in local.member_storage_grants : [
+        for statement in statements : {
+          Sid       = "Member${title(role)}${statement.Sid}"
+          Effect    = statement.Effect
+          Principal = "*"
+          Action    = statement.Action
+          Resource = [
+            for arn in flatten([statement.Resource]) :
+            arn if arn == bucket.bucket.arn || startswith(arn, "${bucket.bucket.arn}/")
+          ]
+          Condition = {
+            for op in setunion(keys(local.member_conditions[role]), keys(try(statement.Condition, {}))) :
+            op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))
+          }
+        } if anytrue([
+          for arn in flatten([statement.Resource]) :
+          arn == bucket.bucket.arn || startswith(arn, "${bucket.bucket.arn}/")
+        ])
+      ] if var.membership != null
+    ])
+  }
 }
 
 data "aws_iam_policy_document" "bucket" {
@@ -268,7 +362,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "replica" {
 resource "aws_s3_bucket_policy" "primary" {
   for_each   = local.primary_buckets
   bucket     = each.value.bucket.id
-  policy     = data.aws_iam_policy_document.bucket["primary_${each.key}"].json
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      jsondecode(data.aws_iam_policy_document.bucket["primary_${each.key}"].json).Statement,
+      local.member_storage_policy["primary_${each.key}"],
+    )
+  })
   depends_on = [aws_s3_bucket_public_access_block.primary, aws_s3_bucket_server_side_encryption_configuration.primary]
 }
 
@@ -276,6 +376,12 @@ resource "aws_s3_bucket_policy" "replica" {
   for_each   = local.replica_buckets
   provider   = aws.replica
   bucket     = each.value.bucket.id
-  policy     = data.aws_iam_policy_document.bucket["replica_${each.key}"].json
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      jsondecode(data.aws_iam_policy_document.bucket["replica_${each.key}"].json).Statement,
+      local.member_storage_policy["replica_${each.key}"],
+    )
+  })
   depends_on = [aws_s3_bucket_public_access_block.replica]
 }

@@ -14,10 +14,30 @@
 #                  function certify it as a follower (Pass M: the certificate, never the process's configuration, names
 #                  the role). Their count follows the pool's read demand its nodes publish (Bijection R13b), from
 #                  zero to the class's ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
-# All join the cell's role security groups and use the cell's role execution roles; every process runs the cell's
-# launcher over the cell's deployment document and its own `process` section.
+# All join the cell's shared subnets and role security groups. Each process runs the cell's launcher over the same
+# deployment document, with its own process section.
+
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+data "aws_partition" "current" {}
+data "aws_availability_zones" "current" {
+  state = "available"
+}
 
 locals {
+  account = data.aws_caller_identity.current.account_id
+  member  = local.account != var.cell.home_account
+  member_cluster_prefix = "arn:${data.aws_partition.current.partition}:ecs:${var.cell.region}:${local.account}:cluster/"
+  cluster_arn  = local.member ? var.member_cluster_arn : var.cell.cluster_arn
+  cluster_name = local.member ? basename(coalesce(var.member_cluster_arn, "-")) : var.cell.cluster_name
+  member_pool  = can(regex("^m-[0-9]{12}-.+$", var.pool))
+  node_configuration_secret = local.member ? var.member_node_configuration_secret : var.cell.node_configuration_secret
+  node_secret_arn = local.node_configuration_secret == null ? "" : join(":", slice(split(":", local.node_configuration_secret), 0, min(7, length(split(":", local.node_configuration_secret)))))
+  # Availability Zone letters can name different physical zones in different accounts.
+  zone_names = {
+    for zone, id in zipmap(data.aws_availability_zones.current.names, data.aws_availability_zones.current.zone_ids) :
+    zone => var.cell.home_zones[id] if contains(keys(var.cell.home_zones), id)
+  }
   # The pool's class entry (pool-classes.json, published in the release manifest as `pool_classes`); what the root is
   # given overrides its limits and node and worker sizing field by field. Its followers' floor, ceiling, target and
   # task size are the class's alone: RTDB sizes followers from its pool's read demand, and no root input sets them (R13b).
@@ -128,7 +148,7 @@ locals {
   environment = {
     node = {
       RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = var.cell.node_configuration_secret == null ? "${local.node_settings}${var.cell.domain_storage}" : null
+      RTDB_ENGINE    = local.node_configuration_secret == null ? "${local.node_settings}${var.cell.domain_storage}" : null
     }
     worker = {
       RTDB_ADVERTISE = "1"
@@ -140,9 +160,9 @@ locals {
     }
   }
 
-  # ECS secrets, resolved by the cell's node execution role.
+  # ECS secrets are resolved by the pool's account-local node execution role.
   secrets = {
-    node   = var.cell.node_configuration_secret == null ? {} : { RTDB_ENGINE = var.cell.node_configuration_secret }
+    node   = local.node_configuration_secret == null ? {} : { RTDB_ENGINE = local.node_configuration_secret }
     worker   = {}
     follower = {}
   }
@@ -173,7 +193,7 @@ resource "aws_ecs_task_definition" "unit" {
   cpu                      = each.value.size.cpu
   memory                   = each.value.size.memory
   task_role_arn            = aws_iam_role.unit[each.key].arn
-  execution_role_arn       = var.cell.execution_roles[each.key]
+  execution_role_arn       = local.member ? aws_iam_role.member_execution[each.key].arn : var.cell.execution_roles[each.key]
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
@@ -191,6 +211,7 @@ resource "aws_ecs_task_definition" "unit" {
         RTDB_TRUST      = var.cell.trust
         RTDB_DEPLOYMENT = var.cell.deployment
         RTDB_PROCESS    = local.process[each.key]
+        RTDB_ZONES      = local.member ? jsonencode(local.zone_names) : null
       },
       local.environment[each.key],
     ) : { name = name, value = value } if value != null]
@@ -204,13 +225,40 @@ resource "aws_ecs_task_definition" "unit" {
       awslogs-stream-prefix = "${var.pool}-${each.key}"
     } }
   }])
+  lifecycle {
+    precondition {
+      condition     = data.aws_region.current.region == var.cell.region
+      error_message = "Place the pool in the cell's AWS region."
+    }
+    precondition {
+      condition = local.member ? (
+        contains(var.cell.member_accounts, local.account) &&
+        startswith(var.pool, "m-${local.account}-") && local.member_pool &&
+        startswith(coalesce(var.member_cluster_arn, "-"), local.member_cluster_prefix)
+      ) : !local.member_pool && var.member_cluster_arn == null && var.member_node_configuration_secret == null && length(var.member_secrets_kms_key_arns) == 0
+      error_message = "Use an admitted member account, its cluster and its m-<account>- pool namespace, or use the home account."
+    }
+    precondition {
+      condition = !local.member || (
+        (var.cell.node_configuration_secret == null || var.member_node_configuration_secret != null) &&
+        (var.member_node_configuration_secret == null || can(regex(
+          "^arn:[^:]+:(secretsmanager|ssm):${var.cell.region}:${local.account}:",
+          var.member_node_configuration_secret,
+        ))) &&
+        alltrue([for arn in var.member_secrets_kms_key_arns : can(regex(
+          "^arn:[^:]+:kms:${var.cell.region}:${local.account}:key/", arn,
+        ))])
+      )
+      error_message = "Use an account-local node engine secret in the cell's region when home uses a secret."
+    }
+  }
   tags = var.tags
 }
 
 resource "aws_ecs_service" "unit" {
   for_each         = local.units
   name             = "${var.pool}-${each.key}"
-  cluster          = var.cell.cluster_arn
+  cluster          = local.cluster_arn
   task_definition  = aws_ecs_task_definition.unit[each.key].arn
   desired_count    = each.value.size.min
   launch_type      = "FARGATE"
@@ -239,6 +287,8 @@ resource "aws_ecs_service" "unit" {
     }
   }
   depends_on = [
+    aws_iam_role_policy_attachment.member_execution,
+    aws_iam_role_policy.member_node_secret,
     aws_iam_role_policy.storage,
     aws_iam_role_policy.registers,
     aws_iam_role_policy.node_pool,
@@ -252,7 +302,7 @@ resource "aws_appautoscaling_target" "unit" {
   for_each           = local.units
   service_namespace  = "ecs"
   scalable_dimension = "ecs:service:DesiredCount"
-  resource_id        = "service/${var.cell.cluster_name}/${aws_ecs_service.unit[each.key].name}"
+  resource_id        = "service/${local.cluster_name}/${aws_ecs_service.unit[each.key].name}"
   min_capacity       = each.value.size.min
   max_capacity       = each.value.size.max
   tags               = var.tags

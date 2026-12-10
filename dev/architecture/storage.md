@@ -25,6 +25,13 @@ Before admitting the uploaded files, it checks the closure again and re-uploads 
 A member's resolving entry names the erase it resolves (`Entry.resolves`, the issuer and its position) beside the versions it erased and the units' digests, so its own erase job purges them and its own progress records evidence them (spec/erasure.allium, `EveryMemberResolvesTheFamilyErase`).
 `erase_ledger::family_resolutions` lists each live member with its resolving entry; the root's erase status reports `ErasePending.family_masked` once every member resolved, and `Purged` only once each member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
 
+## Home and serving accounts
+
+The cell home account owns one domain's registers, data objects, key buckets and KMS keys.
+Processes in member accounts use those same resources under pool-role grants constrained by the cell's Organizations OU and the account's own pool namespace.
+Member nodes, workers and followers retain their distinct write and delete permissions.
+The authoritative home resources keep their existing posture and conditional-write checks, including on the recovery copy.
+
 ## Recovery region
 
 A cell has one recovery region, a second AWS region beside its serving region.

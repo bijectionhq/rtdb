@@ -14,6 +14,7 @@
 //!
 //! Configuration, from the environment:
 //! - `RTDB_ISSUER_ACCOUNT`: the account whose task roles may obtain certificates;
+//! - `RTDB_ISSUER_MEMBERS`: optional comma-separated member account ids;
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
 //! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
@@ -99,6 +100,18 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err("RTDB_ISSUER_ACCOUNT is not an AWS account id".into());
     }
+    let members = match std::env::var("RTDB_ISSUER_MEMBERS") {
+        Ok(raw) if raw.is_empty() => Default::default(),
+        Ok(raw) => raw.split(',').map(|member| {
+            if member == account || member.len() != 12 || !member.bytes().all(|byte| byte.is_ascii_digit()) {
+                Err("RTDB_ISSUER_MEMBERS must contain twelve-digit accounts distinct from home".to_owned())
+            } else {
+                Ok(member.to_owned())
+            }
+        }).collect::<Result<std::collections::BTreeSet<_>, _>>()?,
+        Err(std::env::VarError::NotPresent) => Default::default(),
+        Err(std::env::VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_MEMBERS is malformed".into()),
+    };
     if PoolAddress::control(&cell).is_err() {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
@@ -118,5 +131,5 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
         Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
     };
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients);
-    Ok((Issuance::new(AwsAttestation::new(account, cell, reserved_pool)), ca))
+    Ok((Issuance::new(AwsAttestation::new(account, members, cell, reserved_pool)), ca))
 }

@@ -17,12 +17,43 @@ locals {
     cell       = var.cell
     domain     = local.domain
     node_roles = local.node_pattern
+    pool       = local.pool_tag
   }))
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
   control_statements = concat(
     local.registers_policy.control,
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
+  member_register_grants = {
+    node = concat(local.registers_policy.member_node, [
+      {
+        Sid      = "ReadReservedForkReceipts"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = ["${local.registers_arn}/retry/*/v3/*"]
+      },
+      {
+        Sid       = "ExpirePoolRetryReceipt"
+        Effect    = "Allow"
+        Action    = ["s3:DeleteObject"]
+        Resource  = ["${local.registers_arn}/retry/${local.pool_tag}/v3/*"]
+        Condition = { Null = { "s3:if-match" = "false" } }
+      },
+    ])
+    worker   = local.registers_policy.member_worker
+    follower = local.registers_policy.member_follower
+  }
+  member_register_policy = flatten([
+    for role, statements in local.member_register_grants : [
+      for statement in statements : merge(statement, {
+        Principal = "*"
+        Condition = {
+          for op in setunion(keys(local.member_conditions[role]), keys(try(statement.Condition, {}))) :
+          op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))
+        }
+      })
+    ] if var.membership != null
+  ])
 }
 
 resource "aws_s3_bucket" "registers" {
@@ -56,7 +87,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "registers" {
 
 resource "aws_s3_bucket_policy" "registers" {
   bucket     = aws_s3_bucket.registers.id
-  policy     = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy.bucket })
+  policy     = jsonencode({ Version = "2012-10-17", Statement = concat(local.registers_policy.bucket, local.member_register_policy) })
   depends_on = [aws_s3_bucket_public_access_block.registers]
 }
 

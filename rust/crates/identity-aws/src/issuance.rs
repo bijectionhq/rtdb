@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::{collections::BTreeSet, time::SystemTime};
 
 use base64::Engine;
 use rtdb_identity::{CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
@@ -8,13 +8,14 @@ use uuid::Uuid;
 
 pub struct AwsAttestation {
     account: String,
+    members: BTreeSet<String>,
     cell: String,
     reserved_pool: Option<&'static str>,
 }
 
 impl AwsAttestation {
-    pub fn new(account: impl Into<String>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
-        Self { account: account.into(), cell: cell.into(), reserved_pool }
+    pub fn new(account: impl Into<String>, members: BTreeSet<String>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
+        Self { account: account.into(), members, cell: cell.into(), reserved_pool }
     }
 }
 
@@ -28,8 +29,9 @@ impl PlatformAttestation for AwsAttestation {
         let (account, rest) = rest
             .split_once(':')
             .ok_or_else(|| forbidden("Malformed caller ARN"))?;
-        if account != self.account {
-            return Err(forbidden("The caller belongs to another account"));
+        let home = account == self.account;
+        if !home && !self.members.contains(account) {
+            return Err(forbidden("The caller's account is outside the cell"));
         }
         let rest = rest
             .strip_prefix("assumed-role/")
@@ -39,7 +41,7 @@ impl PlatformAttestation for AwsAttestation {
             .ok_or_else(|| forbidden("Malformed caller ARN"))?;
         let parts: Vec<&str> = role_name.split('.').collect();
         let (cell, pool, role) = match parts.as_slice() {
-            ["rtdb", cell, "control"] => (*cell, CONTROL_POOL, PoolRole::Member),
+            ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Member),
             ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower")]
                 if *pool != CONTROL_POOL && Some(*pool) != self.reserved_pool =>
             {
@@ -49,6 +51,13 @@ impl PlatformAttestation for AwsAttestation {
         };
         if cell != self.cell {
             return Err(forbidden("The caller's role belongs to another cell"));
+        }
+        let member_account = pool.strip_prefix("m-")
+            .and_then(|name| name.split_once('-'))
+            .filter(|(owner, name)| owner.len() == 12 && owner.bytes().all(|byte| byte.is_ascii_digit()) && !name.is_empty())
+            .map(|(owner, _)| owner);
+        if (home && member_account.is_some()) || (!home && member_account != Some(account)) {
+            return Err(forbidden("The caller's account does not own the pool namespace"));
         }
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         let node = NodeId::new(task_node(session)?)?;
@@ -164,12 +173,16 @@ mod tests {
     const TASK: &str = "0123456789abcdef0123456789abcdef";
 
     fn caller(role: &str) -> String {
-        format!("arn:aws:sts::111122223333:assumed-role/{role}/{TASK}")
+        caller_in("111122223333", role)
+    }
+
+    fn caller_in(account: &str, role: &str) -> String {
+        format!("arn:aws:sts::{account}:assumed-role/{role}/{TASK}")
     }
 
     #[test]
     fn pool_tasks_name_their_pool_and_nothing_else() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
+        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
         let node = issuance.subject(&caller("rtdb.cell-a.pool-1.node")).unwrap();
         let worker = issuance.subject(&caller("rtdb.cell-a.pool-1.worker")).unwrap();
         assert_eq!(node, worker, "a certificate does not say which kind of task asked for it");
@@ -178,14 +191,33 @@ mod tests {
 
     #[test]
     fn the_control_plane_is_the_control_pool() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
+        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
         let subject = issuance.subject(&caller("rtdb.cell-a.control")).unwrap();
         assert_eq!(subject.scope, PoolAddress::control("cell-a").unwrap());
     }
 
     #[test]
+    fn member_tasks_can_obtain_only_their_own_accounts_pool_identity() {
+        let account = "222233334444";
+        let other = "333344445555";
+        let issuance = AwsAttestation::new(
+            "111122223333", BTreeSet::from([account.to_owned(), other.to_owned()]), "cell-a", Some("keepers"),
+        );
+        let pool = "m-222233334444-app";
+        let role = format!("rtdb.cell-a.{pool}.follower");
+        let subject = issuance.subject(&caller_in(account, &role)).unwrap();
+        assert_eq!(subject.scope, PoolAddress::new("cell-a", pool).unwrap());
+        assert_eq!(subject.role, PoolRole::Follower);
+        assert!(issuance.subject(&caller_in(other, &role)).is_err());
+        assert!(issuance.subject(&caller(&role)).is_err());
+        assert!(issuance.subject(&caller_in(account, "rtdb.cell-a.app.node")).is_err());
+        assert!(issuance.subject(&caller_in(account, "rtdb.cell-a.control")).is_err());
+        assert!(issuance.subject(&caller_in("444455556666", "rtdb.cell-a.m-444455556666-app.node")).is_err());
+    }
+
+    #[test]
     fn no_pool_task_names_a_reserved_pool() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
+        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
         for pool in [CONTROL_POOL, "keepers"] {
             for kind in ["node", "worker"] {
                 let role = format!("rtdb.cell-a.{pool}.{kind}");
@@ -196,7 +228,7 @@ mod tests {
 
     #[test]
     fn only_a_follower_task_role_is_issued_a_certificate_naming_a_role() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
+        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
             let subject = issuance.subject(&caller(role)).unwrap();
             assert_eq!(subject.role, PoolRole::Member, "{role}");
@@ -211,7 +243,7 @@ mod tests {
 
     #[test]
     fn any_other_task_role_is_refused() {
-        let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
+        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
         for role in [
             "rtdb.cell-a.node",
             "rtdb.cell-a.worker",
@@ -249,7 +281,7 @@ mod tests {
             }
         }
 
-        let issuance = Issuance::new(AwsAttestation::new("111122223333", "cell-a", Some("keepers")));
+        let issuance = Issuance::new(AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers")));
         let event = serde_json::json!({
             "requestContext": { "authorizer": { "iam": { "userArn": caller("rtdb.cell-a.pool-1.node") } } }
         });

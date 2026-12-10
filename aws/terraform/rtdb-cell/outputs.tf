@@ -15,6 +15,9 @@ output "pool_contract" {
     name                      = var.name
     cell                      = var.cell
     region                    = local.region
+    home_account              = local.account
+    member_accounts           = sort(tolist(local.member_accounts))
+    home_zones                = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
     vpc_id                    = var.vpc_id
     cluster_arn               = aws_ecs_cluster.cell.arn
     cluster_name              = aws_ecs_cluster.cell.name
@@ -38,6 +41,16 @@ output "pool_contract" {
     }
     client_hostname = var.ingress.dns.hostname
   }
+  depends_on = [
+    aws_ram_principal_association.member,
+    aws_ram_resource_association.member_subnet,
+    aws_ram_resource_association.member_security_group,
+    aws_lambda_permission.member_url,
+    aws_lambda_permission.member_invoke,
+    aws_s3_bucket_policy.registers,
+    aws_s3_bucket_policy.primary,
+    aws_s3_bucket_policy.replica,
+  ]
 }
 
 output "genesis_databases" {

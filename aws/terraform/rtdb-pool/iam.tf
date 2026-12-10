@@ -23,7 +23,38 @@ resource "aws_iam_role" "unit" {
   for_each           = local.units
   name               = each.value.role_name
   assume_role_policy = local.task_trust
+  tags               = merge(var.tags, { rtdb_pool = var.pool })
+}
+
+resource "aws_iam_role" "member_execution" {
+  for_each           = local.member ? local.units : {}
+  name               = "exec.${trimprefix(each.value.role_name, "rtdb.")}"
+  assume_role_policy = local.task_trust
   tags               = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "member_execution" {
+  for_each   = aws_iam_role.member_execution
+  role       = each.value.name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+resource "aws_iam_role_policy" "member_node_secret" {
+  count = local.member && local.node_configuration_secret != null ? 1 : 0
+  name  = "rtdb-node-engine"
+  role  = aws_iam_role.member_execution["node"].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([{
+      Effect   = "Allow"
+      Action   = strcontains(local.node_secret_arn, ":secretsmanager:") ? "secretsmanager:GetSecretValue" : "ssm:GetParameters"
+      Resource = local.node_secret_arn
+    }], length(var.member_secrets_kms_key_arns) == 0 ? [] : [{
+      Effect   = "Allow"
+      Action   = "kms:Decrypt"
+      Resource = sort(tolist(var.member_secrets_kms_key_arns))
+    }])
+  })
 }
 
 resource "aws_iam_role_policy" "storage" {

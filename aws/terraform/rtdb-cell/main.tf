@@ -32,7 +32,7 @@ locals {
   data_root   = var.storage.prefix == null || var.storage.prefix == "" ? "data/${local.domain}" : "${trimsuffix(var.storage.prefix, "/")}/data/${local.domain}"
   role_kinds  = toset(["node", "worker", "follower", "ingress", "control"])
   # Every pool's node task role, `rtdb.<cell>.<pool>.node`; pool names hold no dot, so nothing else matches.
-  node_pattern = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
+  node_pattern = "arn:${local.partition}:iam::${var.membership == null ? local.account : "*"}:role/rtdb.${var.cell}.*.node"
   task_trust = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
@@ -84,6 +84,9 @@ locals {
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
       address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
       zone=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4/task" | jq -er '.AvailabilityZone')
+      if [ -n "$${RTDB_ZONES:-}" ]; then
+        zone=$(printf '%s' "$RTDB_ZONES" | jq -er --arg zone "$zone" '.[$zone]')
+      fi
     fi
     {
       printf '%s\n' "$RTDB_DEPLOYMENT"

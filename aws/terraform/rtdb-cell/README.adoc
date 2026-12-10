@@ -12,7 +12,7 @@ Every artifact this root deploys is named by the RTDB release manifest of its so
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and a second AWS provider as `aws.replica`, configured for `recovery_region`.
 Control chooses the recovery region when it creates the cell, from the cell's residency terms, and it never changes for the cell's life.
-The module refuses a provider in any other region, and a recovery region equal to the primary's.
+The module requires the replica provider to use the home account and a region distinct from the primary.
 The cell passes `aws.replica` and nothing else for the recovery region: the module creates there only the domain key's replica and the replica key bucket, and RTDB alone writes and destroys what crosses regions (link:../../../dev/architecture/storage.md[storage architecture], "Recovery region").
 
 == Inputs
@@ -26,6 +26,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `image` | The `rtdb` image the ingress runs, by digest.
 | `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
+| `membership` | Optional cell-specific Organizations OU path and the accounts Control opened directly in it.
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
@@ -69,12 +70,25 @@ Pools are scoped structurally instead:
 
 * A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
 * A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
-* The issuance function has no resource policy naming its callers: it is in the cell's account, where each caller's identity policy admits a function URL call, and it maps only `rtdb.<cell>.<pool>.node`, `.worker`, `.follower` and `rtdb.<cell>.control` to a certificate, and only a `.follower` certificate names a role, the follower role.
+* The issuer maps ECS task roles in the home account and admitted member accounts to pool certificates.
+* Member pools use names of the form `m-<account>-<name>`.
+* The home issuer grants function URL invocation by member account and derives the member's pool namespace from the authenticated account.
 * Security group rules name process roles, never pools: every pool's tasks join the cell's node, worker or follower group.
 * The edge's DNS name is one wildcard record, `*.<hostname>`.
 
-`rtdb iam-policy cell` renders this root's registers statements (ingress, control, the control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`; its facts are the bucket, the cell, the domain and the node role pattern, and it has no pool variable.
+`rtdb iam-policy cell` renders the home register bucket's member statements, the ingress and control statements, and the control role's break-glass statement into `registers-policy.json.tftpl`.
+The member statements use the task role's `rtdb_pool` tag where the pool root would use its own pool name.
 `cargo test -p rtdb-deploy` fails when the checked-in template differs from the rendering.
+
+== Member accounts
+
+Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
+Put each account in the cell's dedicated Organizations OU and add its id to `membership.accounts`.
+Enable AWS RAM sharing within the organization so the home cell can share its existing pool subnets and security groups.
+Pass the same `pool_contract` to pools in every account.
+The domain's data, keys, registers and issuance authority remain in the home account, including the recovery key copy.
+When retiring a member, retire its pools and remove the account from both the cell OU and `membership.accounts`.
+A supplied issuer must run the same account-scoped attestation configuration with the home account and these member ids.
 
 == Processes
 

@@ -271,5 +271,11 @@ The request carries the order already committed by the issuer, without granting 
 A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.
 The cell root takes no pool and lists none, so a pool's birth or retirement applies or destroys only its own root.
 No cell-wide bucket policy, role policy or resource policy enumerates pools, because S3's 20 KB bucket policy limit would cap the pool count: `rtdb_deploy::iam` renders a grant over every pool as the wildcard pool scope (`rtdb/pool/*/`, `head/*/*`) of the cell's own registers bucket and recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node`.
-`rtdb_deploy::iam::Root` splits the rendered statements: the cell root renders ingress, control, the control role's break-glass statement and the bucket policy, and each pool root renders its own node and worker statements over its own pool.
-The issuance function has no resource policy naming callers; each pool's roles admit themselves by their own identity policies in the cell's account.
+`rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
+Member-side role policies and home-side resource policies both apply to cross-account use.
+Control opens member accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
+The cell shares its subnets and pool security groups to those accounts, and each member pool uses a cluster and execution roles in its own account.
+The process deployment still names the home cell's registers, storage domain, issuer and keepers.
+The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
+The issuer's function URL delegates to enrolled accounts, and the issuer restricts member task identities to the account's `m-<account>-` pool namespace.
+The cell CA and issuer, the control identity and the KMS administration authority stay in home.

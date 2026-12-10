@@ -6,14 +6,14 @@
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
 //!
 //! A cell deploys as one cell root and one root per pool (round 28 G2), so the statements split by [`Root`]: the cell
-//! root renders the ingress and control roles' statements, the control role's break-glass statement and the bucket
-//! policy; each pool root renders its own node and worker statements over its own pool.
+//! root also renders the ingress and control role policies, the control role's break-glass statement and the bucket
+//! policy. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! No statement of the cell root names a pool: a grant over every pool is the wildcard pool scope `rtdb/pool/*/` (or
 //! `head/*`) of the cell's own registers bucket, and the bucket policy recognises every pool's node role by the
 //! pattern `rtdb.<cell>.*.node`, so the cell's policies keep one size whatever the pool count.
 //!
 //! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
-//! `cell`, `domain`, and `node_roles` for the cell root or `pool` for a pool root); `aws/terraform/rtdb-cell` and
+//! `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_cell::records::ControlFamily;
@@ -372,6 +372,13 @@ pub fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
     if root == Root::Cell {
         sections.push(("control_break_glass", control_break_glass()));
         sections.push(("bucket", bucket_statements()));
+        for (name, principal) in [
+            ("member_node", Principal::Node),
+            ("member_worker", Principal::Worker),
+            ("member_follower", Principal::Follower),
+        ] {
+            sections.push((name, role_statements(principal)));
+        }
     }
     sections
 }
@@ -388,7 +395,7 @@ pub struct Facts {
     pub domain: String,
     /// The pool whose root renders the statements; `None` for the cell root.
     pub pool: Option<String>,
-    /// The ARN pattern every pool's node role matches, `arn:<partition>:iam::<account>:role/rtdb.<cell>.*.node`.
+    /// The ARN pattern every pool's node role matches, including member accounts when present.
     pub node_roles: String,
 }
 
@@ -535,7 +542,11 @@ pub fn terraform_template(root: Root) -> String {
 
 /// `root`'s rendered statements over one deployment's facts, as the JSON object its template renders to.
 pub fn concrete(root: Root, facts: &Facts) -> Value {
+    let member_facts = Facts { pool: Some("${aws:PrincipalTag/rtdb_pool}".into()), ..facts.clone() };
     Value::Object(sections(root).into_iter()
-        .map(|(name, statements)| (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts)).collect())))
+        .map(|(name, statements)| {
+            let facts = if name.starts_with("member_") { &member_facts } else { facts };
+            (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts)).collect()))
+        })
         .collect())
 }

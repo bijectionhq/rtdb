@@ -1,4 +1,17 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "eu-north-1" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
+  }
+}
 
 variables {
   pool   = "app"
@@ -9,6 +22,9 @@ variables {
     name            = "rtdb-test"
     cell            = "cell-a"
     region          = "eu-north-1"
+    home_account    = "123456789012"
+    member_accounts = ["234567890123", "345678901234"]
+    home_zones      = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
     vpc_id          = "vpc-11111111"
     cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
     cluster_name    = "rtdb-test"
@@ -34,6 +50,38 @@ variables {
       node_disposal = "[{\"Sid\":\"DisposalAndDestroy\",\"Effect\":\"Allow\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
     }
     client_hostname = "cell-a.example.com"
+  }
+}
+
+run "a_member_pool_runs_locally_and_points_to_home_storage" {
+  command = apply
+  variables {
+    pool               = "m-234567890123-app"
+    member_cluster_arn = "arn:aws:ecs:eu-north-1:234567890123:cluster/rtdb-member"
+  }
+  override_data {
+    target = data.aws_caller_identity.current
+    values = { account_id = "234567890123" }
+  }
+  assert {
+    condition = (
+      output.pool.account == "234567890123" &&
+      aws_ecs_service.unit["node"].cluster == var.member_cluster_arn &&
+      aws_ecs_task_definition.unit["node"].execution_role_arn == aws_iam_role.member_execution["node"].arn &&
+      aws_iam_role.unit["node"].tags.rtdb_pool == var.pool
+    )
+    error_message = "The member owns the cluster, execution role and pool-scoped task role."
+  }
+  assert {
+    condition = (
+      one([
+        for item in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
+        jsondecode(item.value)["eu-north-1a"] if item.name == "RTDB_ZONES"
+      ]) == "eu-north-1b" &&
+      strcontains(aws_iam_role_policy.registers["node"].policy, var.cell.registers_arn) &&
+      strcontains(aws_iam_role_policy.storage["node"].policy, "arn:aws:s3:::data/*")
+    )
+    error_message = "Member tasks translate zone names to home and retain home register and storage authority."
   }
 }
 

@@ -20,10 +20,19 @@ mock_provider "aws" {
   }
   # A mock policy document's `json` is a random string, which a bucket policy refuses.
   mock_data "aws_iam_policy_document" {
-    defaults = { json = "{}" }
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
+  }
+  mock_resource "aws_ram_resource_share" {
+    defaults = { arn = "arn:aws:ram:eu-north-1:123456789012:resource-share/11111111-1111-1111-1111-111111111111" }
+  }
+  mock_resource "aws_security_group" {
+    defaults = { arn = "arn:aws:ec2:eu-north-1:123456789012:security-group/sg-11111111" }
   }
   mock_data "aws_kms_public_key" {
     defaults = {
@@ -37,10 +46,50 @@ mock_provider "aws" {
 mock_provider "aws" {
   alias = "replica"
   mock_data "aws_iam_policy_document" {
-    defaults = { json = "{}" }
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
   }
   mock_data "aws_region" {
     defaults = { region = "eu-west-1" }
+  }
+}
+
+run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
+  command = apply
+  variables {
+    membership = {
+      organization_path = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      accounts          = ["234567890123", "345678901234"]
+    }
+  }
+  assert {
+    condition = (
+      toset(output.pool_contract.member_accounts) == var.membership.accounts &&
+      aws_lambda_permission.member_url["234567890123"].principal == "234567890123" &&
+      aws_lambda_permission.member_invoke["345678901234"].invoked_via_function_url &&
+      toset(keys(aws_ram_principal_association.member)) == var.membership.accounts &&
+      toset(keys(aws_ram_resource_association.member_security_group)) == toset(["node", "worker", "follower"])
+    )
+    error_message = "Both accounts are given the same home network and endpoint for signed identity issuance."
+  }
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_kms_key.domain.policy).Statement :
+      try(statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.membership.organization_path &&
+        !contains(flatten([statement.Action]), "kms:*"), false) if startswith(statement.Sid, "Member")
+    ]) && aws_kms_key.domain.policy == aws_kms_replica_key.domain.policy
+    error_message = "Both key policies limit member roles to use in the cell OU and reserve administration for home."
+  }
+  assert {
+    condition = (
+      strcontains(aws_s3_bucket_policy.registers.policy, "$${aws:PrincipalTag/rtdb_pool}") &&
+      alltrue([for policy in [aws_s3_bucket_policy.primary["data"].policy, aws_s3_bucket_policy.primary["keys"].policy, aws_s3_bucket_policy.replica["keys"].policy] :
+        strcontains(policy, var.membership.organization_path) && strcontains(policy, "aws:PrincipalArn")
+      ])
+    )
+    error_message = "Home data, both key buckets and registers admit the named role of any enrolled pool."
   }
 }
 
