@@ -2730,11 +2730,28 @@ class ShellTests(unittest.TestCase):
             ("the control process's desk takes the deployment's stated legal erasure bound (K11)",
              "Arc::clone(&peer_wall), legal_erasure_bound);",
              (f"Arc::clone(&peer_wall), {default});",)),
-            ("the control process states its legal erasure bound from its configuration (K11)",
-             "legal_erasure_bound: self.legal_erasure_bound_secs.map_or_else(",
-             ("legal_erasure_bound: None::<u64>.map_or_else(",)),
+            ("the control process parses the bound its deployment states, and no other (K11)",
+             "let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)",
+             (f"let legal_erasure_bound = {default}; let _ = (&self.legal_erasure_bound)",)),
+            ("the control process refuses a zero bound (K11)",
+             "if legal_erasure_bound.is_zero() {\n            return Err(",
+             ("if false {\n            return Err(",)),
+            ("the control process's bound is a required field with no default (K11)",
+             "\n    pub legal_erasure_bound: String,",
+             ("\n    pub legal_erasure_bound_gone: String,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+        law = "no erase or drop deadline path has a default: the bound is stated by the deployment, never inherited (K11)"
+        for original, mutants in (
+            ("pub legal_erasure_bound: String,",
+             ("#[serde(default)]\n    pub legal_erasure_bound: String,",)),
+            ("let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)",
+             ("let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound).unwrap_or(fallback); let _ = legal_erasure_bound",
+              "let legal_erasure_bound = self.legal_erasure_bound_secs; let _ = rtdb_host::config::parse_duration(&self.legal_erasure_bound)")),
+            ("pub legal_erasure_bound: Duration,",
+             ("pub legal_erasure_bound: Duration,\n    pub legal_erasure_bound_secs: u64,",)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
              "DropRecord::stamp(lo, self.legal_erasure_bound,",

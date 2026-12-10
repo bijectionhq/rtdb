@@ -224,10 +224,10 @@ pub struct ControlProcess {
     pub assignment_root: Option<AssignmentRoot>,
     #[serde(default)]
     pub genesis_databases: Vec<GenesisDatabase>,
-    /// `domainStorage.legalErasureBound` in seconds, which every database drop the control process admits states its
-    /// deadline under (K11). Absent, the documented default of the same setting on a node.
-    #[serde(default)]
-    pub legal_erasure_bound_secs: Option<u64>,
+    /// `domainStorage.legalErasureBound` as an ISO-8601 duration, the same text the deployment gives every node: the
+    /// bound every database drop the control process admits states its deadline under (K11). Required, with no
+    /// default, so a cell never inherits a legal bound silently: a control process without it refuses to start.
+    pub legal_erasure_bound: String,
 }
 
 fn enabled() -> bool { true }
@@ -266,7 +266,7 @@ impl Config {
             Process::Worker(worker) => worker.spec(wall),
             Process::Follower(follower) => follower.spec(&self.deployment, wall),
             Process::Ingress(ingress) => Ok(ingress.spec()),
-            Process::Control(control) => Ok(control.spec()),
+            Process::Control(control) => control.spec(),
         }
     }
 }
@@ -482,19 +482,22 @@ impl IngressProcess {
 
 impl ControlProcess {
     /// The control process's spec.
-    pub fn spec(&self) -> ProcessSpec {
-        ProcessSpec {
+    pub fn spec(&self) -> Result<ProcessSpec> {
+        let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)
+            .map_err(|error| invalid(format!("Invalid control legalErasureBound: {}", error.message.unwrap_or_default())))?;
+        if legal_erasure_bound.is_zero() {
+            return Err(invalid("The control legalErasureBound must be positive"));
+        }
+        Ok(ProcessSpec {
             role: Role::Control(ControlSections {
                 listen: self.listen,
                 advertise_host: self.advertise_host.clone(),
                 home_account: self.home_account.clone(),
                 assignment_root: self.assignment_root.clone(),
                 genesis_databases: self.genesis_databases.clone(),
-                legal_erasure_bound: self.legal_erasure_bound_secs.map_or_else(
-                    || rtdb_host::config::DomainSettings::default().legal_erasure_bound, Duration::from_secs,
-                ),
+                legal_erasure_bound,
             }),
-        }
+        })
     }
 }
 

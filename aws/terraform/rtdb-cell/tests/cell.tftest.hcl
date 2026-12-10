@@ -74,6 +74,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       one(aws_lambda_permission.member_invoke).invoked_via_function_url &&
       one(aws_ram_principal_association.member_ou).principal == "arn:aws:organizations::456789012345:ou/o-abcdefghij/ou-abcd-efghijkl" &&
       yamldecode(local.control_process).process.control.homeAccount == local.account &&
+      yamldecode(local.control_process).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
       toset(keys(aws_ram_resource_association.member_security_group)) == toset(["node", "worker", "follower"])
     )
     error_message = "The member OU shares the home network and the organization can reach the signed URL."

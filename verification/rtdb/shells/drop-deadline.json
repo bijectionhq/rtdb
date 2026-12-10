@@ -200,7 +200,9 @@
         "rust/crates/deploy/src/config.rs"
       ],
       "require": {
-        "the control process states its legal erasure bound from its configuration (K11)": "legal_erasure_bound:\\s*self\\.legal_erasure_bound_secs\\.map_or_else\\("
+        "the control process parses the bound its deployment states, and no other (K11)": "let\\s+legal_erasure_bound\\s*=\\s*rtdb_host::config::parse_duration\\(&self\\.legal_erasure_bound\\)",
+        "the control process refuses a zero bound (K11)": "if\\s+legal_erasure_bound\\.is_zero\\(\\)\\s*\\{\\s*return\\s+Err\\(",
+        "the control process's bound is a required field with no default (K11)": "\\n\\s*pub\\s+legal_erasure_bound:\\s*String,"
       }
     },
     {
@@ -231,6 +233,18 @@
       ],
       "forbid": {
         "no erase or drop deadline is a literal thirty days: it comes from the configured bound or the stamped record (K11)": "\\b30\\s*\\*\\s*24\\s*\\*|\\b30\\s*\\*\\s*86_?400\\b|\\b2_?592_?000\\b|\\b30\\s*\\*\\s*60\\s*\\*\\s*60\\s*\\*\\s*24\\b|(?:from_days|days)\\(\\s*30\\s*\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/config.rs",
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/spec.rs",
+        "rust/crates/cell/src/control.rs",
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "forbid": {
+        "no erase or drop deadline path has a default: the bound is stated by the deployment, never inherited (K11)": "legal_erasure_bound[^\\n]*(?:unwrap_or|map_or|unwrap_or_default|Default::default|default\\(\\))|(?:unwrap_or|map_or)[^\\n]*legal_erasure_bound|legal_erasure_bound_secs|serde\\(default[^\\n]*\\)\\]\\s*pub\\s+legal_erasure_bound"
       }
     }
   ]

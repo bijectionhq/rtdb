@@ -30,7 +30,7 @@ process, on the deployment the same document names, cloud or local. The document
     kmsKeyArn, replicaKmsKeyArn}, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {follower: {peer, cache,\n\
-    ...}} | {ingress: {cell, listen, ...}} | {control: {listen, ...}}\n\
+    ...}} | {ingress: {cell, listen, ...}} | {control: {listen, legalErasureBound, ...}}\n\
 A follower serves the reads its pool's nodes relay to it; writes and change feeds stay on the database's writer.\n\
 A cloud node publishes metrics to the CloudWatch namespace its deployment names.\n\
 A node's, a worker's and a follower's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\

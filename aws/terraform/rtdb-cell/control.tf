@@ -26,6 +26,8 @@ locals {
       control = merge({
         listen        = "0.0.0.0:${local.peer_port}"
         advertiseHost = "@ADVERTISE_HOST@"
+        # The same required bound every node states: a control process refuses to start without it.
+        legalErasureBound = var.storage.legal_erasure_bound
       }, var.membership == null ? {} : {
         homeAccount = local.account
       }, var.assignment_root == null ? {} : {
