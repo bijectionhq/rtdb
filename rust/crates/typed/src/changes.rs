@@ -1,20 +1,83 @@
 //! Typed row events and the projection shared by hosted and embedded feeds.
 
-use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
+use std::num::NonZeroU64;
+
+use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
 use crate::{derive::{cover, uncovered}, interest::Selection, model::{Row, TableName, ValidTime}};
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;
 const MAX_GROUPS: usize = 1024;
+const MAX_EVENTS: usize = 4096;
+const MAX_BYTES: usize = 64 * 1024 * 1024;
 
 pub fn group_limit(requested: u32) -> usize {
     std::num::NonZeroUsize::new(requested as usize).map_or(MAX_GROUPS, |limit| limit.get().min(MAX_GROUPS))
 }
 
+/// An exclusive cursor. An ordinal is assigned before selection and erase masking.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChangeCursor {
+    Commit(Version),
+    Event { version: Version, ordinal: NonZeroU64 },
+}
+
+impl ChangeCursor {
+    pub fn version(self) -> Version {
+        match self {
+            Self::Commit(version) | Self::Event { version, .. } => version,
+        }
+    }
+
+    pub fn ordinal(self) -> Option<NonZeroU64> {
+        match self {
+            Self::Commit(_) => None,
+            Self::Event { ordinal, .. } => Some(ordinal),
+        }
+    }
+}
+
+/// The committing writer's database and version, and this event's position in that commit.
+/// A consumer can store the receipt alongside its effects using an ordinary atomic submit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChangeReceipt {
+    pub commit: Cut,
+    pub ordinal: NonZeroU64,
+}
+
+impl ChangeReceipt {
+    pub fn cursor(self) -> ChangeCursor {
+        ChangeCursor::Event { version: self.commit.version(), ordinal: self.ordinal }
+    }
+}
+
+/// Zero requests the server maximum for each independent limit.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ChangeLimits {
+    pub groups: u32,
+    pub events: u32,
+    pub bytes: u32,
+}
+
+impl ChangeLimits {
+    pub fn event_limit(self) -> usize { bounded(self.events, MAX_EVENTS) }
+    pub fn byte_limit(self) -> usize { bounded(self.bytes, MAX_BYTES) }
+}
+
+fn bounded(requested: u32, max: usize) -> usize {
+    if requested == 0 { max } else { (requested as usize).min(max) }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Changes {
-    Page { through: TimedCut, groups: Vec<ChangeGroup> },
+    Page { through: TimedCut, cursor: ChangeCursor, groups: Vec<ChangeGroup<ReceiptedChange>> },
     Restored { cap: Version, at: Version, cap_time: Option<Timestamp> },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReceiptedChange {
+    pub receipt: ChangeReceipt,
+    pub change: RowChange,
 }
 
 pub enum FeedWindow<T> {
@@ -63,6 +126,18 @@ pub enum ChangeAction {
 }
 
 impl RowChange {
+    pub(crate) fn charged_bytes(&self) -> usize {
+        let address = self.table.schema.len().saturating_add(self.table.name.len())
+            .saturating_add(self.place.len()).saturating_add(self.id.len());
+        let mut bytes = self.before.iter().fold(48usize.saturating_add(address), |bytes, row| {
+            bytes.saturating_add(row.charged_bytes())
+        });
+        if let ChangeAction::Put(after) = &self.action {
+            bytes = bytes.saturating_add(after.charged_bytes());
+        }
+        bytes
+    }
+
     /// Match the interest after storage has masked erased rows and determined which images its authority reads.
     pub fn select(mut self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
         if selection.table != self.table

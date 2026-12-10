@@ -226,10 +226,9 @@ impl MemoryDatabase {
             }
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
             for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
-            entry.feed.retain_mut(|feed| {
-                feed.change.before.retain(|row| !row_erased(row, units));
-                !matches!(&feed.change.action, ChangeAction::Put(row) if row_erased(row, units))
-            });
+            for feed in &mut entry.feed {
+                StoredChange::mask(&mut feed.change, units);
+            }
         }
         self.state = Arc::clone(&self.history[&self.head].state);
         work

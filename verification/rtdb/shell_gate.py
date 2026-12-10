@@ -9673,6 +9673,19 @@ class ShellTests(unittest.TestCase):
             read, (read.replace("&head", "&other_head"),),
         )
 
+    def test_embedded_feed_keeps_bounded_event_slots_through_purge(self):
+        law = "the embedded feed bounds each event and resumes at its original ordinal"
+        for original, replacement in (
+            ("entry.feed.iter().enumerate().skip(skip)", "entry.feed.iter().skip(skip).enumerate()"),
+            ("event_count >= event_limit", "event_count > event_limit"),
+            ("bytes.saturating_add(charge) > byte_limit", "bytes > byte_limit"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "change-feed", "embedded purge masks each event slot in place",
+            "StoredChange::mask(&mut feed.change, units);", ("entry.feed.clear();",),
+        )
+
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",

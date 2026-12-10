@@ -329,6 +329,21 @@ entity SealedSnapshotRead {
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
 -- Sealed reads use the request's authority.
 
+entity EmbeddedTypedFeedPage {
+    -- R61. The cursor is an exclusive commit boundary or an exclusive event ordinal inside a commit.
+    -- Ordinals are assigned in commit order before selection and never change when row values are erased.
+    -- Erasure removes images from the event in place; a reader with address authority can still read its address.
+    -- A page obeys the group, event and charged-byte limits, including when its last group is a prefix of one commit.
+    -- A partial page resumes immediately after its last event receipt.
+    -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
+    after_version: Integer
+    after_ordinal: Integer?
+    through_version: Integer
+    through_ordinal: Integer?
+    event_count: Integer
+    charged_bytes: Integer
+}
+
 entity TypedFeedPage {
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.

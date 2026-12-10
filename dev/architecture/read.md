@@ -196,6 +196,11 @@ An exact mirror rechecks each live masking mark, including the marks of its ance
 An unresolved family erase refuses the read until the member's resolution is available.
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
+
+The embedded typed change feed accepts either a completed commit or an event receipt as its exclusive cursor.
+It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
+The receipt binds the originating database, commit and pre-selection ordinal, so a client can persist it with its effects in one submit.
+Embedded purge removes images in place and leaves an address-only event at the original ordinal for readers authorized to see the address.
 Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
 

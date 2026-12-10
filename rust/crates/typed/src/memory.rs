@@ -2,6 +2,8 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU64,
+    ops::Bound::{Excluded, Included},
     sync::{Arc, Mutex},
 };
 
@@ -9,7 +11,7 @@ use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
 use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
-    error::{Anomaly, BusyKind, IncorrectKind, Kind},
+    error::{Anomaly, BusyKind, IncorrectKind, Kind, Overload},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
     read_token::{AnswerReadToken, DerivedReadToken, TokenPayload, TokenSealer},
     row_deadline::{RowAddress, Slots},
@@ -19,7 +21,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeGroup, Changes, FeedWindow, RowChange, feed_window, group_limit, prior_images},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images},
     derive::{Asserted, Image, derive_event, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::Predicate,
@@ -421,41 +423,80 @@ impl MemoryDatabase {
         self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, changes, feed });
     }
 
-    /// Selected before and after images after the exclusive retained cursor, grouped in commit order.
+    /// Selected images after the exclusive cursor, bounded even inside one commit.
     pub fn changes(
-        &self, after: u64, through: Option<u64>, limit_groups: u32, selection: &Selection, scope: &ReaderScope,
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
     ) -> Result<Changes> {
         self.require_live()?;
+        let after = cursor.version().0;
         if after < self.retention.floor || after > self.head {
             self.retained(after)?;
         }
+        let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = through.unwrap_or(self.head);
         if upper > self.head || upper < after {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound"));
+            return Err(invalid());
         }
         let upper = upper.min(after.saturating_add(CHANGE_WINDOW));
-        let mut through = match feed_window(after, upper, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
+        let through = match feed_window(after, upper, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
+            FeedWindow::Restored(&(cap, _)) if cap == after && cursor.ordinal().is_some() => cap,
             FeedWindow::Restored(&(cap, at)) => {
                 let cap_time = self.history.get(&cap).and_then(|entry| entry.state.time);
                 return Ok(Changes::Restored { cap: Version(cap), at: Version(at), cap_time });
             }
             FeedWindow::Through(through) => through,
         };
+        let start = match cursor.ordinal() {
+            Some(ordinal) => {
+                if self.history.get(&after).is_none_or(|entry| ordinal.get() > entry.feed.len() as u64) {
+                    return Err(invalid());
+                }
+                Included(after)
+            }
+            None => Excluded(after),
+        };
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-        let limit = group_limit(limit_groups);
-        let mut groups: Vec<ChangeGroup> = Vec::new();
-        for (&at, entry) in self.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Included(through))) {
+        let group_limit = group_limit(limits.groups);
+        let event_limit = limits.event_limit();
+        let byte_limit = limits.byte_limit();
+        let mut groups: Vec<ChangeGroup<ReceiptedChange>> = Vec::new();
+        let mut event_count = 0;
+        let mut bytes = 0usize;
+        let mut next = ChangeCursor::Commit(Version(through));
+        'window: for (&at, entry) in self.history.range((start, Included(through))) {
             if entry.feed.is_empty() { continue; }
             let time = entry.state.time.expect("a logged change has a system time");
-            let events: Vec<_> = entry.feed.iter().filter_map(|stored| stored.select(selection, scope, &erased, time)).collect();
-            if events.is_empty() { continue; }
-            if groups.len() == limit {
-                through = groups.last().expect("nonempty limited group page").at.0;
-                break;
+            let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
+            for (index, stored) in entry.feed.iter().enumerate().skip(skip) {
+                let Some(change) = stored.select(selection, scope, &erased, time) else { continue };
+                let charge = change.charged_bytes();
+                let new_group = groups.last().is_none_or(|group| group.at.0 != at);
+                if event_count >= event_limit
+                    || bytes.saturating_add(charge) > byte_limit
+                    || (new_group && groups.len() >= group_limit)
+                {
+                    let Some(last) = groups.last() else {
+                        return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the requested page byte limit"));
+                    };
+                    next = if new_group {
+                        ChangeCursor::Commit(last.at)
+                    } else {
+                        last.events.last().expect("a group holds an event").receipt.cursor()
+                    };
+                    break 'window;
+                }
+                if new_group {
+                    groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
+                }
+                let ordinal = NonZeroU64::new(index as u64 + 1).expect("one-based event ordinal");
+                let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
+                groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change });
+                event_count += 1;
+                bytes += charge;
             }
-            groups.push(ChangeGroup { at: Version(at), events });
         }
-        Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), groups })
+        let through = next.version().0;
+        Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups })
     }
 
     /// One bounded page of the live expiry index at a retained cut, ordered by expiry, table and storage key.
@@ -580,16 +621,25 @@ impl StoredChange {
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
         let mut change = self.change.clone();
+        Self::mask(&mut change, erased);
         let visible = match &change.action {
-            ChangeAction::Put(row) if row_erased(row, erased) => return None,
             ChangeAction::Put(row) => admitted(row),
             ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == crate::model::PLACE && access.admits(Some(&change.place)))
                 || change.before.iter().any(admitted),
             ChangeAction::Touched | ChangeAction::Schema => access == RowAccess::All,
         };
-        change.before.retain(|row| !row_erased(row, erased) && admitted(row));
+        change.before.retain(admitted);
         change.select(selection, visible, time.0)
+    }
+
+    fn mask(change: &mut RowChange, erased: &BTreeSet<UnitDigest>) {
+        if matches!(&change.action, ChangeAction::Put(row) if row_erased(row, erased)) {
+            change.action = ChangeAction::Erased;
+            change.before.clear();
+        } else {
+            change.before.retain(|row| !row_erased(row, erased));
+        }
     }
 }
 
@@ -1377,23 +1427,68 @@ mod tests {
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
         let scope = ReaderScope::Unrestricted;
 
-        let Changes::Page { through, groups } = db.changes(start, None, 2, &selection, &scope).unwrap()
+        let limits = ChangeLimits { groups: 2, ..ChangeLimits::default() };
+        let Changes::Page { cursor, groups, .. } = db.changes(ChangeCursor::Commit(Version(start)), None, limits, &selection, &scope).unwrap()
             else { panic!("first change page") };
         assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3)]);
-        assert_eq!(groups[0].events.iter().map(|event| event.id[0]).collect::<Vec<_>>(), [1, 2]);
-        assert!(groups[0].events.iter().all(|event| event.before.is_empty()));
-        let update = &groups[1].events[0];
+        assert_eq!(groups[0].events.iter().map(|event| event.change.id[0]).collect::<Vec<_>>(), [1, 2]);
+        assert!(groups[0].events.iter().all(|event| event.change.before.is_empty()));
+        let update = &groups[1].events[0].change;
         let ChangeAction::Put(after) = &update.action else { panic!("update after-image") };
         assert_eq!(update.before[0].columns["body"], Value::Utf8("original".into()));
         assert_eq!(after.columns["body"], Value::Utf8("updated".into()));
         assert!(update.before[0].units.is_empty() && after.units.is_empty());
 
-        let Changes::Page { groups, .. } = db.changes(through.basis.position(), None, 2, &selection, &scope).unwrap()
+        let Changes::Page { groups, .. } = db.changes(cursor, None, limits, &selection, &scope).unwrap()
             else { panic!("second change page") };
-        let delete = &groups[0].events[0];
+        let delete = &groups[0].events[0].change;
         assert_eq!(groups[0].at, Version(4));
         assert_eq!(delete.before, [after.clone()]);
         assert_eq!(delete.action, ChangeAction::Delete);
+    }
+
+    #[test]
+    fn memory_changes_resume_inside_a_commit_after_erasure() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first", b"erase"), put(2, "second", b"keep"), put(3, "third", b"keep")]);
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+        let scope = ReaderScope::Unrestricted;
+        let start = ChangeCursor::Commit(Version(1));
+        let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
+        let Changes::Page { cursor, through, groups } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
+            else { panic!("first event") };
+        let first = &groups[0].events[0];
+        assert_eq!(first.receipt.commit, through.basis);
+        assert_eq!(cursor, first.receipt.cursor());
+        assert_eq!(first.change.id, [1]);
+
+        let bytes = first.change.charged_bytes() as u32;
+        let limit = ChangeLimits { bytes, ..ChangeLimits::default() };
+        let Changes::Page { cursor: byte_cursor, .. } = db.changes(start, Some(2), limit, &selection, &scope).unwrap()
+            else { panic!("byte-bounded event") };
+        assert_eq!(byte_cursor, cursor);
+        let too_small = ChangeLimits { bytes: bytes - 1, ..ChangeLimits::default() };
+        assert!(db.changes(start, Some(2), too_small, &selection, &scope).is_err());
+
+        apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
+            units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
+        })]);
+        let Changes::Page { groups, .. } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
+            else { panic!("redacted first event") };
+        let redacted = &groups[0].events[0];
+        assert_eq!(redacted.receipt, first.receipt);
+        assert_eq!(redacted.change.action, ChangeAction::Erased);
+        assert!(redacted.change.before.is_empty());
+
+        let Changes::Page { groups, cursor: advanced, .. } = db.changes(cursor, Some(2), one, &selection, &scope).unwrap()
+            else { panic!("second event") };
+        assert_eq!(groups[0].events[0].change.id, [2]);
+        assert_eq!(groups[0].events[0].receipt.ordinal.get(), 2);
+        let Changes::Page { groups, cursor: end, .. } = db.changes(advanced, Some(2), one, &selection, &scope).unwrap()
+            else { panic!("third event") };
+        assert_eq!(groups[0].events[0].change.id, [3]);
+        assert_eq!(end, ChangeCursor::Commit(Version(2)));
     }
 
     #[test]
@@ -1515,14 +1610,14 @@ mod tests {
         assert_eq!(fork.witness_changes(&witness, &scope, Timestamp(5)).unwrap(), Some(Version(boundary.basis.position())));
 
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
-        let Changes::Page { groups, through } = fork.changes(birth, None, 0, &selection, &scope).unwrap()
+        let Changes::Page { groups, through, .. } = fork.changes(ChangeCursor::Commit(Version(birth)), None, ChangeLimits::default(), &selection, &scope).unwrap()
             else { panic!("child change page") };
         assert_eq!(through, boundary);
         assert_eq!(groups.iter().map(|group| group.at.0).collect::<Vec<_>>(), [before.basis.position(), boundary.basis.position()]);
-        assert!(matches!(groups[0].events[0].action, ChangeAction::Put(_)));
-        assert_eq!(groups[1].events[0].id, [1]);
-        assert_eq!(groups[1].events[0].action, ChangeAction::Erased);
-        assert!(groups[1].events[0].before.is_empty());
+        assert!(matches!(groups[0].events[0].change.action, ChangeAction::Put(_)));
+        assert_eq!(groups[1].events[0].change.id, [1]);
+        assert_eq!(groups[1].events[0].change.action, ChangeAction::Erased);
+        assert!(groups[1].events[0].change.before.is_empty());
         fork.purge(Timestamp(6)).unwrap();
         assert_eq!(fork.cut(), boundary);
     }
@@ -1549,11 +1644,12 @@ mod tests {
         assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { family_masked: true, .. }));
 
         let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
-        let Changes::Page { groups, .. } = root.changes(start, None, 0, &selection, &ReaderScope::Unrestricted).unwrap()
+        let Changes::Page { groups, .. } = root.changes(ChangeCursor::Commit(Version(start)), None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap()
             else { panic!("retained change page") };
-        assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(3), Version(4)]);
-        assert!(groups.iter().flat_map(|group| &group.events).all(|event| event.before.is_empty()));
-        assert!(matches!(groups[1].events[0].action, ChangeAction::Erased));
+        assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(2), Version(3), Version(4)]);
+        assert!(groups.iter().flat_map(|group| &group.events).all(|event| event.change.before.is_empty()));
+        assert!(matches!(groups[0].events[0].change.action, ChangeAction::Erased));
+        assert!(matches!(groups[2].events[0].change.action, ChangeAction::Erased));
 
         fork.purge(Timestamp(3)).unwrap();
         assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { .. }));

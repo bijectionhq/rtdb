@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "the embedded feed bounds each event and resumes at its original ordinal": "(?s)for \\(index, stored\\) in entry\\.feed\\.iter\\(\\)\\.enumerate\\(\\)\\.skip\\(skip\\).*?event_count >= event_limit\\s*\\|\\| bytes\\.saturating_add\\(charge\\) > byte_limit.*?last\\.events\\.last\\(\\)\\.expect\\(\"a group holds an event\"\\)\\.receipt\\.cursor\\(\\).*?NonZeroU64::new\\(index as u64 \\+ 1\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory/purge.rs"
+      ],
+      "require": {
+        "embedded purge masks each event slot in place": "for feed in &mut entry\\.feed \\{\\s*StoredChange::mask\\(&mut feed\\.change, units\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {
