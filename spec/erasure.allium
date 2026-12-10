@@ -57,6 +57,8 @@ entity ScopedErasePublication {
 -- A timeout supplies no outcome.
 -- A definitive refusal or void leaves no ledger entry.
 -- The committed entry uses the grant's time, deadline and complete shard database set.
+-- A commit outcome, including one reported by a participant, must match the granted units, plan and inherited origin.
+-- The derived erase carries its inherited origin through the existing ledger reflection until the R5c cutover.
 -- The entry's exact versions and R28 confirmations come from each granted participant's durable report.
 -- Each R28 confirmation names that participant's database at the granted cut.
 -- The purge receipt includes those owner-specific confirmations directly from the entry.

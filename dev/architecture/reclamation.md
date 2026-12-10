@@ -62,6 +62,7 @@ The hosted erase pass reads the issuer's live masking mark before selecting ledg
 The pass processes the committed prefix and keeps its due while any listed preparation still awaits publication.
 Home's R56 publication book takes the installed scoped grants and the committed masking mark at recovery.
 It accepts an outcome from the coordinator's installed end or a durable participant report.
+The commit must match the scope home installed, including its plan and inherited origin.
 Each committed grant waits for exact version and kept-total evidence from every participant, including empty reports.
 Every R28 confirmation names the reporting participant's database at the granted cut.
 Home seals those confirmations with the entry for the receipt, so the scoped erase owes no follow-up carry confirmations.
