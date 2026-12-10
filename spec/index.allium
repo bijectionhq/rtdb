@@ -447,6 +447,8 @@ rule RefuseDefineWhileBuilding {
 -- The flat projection holds null or residual versions in a disjoint key range, outside any training sample or committed generation.
 -- Apply and retained file repair assert and retract the same valid slices in the model's cells.
 -- SQL vector training and activation-cut calibration select version-exact samples from the signed flat projection.
+-- Training uses the place prefix of each numeric flat entry as its router scope.
+-- Calibration at the activation cut reads the same place and table incarnation named by the committed generation.
 -- The model records the erasure units of the sampled SQL versions.
 
 -- A SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.

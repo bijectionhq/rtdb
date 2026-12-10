@@ -505,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn sql_vector_repair_retracts_the_committed_route_at_the_same_valid_slice_as_apply() {
+    fn placed_sql_vector_repair_uses_the_committed_router_at_the_signed_locality() {
         use rtdb_format::vector_index_spec::Method;
         use rtdb_typed::index::{
             generation::{RouterGeneration, RouterScope, router_section_identity},
@@ -533,13 +533,15 @@ mod tests {
         let inputs: Vec<_> = training.iter().map(|vector| vector.as_slice()).collect();
         let model = RouterModel::train(2, &inputs).unwrap().unwrap();
         let key = SectionKey { table: flat.key.table.clone(), identity: router_section_identity(Iid([3; 16])), generation: 0 };
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let locality = rtdb_value::id::EntityId::String("east".into()).handle_bytes();
         let router = CommittedRouter {
             generation: RouterGeneration::staged(RouterScope {
-                table: key.table.clone(), projection: flat.key.identity, table_generation: key.generation, place: Vec::new(),
+                table: key.table.clone(), projection: flat.key.identity, table_generation: key.generation, place: locality.clone(),
             }, Version(2)),
             model, calibration: None, lifecycle_time: Timestamp(20), key: key.clone(),
         };
-        let registry = SqlDerivation { targets: BTreeMap::from([(flat.key.clone(), (flat, PlacementClass::Home))]) };
+        let registry = SqlDerivation { targets: BTreeMap::from([(flat.key.clone(), (flat, class))]) };
         let (routed, class) = registry.router_target(&router).unwrap().unwrap();
         let (flat, _) = registry.targets.values().next().unwrap();
 
@@ -552,7 +554,7 @@ mod tests {
             commit_position: 0,
             valid_time,
             operation: StoredOperation::Put(StructFields::from([
-                ("_id".into(), Value::I64(7)),
+                ("_id".into(), Value::I64(7)), ("region".into(), Value::Utf8("east".into())),
                 ("embedding".into(), Value::List(vector.into_iter().map(Value::F64).collect::<Vec<_>>().into())),
             ])),
             recency: None,
@@ -560,21 +562,29 @@ mod tests {
         let first = put(1, [f64::MAX / 2.0, -f64::MAX], Interval::ALL);
         let replacement = put(3, [0.0, 0.0], Interval::from_micros(10, 20).unwrap());
         let absent = StoredEvent {
-            iid: Iid([8; 16]), operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(8)), ("embedding".into(), Value::Null)])),
+            iid: Iid([8; 16]), operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(8)), ("region".into(), Value::Utf8("east".into())), ("embedding".into(), Value::Null),
+            ])),
             ..first.clone()
         };
+        let mut foreign = StoredEvent { iid: Iid([9; 16]), ..first.clone() };
+        let StoredOperation::Put(cells) = &mut foreign.operation else { unreachable!() };
+        cells.insert("region".into(), Value::Utf8("west".into()));
         let histories = BTreeMap::from([
             (first.iid, vec![replacement.clone(), first.clone()]),
             (absent.iid, vec![absent.clone()]),
+            (foreign.iid, vec![foreign.clone()]),
         ]);
         let delta = write_entries(
-            std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], &PlacementClass::Home,
+            std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], class,
         ).unwrap();
         let routed_sections = [
-            derive_target(&routed, class, std::slice::from_ref(&first), &histories).unwrap(),
+            derive_target(&routed, class, &[first.clone(), foreign.clone()], &histories).unwrap(),
             derive_target(&routed, class, std::slice::from_ref(&replacement), &histories).unwrap(),
         ];
         assert_eq!(routed_sections[1], Section::new(delta[&key].clone()));
+        assert!(routed_sections[0].entries().iter().all(|entry| entry.version == version_of(&first)));
+        assert!(!routed_sections[0].is_empty());
         let flat_sections = [derive_target(flat, class, &[first.clone(), replacement.clone(), absent.clone()], &histories).unwrap()];
 
         let scan = |sections: &[Section], prefix, cut, time, valid| {
@@ -588,14 +598,14 @@ mod tests {
                 .map(|entry| entry.version).collect::<Vec<_>>()
         };
         let path = router.model.for_generation(2).route(&[0.5, -1.0]);
-        let cell = vector_cell_prefix(b"", 2, &path);
+        let cell = vector_cell_prefix(&locality, 2, &path);
         for (cut, time, valid, expected) in [(2, 20, 15, true), (3, 30, 15, false), (3, 30, 25, true)] {
             let expected: Vec<_> = expected.then(|| version_of(&first)).into_iter().collect();
             assert_eq!(scan(&routed_sections, cell.clone(), cut, time, valid), expected);
-            assert_eq!(scan(&flat_sections, vector_generation_prefix(b"", 0), cut, time, valid), expected);
+            assert_eq!(scan(&flat_sections, vector_generation_prefix(&locality, 0), cut, time, valid), expected);
         }
         let exception = |tag| {
-            let mut prefix = vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS);
+            let mut prefix = vector_generation_prefix(&locality, SQL_VECTOR_EXCEPTIONS);
             prefix.push(tag);
             prefix
         };

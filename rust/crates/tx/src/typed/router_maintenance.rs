@@ -25,7 +25,7 @@ use {
 };
 use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
 
-use rtdb_typed::index::{projection::Kind, router::FLAT_POPULATION, section::SectionKey};
+use rtdb_typed::index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS}, router::FLAT_POPULATION, section::SectionKey};
 const SAMPLE_LIMIT: usize = 4096;
 
 #[derive(Default)]
@@ -98,7 +98,6 @@ struct VectorProjection<'a> {
 impl VectorProjection<'_> {
     fn matches(&self, scope: &RouterScope) -> bool {
         self.section.table == scope.table && self.section.identity == scope.projection && self.section.generation == scope.table_generation
-            && (!matches!(self.image, SampleImage::Sql) || scope.place.is_empty())
     }
 }
 
@@ -106,7 +105,6 @@ fn sql_vectors<'a>(head: &HeadState) -> Result<Vec<VectorProjection<'a>>> {
     let time = head.cut().system_time;
     let mut vectors = Vec::new();
     for declaration in declarations_at(&head.meta, time).into_iter().filter(|declaration| declaration.kind == VECTOR_KIND) {
-        if !head.snapshot().placement(&declaration.table).is_home() { continue; }
         let Some(definition) = head.meta.definition_at(&declaration.table, time) else { continue; };
         for target in rtdb_fold_persisted::index::sql::targets(&declaration, definition.generation)? {
             let Kind::Vector { column, dimensions, .. } = target.projection.kind else { return Err(invalid_router_record()); };
@@ -280,10 +278,7 @@ pub async fn plan_router_maintenance_for(
             continue;
         }
 
-        let range = match projection.image {
-            SampleImage::Typed(_) => (Vec::new(), Vec::new()),
-            SampleImage::Sql => VectorCandidates::flat_range(b""),
-        };
+        let range = (Vec::new(), Vec::new());
         let repair = Repair {
             memory,
             derivation,
@@ -307,11 +302,12 @@ pub async fn plan_router_maintenance_for(
         let read = held.read();
         let entries = read
             .scan_valid(&range, window, cut.system_time.0)
-            .map(|entry| {
-                sliced_entry_key(&entry.key)
-                    .and_then(split_ordered_place)
-                    .map(|(place, _)| (place, entry.version))
-                    .ok_or_else(invalid_router_record)
+            .filter_map(|entry| {
+                match training_place(&entry.key) {
+                    Ok(Some(place)) => Some(Ok((place, entry.version))),
+                    Ok(None) => None,
+                    Err(error) => Some(Err(error)),
+                }
             });
         let mut entries = entries.peekable();
         while let Some(entry) = entries.next() {
@@ -361,6 +357,18 @@ pub async fn plan_router_maintenance_for(
         }
     }
     Ok(awaiting_flush.then_some(RouterMaintenance::AwaitingFlush))
+}
+
+/// Training groups the flat numeric cohort by its signed place prefix.
+/// SQL nulls and residual values share the flat section but have no training coordinates.
+fn training_place(key: &[u8]) -> Result<Option<Vec<u8>>> {
+    let (place, body) = sliced_entry_key(key).and_then(split_ordered_place).ok_or_else(invalid_router_record)?;
+    let generation = body.first_chunk::<8>().copied().map(u64::from_be_bytes).ok_or_else(invalid_router_record)?;
+    match generation {
+        0 => Ok(Some(place)),
+        SQL_VECTOR_EXCEPTIONS => Ok(None),
+        _ => Err(invalid_router_record()),
+    }
 }
 
 fn activation_retired(
@@ -494,6 +502,24 @@ impl SampleImage<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sql_router_training_reads_the_signed_locality_and_skips_non_numeric_rows() {
+        use rtdb_typed::index::{projection::vector_generation_prefix, section::ValidSlice};
+        use rtdb_value::id::EntityId;
+
+        let east = EntityId::String("east".into()).handle_bytes();
+        let west = EntityId::String("west".into()).handle_bytes();
+        let key = |place: &[u8], generation| {
+            let mut key = vector_generation_prefix(place, generation);
+            ValidSlice { from: 0, to: 10 }.append(&mut key);
+            key
+        };
+        assert_eq!(training_place(&key(&east, 0)).unwrap(), Some(east.clone()));
+        assert_eq!(training_place(&key(&west, 0)).unwrap(), Some(west));
+        assert_eq!(training_place(&key(&east, SQL_VECTOR_EXCEPTIONS)).unwrap(), None);
+        assert!(training_place(&key(&east, 7)).is_err());
+    }
 
     #[test]
     fn sql_router_samples_use_the_section_projection_and_carry_erasure_units() {

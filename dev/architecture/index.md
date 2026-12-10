@@ -87,6 +87,8 @@ It nets that read's transaction-local events with the retained sections and appl
   Routing scales finite SQL cosine operands before narrowing to the shared router's float32 domain.
   Apply and file repair use the same event fold and the same model for a routed section.
   The owner selects training and calibration samples from the flat signed projection and resolves their exact row versions.
+  SQL training groups the numeric cohort by the canonical signed place prefix and excludes the null and residual ranges.
+  A committed SQL model and its activation-cut calibration cover the same canonical place under that table incarnation.
   SQL samples use the same router components as the section and carry their erasure units into the model rows.
   Calibration runs through the shared activation-cut kernel.
 - A SQL spatial declaration maintains signed cover keys for tagged WKB geometries and observed positions, including their declared partition values.

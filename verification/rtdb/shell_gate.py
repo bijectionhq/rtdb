@@ -7342,6 +7342,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_sql_vector_maintenance_uses_the_same_place_to_train_and_calibrate(self):
+        for law, original, mutants in (
+            ("a trained SQL router uses the numeric section entry's place as its scope",
+             "Ok(Some(place)) => Some(Ok((place, entry.version))),",
+             ("Ok(Some(place)) => Some(Ok((Vec::new(), entry.version))),",)),
+            ("the activation sample reads the same place as its committed router",
+             "let range = VectorCandidates::flat_range(&id.scope.place);",
+             ('let range = VectorCandidates::flat_range(b"");',)),
+        ):
+            self.check_rejected_replacements("shard-calibration", law, original, mutants)
+
     def test_sql_epoch_publication_and_erasure_use_the_signed_place(self):
         for law, original, mutants in (
             ("SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication",
