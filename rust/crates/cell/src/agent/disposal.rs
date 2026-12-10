@@ -356,6 +356,11 @@ impl Registers {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL,
                 format!("{db} ended by a drop in {pool} but {elsewhere} still names it; its cell registers are kept")));
         }
+        if let Some(route) = records.read_route(cell, db).await?
+            && route.value.pool == *pool
+        {
+            records.forget_route(cell, pool, db, route.value.stamp()).await?;
+        }
         if let Some(record) = records.named(cell, db).await?
             && let Some(provisioned) = record.value.provisioned
         {
@@ -393,16 +398,18 @@ impl Registers {
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
         let records = self.control_records();
         loop {
-            let route = records.read_route(cell, name).await?.filter(|route| route.value.pool == *pool && route.value.database == db);
+            let route = records.read_route(cell, db).await?.filter(|route| route.value.pool == *pool);
             let Some(observed) = records.name(pool, name).await? else {
                 if let Some(route) = route {
-                    records.forget_route(cell, pool, name, route.value.stamp()).await?;
+                    records.forget_route(cell, pool, db, route.value.stamp()).await?;
                 }
+                records.forget_route_name(cell, name, db).await?;
                 return Ok(());
             };
             if observed.value.database() != db { return Ok(()); }
             if let crate::records::NameRecord::Retiring { route, .. } = &observed.value {
-                if let Some(stamp) = route { records.forget_route(cell, pool, name, *stamp).await?; }
+                if let Some(stamp) = route { records.forget_route(cell, pool, db, *stamp).await?; }
+                records.forget_route_name(cell, name, db).await?;
                 if records.forget_name(pool, name, &observed).await? { return Ok(()); }
                 continue;
             }
@@ -501,12 +508,12 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     assert!(node.fire_register_disposal(&cell, &foreign, &EveryOwner, &Dropped, 0, &key).await.is_err());
     assert!(records.name(&pool, name).await.unwrap().is_some());
     records.forget_drop(&pool, db).await.unwrap();
-    let stamp = records.read_route(&cell, name).await.unwrap().unwrap().value.stamp();
+    let stamp = records.read_named_route(&cell, name).await.unwrap().unwrap().value.stamp();
     let observed = records.name(&pool, name).await.unwrap().unwrap();
     records.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(stamp) }).await.unwrap();
-    records.forget_route(&cell, &pool, name, stamp).await.unwrap();
+    records.forget_route(&cell, &pool, db, stamp).await.unwrap();
     records.claim_route(&cell, name, &pool, next, true).await.unwrap();
-    let replacement = records.read_route(&cell, name).await.unwrap().unwrap().tag;
+    let replacement = records.read_named_route(&cell, name).await.unwrap().unwrap().tag;
 
     let control = Registers::new(space);
     control.fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
@@ -516,7 +523,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let settled = control.fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await;
     assert_eq!(settled.expect_err("an invitation no longer armed re-routes").code, crate::errors::REGISTER_DISPOSAL_NOT_OWNER);
     assert!(timers.armed(&other).await.unwrap());
-    assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().tag, replacement);
+    assert_eq!(records.read_named_route(&cell, name).await.unwrap().unwrap().tag, replacement);
     assert!(records.name(&pool, name).await.unwrap().is_none());
     assert!(records.named(&cell, db).await.unwrap().is_none());
 }
@@ -568,12 +575,12 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
     not_owner(registers.fire_register_disposal(&cell, &as_owner, &other_shard, &Dropped, 0, &key).await);
     assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");
     assert!(records.name(&pool, name).await.unwrap().is_some());
-    assert!(records.read_route(&cell, name).await.unwrap().is_some());
+    assert!(records.read_named_route(&cell, name).await.unwrap().is_some());
 
     registers.fire_register_disposal(&cell, &as_owner, &owns, &Dropped, 0, &key).await.unwrap();
     assert!(records.named(&cell, db).await.unwrap().is_none());
     assert!(records.name(&pool, name).await.unwrap().is_none());
-    assert!(records.read_route(&cell, name).await.unwrap().is_none());
+    assert!(records.read_named_route(&cell, name).await.unwrap().is_none());
 }
 
 #[cfg(test)]
@@ -608,7 +615,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
         assert_eq!(refused.expect_err("a live or moved database is never disposed").code, crate::errors::REGISTER_DISPOSAL);
         assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");
         assert!(records.name(&pool, name).await.unwrap().is_some());
-        assert!(records.read_route(&cell, name).await.unwrap().is_some());
+        assert!(records.read_named_route(&cell, name).await.unwrap().is_some());
     }
 
     registers.fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();

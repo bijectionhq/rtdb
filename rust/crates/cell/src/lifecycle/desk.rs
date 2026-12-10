@@ -968,10 +968,10 @@ impl LifecycleDesk {
         // The keeper result is durable before publication. A receipt replay also finishes publication
         // and the source marker, including when control stopped between these steps.
         if let (LifecycleRequest::MovePool { name, db, to_pool, .. }, LifecycleOutcome::PoolMoved { .. }) = (request, &outcome)
-            && self.records.publish_route_move(&self.cell, &pool, name.as_str(), receipt_key).await?
+            && self.records.publish_route_move(&self.cell, &pool, db, receipt_key).await?
         {
             self.dispatcher.dispatch(&pool, LifecycleAct::MarkMoved { name: name.clone(), db, to_pool }).await?;
-            self.records.release_route_move(&self.cell, &pool, name.as_str(), receipt_key).await?;
+            self.records.release_route_move(&self.cell, &pool, db, receipt_key).await?;
         }
         Ok(outcome)
     }
@@ -1132,7 +1132,7 @@ impl LifecycleDesk {
     async fn prepare_pool_move(
         &self, pool: &Pool, name: DatabaseName, db: Db, to_pool: Pool, retry: &ReceiptKey,
     ) -> Result<LifecycleOutcome> {
-        let reservation = self.records.reserve_route_move(&self.cell, name.as_str(), pool, &to_pool, db, retry).await;
+        let reservation = self.records.reserve_route_move(&self.cell, pool, &to_pool, db, retry).await;
         // Another caller can complete the receipt while this one is preparing the same retry.
         let key = self.records.receipt_key(pool, retry)?;
         if let Some(recorded) = self.records.receipts().read(&key).await?.and_then(|record| record.value.outcome) {
@@ -1357,15 +1357,15 @@ mod tests {
         assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, UNAVAILABLE);
         records.bind_name(&cell, &pool, name.as_str(), db, crate::records::RouteClaim::Claim).await.unwrap();
         desk.genesis_database(&database).await.unwrap();
-        let route = records.read_route(&cell, name.as_str()).await.unwrap().unwrap();
+        let route = records.read_named_route(&cell, name.as_str()).await.unwrap().unwrap();
         records.drop_name(&pool, name.as_str(), db).await.unwrap();
         let dropped = records.name(&pool, name.as_str()).await.unwrap().unwrap();
         records.forget_name(&pool, name.as_str(), &dropped).await.unwrap();
-        records.forget_route(&cell, &pool, name.as_str(), route.value.stamp()).await.unwrap();
+        records.forget_route(&cell, &pool, route.value.database, route.value.stamp()).await.unwrap();
 
         desk.genesis_database(&database).await.unwrap();
         assert_eq!(*dispatcher.0.lock(), vec![IdClaim::Genesis]);
-        assert!(records.read_route(&cell, name.as_str()).await.unwrap().is_none());
+        assert!(records.read_named_route(&cell, name.as_str()).await.unwrap().is_none());
         assert!(records.name(&pool, name.as_str()).await.unwrap().is_none());
         let replacement = GenesisDatabase { database_id: Db(Uuid::from_u128(13)), ..database };
         assert_eq!(desk.genesis_database(&replacement).await.unwrap_err().code, crate::errors::GENESIS_DATABASE_CONFLICT);
@@ -1676,7 +1676,7 @@ mod tests {
                         Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
                     }
                     LifecycleAct::MarkMoved { name, db, to_pool } => {
-                        let route = self.1.read_route(&Cell::new("c1"), name.as_str()).await?.unwrap();
+                        let route = self.1.read_named_route(&Cell::new("c1"), name.as_str()).await?.unwrap();
                         assert_eq!(route.value.pool, to_pool, "the source's name says Moved only once the route moved");
                         let mark_attempts = self.0.lock().iter()
                             .filter(|(_, act)| matches!(act, LifecycleAct::MarkMoved { .. })).count();
@@ -1721,7 +1721,7 @@ mod tests {
         assert_eq!(sent[2].0, Pool::new("p1"));
         assert!(matches!(&sent[2].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
         assert!(matches!(&sent[3].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
-        assert_eq!(records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value.pool, Pool::new("p2"));
+        assert_eq!(records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value.pool, Pool::new("p2"));
         assert_eq!(
             records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
             crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }

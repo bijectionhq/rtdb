@@ -73,7 +73,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let child = Uuid::from_u128(2);
     let neighbour = Db(Uuid::from_u128(3));
     let name = "orders";
-    let current_route = registers.control_records().route_key_str(&cell, name).unwrap().into_string();
+    let current_route = registers.control_records().route_key(&cell, db).unwrap().into_string();
+    let route_name = registers.control_records().route_name_key(&cell, name).unwrap().into_string();
     let former_name = registers.control_records().name_key(&former, name).unwrap().into_string();
     let local_name = registers.control_records().name_key(&pool, name).unwrap().into_string();
     let quarantine = QuarantineRecord { genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending };
@@ -148,6 +149,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         match family {
             crate::records::ControlFamily::Route => {
                 assert!(before.contains(&current_route) && !after.contains(&current_route));
+            }
+            crate::records::ControlFamily::RouteName => {
+                assert!(before.contains(&route_name) && !after.contains(&route_name));
             }
             crate::records::ControlFamily::Name => {
                 assert!(before.contains(&former_name) && !after.contains(&former_name));

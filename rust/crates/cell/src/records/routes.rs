@@ -1,11 +1,10 @@
-//! The cell-wide name slot orders changes to the same route. Each pool's journal orders its own
-//! admissions, departures and closure. An exact durable name intent connects the two CASes.
+//! The cell-wide database slot orders changes to one database's route.
+//! An exact durable intent connects that slot to a pool's journal.
 
 use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use sha2::Digest;
 use uuid::Uuid;
 
 use super::{ControlFamily, ControlRecords, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
@@ -39,7 +38,6 @@ impl RoutePosition {
 pub(crate) enum Relocation {
     Lifecycle(ReceiptKey),
     DirectoryMove,
-    DirectoryReplace { successor: Db },
 }
 
 /// A reference key is unique to one admission, including returning to a pool a route already left.
@@ -109,7 +107,7 @@ impl RouteState {
     }
 }
 
-/// A name has its last settled state and at most one journal write that any control caller can finish.
+/// A database has its last settled state and at most one journal write that any control caller can finish.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteSlot {
@@ -121,11 +119,11 @@ impl RouteSlot {
     pub(super) fn routed(&self) -> Option<&RouteRecord> { self.state.routed() }
 }
 
-/// Data shared by the indexed pool reference and the name slot, allowing a reader to reject stale keys.
+/// Data shared by the indexed pool reference and the database slot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct IndexedRoute {
-    name: String,
+    database: Db,
     admitted: Uuid,
 }
 
@@ -159,7 +157,7 @@ pub enum RouteEvent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RouteProjection {
-    name: String,
+    database: Db,
     intent: Uuid,
     state: RouteState,
     add: Option<PoolReference>,
@@ -229,7 +227,7 @@ pub struct RouteSnapshot {
 
 pub(super) enum RouteStep<T> {
     Done(T),
-    Claim { pool: Pool, database: Db },
+    Claim { pool: Pool },
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
     Admit,
@@ -237,8 +235,8 @@ pub(super) enum RouteStep<T> {
     Vacate,
 }
 
-fn conflict(name: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route is contended; retry"))
+fn conflict(subject: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{subject}'s route is contended; retry"))
 }
 
 fn unavailable(detail: impl Into<String>) -> Anomaly {
@@ -313,19 +311,19 @@ impl ControlRecords {
             }
             RouteEvent::Route { .. } => {
                 let projection = entry.projection.as_ref().ok_or_else(|| unavailable("Route entry has no projection"))?;
-                let key = self.route_key_str(cell, &projection.name)?;
+                let key = self.route_key(cell, projection.database)?;
                 if let Some(slot) = self.routes().read(&key).await?
                     && slot.value.intent.as_ref().is_some_and(|intent| intent.nonce == projection.intent)
                 {
                     if let Some(reference) = &projection.add {
-                        let indexed = IndexedRoute { name: projection.name.clone(), admitted: reference.admitted };
-                        let key = self.pool_reference_key(cell, &projection.name, reference)?;
+                        let indexed = IndexedRoute { database: projection.database, admitted: reference.admitted };
+                        let key = self.pool_reference_key(cell, projection.database, reference)?;
                         let _ = self.pool_references().create(&key, &indexed).await?;
                     }
                     self.clear_route_intent(&key, &slot, projection.state.clone()).await?;
                 }
                 if let Some(reference) = &projection.remove {
-                    let key = self.pool_reference_key(cell, &projection.name, reference)?;
+                    let key = self.pool_reference_key(cell, projection.database, reference)?;
                     self.store.delete(key.as_str()).await?;
                 }
             }
@@ -378,9 +376,8 @@ impl ControlRecords {
         ControlFamily::RoutePoolReference.prefix(cell.as_str(), &[pool.as_str()])
     }
 
-    fn pool_reference_key(&self, cell: &Cell, name: &str, reference: &PoolReference) -> Result<RegisterKey> {
-        let hash = hex::encode(sha2::Sha256::digest(name.as_bytes()));
-        ControlFamily::RoutePoolReference.key(cell.as_str(), &[reference.pool.as_str(), &hash, name, &reference.admitted.to_string()])
+    fn pool_reference_key(&self, cell: &Cell, database: Db, reference: &PoolReference) -> Result<RegisterKey> {
+        ControlFamily::RoutePoolReference.key(cell.as_str(), &[reference.pool.as_str(), &database.to_string(), &reference.admitted.to_string()])
     }
 
     fn pool_references(&self) -> rtdb_store::register::Register<IndexedRoute> {
@@ -430,7 +427,7 @@ impl ControlRecords {
         let Some(indexed) = self.listed::<IndexedRoute>(ControlFamily::RoutePoolReference, key).await? else {
             return Ok(None);
         };
-        let slot = self.routes().read(&self.route_key_str(cell, &indexed.name)?).await?;
+        let slot = self.routes().read(&self.route_key(cell, indexed.database)?).await?;
         let reference = PoolReference { pool: pool.clone(), admitted: indexed.admitted };
         Ok(slot.filter(|slot| slot.value.state.references().contains(&Some(reference))).map(|slot| slot.value))
     }
@@ -466,14 +463,14 @@ impl ControlRecords {
     }
 
     /// Releases the source reference after its terminal name has been marked moved.
-    pub(crate) async fn release_route_move(&self, cell: &Cell, from: &Pool, name: &str, retry: &ReceiptKey) -> Result<()> {
-        let key = self.route_key_str(cell, name)?;
+    pub(crate) async fn release_route_move(&self, cell: &Cell, from: &Pool, database: Db, retry: &ReceiptKey) -> Result<()> {
+        let key = self.route_key(cell, database)?;
         let Some(slot) = self.routes().read(&key).await? else { return Ok(()) };
         let RouteState::Moving {
             source, relocation: Relocation::Lifecycle(owner), admission: Admission::Published { destination }, ..
         } = &slot.value.state else { return Ok(()) };
         if source.route.pool == *from && owner == retry {
-            let reference = self.pool_reference_key(cell, name, &source.reference())?;
+            let reference = self.pool_reference_key(cell, database, &source.reference())?;
             // Only marker completion removes this token. A later admission has its own token.
             self.store.delete(reference.as_str()).await?;
             self.clear_route_intent(&key, &slot, RouteState::Routed(destination.clone())).await?;
@@ -481,12 +478,25 @@ impl ControlRecords {
         Ok(())
     }
 
-    pub async fn forget_route(&self, cell: &Cell, pool: &Pool, name: &str, stamp: RouteStamp) -> Result<()> {
-        self.transit_route(cell, name, Some(pool), |current| Ok(match current {
+    pub async fn forget_route(&self, cell: &Cell, pool: &Pool, database: Db, stamp: RouteStamp) -> Result<()> {
+        self.transit_route(cell, database, Some(pool), |current| Ok(match current {
             RouteState::Routed(placed) if placed.route.pool == *pool && placed.route.stamp() == stamp => RouteStep::Vacate,
-            RouteState::Moving { .. } if current.routed().is_some_and(|route| route.stamp() == stamp) => return Err(conflict(name)),
+            RouteState::Moving { .. } if current.routed().is_some_and(|route| route.stamp() == stamp) => return Err(conflict(database)),
             _ => RouteStep::Done(()),
         })).await
+    }
+
+    pub(super) async fn release_route_replacement(&self, cell: &Cell, previous: Db, successor: Db) -> Result<()> {
+        let key = self.route_key(cell, previous)?;
+        let Some(slot) = self.routes().read(&key).await? else { return Ok(()) };
+        if let RouteState::Replacing { reference, database } = &slot.value.state
+            && *database == successor
+        {
+            let key_ref = self.pool_reference_key(cell, previous, reference)?;
+            self.store.delete(key_ref.as_str()).await?;
+            self.clear_route_intent(&key, &slot, RouteState::Vacant).await?;
+        }
+        Ok(())
     }
 }
 

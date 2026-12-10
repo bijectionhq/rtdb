@@ -78,7 +78,7 @@ impl LifecycleDesk {
             return Err(database.conflict());
         }
 
-        let route = self.records.read_route(&self.cell, name.as_str()).await?;
+        let route = self.records.read_named_route(&self.cell, name.as_str()).await?;
         if route.as_ref().is_some_and(|route| route.value.database != *database_id) {
             return Err(database.conflict());
         }

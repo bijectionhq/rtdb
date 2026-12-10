@@ -199,7 +199,7 @@ async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
     let db = Db(uuid::Uuid::from_u128(1));
     routes.registers.control_records().claim_route(&routes.cell, "orders", &a, db, true).await.unwrap();
     assert_eq!(routes.registers.control_records().claim_route(&routes.cell, "orders", &b, db, false).await.unwrap_err().code.name, "rtdb/name-taken");
-    assert_eq!(registers.control_records().read_route(&cell, "orders").await.unwrap().unwrap().value.pool, a);
+    assert_eq!(registers.control_records().read_named_route(&cell, "orders").await.unwrap().unwrap().value.pool, a);
 }
 
 #[tokio::test]

@@ -1320,7 +1320,7 @@ message RouteRequest {
 }
 
 // A database's pool and RTDB's route generation for that placement: 1 when its
-// name was claimed, one more at every pool move.
+// database id was first routed, one more at every pool move.
 message DatabaseRoute {
   string pool = 1;
   uint64 route_generation = 2;
@@ -1339,11 +1339,10 @@ message RouteReply {
 // where each database of the cell lives (database -> pool, route generation)
 // without waiting for a Moved refusal.
 //
-// The route register is the only authority for a database's pool. Every
-// change of it is one entry of the cell's route journal, at the position after
-// the journal's newest, and the register is written only by applying journal
-// entries in position order. Positions start at 1 and are consecutive: the
-// feed never skips or reorders one, and an entry is never rewritten.
+// The route register is keyed by database id and is the only placement
+// authority. Name bindings are separate. A pool commits a journal page
+// containing consecutive positions. The feed preserves the same per-entry
+// cursor whether a page is pending settlement or already archived.
 //
 // Both reads are polls answered by any node of any pool of the cell; neither
 // wakes a database or reads a log. Each poll is authorised on its own: a
@@ -1426,13 +1425,11 @@ message RouteChange {
   // move; a Gone carries the generation of the route that ended.
   uint64 route_generation = 3;
   oneof change {
-    // The database's name was claimed for it: it lives in pool.
+    // The database id first received a route to this pool.
     RouteClaimed claimed = 4;
     // The database moved between pools.
     RouteMoved moved = 5;
-    // The database's route is gone: its disposal forgot it after a drop, or
-    // its name passed to another database (a rebind, or a declared loss's
-    // successor). No pool holds it for this cell any more.
+    // Disposal after a drop or a declared loss ended the database's route.
     RouteGone gone = 6;
     RoutePoolClosed pool_closed = 7;
     // Published by the source. The database still routes to from_pool.

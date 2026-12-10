@@ -122,9 +122,11 @@ A new owner compares against the old bounds tag to acquire tenure before settlin
 The owner groups ready intents for the same pool, confirms each pending nonce exactly once, and acknowledges the group after the bounds write has settled.
 Retirement is ordered between groups and compares its empty scan against the same fenced bounds.
 A claim, same-pool rebind, or disposal writes only its own pool's journal.
-A cell-wide name slot carries one durable write intent with a fresh identity, so competing operations on that name cannot commit in different pools.
-Control settles the selected partition's previous page, rechecks each exact name intent, then compares against the same partition tag when appending.
-Every entry settles its name or closure projection before the page is archived, and a repeated settlement cannot overwrite a later name intent.
+A cell-wide route slot at `route/<cell>/<db>` carries one durable write intent with a fresh identity.
+Control settles the selected partition's previous page, rechecks each exact database intent, then compares against the same partition tag when appending.
+Every entry settles its database route or closure projection before the page is archived, and a repeated settlement cannot overwrite a later intent.
+The optional name binding uses `route-name/<cell>/<hash-prefix>/<name>`.
+The binding reserves a name across pools and resolves only to a database ID.
 The feed can read the last committed page from the bounds and resume at any entry within a page.
 The snapshot uses the position before that page until it is archived.
 Retention drops a page after its last position falls below the committed floor.
@@ -145,7 +147,8 @@ A name, id or declaration conflict fails startup with a typed refusal.
 
 Claimed starts a route at generation 1, Moved advances its generation, and Gone ends it.
 Dropped routes stay until disposal forgets them.
-Rebinding and loss succession publish Gone and then Claimed, with an admitted reference held across both decisions.
+Name reuse leaves the prior ID's route in the journal until disposal.
+Loss succession publishes Gone and then Claimed, with an admitted reference held across both decisions.
 A lifecycle pool move publishes MoveReserved in the source partition while reads still route to the source.
 It then publishes MoveAdmitted in the destination partition before dispatching the source seal.
 If the destination has closed, the source publishes MoveCancelled and a later operation can use the source route.

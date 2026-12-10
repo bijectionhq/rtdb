@@ -18,7 +18,7 @@ const ACTIVE_POOLS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JournalRequest {
-    Intent { name: String, nonce: Uuid },
+    Intent { database: Db, nonce: Uuid },
     Retire,
 }
 
@@ -69,8 +69,8 @@ impl RouteAppends {
         (Arc::new(Self { tenures: tenures.clone(), send, dialer }), RouteAppender { tenures, recv })
     }
 
-    pub(super) async fn commit(&self, pool: &Pool, name: &str, nonce: Uuid) -> Result<()> {
-        match self.submit(pool, JournalRequest::Intent { name: name.to_owned(), nonce }).await? {
+    pub(super) async fn commit(&self, pool: &Pool, database: Db, nonce: Uuid) -> Result<()> {
+        match self.submit(pool, JournalRequest::Intent { database, nonce }).await? {
             JournalReply::Settled => Ok(()),
             JournalReply::Retired(_) => Err(unavailable("The route appender returned a retirement for a route intent")),
         }
@@ -197,13 +197,13 @@ impl AppendTenures {
                 JournalRequest::Retire => {
                     let _ = answer.send(self.retire(pool).await.map(JournalReply::Retired));
                 }
-                JournalRequest::Intent { name, nonce } => {
-                    let mut intents = vec![(name, nonce)];
+                JournalRequest::Intent { database, nonce } => {
+                    let mut intents = vec![(database, nonce)];
                     let mut answers = vec![answer];
-                    while let Some(Command { request: JournalRequest::Intent { name, nonce }, answer }) =
+                    while let Some(Command { request: JournalRequest::Intent { database, nonce }, answer }) =
                         commands.next_if(|next| matches!(next.request, JournalRequest::Intent { .. }))
                     {
-                        intents.push((name, nonce));
+                        intents.push((database, nonce));
                         answers.push(answer);
                     }
                     let result = self.commit(pool, intents).await.map(|()| JournalReply::Settled);
@@ -215,7 +215,7 @@ impl AppendTenures {
         }
     }
 
-    async fn commit(&self, pool: &Pool, intents: Vec<(String, Uuid)>) -> Result<()> {
+    async fn commit(&self, pool: &Pool, intents: Vec<(Db, Uuid)>) -> Result<()> {
         let observed = self.acquire(pool).await?;
         self.records.commit_route_batch(&self.cell, pool, observed.as_ref(), Some(self.instance), intents).await
     }
@@ -258,10 +258,11 @@ mod tests {
         });
         let (send, recv) = mpsc::channel(QUEUE_LIMIT);
         let mut replies = Vec::new();
-        for (n, name) in [(1, "a"), (2, "b")] {
-            let write = RouteWrite::Claim { database: Db(Uuid::from_u128(n.into())), incarnation: Uuid::new_v4() };
-            let (intent, _) = pending_route_entry(&records, &cell, name, &pool, write, RoutePosition(n)).await;
-            let request = JournalRequest::Intent { name: name.into(), nonce: intent.nonce };
+        for n in 1..=2 {
+            let database = Db(Uuid::from_u128(n.into()));
+            let write = RouteWrite::Claim { incarnation: Uuid::new_v4() };
+            let (intent, _) = pending_route_entry(&records, &cell, database, &pool, write, RoutePosition(n)).await;
+            let request = JournalRequest::Intent { database, nonce: intent.nonce };
             for _ in 0..2 {
                 let (answer, reply) = oneshot::channel();
                 assert!(send.try_send((pool.clone(), Command { request: request.clone(), answer })).is_ok());
@@ -291,10 +292,11 @@ mod tests {
         assert_eq!(fence.value.page, stale.value.page);
         assert!(tenures.acquire(&pool).await.is_err());
 
-        let write = RouteWrite::Claim { database: Db(Uuid::from_u128(3)), incarnation: Uuid::new_v4() };
-        let (intent, entry) = pending_route_entry(&records, &cell, "c", &pool, write, RoutePosition(3)).await;
+        let write = RouteWrite::Claim { incarnation: Uuid::new_v4() };
+        let database = Db(Uuid::from_u128(3));
+        let (intent, entry) = pending_route_entry(&records, &cell, database, &pool, write, RoutePosition(3)).await;
         assert!(!records.append_route_page(&cell, &pool, Some(&stale), RouteJournalPage::new(entry, Vec::new()), Some(instance)).await.unwrap());
-        replacement.commit(&pool, vec![("c".into(), intent.nonce)]).await.unwrap();
+        replacement.commit(&pool, vec![(database, intent.nonce)]).await.unwrap();
         assert_eq!(records.route_tip(&cell, &pool).await.unwrap(), RoutePosition(3));
     }
 }

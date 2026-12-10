@@ -1,4 +1,4 @@
-//! Cell routing for `rtdb-edge` ingress and the control process (Pass C §2, §4): `route/` resolves a name to its pool,
+//! Cell routing for `rtdb-edge` ingress and the control process: a name binding resolves an id and its route,
 //! the pool's published [`PoolView`](crate::membership::PoolView) ranks the members to try, and a node's answer says
 //! where the request goes next.
 
@@ -61,7 +61,7 @@ pub struct CellRouter {
     cell: Cell,
     ttl: Duration,
     schemas: Option<rtdb_history::admission::AdmittedSchemas>,
-    routes: Mutex<Lru<String, Cached<Pool>>>,
+    routes: Mutex<Lru<String, Cached<RouteRecord>>>,
     rings: Mutex<Rings>,
     membership: Arc<Membership>,
 }
@@ -92,31 +92,36 @@ impl CellRouter {
             .map(|cached| cached.value.clone())
     }
 
-    /// The pool `name` routes to, from the cache or `route/`.
+    /// The pool of the database to which the name is bound.
     pub async fn route(&self, name: &str) -> Result<Pool> {
+        Ok(self.routed_name(name).await?.pool)
+    }
+
+    async fn routed_name(&self, name: &str) -> Result<RouteRecord> {
         let now = crate::wall_millis(self.wall.as_ref());
-        if let Some(pool) = self.fresh(self.routes.lock().get_mut(name), now) {
-            return Ok(pool);
+        if let Some(route) = self.fresh(self.routes.lock().get_mut(name), now) {
+            return Ok(route);
         }
-        let Some(route) = self.registers.control_records().read_route(&self.cell, name).await? else {
+        let Some(route) = self.registers.control_records().read_named_route(&self.cell, name).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
         };
         self.routes
             .lock()
-            .insert(name.to_owned(), Cached { value: route.value.pool.clone(), at: now }, 1);
-        Ok(route.value.pool)
+            .insert(name.to_owned(), Cached { value: route.value.clone(), at: now }, 1);
+        Ok(route.value)
     }
 
     /// Resolves `name`: route, then name, then the ranked ring for its database. `Moved` refreshes the route once.
     pub async fn resolve(&self, name: &str) -> Result<Resolved> {
         for _ in 0..2 {
-            let pool = self.route(name).await?;
+            let route = self.routed_name(name).await?;
+            let pool = route.pool;
             match self.registers.control_records().name(&pool, name).await?.map(|observed| observed.value) {
-                Some(NameRecord::Bound { db, .. }) => {
+                Some(NameRecord::Bound { db, .. }) if db == route.database => {
                     let candidates = self.ring(&pool, db);
                     return Ok(Resolved { pool, db, candidates });
                 }
-                Some(NameRecord::Moved { .. }) => self.forget(name),
+                Some(NameRecord::Moved { .. } | NameRecord::Bound { .. }) => self.forget(name),
                 Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => break,
             }
         }
@@ -227,7 +232,7 @@ impl RouteControl {
     }
 
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
-        self.registers.control_records().read_route(&self.cell, name).await?.ok_or_else(|| {
+        self.registers.control_records().read_named_route(&self.cell, name).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route"))
         })
     }

@@ -26,7 +26,6 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::due::{DueKey, DueSet, ReportApplied, ReportPosition};
-use crate::name::DatabaseName;
 use crate::standing::{SuspensionCut, SuspensionId};
 
 mod names;
@@ -61,9 +60,10 @@ pub enum CreateOnlyScope {
 /// Every control-plane register family owned by `rtdb-cell` (T2, T46).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ControlFamily {
-    /// Cell-scoped name -> database and pool placement only (no tier, window or access), written only by settling
-    /// a route journal entry.
+    /// Cell-scoped database placement, written only by settling a route journal entry.
     Route,
+    /// Cell-scoped optional name binding independent of database placement.
+    RouteName,
     /// Create-only route journal partitioned by pool, at consecutive positions within a partition.
     RouteJournal,
     /// Control-owned route journal CAS tip and retention floor for each pool.
@@ -133,8 +133,9 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Route,
+        Self::RouteName,
         Self::RouteJournal,
         Self::RouteJournalBounds,
         Self::RouteSeatHint,
@@ -189,12 +190,13 @@ impl ControlFamily {
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     pub const fn declaration(self) -> RegisterFamily {
         match self {
-            Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 4),
-            Self::RouteJournal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 3),
-            Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 1),
+            Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),
+            Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route-name", 1),
+            Self::RouteJournal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 4),
+            Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
-            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 5),
+            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
             Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
@@ -300,7 +302,7 @@ impl RouteGeneration {
     pub fn next(self) -> Self { Self(self.0.saturating_add(1)) }
 }
 
-/// One state of a route: the claim it belongs to (`incarnation`, fresh at every claim of a vacant name) and its
+/// One state of a route: the claim it belongs to (`incarnation`, fresh at every claim of a vacant route) and its
 /// placement within that claim (`generation`). A route is forgotten only at the state its disposer observed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -309,7 +311,7 @@ pub struct RouteStamp {
     pub generation: RouteGeneration,
 }
 
-/// One route (`route/<cell>/`): which database a name routes to and the pool that holds it, with no `Tier`, window
+/// One route (`route/<cell>/<db>`): the database and the pool that holds it, with no `Tier`, window
 /// or access (I01-02, I05-03). With the pool's `head/` registers it is the only authority for which pool holds a
 /// database (round 28 G3). The journal position belongs to the pool that wrote the placement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1412,10 +1414,6 @@ impl ControlRecords {
         self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
     }
 
-    pub fn route_key(&self, cell: &Cell, name: &DatabaseName) -> Result<RegisterKey> {
-        self.route_key_str(cell, name.as_str())
-    }
-
     pub fn drop_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
         ControlFamily::DropEvidence.key(pool.as_str(), &[&db.to_string()])
     }
@@ -1585,14 +1583,12 @@ impl ControlRecords {
         self.store.delete(self.named_key(cell, db)?.as_str()).await
     }
 
-    pub fn route_key_str(&self, cell: &Cell, name: &str) -> Result<RegisterKey> {
-        let hash = format!("{:02x}", Sha256::digest(name.as_bytes())[0]);
-        ControlFamily::Route.key(cell.as_str(), &[&hash, name])
+    pub fn route_key(&self, cell: &Cell, database: Db) -> Result<RegisterKey> {
+        ControlFamily::Route.key(cell.as_str(), &[&database.to_string()])
     }
 
-    /// `name`'s route as the register holds it: a vacancy a claim left is no route.
-    pub async fn read_route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
-        let key = self.route_key_str(cell, name)?;
+    pub async fn read_route(&self, cell: &Cell, database: Db) -> Result<Option<Tagged<RouteRecord>>> {
+        let key = self.route_key(cell, database)?;
         Ok(self.routes().read(&key).await?.and_then(|slot| {
             slot.value.routed().cloned().map(|value| Tagged { value, tag: slot.tag })
         }))
@@ -2097,7 +2093,7 @@ mod tests {
         assert_eq!((binding.scope_kind(), binding.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly));
         assert!(ControlFamily::NameBinding.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell/"));
 
-        for family in [ControlFamily::Route, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
+        for family in [ControlFamily::Route, ControlFamily::RouteName, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
             ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference]
         {
             let decl = family.declaration();
@@ -2437,26 +2433,27 @@ mod tests {
 
         records.claim_route(&cell, "orders", &pool_a, db1, true).await.unwrap();
         assert_eq!(records.claim_route(&cell, "orders", &pool_b, db1, false).await.unwrap_err().code.name, "rtdb/name-taken");
-        let route = records.read_route(&cell, "orders").await.unwrap().unwrap();
+        let route = records.read_named_route(&cell, "orders").await.unwrap().unwrap();
         assert_eq!((route.value.pool.clone(), route.value.database), (pool_a.clone(), db1));
         assert_eq!(route.value.generation, RouteGeneration::FIRST);
 
         records.put_name(&pool_b, "orders", None, &NameRecord::bound(db1)).await.unwrap();
         let moved = records.route_name_to(&cell, "orders", &pool_b, db1).await.unwrap();
-        assert_eq!(records.read_route(&cell, "orders").await.unwrap().unwrap().value, moved);
+        assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value, moved);
         assert_eq!(moved.pool, pool_b);
         assert_eq!(moved.generation, RouteGeneration(2), "a change of pool advances the route generation");
         assert_eq!(moved.incarnation, route.value.incarnation, "a move keeps the route's claim");
 
-        records.forget_route(&cell, &pool_a, "orders", route.value.stamp()).await.unwrap();
-        assert!(records.read_route(&cell, "orders").await.unwrap().is_some(), "a stale stamp forgets nothing");
-        records.forget_route(&cell, &pool_b, "orders", moved.stamp()).await.unwrap();
-        assert!(records.read_route(&cell, "orders").await.unwrap().is_none());
+        records.forget_route(&cell, &pool_a, db1, route.value.stamp()).await.unwrap();
+        assert!(records.read_named_route(&cell, "orders").await.unwrap().is_some(), "a stale stamp forgets nothing");
+        records.forget_route(&cell, &pool_b, db1, moved.stamp()).await.unwrap();
+        assert!(records.read_named_route(&cell, "orders").await.unwrap().is_none());
 
-        let old_key = records.route_key_str(&cell, "legacy").unwrap();
+        let legacy = Db(Uuid::from_u128(2));
+        let old_key = records.route_key(&cell, legacy).unwrap();
         let old_bytes = br#"{"format":99,"value":{"pool":"a","tier":"standard"}}"#;
         records.store().create(old_key.as_str(), old_bytes.as_slice()).await.unwrap();
-        assert_eq!(records.read_route(&cell, "legacy").await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+        assert_eq!(records.read_route(&cell, legacy).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[test]

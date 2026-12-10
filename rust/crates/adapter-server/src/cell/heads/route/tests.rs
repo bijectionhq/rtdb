@@ -2300,7 +2300,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     ).await.unwrap();
 
     // The route, not the source head, names where the database lives: rebind it to the destination pool first.
-    let prior_route = fixture.registers.control_records().read_route(&cell, "moved").await.unwrap().unwrap();
+    let prior_route = fixture.registers.control_records().read_named_route(&cell, "moved").await.unwrap().unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
     fixture.registers.control_records().move_route(&cell, "moved", &source_pool, &dest_pool, moved).await.unwrap();
 

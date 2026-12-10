@@ -6705,6 +6705,7 @@
    "Pgwire=camelCase",
    "PhysicalObjectPublication=snake_case",
    "PlainMethod=kebab-case",
+   "Predecessor=snake_case",
    "Process=camelCase",
    "RefusalCode=snake_case",
    "RefusalPolicy=snake_case",
@@ -6718,6 +6719,7 @@
    "RootRule=kebab-case",
    "RouteChange=snake_case",
    "RouteEvent=snake_case",
+   "RouteNameBinding=snake_case",
    "RouteRefusal=kebab-case",
    "RouteState=snake_case",
    "RouteWrite=snake_case",
@@ -7757,6 +7759,8 @@
    "PlainMethod::trust",
    "PoolRole::Follower",
    "PoolRole::Member",
+   "Predecessor::lost",
+   "Predecessor::retained",
    "Process::control",
    "Process::follower",
    "Process::ingress",
@@ -7852,7 +7856,6 @@
    "Release::AtEnd",
    "Release::Superseded",
    "Relocation::directory_move",
-   "Relocation::directory_replace",
    "Relocation::lifecycle",
    "Reply::created",
    "Reply::done",
@@ -7932,6 +7935,9 @@
    "RouteChange::moved",
    "RouteEvent::pool_closed",
    "RouteEvent::route",
+   "RouteNameBinding::bound",
+   "RouteNameBinding::claiming",
+   "RouteNameBinding::replacing",
    "RouteRefusal::gone",
    "RouteRefusal::moved",
    "RouteRefusal::no-writer",
@@ -11713,6 +11719,12 @@
     "error.code rtdb.sql/index-placement"
    ],
    "reason": "Wave 46 I9: retire rtdb.sql/index-placement when a placed declaration can be read from its pinned owners; activation now uses all-owner signed coverage."
+  },
+  {
+   "names": [
+    "serde.variant Relocation::directory_replace"
+   ],
+   "reason": "R47 separates optional name bindings from database placement and removes the name-only directory replacement event"
   }
  ]
 }

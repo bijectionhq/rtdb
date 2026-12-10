@@ -1109,7 +1109,7 @@ mod tests {
         assert_eq!(*trace.events.lock(), vec![format!("birth:{db}"), "exact:v1".into(), "hygiene".into()]);
         assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
-        let route = records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
+        let route = records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
         assert_eq!((route.pool, route.database), (Pool::new("p1"), db), "a birth claims the name's route");
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
@@ -1489,7 +1489,7 @@ mod tests {
         destination.act(LifecycleAct::Adopt { name: name("orders"), db, from_pool: Pool::new("p1") }).await.unwrap();
         assert_eq!(destination_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
         assert!(
-            destination_records.read_route(&Cell::new("c1"), "orders").await.unwrap().is_none(),
+            destination_records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().is_none(),
             "an adopt leaves the route to the move"
         );
         let Standing::Live { service: Service::Suspended { identity, .. }, .. } = destination_trace.standing.lock().2.clone() else {
@@ -1531,7 +1531,7 @@ mod tests {
             Some(successor),
             "the name passes to the successor once the loss is sealed"
         );
-        let route = records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
+        let route = records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
         assert_eq!(
             (route.database, route.generation),
             (successor, crate::records::RouteGeneration::FIRST),

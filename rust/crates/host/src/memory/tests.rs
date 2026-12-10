@@ -341,7 +341,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let node_run = tokio::spawn(node_driver.run());
     let mut lifecycle = control_handle.lifecycle();
     tokio::time::timeout(Duration::from_secs(45), lifecycle.serving()).await.unwrap().unwrap();
-    let route = records.read_route(&cell, name).await.unwrap().unwrap().value;
+    let route = records.read_named_route(&cell, name).await.unwrap().unwrap().value;
     assert_eq!((route.database, &route.pool), (id, &pool));
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
@@ -351,7 +351,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let (handle, driver) = assemble(control(id), media.control_providers().await.unwrap()).await.unwrap();
     let run = tokio::spawn(driver.run());
     tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap();
-    assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().value, route);
+    assert_eq!(records.read_named_route(&cell, name).await.unwrap().unwrap().value, route);
     handle.shutdown();
     run.await.unwrap().unwrap();
 

@@ -215,8 +215,13 @@ pub(crate) async fn binding_for(
     if !may_read(&named.name) {
         return Ok(Err(BindingRefusal::Unauthorized));
     }
-    let Some(route) = registers.control_records().read_route(cell, &named.name).await? else {
-        return Ok(Err(BindingRefusal::Gone(NameGone::Dropped)));
+    let records = registers.control_records();
+    let Some(route) = records.read_route(cell, db).await? else {
+        let current_name = match records.read_named_route(cell, &named.name).await? {
+            Some(route) => records.name(&route.value.pool, &named.name).await?.map(|name| name.value),
+            None => None,
+        };
+        return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), current_name))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
     let state = registers.control_records().name(&pool, &named.name).await?.map(|observed| observed.value);

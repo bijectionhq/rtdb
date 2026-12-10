@@ -212,7 +212,7 @@ impl HeadAccess {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
     }
 
-    /// Where a database lives (round 28 G3): its route's pool and generation, read from `route/<cell>/` and confirmed
+    /// Where a database lives (round 51 S2): its pool and generation, read from `route/<cell>/<db>` and confirmed
     /// against that pool's name, with the database's birth feed key for a capability's rights. Any node of the cell
     /// answers it; it wakes nothing and reads no log. A move whose route has not been rebound yet is
     /// `rtdb.multi/move-in-flight`.
@@ -364,9 +364,9 @@ impl HeadAccess {
     }
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {
-        let Some(route) = self.registers.control_records().read_route(&self.cell, name).await? else { return Ok(None) };
+        let Some(route) = self.registers.control_records().read_named_route(&self.cell, name).await? else { return Ok(None) };
         let observed = self.registers.control_records().name(&route.value.pool, name).await?;
-        Ok(observed.and_then(|held| held.value.serving()).map(|db| db.0))
+        Ok(observed.and_then(|held| held.value.serving()).filter(|db| *db == route.value.database).map(|db| db.0))
     }
 
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {

@@ -660,7 +660,7 @@ impl ControlPlane {
             }
             Request::Resolve { name } => {
                 DatabaseName::parse(&name)?;
-                let route = self.registers().control_records().read_route(&self.control.cell, &name).await?;
+                let route = self.registers().control_records().read_named_route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,
                     None => None,

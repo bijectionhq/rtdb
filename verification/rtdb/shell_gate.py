@@ -1123,9 +1123,26 @@ class ShellTests(unittest.TestCase):
 
     def test_route_journal_intents_cannot_be_forged_by_a_node(self):
         self.check_rejected_replacements(
-            "route-journal", "pending name intents and immutable journal entries are control-written",
-            'Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 4),',
-            ('Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 4),',),
+            "route-journal", "database route intents, name bindings and immutable journal pages are control-written",
+            'Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),',
+            ('Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 5),',),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "database route intents, name bindings and immutable journal pages are control-written",
+            'Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route-name", 1),',
+            ('Self::RouteName => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route-name", 1),',),
+        )
+
+    def test_database_placement_is_independent_of_name_reuse(self):
+        self.check_rejected_replacements(
+            "route-journal", "the placement register is keyed by database id",
+            "ControlFamily::Route.key(cell.as_str(), &[&database.to_string()])",
+            ("ControlFamily::Route.key(cell.as_str(), &[])",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "name reuse retains the predecessor route",
+            "NameAuthority::Local { .. } | NameAuthority::Directory => Predecessor::Retained,",
+            ("NameAuthority::Local { .. } | NameAuthority::Directory => Predecessor::Lost,",),
         )
 
     def test_a_crashed_move_resumes_its_retry_without_reappending(self):
@@ -1140,7 +1157,7 @@ class ShellTests(unittest.TestCase):
             ("source sealing requires completed destination admission",
              "let route_generation = reservation?;", ("let route_generation = RouteGeneration::FIRST;",)),
             ("move publication and source marking happen after the replayable receipt",
-             "&& self.records.publish_route_move(&self.cell, &pool, name.as_str(), receipt_key).await?",
+             "&& self.records.publish_route_move(&self.cell, &pool, db, receipt_key).await?",
              ("&& true",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
