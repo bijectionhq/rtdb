@@ -7,7 +7,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks;
-use rtdb_log::segment_log::SegmentLog;
+use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_unit_store::cache::BufferPool;
@@ -80,6 +80,18 @@ pub trait CensusFenceReader: Send + Sync {
     async fn read(&self, cell: &Cell, db: Db) -> Result<Option<i64>>;
 }
 
+/// Resolves the pool of an owner database, including one left in a preceding home pool.
+#[async_trait::async_trait]
+pub trait OwnerPoolResolver: Send + Sync {
+    async fn owner_pool(&self, db: Db, owner: Uuid) -> Result<PoolLog>;
+}
+
+/// A standalone database's owners all use its one pool.
+#[async_trait::async_trait]
+impl OwnerPoolResolver for PoolLog {
+    async fn owner_pool(&self, _db: Db, _owner: Uuid) -> Result<PoolLog> { Ok(self.clone()) }
+}
+
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
 #[derive(Clone, Default)]
 pub struct PoolPorts {
@@ -92,6 +104,8 @@ pub struct PoolPorts {
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     /// Where the writers stage Amendment 7 row-deadline index pages.
     pub row_deadline_store: Option<RegisterStore>,
+    /// Where hosted owner databases live after a pool move.
+    pub owner_pools: Option<Arc<dyn OwnerPoolResolver>>,
     /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
     /// carries its name, its peer front, its seat journal and the pool's live nodes. A test opener may leave it out, and its
     /// databases run one shard.
@@ -253,6 +267,7 @@ impl DatabaseOpener {
             masking_marks: self.ports.masking_marks.clone(),
             census_fence_reader: self.ports.census_fence_reader.clone(),
             row_deadline_store: self.ports.row_deadline_store.clone(),
+            owner_pools: self.ports.owner_pools.clone(),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),
@@ -291,6 +306,9 @@ impl DatabaseOpener {
 
     /// Where the writers stage row-deadline index pages.
     pub fn row_deadline_store(&self) -> Option<&RegisterStore> { self.ports.row_deadline_store.as_ref() }
+
+    /// The hosted resolver remote owner construction uses.
+    pub fn owner_pool_resolver(&self) -> Option<&Arc<dyn OwnerPoolResolver>> { self.ports.owner_pools.as_ref() }
 
     /// The writer's upward call to report its due set.
     pub fn due_reporter(&self) -> Option<&Arc<dyn crate::due::DueReporter>> { self.ports.due_reporter.as_ref() }

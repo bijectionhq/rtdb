@@ -991,6 +991,7 @@ rule CarryUndisposedOwnerPoolsForTheAdmittedMove {
     -- The destination enumerates retired and unplaced owner databases from the exact source End before adopting.
     -- A cell record keyed by home database and owner database keeps the source pool for each undisposed local owner.
     -- A subsequent move retains each existing physical pool, including when it predates the immediate source pool.
+    -- Hosted owner database construction receives the cell resolver and opens each owner through its resolved physical pool.
     -- A permanent owner disposal receipt whose keeper-witnessed key leases have elapsed retires its pool record.
     -- Replay uses the same keys and cannot restore a location after its disposal settled.
     when: MoveOwnerPoolsCarried(move, source_fenced, every_undisposed_owner_pool_recorded)

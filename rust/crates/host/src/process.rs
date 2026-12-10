@@ -547,8 +547,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
         // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
         rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
-        let opener = match &shard_front {
-            Some(front) => opener.reattached(|ports| {
+        let owner_pools = Arc::new(rtdb_cell::owner_pools::OwnerPools::new(
+            &settings.registers, own_log.clone(), Arc::clone(&settings.logs.pools), opener.store().as_ref().clone(),
+        ));
+        let opener = opener.reattached(|ports| {
+            ports.owner_pools = Some(owner_pools);
+            if let Some(front) = &shard_front {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane {
                     node: Some(node_id.as_str().to_owned()),
                     serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>),
@@ -558,9 +562,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                         Arc::clone(&membership), pool.clone(), Arc::clone(effects.wall()),
                     ) as Arc<dyn rtdb_shard::SeatCandidates>),
                 }));
-            }),
-            None => opener,
-        };
+            }
+        });
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
         let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, Arc::clone(&demand))?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());

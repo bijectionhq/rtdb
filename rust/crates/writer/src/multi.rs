@@ -129,6 +129,8 @@ pub struct MultiOptions {
     pub census_fence_reader: Option<Arc<dyn crate::opener::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
+    /// The hosted resolver used to construct the owner database runtime.
+    pub owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
@@ -445,6 +447,11 @@ impl WriterCore {
     pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
+
+    /// The hosted resolver used when the owner database runtime is constructed.
+    pub fn owner_pool_resolver(&self) -> Option<&Arc<dyn crate::OwnerPoolResolver>> {
+        self.options.owner_pools.as_ref()
+    }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.options.wall) }
 
     pub fn database_id(&self) -> [u8; 16] {

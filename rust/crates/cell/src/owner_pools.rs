@@ -78,6 +78,13 @@ impl OwnerPools {
     }
 }
 
+#[async_trait::async_trait]
+impl rtdb_writer::OwnerPoolResolver for OwnerPools {
+    async fn owner_pool(&self, db: Db, owner: Uuid) -> Result<PoolLog> {
+        OwnerPools::owner_pool(self, db, owner).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, time::Duration};
@@ -95,6 +102,32 @@ mod tests {
         fn of(&self, pool: &Pool) -> Result<PoolLog> {
             self.0.get(pool).cloned().ok_or_else(|| log_error(Refusal::NotFound))
         }
+    }
+
+    #[tokio::test]
+    async fn owner_pool_resolver_is_available_to_local_and_remote_owner_construction() {
+        use crate::test_support::placed_cell::PlacedCell;
+        use rtdb_value::timestamp::Timestamp;
+
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(0)));
+        let home = cell.logs().observer_pool();
+        let earlier = Pool::new("earlier");
+        let mut earlier_log = home.clone();
+        earlier_log.scope.pool = PoolId::new(earlier.as_str()).unwrap();
+        let logs = Arc::new(Logs([(earlier.clone(), earlier_log)].into()));
+        let registers = Registers::in_memory();
+        let resolver = Arc::new(OwnerPools::new(&registers, home, logs, cell.store().as_ref().clone()));
+        let db = Db(Uuid::from_u128(1));
+        let owner = Uuid::from_u128(2);
+        cell.create(db.0).await;
+        resolver.carry(db, &earlier, vec![owner]).await.unwrap();
+
+        let opener = cell.storage().reattached(|ports| ports.owner_pools = Some(resolver));
+        let remote = opener.owner_pool_resolver().unwrap();
+        let core = opener.reader_state(db.0).await.unwrap();
+        let local = core.owner_pool_resolver().unwrap();
+        assert!(Arc::ptr_eq(remote, local));
+        assert_eq!(remote.owner_pool(db, owner).await.unwrap().scope.pool.as_str(), earlier.as_str());
     }
 
     #[tokio::test]

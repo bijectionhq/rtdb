@@ -13,7 +13,7 @@ pub mod speculation;
 pub use source_ingest::start_source_ingest;
 pub use multi::BindSourceRequest;
 
-pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts};
+pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerParts, OwnerPoolResolver, PoolPorts};
 pub use multi::{
     CommittedErase, Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };
