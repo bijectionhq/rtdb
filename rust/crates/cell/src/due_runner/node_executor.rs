@@ -430,7 +430,12 @@ impl NodeDueExecutor {
         if self.acts.heads().head_view(db).await?.is_some() {
             return Ok(db);
         }
-        Ok(self.registers.shard_homes().of(&self.pool, db).await?.map_or(db, |shard| shard.home))
+        match self.registers.shard_homes().of(&self.pool, db).await? {
+            Some(shard) => Ok(shard.home),
+            // No head and no home: the due can never be gated or woken. It fails, so the runner backs it off and
+            // escalates it as an incident, and is never superseded as headless.
+            None => Err(Anomaly::from_code(crate::errors::SHARD_HOME_MISSING, format!("{db} has no head and no shard-home entry; its due has no owner"))),
+        }
     }
 
     async fn classify_head(&self, db: Db) -> Result<HeadFireState> {

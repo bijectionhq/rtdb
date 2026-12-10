@@ -5418,7 +5418,7 @@ class ShellTests(unittest.TestCase):
         shell = "shard-due-route"
         for law, original, replacement in (
             ("a due armed under a shard's database is owned by its home, read at every fire (SHARD-v2 R4, R11)",
-             "map_or(db, |shard| shard.home))", "map_or(db, |_| db))"),
+             "Some(shard) => Ok(shard.home),", "Some(_) => Ok(db),"),
             ("a due's head gate is its owner's head, so a shard's due is neither lost as headless nor fired against a stale seat (SHARD-v2 R4, R11)",
              "async fn classify_head(&self, db: Db) -> Result<HeadFireState> {\n        let db = self.owning(db).await?;",
              "async fn classify_head(&self, db: Db) -> Result<HeadFireState> {"),
@@ -5426,6 +5426,8 @@ class ShellTests(unittest.TestCase):
              "HeadFireState::Cold => match self.acts.wake(owner,", "HeadFireState::Cold => match self.acts.wake(db,"),
             ("a split records the receiver's database under its home before it places the receiver (SHARD-v2 R4)",
              ".record(&self.pool, split.database,", ".record(&self.pool, db,"),
+            ("a headless due with no shard-home entry fails loudly with a declared code, never superseded as headless (SHARD-v2 R4, R11)",
+             "None => Err(Anomaly::from_code(crate::errors::SHARD_HOME_MISSING,", "None => Ok(db), Some(_) => Err(Anomaly::from_code(crate::errors::SHARD_HOME_MISSING,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

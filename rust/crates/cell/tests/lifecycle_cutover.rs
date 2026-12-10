@@ -984,7 +984,7 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
     assert_eq!(executor.head_state(dropped_db).await.unwrap(), HeadFireState::EndDropped);
     assert_eq!(executor.head_state(moved_db).await.unwrap(), HeadFireState::EndMoved);
     assert_eq!(executor.head_state(split_db).await.unwrap(), HeadFireState::OtherEnd);
-    assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
+    assert!(executor.head_state(missing_db).await.unwrap_err().code.name == rtdb_cell::errors::SHARD_HOME_MISSING.name);
 
     // X7-r': Superseded fires against a hot head without waking; AtEnd fires only on EndDropped.
     let pending = PendingRelease { generation: 7, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
@@ -1102,7 +1102,7 @@ async fn a_due_armed_under_a_shards_database_wakes_its_home_and_follows_the_seat
 
     // The shard's database has no head of its own: its due is gated by home's head, and a database no shard names is lost as before.
     assert_eq!(executor.head_state(shard_two).await.unwrap(), HeadFireState::Cold);
-    assert_eq!(executor.head_state(stray).await.unwrap(), HeadFireState::OtherEnd);
+    assert!(executor.head_state(stray).await.unwrap_err().code.name == rtdb_cell::errors::SHARD_HOME_MISSING.name);
 
     // Shard 2's expiry due wakes home, whose writer runs the shard's lane.
     let expiry = DuePurpose::RowExpiry { at_micros: 5 };
@@ -1119,7 +1119,7 @@ async fn a_due_armed_under_a_shards_database_wakes_its_home_and_follows_the_seat
 
     // A row deadline armed under the shard is gated by home's head: it ends with home, and a database no shard names is superseded.
     let row = RowDeadlineDue { table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
-    assert_eq!(runner.fire_purpose(stray, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
+    assert!(runner.fire_purpose(stray, &DuePurpose::RowDeadline(row.clone())).await.unwrap_err().code.name == rtdb_cell::errors::SHARD_HOME_MISSING.name);
     heads.heads.lock().insert(home, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
     assert_eq!(runner.fire_purpose(shard_two, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
 }

@@ -5,9 +5,13 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a due armed under a shard's database is owned by its home, read at every fire (SHARD-v2 R4, R11)": "Ok\\(self\\.registers\\.shard_homes\\(\\)\\.of\\(&self\\.pool,\\s*db\\)\\.await\\?\\.map_or\\(db,\\s*\\|shard\\|\\s*shard\\.home\\)\\)",
+        "a due armed under a shard's database is owned by its home, read at every fire (SHARD-v2 R4, R11)": "match self\\.registers\\.shard_homes\\(\\)\\.of\\(&self\\.pool,\\s*db\\)\\.await\\?\\s*\\{\\s*Some\\(shard\\)\\s*=>\\s*Ok\\(shard\\.home\\),",
         "a due's head gate is its owner's head, so a shard's due is neither lost as headless nor fired against a stale seat (SHARD-v2 R4, R11)": "async fn classify_head\\(&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<HeadFireState>\\s*\\{\\s*let db = self\\.owning\\(db\\)\\.await\\?;",
-        "a shard's expiry due wakes its home's writer, which runs the shard's lane (SHARD-v2 R11)": "let owner = self\\.owning\\(db\\)\\.await\\?;\\s*match self\\.classify_head\\(owner\\)\\.await\\?\\s*\\{\\s*HeadFireState::Cold => match self\\.acts\\.wake\\(owner,"
+        "a shard's expiry due wakes its home's writer, which runs the shard's lane (SHARD-v2 R11)": "let owner = self\\.owning\\(db\\)\\.await\\?;\\s*match self\\.classify_head\\(owner\\)\\.await\\?\\s*\\{\\s*HeadFireState::Cold => match self\\.acts\\.wake\\(owner,",
+        "a headless due with no shard-home entry fails loudly with a declared code, never superseded as headless (SHARD-v2 R4, R11)": "None\\s*=>\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_HOME_MISSING,"
+      },
+      "forbid": {
+        "a headless due is never routed to itself or classified as ended": "None\\s*=>\\s*Ok\\(db\\)"
       }
     },
     {
