@@ -225,6 +225,27 @@ impl<'a> TransactionOrder<'a> {
 }
 
 impl WriterCore {
+    /// Commits the directory built by one Stage or Abandon over the current staging stock.
+    /// The caller stores the immutable directory before requesting this installation.
+    pub async fn commit_staging_root(
+        &mut self, edit: rtdb_fold_persisted::history::StagingRootEdit, staging_limit: u64,
+    ) -> Result<()> {
+        self.refresh_for_write().await?;
+        self.require_admitted(RequestKind::Write)?;
+        let epoch = self.authority()?;
+        let current = self.state().transactions.head().meta.staging_root();
+        if current == &edit.next { return Ok(()); }
+        if current != &edit.predecessor {
+            return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The staged-publication directory moved"));
+        }
+        let charged = current.charged_bytes();
+        if edit.next.charged_bytes().saturating_sub(charged) > staging_limit.saturating_sub(charged) {
+            return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
+        }
+        let sections = rtdb_history::Entry::single(&edit)?;
+        self.writes().append_sections(epoch, sections).await
+    }
+
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(test)]
     pub(crate) async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
@@ -3451,6 +3472,36 @@ mod waiting_tests {
     use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_row_cut() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+        use rtdb_format::cow_page::{PageDigest, RootRef};
+        use rtdb_value::object::PhysicalObjectName;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let before = writer.head().cut();
+        let next = StagingRoot::Held {
+            directory: RootRef {
+                address: PhysicalObjectName { database_id: DATABASE, sequence: 10 },
+                digest: PageDigest([1; 32]), length: 1024, height: 0, summary: vec![],
+            },
+            charged_bytes: std::num::NonZeroU64::new(2048).unwrap(),
+        };
+        let stage = StagingRootEdit { predecessor: StagingRoot::Empty, next: next.clone() };
+        let refused = writer.commit_staging_root(stage.clone(), 2047).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::Empty);
+        writer.commit_staging_root(stage.clone(), 2048).await.unwrap();
+        assert_eq!(writer.head().meta.staging_root(), &next);
+        writer.commit_staging_root(stage, 0).await.unwrap();
+        writer.commit_staging_root(StagingRootEdit { predecessor: next, next: StagingRoot::Empty }, 0).await.unwrap();
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::Empty);
+        assert_eq!(writer.head().cut(), before);
+    }
 
     #[tokio::test]
     async fn row_retries_need_an_available_durable_prefix() {

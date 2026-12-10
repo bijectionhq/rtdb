@@ -77,8 +77,13 @@ It charges the canonical bytes and name of each live part, admitting only the in
 The canonical `rtdb.tx.PublicationEdit` binds both Stage and Abandon to the database, principal, publication key and current manifest.
 An acknowledged Abandon drops that manifest and releases the sum of its live part charges.
 Replay reconstructs the balance from acknowledged records independently of the current stock limit.
+The writer can install an immutable staging directory with an ordered `StagingRootEdit`.
+The edit compares the predecessor root and balance and installs the new root and balance together.
+It leaves the row cut at the preceding transaction.
+The catalog checkpoint retains the directory reference and the balance across log trim.
+A fork starts without the parent's pending publications, and restore drops the pending directory of the restored database.
 A terminal decision requires the exact manifest and orders the home or participant parts lexicographically by participant and key.
 `rtdb_tx::publication::PartKey` is the participant seam for SHARD-v2: a local publication can hold many parts at home, and an `Xact` can assign one part to each owner.
-The writer's active ordering path still needs to append the edit records, retain their fold across log trims, and publish wide results.
+The part store still needs to build and authenticate the directory pages for the root install, and the wide publication path needs to admit its resolved effects.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

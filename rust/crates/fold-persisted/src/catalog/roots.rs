@@ -109,6 +109,8 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::TxBatch>().expect("unique schema family");
     inventory.add::<crate::history::TableDefinitions>().expect("unique schema family");
     inventory.add::<crate::history::ScopedHoldEdit>().expect("unique schema family");
+    inventory.add::<crate::history::StagingRootEdit>().expect("unique schema family");
+    inventory.add::<crate::history::StagingRoot>().expect("unique schema family");
     inventory.add::<crate::history::HeadCut>().expect("unique schema family");
     inventory.add::<crate::history::HeadWitness>().expect("unique schema family");
     inventory.add::<crate::history::Lineage>().expect("unique schema family");

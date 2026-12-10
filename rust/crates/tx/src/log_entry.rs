@@ -492,6 +492,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
 pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     if entry.sections.sections().iter().any(|section| matches!(section.family(),
         <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
+        | <rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME
         | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
         | <rtdb_history::lineage::Restored as Schema>::NAME))
     {

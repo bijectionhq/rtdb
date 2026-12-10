@@ -19,12 +19,14 @@ mod scoped_hold;
 mod shard_placement;
 mod snapshots;
 mod source;
+mod staging;
 mod text_epochs;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
 pub use erasure::KeptCarries;
 pub use source::Source;
+pub use staging::{StagingRoot, StagingRootEdit};
 pub(crate) use text_epochs::TextEpochs;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
@@ -84,6 +86,7 @@ pub struct IndexHead {
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
     pub(crate) text_epochs: TextEpochs,
+    pub(crate) staging: StagingRoot,
     pub(crate) catalog: CatalogHead,
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
@@ -115,6 +118,7 @@ enum IndexFamily {
     TxBatch(TxBatch),
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
+    StagingRootEdit(StagingRootEdit),
 }
 
 impl IndexFamily {
@@ -139,6 +143,7 @@ impl IndexFamily {
             TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
             TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
             ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
+            StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -165,6 +170,7 @@ impl IndexHead {
         TxBatch::NAME,
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
+        StagingRootEdit::NAME,
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
@@ -179,6 +185,7 @@ impl IndexHead {
         HistoryPinReleased::NAME,
         HistoryWindow::NAME,
         HistoryFloorRaised::NAME,
+        StagingRootEdit::NAME,
     ];
 
     /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
@@ -195,6 +202,7 @@ impl IndexHead {
         TextEpochs::NAME,
         CatalogHead::NAME,
         LiveRows::NAME,
+        StagingRoot::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -216,6 +224,7 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             text_epochs: TextEpochs::default(),
+            staging: StagingRoot::Empty,
             catalog: CatalogHead::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -389,6 +398,7 @@ impl IndexHead {
                 }
             }
             IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
+            IndexFamily::StagingRootEdit(edit) => self.staging = edit.apply(&self.staging)?,
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
         }
         Ok(())
@@ -417,6 +427,7 @@ impl IndexHead {
         self.lineage.restore(restore)?;
         self.definitions.restore(cap, previous.basis);
         self.text_epochs.rewind(position);
+        self.staging = StagingRoot::Empty;
         Ok(())
     }
 
@@ -425,7 +436,7 @@ impl IndexHead {
     }
 
     fn snapshots(&self) -> Result<Vec<Section>> {
-        Ok(vec![
+        let mut sections = vec![
             Framed::encode(&HeadCut(self.cut))?.into_untyped(),
             self.admitted.section()?,
             Framed::encode(&self.witness)?.into_untyped(),
@@ -436,7 +447,11 @@ impl IndexHead {
             Framed::encode(&self.text_epochs)?.into_untyped(),
             Framed::encode(&self.catalog)?.into_untyped(),
             Framed::encode(&self.live)?.into_untyped(),
-        ])
+        ];
+        if self.staging != StagingRoot::Empty {
+            sections.push(Framed::encode(&self.staging)?.into_untyped());
+        }
+        Ok(sections)
     }
 
     fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
@@ -452,6 +467,11 @@ impl IndexHead {
             None => return Err(invalid("The admitted text statistics snapshot is absent")),
         };
         text_epochs.validate(cut.basis.version())?;
+        let staging = match snapshots.decode_section::<StagingRoot>()? {
+            Some(StagingRoot::Empty) => return Err(invalid("The staging root snapshot records an empty directory")),
+            Some(root) => root,
+            None => StagingRoot::Empty,
+        };
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -461,6 +481,7 @@ impl IndexHead {
             admitted,
             erasure: snapshot(snapshots)?,
             text_epochs,
+            staging,
             catalog: snapshot(snapshots)?,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
@@ -487,6 +508,8 @@ pub type HostRegisters = (Source, CensusHostRegister, ShardPlacement);
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
+    pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
+
     pub fn source(&self) -> &Source { &self.rest.0 }
 
     pub fn census(&self) -> &CensusHostRegister { &self.rest.1 }

@@ -31,6 +31,24 @@
       }
     },
     {
+      "paths": ["rust/crates/fold-persisted/src/history/staging.rs"],
+      "require": {
+        "a staging directory edit folds against the exact predecessor": "if &self\\.predecessor != held \\|\\| self\\.next == self\\.predecessor \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(self\\.next\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "require": {
+        "a checkpoint records a held staging directory and its charge": "if self\\.staging != StagingRoot::Empty \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.staging\\)\\?\\.into_untyped\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/writer.rs"],
+      "require": {
+        "a staging directory install compares the predecessor and spends only the balance increase": "(?s)if current != &edit\\.predecessor \\{.*?if edit\\.next\\.charged_bytes\\(\\).saturating_sub\\(charged\\) > staging_limit\\.saturating_sub\\(charged\\) \\{.*?self\\.writes\\(\\).append_sections\\(epoch, sections\\).await"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/publication.rs"],
       "require": {
         "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(alternative\\) = &part\\.alternative \\{\\s*condition\\.append\\(&alternative\\.condition\\)\\?;\\s*on_false\\.extend_from_slice\\(&alternative\\.on_false\\);"

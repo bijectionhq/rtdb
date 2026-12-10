@@ -421,6 +421,9 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A root image records the head as one protobuf snapshot section per register of the index head and of the host registers (Pass B §3.4), with the head's cut as a snapshot section of its own, so the head restored from an image stands at the cut of the head that wrote it.
     -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept whole on the image's schema page and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
+    -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
+    -- A stage-directory control edit compares its predecessor and changes both the directory and its charge without advancing the row cut.
+    -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
     -- A register with an absent state writes no snapshot while absent and restores absent from an image without one: a database of one shard records no placement snapshot, and an image recording the absent placement map is refused.
     -- A head awaiting its census recount takes no snapshot, so no image is written for it; a head admitting a schema this build cannot read is refused as behind it before any other snapshot is decoded.
     when: RootImageInstalled(fold, image)

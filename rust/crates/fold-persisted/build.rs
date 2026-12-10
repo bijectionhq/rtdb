@@ -45,8 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("SHARD_PLACEMENT_SNAPSHOT", "placement.proto", "ShardPlacementSnapshot"),
         ("TABLE_DEFINITIONS", "edits.proto", "TableDefinitions"),
         ("SCOPED_HOLD_EDIT", "edits.proto", "ScopedHoldEdit"),
+        ("STAGING_ROOT", "staging.proto", "StagingRoot"),
+        ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "staging.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

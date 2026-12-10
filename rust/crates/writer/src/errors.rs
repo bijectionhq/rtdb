@@ -25,6 +25,8 @@ pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unr
 /// the purge waits for it.
 pub const KEPT_TOTAL_UNCONFIRMED: Code = Code::new("rtdb.shard/kept-total-unconfirmed", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
+pub const STAGING_ROOT_MOVED: Code = Code::new("rtdb.writer/staging-root-moved", Kind::Conflict(ConflictKind::Conflict));
+pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::ResourceExhausted));
 /// A history floor raise that a shard did not acknowledge folding within the detection interval (SHARD-v2 A13, §7): the
 /// raise is logged and gating, and a repeat finishes it once the shard folded it or its successor did.
 pub const FLOOR_UNACKED: Code = Code::new("rtdb.shard/floor-unacked", Kind::Busy(BusyKind::Busy));

@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The open staged-publication directory and the bytes it holds.
+message StagingRoot {
+  optional bytes directory = 1;
+  optional uint64 charged_bytes = 2;
+}
+
+// An acknowledged Stage or Abandon changes the root without advancing the row cut.
+message StagingRootEdit {
+  optional StagingRoot predecessor = 1;
+  optional StagingRoot next = 2;
+}

@@ -7491,6 +7491,12 @@ class ShellTests(unittest.TestCase):
              "Some(_) => rtdb_typed::submit::receipt_key(principal, key),"),
             ("publication replay checks the receipt fingerprint against the manifest in its request",
              "|| (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest).ok().as_ref() != Some(&tx.fingerprint))", ""),
+            ("a staging directory edit folds against the exact predecessor",
+             "&self.predecessor != held || self.next == self.predecessor", "self.next == self.predecessor"),
+            ("a checkpoint records a held staging directory and its charge",
+             "sections.push(Framed::encode(&self.staging)?.into_untyped());", ""),
+            ("a staging directory install compares the predecessor and spends only the balance increase",
+             "> staging_limit.saturating_sub(charged)", "> staging_limit"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -10479,10 +10485,10 @@ class ShellTests(unittest.TestCase):
     def test_fold_meta_a_floor_raise_is_a_control_family_that_moves_the_catalog_floor_and_never_falls(self):
         self.check_rejected_replacements(
             "fold-meta",
-            "the control families are the fork pins and their release and materialization, the history pins and their release, "
-            "the history window and a raise of the history floor",
-            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n    ];",
-            ("        HistoryWindow::NAME,\n    ];",),
+            "the control families include the staging root edit alongside the existing fork and retention controls",
+            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n    ];",
+            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n    ];",
+             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n    ];"),
         )
         self.check_rejected_replacements(
             "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",
