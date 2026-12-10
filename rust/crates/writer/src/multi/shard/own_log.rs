@@ -575,7 +575,6 @@ pub async fn merge_own_into_home(
     home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
     home_writer: &mut ShardWriter, giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64,
 ) -> Result<Merged> {
-    use rtdb_format::log_record::{Record, shard::ShardRecord};
     let shard = giver.shard();
     let own = home.placement().stream_of(shard)
         .ok_or_else(|| Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "The giver's stream lives in home's log"))?;
@@ -583,6 +582,20 @@ pub async fn merge_own_into_home(
         return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
     let handoff = give_back(home, &mut giver, home_writer).await?;
+    finish_merge_own(home, port, databases, giver, home_writer, giver_root, unpublished, handoff).await
+}
+
+/// The merge's steps after the `Place` (SHARD-v1 §8 steps 2 to 5, SHARD-v2 §2), each skipped once durably done: the tail is
+/// adopted unless home's writer holds the `Adopted` keyed by the `Place`; the giver's files are re-admitted unless home's
+/// catalog holds them, whether or not this call adopted (a crash between the two is finished by the repeat); the giver's
+/// root leaves the root of roots, `Stream{giver -> nil}` is appended, and only then is the giver's database disposed of.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn finish_merge_own(
+    home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, giver: ShardWriter, home_writer: &mut ShardWriter,
+    giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64, handoff: super::Handoff,
+) -> Result<Merged> {
+    use rtdb_format::log_record::{Record, shard::ShardRecord};
+    let shard = giver.shard();
     if !home.complete_through(shard, handoff.place) {
         return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; merge once it is complete"));
@@ -592,16 +605,15 @@ pub async fn merge_own_into_home(
     } else {
         let frames = own_tail(port.log().as_ref(), shard, giver.head().catalog().frontier(), handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
-        let before = home_writer.head().meta.census_fold().clone();
+        home_writer.note_census_before(handoff.place);
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
-        let adopted = home_writer.append_adopted(handoff.place, shard, root, tail).await?;
-        let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
-        let mut merged_census = before;
-        merged_census.readmit(giver.head().meta.census_fold())?;
-        home_writer.readmit_with_census(at, giver.head(), merged_census).await?;
-        adopted
+        home_writer.append_adopted(handoff.place, shard, root, tail).await?
     };
+    // The re-admission is a step of its own, done whether or not this call adopted the tail: a merge that crashed between
+    // the two finds the files absent from home's catalog and re-admits them (SHARD-v2 §2).
+    let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
+    home_writer.readmit_merged(handoff.place, at, giver.head()).await?;
     let ended = retire(giver, home_writer)?;
     home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;
     databases.dispose(port.database()).await?;

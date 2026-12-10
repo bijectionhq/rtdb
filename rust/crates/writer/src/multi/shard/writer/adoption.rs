@@ -189,13 +189,40 @@ impl ShardWriter {
         self.rebase(head)
     }
 
+    /// Whether this shard's catalog holds the files of the giver merged by the `Place` at `place`, re-admitted by
+    /// [`ShardWriter::readmit_merged`].
+    pub fn readmitted(&self, place: Version) -> bool { self.readmitted.contains(&place.0) }
+
+    /// Notes the census this shard holds before it applies the tail of the `Place` at `place`, the first time only: a merge
+    /// that crashed between the tail and the re-admission is repeated over a census that already counts the tail.
+    pub(crate) fn note_census_before(&mut self, place: Version) {
+        let census = self.pipeline.durable().head().meta.census_fold().clone();
+        self.census_before_merge.entry(place.0).or_insert(census);
+    }
+
     /// Re-admits every live file of `giver`, the head of the shard merging into this one, as this catalog's own at `at`
-    /// (SHARD-v1 §8 step 3): the merge's catalog-only `Publish`, installing `census` as the merged census fold.
-    pub(crate) async fn readmit_with_census(
-        &mut self, at: Version, giver: &HeadState, census: rtdb_fold_persisted::census::CensusFold,
-    ) -> Result<()> {
+    /// (SHARD-v1 §8 step 3, SHARD-v2 §2): the merge's catalog-only `Publish`, once per `Place` (`place`'s version). It is a
+    /// step of its own, judged by what this catalog holds, so a merge that crashed after `Adopted` and before this step
+    /// does it when repeated; a file already re-admitted is skipped. The merged census is the one noted before the tail
+    /// ([`ShardWriter::note_census_before`]) and the giver's; with none noted, this writer was rebuilt by a replay that
+    /// re-admitted from the `Adopted` and already merged it, so its census stands.
+    pub(crate) async fn readmit_merged(&mut self, place: Version, at: Version, giver: &HeadState) -> Result<()> {
+        if self.readmitted(place) {
+            return Ok(());
+        }
+        let census = match self.census_before_merge.get(&place.0) {
+            Some(before) => {
+                let mut merged = before.clone();
+                merged.readmit(giver.meta.census_fold())?;
+                merged
+            }
+            None => self.pipeline.durable().head().meta.census_fold().clone(),
+        };
         let head = self.pipeline.durable().head().readmitted_with_census(at, giver, census).await?;
-        self.rebase(head)
+        self.rebase(head)?;
+        self.census_before_merge.remove(&place.0);
+        self.readmitted.insert(place.0);
+        Ok(())
     }
 
     /// This shard's head over `catalog`, which records the same cut: home's catalog after the root of roots changed.

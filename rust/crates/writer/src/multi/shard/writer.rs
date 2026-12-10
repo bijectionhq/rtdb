@@ -34,7 +34,7 @@
 //! place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED), definitely, at its admission and
 //! again at its decision.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
 use rtdb_fold_persisted::{
@@ -110,6 +110,12 @@ pub struct ShardWriter {
     globals_through: Version,
     /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
     adopted: BTreeSet<u64>,
+    /// The versions of the `Place` records whose giver's files this shard's catalog holds re-admitted (SHARD-v2 §2): the merge's
+    /// re-admission is its own step, done once per `Place`, whether or not the call that adopted the tail is the one that finishes.
+    readmitted: BTreeSet<u64>,
+    /// The census this shard held before it applied the tail of the `Place` keyed here: the merged census is that one and the
+    /// giver's, since the giver's already counts its tail.
+    census_before_merge: BTreeMap<u64, rtdb_fold_persisted::census::CensusFold>,
     /// The head and the grant requests in flight that this shard's fresh reads wait on (SHARD-v1 §4).
     progress: Arc<ShardProgress>,
     /// The version and log position of the last frame of this shard's own stream it has applied or appended: where a
@@ -153,7 +159,7 @@ impl ShardWriter {
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), census_before_merge: BTreeMap::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
             family, erasures,

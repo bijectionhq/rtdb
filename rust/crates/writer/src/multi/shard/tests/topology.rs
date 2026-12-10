@@ -470,3 +470,31 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
     assert!(granted.grants[0].version.0 > written, "the first grant lies above the merged shard's last version");
     assert!(granted.grants[0].time.unwrap() > last, "and above its last frame's time");
 }
+
+/// A merge that crashed after home adopted the tail and before it re-admitted the giver's files finishes the re-admission
+/// when repeated, and only then disposes of the giver's database (SHARD-v2 §2).
+#[tokio::test]
+async fn an_own_merge_crashed_between_the_adopt_and_the_readmission_readmits_when_repeated() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    let port = own_port(&database, ShardId(1)).await;
+    let written = ok(one.transact(&[delete(b"a", ONE)]).await);
+
+    let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
+    let frames = own_tail(port.log().as_ref(), ShardId(1), one.head().catalog().frontier(), handoff.place).await.unwrap();
+    let tail = copied_within(&frames, u64::MAX).unwrap();
+    home.note_census_before(handoff.place);
+    home.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await.unwrap();
+    home.append_adopted(handoff.place, ShardId(1), None, tail).await.unwrap().unwrap();
+    assert!(home.adopted(handoff.place) && !home.readmitted(handoff.place), "the crash point: adopted, not re-admitted");
+    assert!(database.databases.live(shard_database(ShardId(1))));
+
+    let merged = crate::multi::shard::own_log::finish_merge_own(
+        &database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX, handoff.clone()).await.unwrap();
+    assert!(home.readmitted(handoff.place), "the repeat re-admits the giver's files");
+    assert!(merged.adopted.is_none(), "and adopts nothing again");
+    assert_eq!(home.applied_through(), Version(written), "every row is readable from home");
+    assert!(!database.databases.live(shard_database(ShardId(1))), "the giver's database is disposed of after the re-admission");
+}

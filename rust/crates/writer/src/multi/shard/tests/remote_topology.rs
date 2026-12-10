@@ -327,3 +327,33 @@ async fn a_failover_repeated_after_a_home_restart_answers_the_epoch_it_holds() {
     assert_eq!(again, first);
     assert_eq!(reseated.placement().epoch(shard), Some(first.epoch));
 }
+
+/// A remote merge that crashed after home adopted the tail and before it re-admitted the giver's files, repeated, re-admits
+/// them before it ends the stream and disposes of the giver's database (SHARD-v2 §2).
+#[tokio::test]
+async fn a_remote_merge_crashed_between_the_adopt_and_the_readmission_readmits_when_repeated() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let mut home = loopback.database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
+    let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
+    let heads = EmptyHeads { head: parts_on(&loopback.database, giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).durable.head().clone() };
+    let log = loopback.database.log.as_ref();
+
+    let handoff = give_back_remote(&loopback.database.home, log, giver).await.unwrap();
+    let seat = loopback.databases.take_over(database_of(1)).await.unwrap();
+    let frames = crate::multi::shard::own_tail(seat.as_ref(), giver, Version(0), handoff.place).await.unwrap();
+    let tail = crate::multi::shard::copied_within(&frames, u64::MAX).unwrap();
+    home.note_census_before(handoff.place);
+    home.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await.unwrap();
+    home.append_adopted(handoff.place, giver, None, tail).await.unwrap().unwrap();
+    assert!(home.adopted(handoff.place) && !home.readmitted(handoff.place), "the crash point: adopted, not re-admitted");
+
+    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, database_of(1), u64::MAX).await.unwrap();
+    assert!(home.readmitted(handoff.place), "the repeat re-admits the giver's files");
+    assert!(merged.adopted.is_none());
+    assert_eq!(home.applied_through(), Version(written));
+    assert!(!loopback.databases.live(database_of(1)));
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
+}

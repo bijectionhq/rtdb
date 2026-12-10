@@ -249,15 +249,17 @@ pub async fn merge_remote(
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let frames = own_tail(log.as_ref(), giver, frontier, handoff.place).await?;
             let tail = copied_within(&frames, unpublished)?;
-            let giver_head = heads.durable_head(giver).await?.head;
-            let before = home_writer.head().meta.census_fold().clone();
+            home_writer.note_census_before(handoff.place);
             home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
             let root = listed.as_ref().map(|root| root.root.digest);
             adopted = home_writer.append_adopted(handoff.place, giver, root, tail).await?;
+        }
+        // The re-admission is a step of its own, judged by home's catalog and done whether or not this call adopted the
+        // tail: a merge that crashed between the two re-admits the giver's files when repeated (SHARD-v2 §2).
+        if !home_writer.readmitted(handoff.place) {
+            let giver_head = heads.durable_head(giver).await?.head;
             let at = adopted.as_ref().map_or(handoff.place, |bound| bound.through);
-            let mut merged_census = before;
-            merged_census.readmit(giver_head.meta.census_fold())?;
-            home_writer.readmit_with_census(at, &giver_head, merged_census).await?;
+            home_writer.readmit_merged(handoff.place, at, &giver_head).await?;
         }
         drop_shard_root(home_writer, giver)?;
         home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;

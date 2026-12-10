@@ -4919,6 +4919,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_merge_readmits_the_giver_s_files_before_it_disposes_of_the_giver(self):
+        own = ("the own merge re-admits the giver's files, durably in home's catalog, before it ends the giver or disposes of its "
+               "database (SHARD-v2 §2)")
+        remote = ("the remote merge re-admits the giver's files unless home holds them, before it drops the giver's root, ends its "
+                  "stream or disposes of its database (SHARD-v2 §2)")
+        shell = "merge-readmit-order"
+        for law, original, replacement in (
+            (own, "home_writer.readmit_merged(handoff.place, at, giver.head()).await?;\n    let ended = retire(giver, home_writer)?;",
+             "let ended = retire(giver, home_writer)?;\n    home_writer.readmit_merged(handoff.place, at, giver.head()).await?;"),
+            (remote, "if !home_writer.readmitted(handoff.place) {", "if !home_writer.readmitted(handoff.place) && false {"),
+            (remote, "            let giver_head = heads.durable_head(giver)",
+             "            databases.dispose(database).await?;\n            let giver_head = heads.durable_head(giver)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
