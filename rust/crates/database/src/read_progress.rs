@@ -74,6 +74,14 @@ pub struct InflightBasis {
     masks: Arc<LineageErasures>,
 }
 
+/// The immutable family baseline of an open unsharded change feed.
+pub struct FeedFamilyBasis(pub(crate) Arc<LineageErasures>);
+
+pub enum FeedAdvance {
+    Applied,
+    FamilyMaskAdvanced,
+}
+
 impl InflightBasis {
     pub fn of(basis: &impl EraseBasis) -> Self {
         Self { position: basis.erase_position(), masks: basis.erase_masks() }

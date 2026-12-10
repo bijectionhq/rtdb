@@ -24,7 +24,7 @@ use crate::{
     held_read::HeldRead,
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
-    read_progress::{AppliedProgress, InflightBasis},
+    read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis, InflightBasis},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
     sharded_read,
@@ -650,13 +650,38 @@ impl PlacedDatabase {
         }).await
     }
 
-    /// Waits until this database applies a position above `observed`, including one applied before the call.
-    pub async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
+    /// Takes the initial family mask before the first page of a live unsharded feed.
+    pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            let meta = &head.fold().meta;
+            if !head.shard_placement().is_absent() || (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()) {
+                return Ok(None);
+            }
+            let admission = self.handle.admit_replica_read(None).await?;
+            Ok(Some(FeedFamilyBasis(Arc::clone(admission.family_closure()))))
+        }).await
+    }
+
+    pub async fn adapter_feed_family_advanced(&self, basis: &FeedFamilyBasis) -> Result<bool> {
+        self.serve(async {
+            let admission = self.handle.admit_replica_read(None).await?;
+            Ok(admission.family_closure().inherited_unit_masks_advanced_since(&basis.0))
+        }).await
+    }
+
+    /// Waits for either local apply or a new ancestor mask, including an advance before this call.
+    pub async fn adapter_wait_applied(
+        &self, observed: u64, family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
+    ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
             let mut applied = self.handle.watch_applied().await;
             loop {
                 applied.mark_seen();
-                if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
+                if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
+                    return Ok(FeedAdvance::FamilyMaskAdvanced);
+                }
+                if self.current_head().await?.cut().basis.position() > observed { return Ok(FeedAdvance::Applied); }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))

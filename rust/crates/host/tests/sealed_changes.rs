@@ -440,7 +440,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 
 #[tokio::test]
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
-    use rtdb_database::{DatabaseHandle, ReadConsistency, read_progress::InflightBasis};
+    use rtdb_database::{DatabaseHandle, ReadConsistency, read_progress::{FeedAdvance, InflightBasis}};
     use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
     use rtdb_typed::query::Answer;
     use tokio_util::sync::CancellationToken;
@@ -511,6 +511,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let stale = follower.follower_head().unwrap();
     let held = InflightBasis::of(&stale);
     let attachment = Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
+    let feed = attachment.placed().adapter_feed_family_basis().await.unwrap().unwrap();
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0).query;
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
@@ -524,6 +525,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     clock.store(300, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
         .await.unwrap();
+    assert!(matches!(attachment.placed().adapter_wait_applied(stale.cut().basis.position(), Some(&feed), &cancellation).await.unwrap(),
+        FeedAdvance::FamilyMaskAdvanced));
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
     assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());

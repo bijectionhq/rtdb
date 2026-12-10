@@ -11587,6 +11587,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
+    def test_live_feed_observes_an_inherited_mask_while_idle(self):
+        shell = "change-feed"
+        for law, original, mutants in (
+            ("the live family probe shares read admission and checks again without a local apply",
+             "if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {",
+             ("if false {",)),
+            ("the live family probe shares read admission and checks again without a local apply",
+             "applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;",
+             ("applied.local_changed().await?;",)),
+            ("a family advance invalidates live change delivery and the idle wait under the original baseline",
+             "FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),",
+             ("FeedAdvance::FamilyMaskAdvanced => Ok(()),",)),
+            ("a family advance invalidates live change delivery and the idle wait under the original baseline",
+             "self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await",
+             ("attachment.adapter_feed_family_basis().await",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "change_page(self.change_source_with(&head, storage), request, scope).await"
         self.check_rejected_replacements(
@@ -11894,8 +11912,9 @@ class ShellTests(unittest.TestCase):
             "let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
             "        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }\n"
             "        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }\n"
+            "        self.require_feed_family().await?;\n"
             "        page.map(|page| FeedPage::Read(page, advances))",
-            ("page.map(|page| FeedPage::Read(page, advances))",),
+            ("self.require_feed_family().await?;\n        page.map(|page| FeedPage::Read(page, advances))",),
         )
         self.check_rejected_replacements(
             "change-feed", law,

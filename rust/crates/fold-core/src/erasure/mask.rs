@@ -255,6 +255,11 @@ impl LineageErasures {
     /// An inherited mask can reach versions beyond the coordinates in the issuer's ledger.
     pub fn has_inherited_unit_masks(&self) -> bool { !self.family.is_empty() }
 
+    /// An inherited mask has no position on the receiving member's feed.
+    pub fn inherited_unit_masks_advanced_since(&self, captured: &Self) -> bool {
+        self.family.keys().any(|erase| !captured.family.contains_key(erase))
+    }
+
     /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
     /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
     pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, units: impl IntoIterator<Item = [u8; 32]>) {
@@ -590,6 +595,22 @@ mod tests {
         resolution.resolve(root, 5);
         fork.extend(&resolution);
         assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");
+    }
+
+    #[test]
+    fn a_feed_observes_an_inherited_mask_once_independent_of_member_resolution() {
+        let root = [1; 16];
+        let mut issuer = LineageErasures::default();
+        issuer.issue_family(root, 1, [[7; 32]]);
+        let baseline = LineageErasures::default();
+        let mut member = baseline.clone();
+        member.extend(&issuer);
+        assert!(!member.inherited_unit_masks_advanced_since(&baseline));
+        member.extend_inherited(&issuer);
+        assert!(member.inherited_unit_masks_advanced_since(&baseline));
+        let admitted = member.clone();
+        member.resolve(root, 1);
+        assert!(!member.inherited_unit_masks_advanced_since(&admitted));
     }
 
     #[test]

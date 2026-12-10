@@ -614,6 +614,9 @@ entity FollowedRead {
     -- The typed answer's delivery grant rechecks that its captured family closure is still current.
     -- Unsharded change pages take the same mask before reading their history and recheck it before delivery.
     -- A put masked solely by a closed attachment retains its valid-time tombstone and can contribute an admitted receipt-only change slot.
+    -- A live unsharded typed feed holds the inherited masks it observed before its first page.
+    -- A committed inherited mask absent from that admission ends the stream with IncompleteHistory so the caller can rebuild its view from a fresh read.
+    -- An idle feed checks the live marks on its existing applied wait, even if its own version does not advance.
     -- A follower that has not applied the read's cut within the read's bounded wait refuses BasisAhead, to be retried.
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on

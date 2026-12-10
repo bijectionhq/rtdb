@@ -34,6 +34,7 @@ use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
+use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis};
 use rtdb_database::serving::{AdapterLifecyclePort, PlacedDatabase, ServingAttachment};
 use rtdb_tx::transact::LiveWitness;
 use rtdb_index::witness::WitnessEvidence;
@@ -500,6 +501,7 @@ impl ReadCall {
 /// stream's client key, and its own writer epoch.
 pub(crate) struct FeedPort {
     opened: ReadCall,
+    family_basis: tokio::sync::OnceCell<Option<FeedFamilyBasis>>,
     /// The listener's chain admission; absent, it admits no capability chain.
     chains: Option<ChainAdmission>,
     /// The stream's origin, whose proved client key each interest's chain is admitted against.
@@ -516,13 +518,25 @@ impl FeedPort {
         opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
         floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
     ) -> Self {
-        Self { opened, chains, origin, pool, floors }
+        Self { opened, family_basis: tokio::sync::OnceCell::new(), chains, origin, pool, floors }
     }
 
     /// The database the feed is bound to.
     pub(crate) fn database(&self) -> &Reading { self.opened.database() }
 
     pub(crate) fn database_id(&self) -> DatabaseId { self.opened.database_id() }
+
+    async fn require_feed_family(&self) -> Outcome<()> {
+        let attachment = self.opened.attachment();
+        let basis = self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await
+            .map_err(|error| refusal_of(&error))?;
+        if let Some(basis) = basis
+            && attachment.adapter_feed_family_advanced(basis).await.map_err(|error| refusal_of(&error))?
+        {
+            return Err(Reason::IncompleteHistory(proto::Empty {}));
+        }
+        Ok(())
+    }
 
     async fn floor_delivery(
         &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
@@ -569,6 +583,7 @@ impl FeedPort {
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
         let lapsed = interests_lapsed(request.interests, None).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        self.require_feed_family().await?;
         let attachment = self.opened.attachment();
         let head = if request.interests.witnesses().next().is_some() {
             Some(attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?)
@@ -582,6 +597,7 @@ impl FeedPort {
         let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
+        self.require_feed_family().await?;
         page.map(|page| FeedPage::Read(page, advances))
     }
 
@@ -657,13 +673,6 @@ impl ReadCall {
         self.bound_scope_after_snapshot(snapshot).await
     }
 
-    /// Observes an applied position strictly above `observed`, including one reached before this call. The feed's
-    /// opener authorises only its open, so an advance carries no authority check: every page is checked per interest.
-    pub(crate) async fn wait_for_changes(&self, observed: u64) -> Outcome<()> {
-        self.attachment()
-            .adapter_wait_applied(observed, &self.cancellation).await.map_err(|error| refusal_of(&error))
-    }
-
     /// Observes the writer raising the restorable floor above the position `observed`, including a raise before this
     /// call, and answers the raised position; like an advance, it carries no authority check.
     pub(crate) async fn wait_for_floor(&self, observed: u64) -> Outcome<u64> {
@@ -735,7 +744,15 @@ impl ChangeFeedPort for FeedPort {
 
     async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }
 
-    async fn advanced(&self, observed: u64) -> Outcome<()> { self.opened.wait_for_changes(observed).await }
+    async fn advanced(&self, observed: u64) -> Outcome<()> {
+        let family = self.family_basis.get().and_then(Option::as_ref);
+        match self.opened.attachment().adapter_wait_applied(observed, family, &self.opened.cancellation)
+            .await.map_err(|error| refusal_of(&error))?
+        {
+            FeedAdvance::Applied => Ok(()),
+            FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),
+        }
+    }
 
     async fn lapse(&self, at: WallTime) {
         let wait = at.as_micros().saturating_sub(self.opened.wall.now().as_micros());
