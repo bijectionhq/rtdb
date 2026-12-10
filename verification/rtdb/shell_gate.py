@@ -10495,6 +10495,25 @@ class ShellTests(unittest.TestCase):
             ("owed = through > position;",),
         )
 
+    def test_writer_cursor_pin_uses_the_retained_cut_and_fences_shard_activation(self):
+        law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
+        for original, replacement in (
+            ("self.database.is_sharded() || self.database.placed_shards().is_some()", "self.database.is_sharded()"),
+            ("after.0 < floor.position || after.0 > head.cut().basis.position()", "after.0 > head.cut().basis.position()"),
+            ("if window.warn_at <= witnessed.upper()", "if window.warn_at <= witnessed.lower()"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "change-feed", "first shard activation leaves a held single-owner cursor in place",
+            "if head.meta.live_pins(Some(lo)).any(|(_, pin)| pin.cursor_started.is_some())",
+            ("if false",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "the writer orders cursor enrollment and first activation on its own task",
+            "let result = db.start_shards_with(shards).await;",
+            ("let result = db.plane().start(db, shards).await;",),
+        )
+
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
         order = "hosted event keys sort repairs after the range erase and retain writer order"
         self.check_rejected_replacements(

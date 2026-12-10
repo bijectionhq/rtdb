@@ -44,6 +44,18 @@ pub struct CursorPinWindow {
     pub expires: Timestamp,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CursorPinCommand {
+    Enroll { after: Version },
+    Acknowledge { enrollment: Version, after: Version },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CursorPinGrant {
+    pub enrollment: Version,
+    pub window: CursorPinWindow,
+}
+
 impl CursorPinWindow {
     pub fn starting(now: Timestamp, cut_time: Option<Timestamp>) -> Result<Self> {
         let micros = |duration: Duration| i64::try_from(duration.as_micros()).expect("pin durations fit");

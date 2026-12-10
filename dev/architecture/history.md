@@ -61,6 +61,9 @@ Once the caller supplies the witnessed time at the one-minute warning, the embed
 The durable retention register folds cursor enrollments and their acknowledged commit moves through `HistoryPin`.
 The opening record position identifies the enrollment across replay and checkpoint, and a move must name that generation and preserve its original expiry.
 The move replaces the cut in the same live quota slot and rejects an older position or time.
+The single-owner writer resolves the cursor on its retained version line and starts the deadline from a fresh keeper witness.
+The enrollment is admitted through the same writer ordering as a transition to multiple owners.
+A live single-owner enrollment prevents that transition until expiry, so the floor cannot be transferred ahead of an outstanding consumer.
 A range split (a terminal seal over filtered fork children) never waits for a hold, and carries none to a child: a fork child starts with no pins (`DbHead::fork_child`).
 The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays fixed at the seal (`SealedHold::pinned_floor`) whatever its holds' expiries, it takes, renews and releases no pin, and it stays readable from that floor through its terminal cut for its terminal retention hold (`retain_for`, at most the 35-day window, which a split asks in full), after which it is disposed; its holds never extend that.
 So a reader pinned before a split finishes on the sealed parent, and new reads and holds open on the children (round-30 J8).

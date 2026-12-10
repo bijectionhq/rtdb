@@ -35,6 +35,30 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/backup.rs"
+      ],
+      "require": {
+        "the single-owner writer admits cursor pins at a retained cut against fresh keeper time": "(?s)pub async fn update_cursor_pin.*?if self\\.database\\.is_sharded\\(\\) \\|\\| self\\.database\\.placed_shards\\(\\)\\.is_some\\(\\).*?let witnessed = self\\.database\\.keeper_time\\(\\)\\.await\\?;.*?if after\\.0 < floor\\.position \\|\\| after\\.0 > head\\.cut\\(\\)\\.basis\\.position\\(\\).*?if window\\.warn_at <= witnessed\\.upper\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "first shard activation leaves a held single-owner cursor in place": "(?s)pub async fn start_shards_with.*?if shards\\.get\\(\\) > 1 && !self\\.is_sharded\\(\\).*?let lo = self\\.keeper_time\\(\\)\\.await\\?\\.lower\\(\\);\\s*if head\\.meta\\.live_pins\\(Some\\(lo\\)\\)\\.any\\(\\|\\(_, pin\\)\\| pin\\.cursor_started\\.is_some\\(\\)\\).*?return Err.*?self\\.plane\\(\\)\\.start\\(self, shards\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "the writer orders cursor enrollment and first activation on its own task": "(?s)Self::StartShards \\{ shards, reply \\} => \\{\\s*let result = db\\.start_shards_with\\(shards\\)\\.await;.*?Self::UpdateCursorPin \\{ name, command, reply \\} => \\{\\s*let result = db\\.forks\\(\\)\\.update_cursor_pin\\(name, command\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/verbs/fields.rs"
       ],
       "require": {

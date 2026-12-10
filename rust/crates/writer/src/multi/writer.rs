@@ -3149,6 +3149,25 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
+    pub(super) async fn append_cursor_pin(
+        &mut self, writer_epoch: AppendAuthority, pin: rtdb_fold_persisted::sections::HistoryPin, before: Timestamp,
+    ) -> Result<Version> {
+        let at = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?.next;
+        let version = self.database.state().stream.version(at)?;
+        let mut meta = self.database.head().meta.as_ref().clone();
+        if let Some(lo) = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()) {
+            meta = meta.witnessed(Timestamp(lo));
+        }
+        let section = rtdb_value::schema::Framed::encode(&pin)?.into_untyped();
+        meta.fold_control(&section, version.0)?;
+        let sections = rtdb_history::Entry::new(vec![section])?;
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.admit_before = Some(before);
+        write.entry.sections = sections;
+        self.commit_one(writer_epoch, write).await?;
+        Ok(version)
+    }
+
     pub(super) async fn append_lineage_mask(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
         removals: rtdb_fold_persisted::row_deadlines::RowRemovals,

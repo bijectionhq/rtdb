@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_history::history_pin::HeldPin;
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HeldPin};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
@@ -31,6 +31,7 @@ use crate::{
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
     Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
+    StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<super::super::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
@@ -54,6 +55,7 @@ pub(super) enum WriterControl {
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, reply: Reply<Cut> },
+    UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
@@ -145,6 +147,10 @@ impl WriterControl {
             Self::Plane { request, reply } => {
                 let plane = db.plane();
                 let result = plane.call(db, request).await;
+                finish(db, status, reply, result);
+            }
+            Self::StartShards { shards, reply } => {
+                let result = db.start_shards_with(shards).await;
                 finish(db, status, reply, result);
             }
             Self::ConfirmRead { cut, reply } => {
@@ -260,6 +266,10 @@ impl WriterControl {
             }
             Self::HoldFeed { name, after, until, reply } => {
                 let result = db.forks().hold_feed(&name, after, until).await;
+                finish(db, status, reply, result);
+            }
+            Self::UpdateCursorPin { name, command, reply } => {
+                let result = db.forks().update_cursor_pin(name, command).await;
                 finish(db, status, reply, result);
             }
             Self::EraseSite(reply) => {
@@ -535,6 +545,13 @@ impl AfterCutControl {
 }
 
 impl WriterHandle {
+    /// Starts shard ownership under the same ordering as cursor-pin admission.
+    pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
+        self.call_control(|reply| WriterControl::StartShards { shards, reply }).await?;
+        self.set_plane_running(shards.get() > 1);
+        Ok(())
+    }
+
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
         self.request(|reply| Submission::Control(Box::new(control(reply)))).await
     }
@@ -625,6 +642,10 @@ impl WriterHandle {
     pub async fn hold_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
         let name = name.to_owned();
         self.call_control(|reply| WriterControl::HoldFeed { name, after, until, reply }).await
+    }
+
+    pub async fn update_cursor_pin(&self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
+        self.call_control(|reply| WriterControl::UpdateCursorPin { name, command, reply }).await
     }
 
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {

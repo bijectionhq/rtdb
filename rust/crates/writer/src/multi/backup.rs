@@ -6,15 +6,74 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_history::history_pin::{HeldPin, PIN_EXPIRY, feed_renewal};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HeldPin, PIN_EXPIRY, feed_renewal};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{
+    coord::Cut as Basis,
+    error::{Anomaly, IncorrectKind, Kind, Result},
+    timestamp::Timestamp,
+};
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
 use super::fork::{ForkHistory, Forks};
 
 impl Forks<'_> {
+    /// Admits or advances a cursor pin on the writer's ordered cut line.
+    pub async fn update_cursor_pin(&mut self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
+        self.database.refresh().await?;
+        if self.database.is_sharded() || self.database.placed_shards().is_some() {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A cursor pin requires retention on every historical owner"));
+        }
+        self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
+        let epoch = self.database.authority()?;
+        let witnessed = self.database.keeper_time().await?;
+        let (after, original_at, existing) = match command {
+            CursorPinCommand::Enroll { after } => (after, None, None),
+            CursorPinCommand::Acknowledge { enrollment, after } => {
+                let head = self.database.head();
+                let pin = head.meta.pin(&name)
+                    .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
+                        && pin.holds(Some(witnessed.lower())))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+                if pin.after == Some(after.0) {
+                    return Ok(CursorPinGrant { enrollment, window: CursorPinWindow::from_expiry(pin.expires) });
+                }
+                (after, Some(enrollment), Some(pin))
+            }
+        };
+        let head = self.database.head();
+        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+        let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
+        if after.0 < floor.position || after.0 > head.cut().basis.position() {
+            return Err(basis_retired());
+        }
+        let time = if after.0 == 0 { None } else {
+            Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
+        };
+        if time.unwrap_or(Timestamp::MIN) < self.database.fork_history().restorable_range().await?.from {
+            return Err(basis_retired());
+        }
+        let (started, window, append_before) = match existing {
+            Some(pin) => (pin.cursor_started.expect("a cursor pin has a start"), CursorPinWindow::from_expiry(pin.expires), pin.expires),
+            None => {
+                let started = head.meta.witnessed_lo().map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));
+                let window = CursorPinWindow::starting(started, time)?;
+                if window.warn_at <= witnessed.upper() {
+                    return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::OutOfWindow).code(),
+                        "The witnessed enrollment leaves no time before its warning"));
+                }
+                (started, window, window.warn_at)
+            }
+        };
+        let pin = rtdb_fold_persisted::sections::HistoryPin {
+            name, time: time.unwrap_or(Timestamp::MIN).0, expires: window.expires.0, after: Some(after),
+            original_at, cursor_started: Some(started.0),
+        };
+        let logged = self.database.writes().append_cursor_pin(epoch, pin, append_before).await?;
+        Ok(CursorPinGrant { enrollment: original_at.unwrap_or(logged), window })
+    }
+
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
