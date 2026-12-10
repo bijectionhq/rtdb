@@ -13,6 +13,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_core::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, Sign, SignedEntry}};
@@ -104,8 +105,7 @@ impl IndexSections {
     pub fn cut(&self) -> u64 { self.cut }
 }
 
-/// The refusal of a read with no [`Repair`] that finds a live file holding rows of an index's generation with no section
-/// of it.
+/// The refusal of a section request for a projection its derivation does not maintain.
 pub fn section_missing(table: &TableRef) -> Anomaly {
     Anomaly::from_code(rtdb_fold_core::errors::SECTION_MISSING, format!("A file of {table} visible at the cut has no index section"))
 }
@@ -214,12 +214,6 @@ pub struct Repair<'a> {
 pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
 ) -> Result<IndexSections> {
-    read_sections(snapshot, storage, key, range, cut, Some(repair)).await
-}
-
-async fn read_sections(
-    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Option<Repair<'_>>,
-) -> Result<IndexSections> {
     let mut sections: Vec<Section> = snapshot.live().head_sections(key).map(|head| head.within(range)).collect();
     for trie in snapshot.trie_entries(&key.table) {
         let Some(section) = file_section(snapshot, storage, trie, key, repair).await? else { continue };
@@ -235,11 +229,9 @@ async fn read_sections(
 
 /// The section of `key` `trie` holds in `snapshot`, `None` for a file whose rows all predate the key's generation: the
 /// one written beside it, read through `storage`, or, where it is missing, does not match its digest or does not decode,
-/// the one `repair` derives again from the file's rows ([`derive_section`]). Both hold the same entries at every cut a
-/// reader takes, so the repair changes no answer. Without a repair, a missing section refuses
-/// `rtdb.index/section-missing` and a damaged one `rtdb.index/corrupt-section`.
-pub async fn file_section(
-    snapshot: &Snapshot, storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey, repair: Option<Repair<'_>>,
+/// the one `repair` derives again from the file's rows ([`derive_section`]).
+async fn file_section(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey, repair: Repair<'_>,
 ) -> Result<Option<Section>> {
     let object = match section_object(trie, key) {
         Beside::Predates => return Ok(None),
@@ -247,15 +239,21 @@ pub async fn file_section(
         Beside::Missing => None,
     };
     if let Some(object) = object {
-        let lease = storage.get(&object.key).await?;
-        match (open_section(lease.as_slice(), object, &key.table, trie.fork_cap), repair) {
-            (Ok(section), _) => return Ok(Some(section)),
-            (Err(damaged), None) => return Err(damaged),
-            (Err(_), Some(_)) => {}
+        match storage.get(&object.key).await {
+            Ok(lease) => {
+                if let Ok(section) = open_section(lease.as_slice(), object, &key.table, trie.fork_cap) {
+                    return Ok(Some(section));
+                }
+            }
+            Err(error) if repairable(&error) => {}
+            Err(error) => return Err(error.into()),
         }
     }
-    let Some(repair) = repair else { return Err(section_missing(&key.table)) };
     derive_section(snapshot, storage, repair, trie, key).await.map(Some)
+}
+
+fn repairable(error: &StorageError) -> bool {
+    matches!(error, StorageError::MissingObject(_) | StorageError::CorruptUnit { .. } | StorageError::InvalidRange { .. })
 }
 
 /// The section of `key` derived again from `trie`'s rows and the versions they retract in `snapshot`
@@ -273,6 +271,14 @@ mod tests {
     use rtdb_format::index_key::prefix_range;
 
     use super::*;
+
+    #[test]
+    fn missing_and_damaged_sections_are_repairable_under_the_read_view() {
+        assert!(repairable(&StorageError::MissingObject("section".into())));
+        assert!(repairable(&StorageError::CorruptUnit { key: "section".into(), reason: "bad digest".into() }));
+        assert!(!repairable(&StorageError::ErasedUnderView));
+        assert!(!repairable(&StorageError::PermissionDenied { key: "section".into(), message: "no read access".into() }));
+    }
 
     fn entry(key: &[u8], iid: u8, at: u64, sign: Sign) -> SignedEntry {
         SignedEntry {

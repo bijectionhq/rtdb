@@ -3402,16 +3402,16 @@ class ShellTests(unittest.TestCase):
             shell, "no shard database root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
             ("reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,",))
 
-    def test_a_visible_segment_without_a_section_refuses_and_never_reads_as_empty(self):
+    def test_a_visible_segment_without_a_section_is_repaired_and_never_reads_as_empty(self):
         shell = "pin-floor"
         marked = "sections.section(key).map_or(Beside::Missing, Beside::Held)"
         self.check_rejected_replacements(
             shell, "a segment visible at the cut with no section is missing, never passed over as predating it", marked,
             ("sections.section(key).map_or(Beside::Predates, Beside::Held)",))
-        refused = "let Some(repair) = repair else { return Err(section_missing(&key.table)) };"
+        reload = "Err(error) if repairable(&error) => {}"
         self.check_rejected_replacements(
-            shell, "a segment visible at the cut with no section refuses rtdb.index/section-missing", refused,
-            ("let Some(repair) = repair else { return Ok(None) };",))
+            shell, "only section damage or loss selects repair; other storage errors are returned", reload,
+            ("Err(_) => {}", "Err(error) if repairable(&error) => return Ok(None),"))
         derived = "derive_section(snapshot, storage, repair, trie, key).await.map(Some)"
         self.check_rejected_replacements(
             shell, "a missing or damaged section is derived again from the file's rows, never read as empty", derived,

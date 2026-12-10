@@ -137,6 +137,8 @@ rule CarrySectionsThroughFlushAndMerge {
 rule DeriveMissingSection {
     -- Stage 5 (round-27 E1 repair): a file's section is a pure function of its rows and their rows' retained history, so
     -- a read finding it missing or damaged derives it again and gives the same answer. There is no decline.
+    -- Loss of the named section object takes the same repair path as a missing catalog entry or damaged bytes.
+    -- Repair uses the captured view and preserves its read-lease and custody refusals.
     when: SectionRepaired(state, file_entries, derived)
 
     ensures:

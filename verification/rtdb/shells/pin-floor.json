@@ -44,7 +44,7 @@
       ],
       "require": {
         "a segment visible at the cut with no section is missing, never passed over as predating it": "sections\\.section\\(key\\)\\.map_or\\(Beside::Missing,\\s*Beside::Held\\)",
-        "a segment visible at the cut with no section refuses rtdb.index/section-missing": "let Some\\(repair\\) = repair else \\{ return Err\\(section_missing\\(&key\\.table\\)\\) \\};",
+        "only section damage or loss selects repair; other storage errors are returned": "Err\\(error\\) if repairable\\(&error\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),",
         "a missing or damaged section is derived again from the file's rows, never read as empty": "derive_section\\(snapshot,\\s*storage,\\s*repair,\\s*trie,\\s*key\\)\\.await\\.map\\(Some\\)"
       },
       "forbid": {

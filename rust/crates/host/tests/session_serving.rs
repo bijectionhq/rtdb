@@ -1405,6 +1405,56 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
 }
 
 #[tokio::test]
+async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new() },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let first = submit_typed!(&writer, epoch, 1, vec![note_write(b"a", Some("before"))]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let second = submit_typed!(&writer, epoch, 2, vec![note_write(b"a", Some("after"))]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+
+    let head = writer.applied_head().await.unwrap();
+    let table = notes().table_ref();
+    let sections = head.snapshot().trie_entries(&table).into_iter().map(|trie| trie.index_sections())
+        .max_by_key(|sections| sections.last_written).unwrap();
+    let [(_, lost)] = sections.sections.as_slice() else { panic!("expected the updated row's total section") };
+    cell.lose_units(&BTreeSet::from([lost.key.clone()])).await;
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let query = |value: &str| notes_query(Shape::Total { index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
+    for (at, count) in [(first.basis.position(), 1), (second.basis.position(), 0)] {
+        let (page, _) = driver.adapter_read(
+            vec![query("before"), query("after")], Some(at), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+        ).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Total { count, sums: Vec::new() });
+        assert_eq!(page.answers[1].answer, Answer::Total { count: 1 - count, sums: Vec::new() });
+    }
+}
+
+#[tokio::test]
 async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
     let keys: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
     let (_cell, driver) = notes_table(notes_definition(), &keys.map(|key| (key, Some("v")))).await;
