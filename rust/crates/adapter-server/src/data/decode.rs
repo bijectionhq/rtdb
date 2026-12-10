@@ -7,7 +7,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
 use rtdb_typed::changes::ChangeLimits;
-use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
+use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
 
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
@@ -155,6 +155,24 @@ impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
             database: database(&request.database_id)?,
             predecessor: request.from_epoch.map(WriterEpoch),
         })
+    }
+}
+
+pub struct DecodedEraseStatus {
+    pub(crate) database: DatabaseId,
+    pub(crate) erasure: [u8; 16],
+    pub(crate) position: Option<Version>,
+}
+
+impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
+    type Error = Status;
+
+    fn try_from(request: &proto::EraseStatusRequest) -> std::result::Result<Self, Status> {
+        let database = database(&request.database_id)?;
+        let erasure = request.erasure.as_ref().try_into()
+            .map_err(|_| invalid_request_status("an erasure id is 16 bytes"))?;
+        let position = rtdb_typed::submit::erasure_of(erasure).map(|(position, _)| position);
+        Ok(Self { database, erasure, position })
     }
 }
 
@@ -413,6 +431,24 @@ fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erase_status_decodes_the_position_and_preserves_receipt_identity() {
+        let erasure = rtdb_typed::submit::erasure_id(Version(12), 7);
+        let mut request = proto::EraseStatusRequest {
+            database_id: Bytes::from_static(&[6; 16]), erasure: Bytes::copy_from_slice(&erasure),
+            ..Default::default()
+        };
+        let decoded = DecodedEraseStatus::try_from(&request).unwrap();
+        assert_eq!(decoded.database, DatabaseId([6; 16]));
+        assert_eq!(decoded.erasure, erasure);
+        assert_eq!(decoded.position, Some(Version(12)));
+
+        request.erasure = Bytes::from_static(&[0; 16]);
+        assert_eq!(DecodedEraseStatus::try_from(&request).unwrap().position, None);
+        request.erasure = Bytes::from_static(&[0; 15]);
+        assert!(DecodedEraseStatus::try_from(&request).is_err());
+    }
 
     #[test]
     fn changes_open_binds_the_partial_cursor_limits_and_page_seal() {

@@ -57,6 +57,7 @@ Under SHARD-v1, each shard tracks its owned places, splits keep historical momen
 ## Purge exactness across regions
 
 Physical erasure is exact only across every region: the erase job settles every keyring it punctures through the key home (`Keyrings::settle`), which answers only once the recovery region's copy holds the serving region's revision, and records the set it confirmed; the erase status stays pending until it has (spec/erasure.allium, `PunctureReachesEveryRegion`).
+The hosted EraseStatus adapter reads the erase ledger at the decoded batch position under the admitted writer scope and carries the original identifier into the purge receipt.
 The hosted erase pass reads the issuer's live masking mark before selecting ledger entries.
 The pass processes the committed prefix and keeps its due while any listed preparation still awaits publication.
 The shared frozen flush image turns each closed-unit match in its live rows into a tombstone and removes that version's signed entries before publishing the segment.

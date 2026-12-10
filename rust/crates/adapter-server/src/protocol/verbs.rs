@@ -26,7 +26,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedHandoff, DecodedHold, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
@@ -901,24 +901,24 @@ where
 /// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
 pub async fn erase_status<F>(
     bound: DatabaseId,
-    request: proto::EraseStatusRequest,
-    status: impl FnOnce(proto::EraseStatusRequest) -> F,
+    request: DecodedEraseStatus,
+    status: impl FnOnce(DecodedEraseStatus) -> F,
 ) -> Result<proto::EraseStatusReply, Status>
 where
     F: Future<Output = Outcome<EraseStatus>>,
 {
     use proto::erase_status_reply::Outcome;
-    data::erase_status(&request)?;
-    let database_id = request.database_id.clone();
-    let outcome = match admit(bound, &request.database_id) {
-        Ok(()) => match status(request).await {
+    let database_id = to_wire(request.database);
+    let outcome = if request.database == bound {
+        match status(request).await {
             Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros, family_masked }) => {
                 Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros, family_masked })
             }
             Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
-        },
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
+        }
+    } else {
+        Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, rebound(bound), false))
     };
     Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome) })
 }

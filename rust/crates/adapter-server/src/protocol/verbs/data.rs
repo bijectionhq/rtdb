@@ -353,8 +353,3 @@ pub(crate) fn raised_floor(database_id: &[u8], raised: &proto::RaisedFloor) -> R
     answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == database_id),
         "a raise did not name the database's floor in force")
 }
-
-pub(crate) fn erase_status(request: &proto::EraseStatusRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(request.erasure.len() == 16, "an erasure id is 16 bytes")
-}

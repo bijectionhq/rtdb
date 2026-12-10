@@ -196,7 +196,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "adapter erase requires the lifecycle role before calling it": "impl WriteCall \\{[\\s\\S]*?async fn erase_status_bound\\(&self, request: proto::EraseStatusRequest\\) -> Outcome<EraseStatus> \\{[\\s\\S]*?let state = self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, &self\\.cancellation\\)\\.await",
+        "adapter erase requires the lifecycle role before calling it": "impl WriteCall \\{[\\s\\S]*?async fn erase_status_bound\\(&self, request: DecodedEraseStatus\\) -> Outcome<EraseStatus> \\{[\\s\\S]*?let state = self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, &self\\.cancellation\\)\\.await",
         "a typed erase is submitted only through an attachment with the lifecycle role": "(?s)pub\\(crate\\) type WriteCall = Call<Arc<dyn ServingAttachment>>;.*?impl WriteCall \\{(?:(?!\\nimpl ).)*?async fn submit_bound\\(\\s*&self(?:(?!\\nimpl ).)*?/// The data ports of a writer call[^\\n]*\\nimpl WriteCall \\{(?:(?!\\nimpl ).)*?self\\.submit_bound\\(",
         "only a catalog write call can obtain the required lifecycle port": "pub\\(crate\\) type WriteCall = Call<Arc<dyn ServingAttachment>>;[\\s\\S]*?impl WriteCall \\{(?:\\s*///[^\\n]*)*\\s*fn lifecycle\\(&self\\) -> AdapterLifecyclePort<'_> \\{ self\\.database\\.placed\\(\\)\\.adapter_lifecycle\\(\\) \\}"
       }

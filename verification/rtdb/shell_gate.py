@@ -2843,6 +2843,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
+    def test_erase_status_binds_the_database_and_decoded_ledger_position(self):
+        for law, original, mutants in (
+            ("erase status dispatches on the decoded database",
+             "let outcome = if request.database == bound {\n        match status(request).await {",
+             ("let outcome = if true {\n        match status(request).await {",)),
+            ("erase status checks writer scope and reads the decoded erasure position",
+             "let position = request.position.ok_or(Reason::InvalidRequest(proto::Empty {}))?;",
+             ("let position = rtdb_value::coord::Version(1);",)),
+            ("erase status checks writer scope and reads the decoded erasure position",
+             "erasure: request.erasure, erased, observed, target, erase_by, evidence,",
+             ("erasure: [0; 16], erased, observed, target, erase_by, evidence,",)),
+            ("erase status checks writer scope and reads the decoded erasure position",
+             "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
+             ("self.erase_status_bound(request).await",)),
+        ):
+            self.check_rejected_replacements("adapter-controls", law, original, mutants)
+
     def test_named_hold_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
             ("a named hold dispatches only for the decoded database and records after its cursor",

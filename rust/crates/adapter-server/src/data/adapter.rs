@@ -13,7 +13,7 @@ use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
-use super::decode::DecodedRead;
+use super::decode::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
 use crate::protocol::proto::ReadRequest;
 
@@ -942,10 +942,8 @@ impl WriteCall {
 
     /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
     /// covered it.
-    async fn erase_status_bound(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
-        let invalid = || Reason::InvalidRequest(proto::Empty {});
-        let erasure: [u8; 16] = request.erasure.as_ref().try_into().map_err(|_| invalid())?;
-        let (position, _) = rtdb_typed::submit::erasure_of(erasure).ok_or_else(invalid)?;
+    async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
+        let position = request.position.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
         let state = self.lifecycle()
             .erase_status(position.0, &self.cancellation).await
             .map_err(|error| match error.category() {
@@ -953,7 +951,7 @@ impl WriteCall {
                 _ => refusal_of(&error),
             })?;
         let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
-            database_id: request.database_id.clone(),
+            database_id: to_wire(request.database),
             position: erased.basis.position(),
             time_micros: Some(erased.system_time.0),
         };
@@ -963,7 +961,7 @@ impl WriteCall {
             }
             rtdb_typed::purge::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
                 let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {
-                    erasure, erased, observed, target, erase_by, evidence,
+                    erasure: request.erasure, erased, observed, target, erase_by, evidence,
                 });
                 self.seal_receipt(&mut receipt)?;
                 EraseStatus::Purged(receipt)
@@ -1042,7 +1040,7 @@ impl WriteCall {
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
 impl WriteCall {
     /// The status of an erase a typed submit recorded.
-    pub(crate) async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
+    pub(crate) async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
         self.bound_scope().await?;
         self.erase_status_bound(request).await
     }

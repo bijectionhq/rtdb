@@ -245,8 +245,8 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
-        assert_eq!(request.database_id.as_ref(), &DATABASE);
+    async fn erase_status(&self, request: DecodedEraseStatus) -> Outcome<EraseStatus> {
+        assert_eq!(request.database, BOUND);
         self.erase_status.clone().ok_or(proto::refusal::Reason::NoDecision(proto::Empty {}))
     }
 }
@@ -2230,7 +2230,7 @@ fn erase_status_request(erasure: &'static [u8]) -> proto::EraseStatusRequest {
 }
 
 async fn erase_status_reply(backend: TestBackend, request: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply, Status> {
-    verbs::erase_status(BOUND, request, |request| backend.erase_status(request)).await
+    verbs::erase_status(BOUND, DecodedEraseStatus::try_from(&request)?, |request| backend.erase_status(request)).await
 }
 
 #[tokio::test]

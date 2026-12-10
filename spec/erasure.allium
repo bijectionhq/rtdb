@@ -124,6 +124,7 @@ entity MaskedVersion {
 
 entity EraseStatusAnswer {
     -- The state of the erase a typed submit recorded at a batch.
+    -- Hosted EraseStatus admits the decoded database, reads the decoded batch position under its writer scope and uses the original identifier in a purge receipt.
     -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
     -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
     -- In a deployment with masking registers, erase status answers no decision until the live mark covers the requested entry.
