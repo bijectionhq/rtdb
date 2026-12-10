@@ -11711,7 +11711,7 @@ class ShellTests(unittest.TestCase):
              ("let back = block.granted();\n        block.headroom = 0;\n        block.spent = 0;",)),
             (leased, "if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }",
              ("if self.lent_under <= max { self.headroom } else { 0 }", "if now < self.lease_until { self.headroom } else { 0 }")),
-            (reclaim, "return match parent.owners().any(|other| other != owner) {", ("return match false {",)),
+            (reclaim, "if owners.is_empty() {\n            return past_full(", ("if true {\n            return past_full(", "if false {\n            return past_full(")),
             (complete, "if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }", ("Ok(back)",)),
             (refund, "if delta <= 0 {\n            let back = self.spent.min(delta.unsigned_abs());",
              ("if delta < 0 {\n            let back = self.spent.min(delta.unsigned_abs());", "if false {\n            let back = self.spent.min(delta.unsigned_abs());")),
