@@ -443,6 +443,10 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     for (at, min_cut) in [(Some(below), None), (None, Some(below))] {
         assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
     }
+    assert_eq!(
+        attachment.follower().unwrap().check_delivery(older.basis, Timestamp(200), &cancellation).await.unwrap_err().code,
+        rtdb_writer::errors::CUT_RETIRED,
+    );
 }
 
 #[tokio::test]

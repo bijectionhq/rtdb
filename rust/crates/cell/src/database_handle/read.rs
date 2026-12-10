@@ -62,16 +62,20 @@ impl ReadAdmission {
     pub fn floor_in_force(&self) -> Option<u64> { self.floor }
 
     pub fn require_cut(&self, position: u64) -> Result<()> {
-        if let Some(floor) = self.floor.filter(|floor| position < *floor) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The read cut is below the floor in force")
-                .with_context("position", position.into()).with_context("floor", floor.into()));
-        }
-        Ok(())
+        require_floor(self.floor, position)
     }
 
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
         head.fold().with_lineage_erasures(Arc::clone(&self.masks)).into()
     }
+}
+
+fn require_floor(floor: Option<u64>, position: u64) -> Result<()> {
+    if let Some(floor) = floor.filter(|floor| position < *floor) {
+        return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The read cut is below the floor in force")
+            .with_context("position", position.into()).with_context("floor", floor.into()));
+    }
+    Ok(())
 }
 
 impl ReadConsistency {
@@ -106,20 +110,19 @@ impl DatabaseHandle {
     /// The capture uses the member's current durable family masks, even before its replica folds them.
     /// A member still owing a resolution refuses retryably.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
-        let masks = self.writes.read_masks().await?;
         let floor = self.writes.read_floor_in_force().await?;
         if self.follows() && floor.is_none() {
             return Err(follower_unavailable());
         }
-        let admitted = ReadAdmission { floor, masks };
         if let Some(position) = requested {
-            admitted.require_cut(position)?;
+            require_floor(floor, position)?;
         }
-        if !admitted.masks.unresolved().is_empty() {
+        let masks = self.writes.read_masks().await?;
+        if !masks.unresolved().is_empty() {
             return Err(Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED,
                 "This database has not resolved an erase by unit from its fork family"));
         }
-        Ok(admitted)
+        Ok(ReadAdmission { floor, masks })
     }
 
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every

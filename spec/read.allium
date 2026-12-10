@@ -386,6 +386,7 @@ entity FollowedRead {
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
     -- Bounded admission reads the active head register and durable family closure before waiting for replica apply.
     -- AtLeast and Exact refuse CutRetired when the requested bound or selected cut is below the observed floor, including when the follower has yet to fold a raise its writer already answered.
+    -- A bound below the live floor is refused before resolving family masks.
     -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
     -- The typed answer's delivery grant rechecks that its captured family closure is still current.
     -- A follower that has not applied the read's cut within the read's bounded wait refuses BasisAhead, to be retried.
