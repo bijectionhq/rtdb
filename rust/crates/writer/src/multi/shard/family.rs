@@ -8,14 +8,19 @@
 //! - re-reads them afresh before each batch and each cross-shard transaction, where its database's chain holds another
 //!   ledger, as the unsharded writer does before a write decision (`ErasureWork::hold_family_closure`).
 //!
+//! A sharded member resolves each family erase once, on home, as a global record at a version `vg` of the one version
+//! line (SHARD-v2 R5c, [`super::writer`]): home resolves before its batch, and a shard other than home refuses its
+//! batch, retryably, until it has folded home's resolution ([`awaits_resolution`]). The same test is the seam a shard
+//! follower's read-admission gate calls ([`FamilyClosure::require_resolved_at`]).
+//!
 //! The fresh read goes to the object store through the reader, as the unsharded path does, and never through home, so a
 //! shard writer in another process reads the family root's ledger without home's process. Nothing here runs at N = 1:
 //! no shard writer exists there.
 
 use std::sync::Arc;
 
-use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::ledger::erase_ledger::{AncestorMarks, ErasureReader};
+use rtdb_fold_core::erasure::{FamilyErase, LineageErasures};
+use rtdb_fold_persisted::{history::ShardPlacement, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -64,5 +69,26 @@ impl FamilyClosure {
             None => rtdb_maintenance::jobs::lineage_chain(read.store.as_ref(), read.database, ancestors).await?,
         };
         read.reader.refresh(&chain, read.limit, AncestorMarks::Fresh).await
+    }
+}
+
+/// Whether any of the family erases `owed` is one home has not resolved as far as `placement` has folded: a resolution
+/// closes each unit it names in the erased-units ledger of every shard at its own version, so a unit still open there
+/// is one whose resolution this placement map does not hold (SHARD-v2 R5c).
+pub(super) fn awaits_resolution(owed: &[FamilyErase], placement: &ShardPlacement) -> bool {
+    owed.iter().any(|erase| erase.units.iter().any(|unit| !placement.is_unit_erased(unit)))
+}
+
+impl FamilyClosure {
+    /// The read-admission gate of a shard that serves reads without deciding writes, a follower's included
+    /// (SHARD-v2 R5c): refuses retryably, as [`FAMILY_ERASE_UNRESOLVED`](crate::errors::FAMILY_ERASE_UNRESOLVED), while
+    /// the member's chain holds a family erase whose resolution `placement`, the shard's folded map, does not hold yet,
+    /// so no read shows a version the resolution erases. Nothing at N = 1 and for a database with no family.
+    pub fn require_resolved_at(&self, placement: &ShardPlacement) -> Result<()> {
+        if awaits_resolution(&self.current().unresolved(), placement) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
+                "Home has not yet resolved an erase by unit this database's fork family root issued"));
+        }
+        Ok(())
     }
 }

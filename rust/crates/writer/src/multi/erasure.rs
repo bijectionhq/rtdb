@@ -109,11 +109,22 @@ impl ErasureWork<'_> {
         if self.database.write_state.writer.is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
             return Ok(());
         }
+        // A database of shards resolves through home's writer, over every shard's rows, as a global record of home's
+        // stream (SHARD-v2 R5c). Until its shard runtime runs, its one stream's pipeline holds home's rows alone, so
+        // nothing resolves yet: the first pass after the shards start does, and a read is refused until it has.
+        let sharded = self.database.sharded.is_some();
+        if !sharded && self.database.options.shards.get() > 1 {
+            return Ok(());
+        }
         self.finish_owed_erasure().await?;
         let resolved = async {
             for erase in self.database.erasure_reader.current().unresolved() {
                 let resolution = rtdb_tx::request::FamilyResolution { erase };
-                let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
+                let receipt = if sharded {
+                    self.database.resolve_sharded_family(&resolution).await?
+                } else {
+                    Box::pin(self.database.writes().apply_resolution(&resolution)).await?
+                };
                 self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
             }
             self.refresh_ledgers_now().await?;
@@ -242,11 +253,14 @@ impl ErasureView<'_> {
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
+        // Each shard stream's database holds rows of its own the erase reaches (SHARD-v2 §2); none at N = 1.
+        let shards: Vec<uuid::Uuid> = self.database.state().transactions.head().meta.shard_placement().own_streams()
+            .map(|(_, stream)| stream.database()).collect();
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),
-            resolves: owed.resolves(), scope,
+            resolves: owed.resolves(), scope, shards,
             source_cursor, inflight: self.database.options.erase_inflight,
         }).await
     }

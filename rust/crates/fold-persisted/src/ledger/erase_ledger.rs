@@ -79,6 +79,11 @@ pub struct Entry {
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
     /// such a resolution once it closed a unit.
     pub resolves: Vec<([u8; 16], u64)>,
+    /// The databases of the shard streams the entry's database owned when it wrote the entry (SHARD-v2 §2): each shard
+    /// holds rows of its own that the erase or resolution reaches, so the erase is purged for the database only once
+    /// every one of them is. Empty at N = 1, and absent from the bytes of every entry written there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shards: Vec<[u8; 16]>,
 }
 
 impl Entry {
@@ -96,6 +101,11 @@ impl Entry {
 
     pub fn scope(&self) -> Vec<Uuid> {
         self.scope.iter().copied().map(Uuid::from_bytes).collect()
+    }
+
+    /// The databases of the shard streams the entry's database owned when it wrote it.
+    pub fn shards(&self) -> Vec<Uuid> {
+        self.shards.iter().copied().map(Uuid::from_bytes).collect()
     }
 
     pub fn inflight(&self) -> Result<EraseInflight> {
@@ -432,11 +442,22 @@ pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u
 /// writer that races another to the entry adopts the one sealed first, its own bound and scope unwritten.
 /// `erased` names each subject with its erase's event ordinal; a subject erased twice in the transaction keeps the
 /// later. `versions` names each version an erase by unit erased exactly, by its system time and event ordinal.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 async fn write(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
+) -> Result<()> {
+    write_entry(sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope, &[], source_cursor, inflight).await
+}
+
+/// [`write`] with the databases of the shard streams its database owns (SHARD-v2 §2).
+#[allow(clippy::too_many_arguments)]
+async fn write_entry(
+    sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
+    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -467,7 +488,8 @@ async fn write(
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
     let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
-    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves }, &mut bytes).map_err(corrupt)?;
+    let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
+    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
         Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
@@ -489,6 +511,8 @@ pub struct OwedEntry<'a> {
     pub resolves: &'a [([u8; 16], u64)],
     /// The issuer and every descendant its lineage manifests name now.
     pub scope: Vec<Uuid>,
+    /// The databases of the shard streams the issuer owns now (SHARD-v2 §2); none at N = 1.
+    pub shards: Vec<Uuid>,
     pub source_cursor: Option<Cursor>,
     pub inflight: EraseInflight,
 }
@@ -523,9 +547,9 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
-        write(
+        write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
-            owed.resolves, &owed.scope, owed.source_cursor, owed.inflight,
+            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight,
         ).await
     }
 
@@ -772,6 +796,7 @@ mod tests {
         let entry = Entry {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
             source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
+            shards: Vec::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -851,9 +876,10 @@ mod tests {
         let (_, sealing) = sealing_handle(&units, issuer).await;
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, None);
         let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
+        let shard_database = Uuid::from_u128(51);
         ledger.write(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]], resolves: &[],
-            scope: vec![issuer], source_cursor: None, inflight: EraseInflight::DEFAULT,
+            scope: vec![issuer], shards: vec![shard_database, shard_database], source_cursor: None, inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         assert_eq!(ledger.publish_and_mark(9).await.unwrap(), 9, "without masking marks the published position is named");
         assert_eq!(ledger.listed().await.unwrap(), vec![9]);
@@ -861,6 +887,7 @@ mod tests {
         assert_eq!((standing.t_e, standing.erase_by, standing.scope()), (Timestamp(60), Timestamp(95), vec![issuer]));
         assert_eq!(subjects.of(&TableRef::new("public", "docs")), Some(&BTreeMap::from([(Iid([3; 16]), 2)])));
         assert_eq!(standing.units, vec![[9; 32]], "the entry names each closed unit once, by digest");
+        assert_eq!(standing.shards(), vec![shard_database], "the entry names each shard stream's database once");
     }
 
     #[tokio::test]

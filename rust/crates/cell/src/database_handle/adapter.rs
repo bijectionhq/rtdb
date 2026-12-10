@@ -134,7 +134,12 @@ impl DatabaseHandle {
         let family_masked = family.iter().all(|(_, resolved)| resolved.is_some());
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
             .evidence(site.database, position).await?;
-        if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled() {
+        // A database of shards holds rows of its own in each shard's database, which its erase job covers like any other
+        // database's: the erase is purged for it only once every shard's purge is done (SHARD-v2 R5c).
+        let shards = entry.shards();
+        if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled()
+            || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
+        {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         }
         let mut databases: Vec<uuid::Uuid> = std::iter::once(site.database)
@@ -169,9 +174,20 @@ async fn family_purged(site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Opt
     for (member, resolved) in family {
         let Some(at) = *resolved else { return Ok(None) };
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(store, &site.domain).evidence(*member, at).await?;
-        if !evidence.covered.contains_key(member) || !evidence.recovery_settled() { return Ok(None); }
+        // The member's resolution reached every shard's database too (SHARD-v2 R5c): it is purged once each is.
+        let shards = rtdb_fold_persisted::ledger::erase_ledger::written_entry(store, &site.domain, *member, at).await?
+            .map(|entry| entry.shards()).unwrap_or_default();
+        if !evidence.covered.contains_key(member) || !evidence.recovery_settled()
+            || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
+        {
+            return Ok(None);
+        }
         let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(at);
         members.push((*member, logged));
+        for shard in shards {
+            let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, shard).await?.contains(at);
+            members.push((shard, logged));
+        }
     }
     Ok(Some(members))
 }

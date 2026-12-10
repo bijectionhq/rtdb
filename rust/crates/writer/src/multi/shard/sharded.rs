@@ -461,6 +461,20 @@ impl Sharded {
         reply
     }
 
+    /// Resolves a fork family member's erase on home's writer, with every writer at rest, then has every shard fold the
+    /// record (SHARD-v2 R5c). The lanes run once first so each shard's read side is registered, which the decision's unit
+    /// seek reads every shard through ([`PeerReads`](super::PeerReads)).
+    pub(crate) async fn resolve_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
+        self.resume();
+        self.rest().await?;
+        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let receipt = home.resolve_family(resolution).await?;
+        for writer in self.writers.values_mut() {
+            writer.catch_up().await?;
+        }
+        Ok(receipt)
+    }
+
     /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
     /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
     pub(crate) fn resume(&mut self) {
@@ -760,6 +774,17 @@ impl WriterCore {
         for writer in sharded.writers.values_mut() { writer.catch_up().await?; }
         sharded.flush_all().await?;
         Ok(())
+    }
+
+    /// Resolves the family erase `resolution` names on home's writer (SHARD-v2 R5c): a global record of home's stream at
+    /// a version of its own, decided over every shard's rows, which every shard then folds. Answers its receipt.
+    ///
+    /// Every writer is brought to rest around it ([`Sharded::resolve_family`]), and the database's merged view of home's
+    /// log reads through the record, so the member's owed ledger entry derives from it.
+    pub(in crate::multi) async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
+        let receipt = self.sharded_or_refuse()?.resolve_family(resolution).await?;
+        self.applied_through(receipt.basis.position()).await?;
+        Ok(receipt)
     }
 
     pub(in crate::multi) async fn apply_sharded_lineage_mask(

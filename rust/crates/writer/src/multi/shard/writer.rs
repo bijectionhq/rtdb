@@ -54,6 +54,7 @@ use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod cross;
 mod entry;
+mod resolve;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::PeerReads;
@@ -134,6 +135,9 @@ pub struct ShardWriter {
     family: Arc<FamilyClosure>,
     /// The lineage erasures the pipeline decides under now.
     erasures: Arc<LineageErasures>,
+    /// The family erases, by issuer and position, whose resolution this writer, home, appended since it was built
+    /// (SHARD-v2 R5c): its member's ledger entry for one lands later, so its erase stays unresolved until then.
+    family_resolved: BTreeSet<([u8; 16], u64)>,
 }
 
 /// One request of a batch, admitted and granted.
@@ -164,7 +168,7 @@ impl ShardWriter {
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), census_before_merge: BTreeMap::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
-            family, erasures,
+            family, erasures, family_resolved: BTreeSet::new(),
         })
     }
 
@@ -365,7 +369,7 @@ impl ShardWriter {
             self.pipeline.set_lineage_erasures(Arc::clone(&erasures));
             self.erasures = erasures;
         }
-        Ok(())
+        self.hold_family_resolved().await
     }
 
     /// Reads its decisions under `family` from now on, as a writer built over it does.
@@ -835,6 +839,9 @@ impl ShardWriter {
             // erased-units ledger, in the placement map its root persists and a replay of home's log rebuilds.
             let closed: Vec<[u8; 32]> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().map(|digest| digest.0).collect();
             self.close_units(&closed, global.version)?;
+            // A fork family member's resolution erases the versions of this shard's own rows that carry its units
+            // (SHARD-v2 R5c), at the record's version: a write decided below it is erased, one above it is refused.
+            self.fold_resolution(&tx, global.version).await?;
         }
         self.globals_through = global.version;
         Ok(())

@@ -64,15 +64,31 @@ impl UnitDigest {
 pub fn marker_id(unit: &[u8]) -> EntityId { EntityId::Binary(UnitDigest::of(unit).0.to_vec()) }
 
 /// The units a decision's effects close (SHARD-v2 A13, §5 V6'): each row an effect puts into [`marker_table`], by the
-/// digest of its id. An erase by unit is a global record of the visible class exactly when this is non-empty.
+/// digest of its id, and each unit a fork family member's resolution names (`Effect::FamilyErase`), which the member's
+/// own log closes at the resolution's position: a write ordered after it is refused `Erased{unit}`, one before it is
+/// erased by it (SHARD-v2 §5, R5c). An erase by unit or a resolution is a global record of the visible class exactly
+/// when this is non-empty.
 pub fn closed_by(effects: &[crate::transact::db_writer::Effect]) -> Vec<UnitDigest> {
+    use crate::transact::db_writer::Effect;
     let table = marker_table();
-    effects.iter().filter_map(|effect| match effect {
-        crate::transact::db_writer::Effect::Put { table: put, .. } if *put == table => {
-            effect.row_key().and_then(|(_, id)| UnitDigest::of_marker_id(&id))
+    effects.iter().flat_map(|effect| -> Vec<UnitDigest> {
+        match effect {
+            Effect::Put { table: put, .. } if *put == table => {
+                effect.row_key().and_then(|(_, id)| UnitDigest::of_marker_id(&id)).into_iter().collect()
+            }
+            Effect::FamilyErase { units, .. } => units.iter().map(|unit| UnitDigest(*unit)).collect(),
+            _ => Vec::new(),
         }
-        _ => None,
     }).collect()
+}
+
+/// The units a decision's effects resolve for the fork family (`Effect::FamilyErase`): the resolution a member's home
+/// owns and every shard folds at the resolution's version.
+pub fn resolved_by(effects: &[crate::transact::db_writer::Effect]) -> Vec<UnitDigest> {
+    effects.iter().filter_map(|effect| match effect {
+        crate::transact::db_writer::Effect::FamilyErase { units, .. } => Some(units.iter().map(|unit| UnitDigest(*unit))),
+        _ => None,
+    }).flatten().collect()
 }
 
 /// The units a stored row's `_units` cell names: each binary entry of its list. A row with no such cell carries none.
@@ -126,6 +142,15 @@ mod tests {
             }
         }
         assert_eq!(check_units(&Unread, [&b"u"[..]]).unwrap_err().erased_unit(), None);
+    }
+
+    #[test]
+    fn a_family_resolution_closes_and_resolves_the_units_it_names() {
+        use crate::transact::db_writer::Effect;
+        let resolution = [Effect::FamilyErase { issuer: [7; 16], position: 3, units: vec![UnitDigest::of(b"a").0, UnitDigest::of(b"b").0] }];
+        assert_eq!(closed_by(&resolution), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
+        assert_eq!(resolved_by(&resolution), closed_by(&resolution));
+        assert!(resolved_by(&[]).is_empty());
     }
 
     #[test]

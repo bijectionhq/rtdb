@@ -1,0 +1,97 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/resolve.rs"
+      ],
+      "require": {
+        "home's resolution of a family erase asks a global grant, so it gates every shard but home through its version (SHARD-v2 §5 V6', R5c)": "global:\\s*true\\s*\\}\\],\\s*\\};\\s*let\\s+granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
+        "the resolution's unit seek reads every shard at the version below its own (SHARD-v2 R5c)": "cross::resolve_kernel_across\\(&mut\\s+self\\.pipeline,\\s*&buffers,\\s*peers,\\s*&kernel,\\s*admission,",
+        "only home appends a family erase's resolution (SHARD-v2 R5c)": "if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,",
+        "home resolves each family erase it has not resolved before its batch (SHARD-v2 R5c)": "self\\.resolve_family\\(&FamilyResolution\\s*\\{\\s*erase\\s*\\}\\)\\.await\\?;\\s*self\\.family_resolved\\.insert\\(key\\);",
+        "a shard other than home refuses its batch, retryably, until home's resolution is folded on it (SHARD-v2 R5c)": "if\\s+self\\.awaits_home_resolution\\(&owed\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FAMILY_ERASE_UNRESOLVED,",
+        "a shard that refuses first takes what home forwarded, since the resolution is a global only a grant or a catch-up ships (SHARD-v2 R5c)": "if\\s+self\\.awaits_home_resolution\\(&owed\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}",
+        "a shard folds a resolution into the rows it owns, at the record's version (SHARD-v2 R5c)": "let\\s+retained\\s*=\\s*tx\\.retaining_places\\(self\\.head\\(\\),\\s*\\|place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*own\\)\\?;[\\s\\S]*?apply_prefetched\\(&self\\.buffers,\\s*version\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)",
+        "a record at or below the shard's head folds nothing again (SHARD-v2 R5c)": "\\|\\|\\s*version\\.0\\s*<=\\s*self\\.pipeline\\.durable\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)",
+        "a resolution whose grant wrote nothing releases its versions, so home's gate does not wait on them (SHARD-v2 R5c)": "Ok\\(Decision::Answer\\(receipt\\)\\)\\s*=>\\s*\\{\\s*self\\.release_granted\\(versions\\)\\.await;\\s*Ok\\(receipt\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard writer's hold of the family closure ends in its resolution hold (SHARD-v2 R5c)": "self\\.erasures\\s*=\\s*erasures;\\s*\\}\\s*self\\.hold_family_resolved\\(\\)\\.await\\s*\\}",
+        "a shard applies a resolution global to its own rows before any later version (SHARD-v2 R5c)": "self\\.close_units\\(&closed,\\s*global\\.version\\)\\?;(?:\\s*//[^\\n]*)*\\s*self\\.fold_resolution\\(&tx,\\s*global\\.version\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "a replay of home's log folds each resolution global into the rows the shard owns, as the live shard does (SHARD-v2 R5c)": "fold_table_free_meta\\(state,\\s*global\\.version,\\s*&global\\.sections\\)\\?;\\s*fold_resolution\\(state,\\s*buffers,\\s*global\\.version,\\s*&global\\.sections,\\s*own\\)\\.await",
+        "home's part folds its own frames whole, and a replay folds a resolution's effects only at a version above its head (SHARD-v2 R5c)": "if\\s+own\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*rtdb_tx::erased_units::resolved_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*version\\.0\\s*<=\\s*state\\.cut\\(\\)\\.basis\\.position\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a kernel decision's unit seek reads the other shards' rows through the peer read rounds, not this shard's head alone (SHARD-v2 R5c)": "match\\s+peers\\s*\\{\\s*Some\\(peers\\)\\s*=>\\s*resolve_keys_across\\(pipeline,\\s*buffers,\\s*peers,\\s*head,\\s*keys,\\s*admission,\\s*decide\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a database of shards resolves a family erase on home's writer with every writer at rest, then every shard folds it (SHARD-v2 R5c)": "self\\.resume\\(\\);\\s*self\\.rest\\(\\)\\.await\\?;\\s*let\\s+home\\s*=\\s*self\\.writers\\.get_mut\\(&ShardId::HOME\\)[\\s\\S]*?home\\.resolve_family\\(resolution\\)\\.await\\?;\\s*for\\s+writer\\s+in\\s+self\\.writers\\.values_mut\\(\\)\\s*\\{\\s*writer\\.catch_up\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "a member of a database of shards resolves through home's writer, and waits for its shard runtime (SHARD-v2 R5c)": "if\\s+!sharded\\s*&&\\s*self\\.database\\.options\\.shards\\.get\\(\\)\\s*>\\s*1\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s+receipt\\s*=\\s*if\\s+sharded\\s*\\{\\s*self\\.database\\.resolve_sharded_family\\(&resolution\\)\\.await\\?",
+        "an erase entry names the shard streams' databases its database owned when it wrote the entry (SHARD-v2 R5c)": "resolves:\\s*owed\\.resolves\\(\\),\\s*scope,\\s*shards,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/family.rs"
+      ],
+      "require": {
+        "the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+awaits_resolution\\(&self\\.current\\(\\)\\.unresolved\\(\\),\\s*placement\\)\\s*\\{\\s*return\\s+Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::FAMILY_ERASE_UNRESOLVED,",
+        "a resolution is awaited while any unit it names is open in the shard's erased-units ledger (SHARD-v2 R5c)": "erase\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*!placement\\.is_unit_erased\\(unit\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/erased_units.rs"
+      ],
+      "require": {
+        "a fork family member's resolution closes each unit it names at its own version (SHARD-v2 R5c)": "Effect::FamilyErase\\s*\\{\\s*units,\\s*\\.\\.\\s*\\}\\s*=>\\s*units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*UnitDigest\\(\\*unit\\)\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "an erase entry's shard streams are written once each and absent at N = 1 (SHARD-v2 R5c)": "#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\\\"Vec::is_empty\\\"\\)\\]\\s*pub\\s+shards:\\s*Vec<\\[u8;\\s*16\\]>,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/adapter.rs"
+      ],
+      "require": {
+        "an erase is pending until every shard's database of the issuer is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*entry\\.shards\\(\\);(?:\\s*//[^\\n]*)*\\s*if\\s+!evidence\\.covered\\.contains_key\\(&site\\.database\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)",
+        "a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(store,\\s*&site\\.domain,\\s*\\*member,\\s*at\\)\\.await\\?\\s*\\.map\\(\\|entry\\|\\s*entry\\.shards\\(\\)\\)\\.unwrap_or_default\\(\\);"
+      }
+    }
+  ]
+}

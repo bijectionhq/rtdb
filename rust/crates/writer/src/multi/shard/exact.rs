@@ -64,7 +64,7 @@ pub async fn fold_exact(
     // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its copy landed.
     for frame in frames {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
-            fold_global(state, global, own).await?;
+            fold_global(state, buffers, global, own).await?;
         }
         if reads_unwritten(frame.version) {
             fold_table_free_meta(state, frame.version, &frame.sections)?;
@@ -76,7 +76,7 @@ pub async fn fold_exact(
             continue;
         }
         if !frame.sections.is_empty() {
-            fold_global(state, &GlobalRecord { version: frame.version, record: frame.record.clone(), sections: frame.sections.clone() }, own).await?;
+            fold_global(state, buffers, &GlobalRecord { version: frame.version, record: frame.record.clone(), sections: frame.sections.clone() }, own).await?;
             continue;
         }
         match &frame.record {
@@ -87,13 +87,13 @@ pub async fn fold_exact(
                 }
             }
             Record::Shard(ShardRecord::Place { .. }) => {
-                fold_global(state, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
+                fold_global(state, buffers, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
             }
             _ => {}
         }
     }
     for global in globals {
-        fold_global(state, global, own).await?;
+        fold_global(state, buffers, global, own).await?;
     }
     Ok(())
 }
@@ -106,7 +106,7 @@ fn folds_at(frame: &CommittedFrame) -> Version {
     }
 }
 
-async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: ShardId) -> Result<()> {
+async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, global: &GlobalRecord, own: ShardId) -> Result<()> {
     for section in global.sections.sections() {
         match section.family() {
             <rtdb_history::lineage::Restored as Schema>::NAME => {
@@ -158,8 +158,33 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
         // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
         Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
         Record::Shard(place @ ShardRecord::Place { .. }) => state.fold_place(place, global.version.0, own),
-        _ => fold_table_free_meta(state, global.version, &global.sections),
+        _ => {
+            fold_table_free_meta(state, global.version, &global.sections)?;
+            fold_resolution(state, buffers, global.version, &global.sections, own).await
+        }
     }
+}
+
+/// Folds a fork family member's resolution, home's global record at `version` (SHARD-v2 R5c), into the rows `own` owns:
+/// as the live shard writer folds it ([`super::ShardWriter::fold_resolution`]). Home's part folds its own frames whole,
+/// and a record that is no resolution, or erases none of `own`'s rows, folds nothing here.
+async fn fold_resolution(
+    state: &mut TransactState, buffers: &Arc<BufferPool>, version: Version, sections: &rtdb_history::Entry, own: ShardId,
+) -> Result<()> {
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(()) };
+    if own == ShardId::HOME
+        || rtdb_tx::erased_units::resolved_by(tx.effects()).is_empty()
+        || version.0 <= state.cut().basis.position()
+    {
+        return Ok(());
+    }
+    let placement = state.head().meta.shard_placement().clone();
+    let retained = tx.retaining_places(state.head(), |place| placement.owner(place).shard == own)?;
+    if !retained.erases() {
+        return Ok(());
+    }
+    state.apply_prefetched(buffers, version.0, TransactionRecord::Tx(retained)).await?;
+    Ok(())
 }
 
 /// Folds the metadata of the transaction an entry's `sections` carry (its metadata sections and `TxBatch`) that names no

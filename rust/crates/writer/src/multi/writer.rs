@@ -1824,7 +1824,7 @@ pub(super) async fn resolve_rounds(
     resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await
 }
 
-async fn resolve_prefetched(
+pub(super) async fn resolve_prefetched(
     pipeline: &mut SpeculativeHead,
     head: HeadState,
     buffers: &Arc<BufferPool>,

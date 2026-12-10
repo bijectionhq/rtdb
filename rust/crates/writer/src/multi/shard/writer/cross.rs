@@ -34,13 +34,14 @@ use rtdb_format::log_record::{Record, shard::{Share, ShardId, ShardRecord, XactO
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
+use rtdb_tx::request::Request;
 use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use super::super::super::writer::{FEATURES, resolve_rounds};
+use super::super::super::writer::{FEATURES, resolve_prefetched, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
 use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
@@ -183,16 +184,39 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
 /// N = 1, it is `resolve_rounds` itself.
 pub(super) async fn resolve_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, request: &GuardedWrite,
-    admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+    admission: &mut Admission, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let Some(peers) = peers else {
         return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
     };
     let head = pipeline.read_head(request)?;
+    let keys = pipeline.read_keys(request, None);
+    resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await
+}
+
+/// [`resolve_across`] for a kernel request that is no write: a fork family member's resolution of a family erase (R5c),
+/// whose unit seek reads the `units` index entries and the rows they name on every shard at the version below the
+/// decision's, so the versions it erases are those of every shard's own rows and not home's alone. Without peers it
+/// reads this shard's head alone, as [`resolve_across`] does.
+pub(super) async fn resolve_kernel_across(
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, kernel: &Request,
+    admission: &mut Admission, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
+    let (head, keys) = pipeline.read_keys_for(kernel, None)?;
+    match peers {
+        Some(peers) => resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await,
+        None => resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await,
+    }
+}
+
+/// The read rounds of [`resolve_across`], from the head the decision reads at and its first-round `keys`.
+async fn resolve_keys_across(
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: PeerContext<'_>, head: HeadState, mut keys: BTreeSet<ReadKey>,
+    admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
     // The coordinator folded every raise below its grant (A13): a decision whose `v - 1` lies below the floor is refused.
     retired_below(head.meta.raised_floor(), peers.before)?;
     let cut = head.cut();
-    let mut keys = pipeline.read_keys(request, None);
     let mut reads: Option<ReadSet> = None;
     let mut foreign: BTreeMap<ShardId, (TransactState, Cut)> = BTreeMap::new();
     loop {

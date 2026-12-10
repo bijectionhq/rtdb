@@ -988,7 +988,7 @@ async fn root_erases(
     let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_tx::erased_units::UnitDigest::of(unit).0).collect();
     let ledger = EraseLedger::new(Arc::clone(&database.store), database.store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
     ledger.write(database.store.as_ref(), OwedEntry {
-        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, resolves: &[], scope: vec![root],
+        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, resolves: &[], scope: vec![root], shards: Vec::new(),
         source_cursor: None, inflight: rtdb_fold_core::erasure::EraseInflight::default(),
     }).await.unwrap();
     ledger.publish_and_mark(4).await.unwrap();
@@ -1093,4 +1093,68 @@ async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it
     let refused = decision(below).state_at(ShardId::HOME, &buffers).await.err().expect("a read of retired history is refused");
     assert_eq!(refused.code.name, crate::errors::CUT_RETIRED.name);
     decision(floor).state_at(ShardId::HOME, &buffers).await.unwrap_or_else(|error| panic!("a read at the floor is answered: {error:?}"));
+}
+
+/// R5c (SHARD-v2 §1 A13, §5 V6′): home resolves the family root's erase by unit before its batch, as a global record at a
+/// version `vg` of the one version line. Every other shard folds it before any later grant, closing the unit at `vg` in
+/// its erased-units ledger: a write on shard 1 above `vg` carrying the unit is refused `Erased{unit}` from that ledger
+/// alone (shard 1 holds no family closure here), while the write it landed below `vg` stays below the record.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn home_resolves_a_family_erase_at_vg_and_a_shard_above_it_refuses_the_unit() {
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let (own, root) = (uuid::Uuid::from_u128(0xc0), uuid::Uuid::from_u128(0xc1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    writers[0].with_family(Arc::clone(&family));
+    let digest = rtdb_tx::erased_units::UnitDigest::of(b"gone").0;
+    let earlier = id_on(&writers[1], ShardId(1));
+    let carrier = (earlier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
+    let below = writers[1].transact(&[put_carrying(b"below-vg", ONE, earlier, &[b"gone"])]).await.remove(0);
+    assert!(below.is_ok(), "before the root's erase the unit is open on shard 1: {below:?}");
+    assert!(!writers[1].head().meta.shard_placement().is_unit_erased(&digest));
+
+    root_erases(&database, &marks, root, &[b"gone"]).await;
+    let home_id = id_on(&writers[0], ShardId::HOME);
+    let home = writers[0].transact(&[put(b"home-after-erase", Place::Home, &[home_id])]).await.remove(0);
+    assert!(home.is_ok(), "home resolves before its batch and then decides: {home:?}");
+    assert!(database.home.uncommitted_globals().is_empty(), "the resolution committed: no global holds a grant back");
+
+    let above = writers[1].transact(&[put_carrying(b"above-vg", ONE, carrier, &[b"gone"])]).await.remove(0);
+    assert_eq!(erased_unit_of(&above).as_deref(), Some(&b"gone"[..]), "above vg the unit is closed on shard 1: {above:?}");
+    assert!(writers[1].head().meta.shard_placement().is_unit_erased(&digest), "shard 1 folded the resolution before its grant");
+    assert!(!written(&writers[1], carrier).await, "the refused write landed nothing");
+}
+
+/// R5c (SHARD-v2 §5, A13): a shard other than home refuses its batch, retryably, while the family root's erase by unit is
+/// one home has not resolved; once home resolves, the shard takes the record and decides.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shard_batch_before_homes_resolution_is_refused_busy_and_decides_after_it() {
+    use rtdb_value::error::{BusyKind, Kind};
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let (own, root) = (uuid::Uuid::from_u128(0xb0), uuid::Uuid::from_u128(0xb1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    writers[1].with_family(Arc::clone(&family));
+    root_erases(&database, &marks, root, &[b"gone"]).await;
+    let clean = id_on(&writers[1], ShardId(1));
+
+    let refused = writers[1].transact(&[put_carrying(b"before-resolution", ONE, clean, &[b"kept"])]).await.remove(0);
+    let error = refused.expect_err("home has not resolved the erase yet");
+    assert!(error.is(&Kind::Busy(BusyKind::Busy)), "the refusal is retryable: {error:?}");
+    assert!(!written(&writers[1], clean).await, "a refused batch landed nothing");
+
+    writers[0].with_family(Arc::clone(&family));
+    let home_id = id_on(&writers[0], ShardId::HOME);
+    writers[0].transact(&[put(b"home-resolves", Place::Home, &[home_id])]).await.remove(0).unwrap();
+    let decided = writers[1].transact(&[put_carrying(b"after-resolution", ONE, clean, &[b"kept"])]).await.remove(0);
+    assert!(decided.is_ok(), "once home resolved, the shard folds the record and decides: {decided:?}");
+    assert!(written(&writers[1], clean).await);
+}
+
+/// R5c: only home appends a resolution.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_home_appends_a_family_resolution() {
+    use rtdb_value::error::{Kind, UnsupportedKind};
+    let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let erase = rtdb_fold_core::erasure::FamilyErase { issuer: [9; 16], position: 4, units: std::collections::BTreeSet::new() };
+    let refused = writers[1].resolve_family(&rtdb_tx::request::FamilyResolution { erase }).await;
+    assert!(refused.expect_err("a shard other than home").is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
 }
