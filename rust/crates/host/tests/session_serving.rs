@@ -1537,6 +1537,74 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
 }
 
 #[tokio::test]
+async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Mutation, Term},
+        typed::{
+            model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value},
+            query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe},
+        },
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+    definition.indexes.extend([
+        IndexDef {
+            name: "by_text".into(),
+            kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+        },
+        IndexDef {
+            name: "by_v".into(),
+            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None },
+        },
+    ]);
+    let vector = |id, components: [f32; 2]| {
+        let mut mutation = note_write(id, Some("fox"));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.columns.insert("v".into(), Term::Value(Value::Vector(components.map(F32).to_vec())));
+        mutation
+    };
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let both = submit_typed!(&writer, epoch, 1, vec![vector(b"a", [0.0, 1.0]), vector(b"b", [1.0, 0.0])]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![note_write(b"a", None)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = ReaderScope::Unrestricted;
+    let mut query = notes_query(Shape::Fuse {
+        text: TextProbe { index: "by_text".into(), query: "fox".into(), limit: 2 },
+        vector: VectorProbe { index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), limit: 2 },
+        project: Projection::All, limit: 1, after: None,
+    });
+    let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let Answer::Fused { page, served } = &read.answers[0].answer else { panic!("expected fused hits") };
+    assert!(served.exact);
+    assert_eq!(page.rows[0].0.0.id.as_slice(), b"a");
+    assert!((page.rows[0].1.0 - (1.0 / 61.0 + 1.0 / 62.0)).abs() < 1e-12);
+
+    let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
+    *after = page.resume.clone();
+    assert_eq!(after.as_ref().unwrap().cut, both.basis);
+    let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let Answer::Fused { page, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
+    assert_eq!(page.rows[0].0.0.id.as_slice(), b"b");
+    assert!(page.resume.is_none());
+}
+
+#[tokio::test]
 async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

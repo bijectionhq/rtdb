@@ -10,11 +10,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod ranked;
+mod fuse;
 mod spatial;
 mod staged;
 mod vector;
 
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
+pub use fuse::{TextProbe, VectorProbe};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
@@ -65,6 +67,7 @@ pub enum Shape {
     Vector { index: String, vector: Vec<F32>, near: Option<Nearness>, project: Projection, limit: u32, after: Option<RankedCursor> },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
     Total { index: String, group: Vec<Value> },
+    Fuse { text: TextProbe, vector: VectorProbe, project: Projection, limit: u32, after: Option<RankedCursor> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,7 @@ pub enum Answer<R> {
     /// Rows with their scores, best first.
     Ranked(RankedPage<R>),
     Nearest { page: RankedPage<R>, served: VectorServed },
+    Fused { page: RankedPage<R>, served: VectorServed },
 }
 
 /// The row limit a zero or oversized request selects.
@@ -192,6 +196,11 @@ impl Query {
                 area.prepare()?;
                 Ok(())
             }
+            Shape::Fuse { .. } => {
+                let (text, vector) = self.fuse_components();
+                text.check(def)?;
+                vector.check(def)
+            }
         }
     }
 
@@ -200,7 +209,7 @@ impl Query {
             Shape::Spatial { index, area, project, limit, after } => {
                 (project, limit, after, self.ranked_digest(cut, project, *limit, (2u8, index, area)))
             }
-            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. } => return Ok(None),
+            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. } | Shape::Fuse { .. } => return Ok(None),
         };
         RankedWindow::new(Direction::Ascending, cut.basis, [0; 32], ranking, after.as_ref(), project, *limit, (&self.predicate).into()).map(Some)
     }
@@ -253,7 +262,7 @@ impl Query {
                 }
                 Ok(Answer::Ranked(window.finish()))
             }
-            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. } => unreachable!(),
+            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. } | Shape::Fuse { .. } => unreachable!(),
         }
     }
 
@@ -282,7 +291,7 @@ impl Query {
                 }
                 Answer::Groups(groups.finish())
             }
-            Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } => unreachable!(),
+            Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. } => unreachable!(),
         }
     }
 }

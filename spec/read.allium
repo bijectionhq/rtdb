@@ -123,6 +123,9 @@ entity TypedRead {
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Every vector answer carries the served mode, exactness, omitted-distance bound and examined count even when empty.
     -- The flat read refuses an approximate request above its small filtered population bound until committed calibration is available.
+    -- Fuse takes ranked text and vector windows from those sections at the same authorized cut and under one predicate and staged overlay.
+    -- Each row receives the sum of 1 divided by 60 plus its one-based rank within each contributing window.
+    -- Descending fused score orders the page, with the vector component's serving evidence attached and the cursor pinned to the same cut.
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
     -- A total names a declared summarized ordered projection and one group tuple.

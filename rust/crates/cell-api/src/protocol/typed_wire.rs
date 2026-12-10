@@ -8,7 +8,7 @@ use rtdb_tx::typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
     query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query,
-        RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, VectorServed},
+        RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed},
 };
 use rtdb_value::coord::Cut;
 use tonic::Status;
@@ -344,7 +344,7 @@ fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
 }
 
 fn query(query: &proto::Query) -> Result<Query, Status> {
-    use proto::{query::{Shape as Wire, spatial::Area, vector::Nearness as WireNearness}, measure::Measure as WireMeasure};
+    use proto::{query::{Shape as Wire, spatial::Area}, measure::Measure as WireMeasure};
     let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
         Wire::Rows(rows) => Shape::Rows {
             project: projection(rows.project.as_ref()),
@@ -373,12 +373,7 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
         Wire::Vector(vector) => Shape::Vector {
             index: vector.index.clone(),
             vector: vector.vector.iter().map(|item| F32(*item)).collect(),
-            near: match vector.nearness.as_ref() {
-                None => None,
-                Some(WireNearness::Exact(_)) => Some(Nearness::Exact),
-                Some(WireNearness::Recall(recall)) if *recall > 0.0 && *recall <= 1.0 => Some(Nearness::Approximate { recall: F64(*recall) }),
-                Some(WireNearness::Recall(_)) => return Err(invalid("a vector recall target must lie in (0, 1]")),
-            },
+            near: nearness(vector.nearness.as_ref())?,
             project: projection(vector.project.as_ref()),
             limit: vector.limit,
             after: vector.after.as_ref().map(ranked_cursor).transpose()?,
@@ -398,10 +393,36 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
             limit: spatial.limit,
             after: spatial.after.as_ref().map(ranked_cursor).transpose()?,
         },
+        Wire::Fuse(fuse) => {
+            let text = fuse.text.as_ref().ok_or_else(|| invalid("a fuse names a text component"))?;
+            let vector = fuse.vector.as_ref().ok_or_else(|| invalid("a fuse names a vector component"))?;
+            if text.after.is_some() || vector.after.is_some() || text.project.is_some() || vector.project.is_some() {
+                return Err(invalid("fuse components use the fusion projection and cut"));
+            }
+            Shape::Fuse {
+                text: TextProbe { index: text.index.clone(), query: text.query.clone(), limit: text.limit },
+                vector: VectorProbe {
+                    index: vector.index.clone(), vector: vector.vector.iter().copied().map(F32).collect(),
+                    near: nearness(vector.nearness.as_ref())?, limit: vector.limit,
+                },
+                project: projection(fuse.project.as_ref()), limit: fuse.limit,
+                after: fuse.after.as_ref().map(ranked_cursor).transpose()?,
+            }
+        }
     };
     Ok(Query {
         predicate: predicate(query.predicate.as_ref())?, shape,
         staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+    })
+}
+
+fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Nearness>, Status> {
+    use proto::query::vector::Nearness as Wire;
+    Ok(match near {
+        None => None,
+        Some(Wire::Exact(_)) => Some(Nearness::Exact),
+        Some(Wire::Recall(recall)) if *recall > 0.0 && *recall <= 1.0 => Some(Nearness::Approximate { recall: F64(*recall) }),
+        Some(Wire::Recall(_)) => return Err(invalid("a vector recall target must lie in (0, 1]")),
     })
 }
 
@@ -454,6 +475,7 @@ pub fn pin_ranked_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
             Some(Shape::Text(text)) => &text.after,
             Some(Shape::Vector(vector)) => &vector.after,
             Some(Shape::Spatial(spatial)) => &spatial.after,
+            Some(Shape::Fuse(fuse)) => &fuse.after,
             Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_)) | None => continue,
         };
         let Some(after) = after else { continue };
@@ -505,11 +527,12 @@ mod tests {
         };
         let after = ranked_cursor_to_wire(&cursor);
         assert_eq!(ranked_cursor(&after).unwrap(), cursor);
-        use proto::query::{Shape, Spatial, Text, Vector};
+        use proto::query::{Fuse, Shape, Spatial, Text, Vector};
         for shape in [
             Shape::Text(Text { after: Some(after.clone()), ..Default::default() }),
             Shape::Vector(Vector { after: Some(after.clone()), ..Default::default() }),
-            Shape::Spatial(Spatial { after: Some(after), ..Default::default() }),
+            Shape::Spatial(Spatial { after: Some(after.clone()), ..Default::default() }),
+            Shape::Fuse(Fuse { after: Some(after), ..Default::default() }),
         ] {
             let mut request = proto::ReadRequest {
                 queries: vec![proto::Query { shape: Some(shape), ..Default::default() }],

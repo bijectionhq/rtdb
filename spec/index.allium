@@ -159,6 +159,15 @@ rule RankFlatVectorsAtCut {
             not state.erased.contains(v)
 }
 
+rule FuseRankedSections {
+    -- One projection window supplies text ranks and another supplies vector ranks.
+    -- Each window uses the same pinned cut and selected places.
+    -- Fusion adds the reciprocal ranks of shared row versions and returns the vector serving evidence for that cut.
+    when: SectionRanksFused(text_cut, vector_cut, answer_cut)
+    ensures:
+        text_cut = vector_cut and answer_cut = text_cut
+}
+
 rule CombineTextStatistics {
     -- I4: the query's selected places are disjoint across the parts of its pinned cut.
     -- Each part supplies exact signed document count, document length and document frequency for its selected places.

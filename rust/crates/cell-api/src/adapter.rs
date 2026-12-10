@@ -296,6 +296,12 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
             footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
+        Answer::Fused { page, served } => Wire::Fused(proto::answer::Fused {
+            arrow_ipc: ranked_ipc(&answer.def, page)?,
+            resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+            footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
+            vector_served: Some(typed_wire::vector_served_to_wire(served)),
+        }),
     };
     Ok(proto::Answer { answer: Some(wire) })
 }

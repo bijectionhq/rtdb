@@ -915,6 +915,16 @@ message Query {
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 7;
   }
+  // Reciprocal-rank fusion of the two ranked windows at the query's cut.
+  message Fuse {
+    // Both components take their projection and cut from Fuse.
+    // Their limits select how far each ranking contributes.
+    Text text = 1;
+    Vector vector = 2;
+    Projection project = 3;
+    uint32 limit = 4;
+    RankedCursor after = 5;
+  }
   message Within {
     double west = 1;
     double south = 2;
@@ -977,6 +987,7 @@ message Query {
     Vector vector = 6;
     Spatial spatial = 7;
     Total total = 20;
+    Fuse fuse = 21;
   }
   Staged staged = 8;
 }
@@ -1143,6 +1154,13 @@ message Answer {
     // Present even when the answer contains zero rows.
     VectorServed served = 4;
   }
+  message Fused {
+    // Rows with _origin and descending Float64 reciprocal-rank score.
+    bytes arrow_ipc = 1;
+    RankedCursor resume = 2;
+    ReadFootprint footprint = 3;
+    VectorServed vector_served = 4;
+  }
   oneof answer {
     Rows rows = 1;
     uint64 count = 2;
@@ -1150,6 +1168,7 @@ message Answer {
     Rows ranked = 4;
     Nearest nearest = 5;
     Total total = 20;
+    Fused fused = 21;
   }
 }
 
