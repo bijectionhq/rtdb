@@ -2614,6 +2614,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_forbidden_replacements("shard-fence", law, original, (replacement,))
 
+    def test_an_exact_seal_is_never_awaited_inside_the_actor_loop(self):
+        shell = "write-kinds"
+        law = "the actor never awaits a typed submit's answer or its seal inside shard_write (SHARD-v2 GroupCommitQueuedWrites)"
+        original = "                    let seal_jobs = seal_jobs.clone();\n                    drop(tokio::spawn(async move {\n                        match answer.await {"
+        self.check_forbidden_replacements(shell, law, original, (
+            "                    let result = match answer.await {\n                        Ok(receipt) => shard_seal(database, receipt).await,\n                        Err(error) => Err(error),\n                    };\n                    let _ = reply.send(result);\n" + original,
+            "                    let receipt = answer.await;\n" + original,
+        ))
+        for law, original, replacement in (
+            ("an Exact typed submit's task follows its answer and hands the receipt to the actor to seal",
+             "if let Err(closed) = seal_jobs.send((receipt, reply)) {",
+             "if let Err(closed) = Err::<(), _>(std::sync::mpsc::SendError((receipt, reply))) {"),
+            ("the actor seals a durable receipt between submissions",
+             "let result = Box::pin(shard_seal(&mut database, receipt)).await;", "let result = Ok((receipt, None));"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_timed_write_is_admitted_across_shards(self):
         law = "a timed write is refused across shards"
         original = "        let head = self.pipeline.durable().head();\n        let max_l0 = request.tables()"

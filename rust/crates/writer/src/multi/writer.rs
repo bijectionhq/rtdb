@@ -999,6 +999,9 @@ impl Writer {
         let Self { mut database, status, mut input, mut controls } = self;
         let mut barrier = None;
         let mut pending = None;
+        // The Exact seals of a database of shards: a typed submit's task sends its receipt here once its answer, which
+        // follows durability, arrived, and the actor seals it between submissions (SHARD-v2 GroupCommitQueuedWrites).
+        let (seal_jobs, mut seals) = mpsc::unbounded_channel::<ShardSeal>();
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
         let mut waiting = Waiting::default();
@@ -1029,6 +1032,11 @@ impl Writer {
                     control = controls.recv() => {
                         if control.is_none() { return; }
                         pending = control;
+                        continue;
+                    }
+                    Some((receipt, reply)) = seals.recv() => {
+                        let result = Box::pin(shard_seal(&mut database, receipt)).await;
+                        let _ = reply.send(result);
                         continue;
                     }
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
@@ -1068,7 +1076,7 @@ impl Writer {
             let submission = if database.sharded.is_some() {
                 match submission {
                     Submission::Write(Work { request, origin, .. }) => {
-                        Box::pin(shard_write(&mut database, request, origin)).await;
+                        Box::pin(shard_write(&mut database, &seal_jobs, request, origin)).await;
                         continue;
                     }
                     Submission::Flush(reply) => {
@@ -1195,7 +1203,7 @@ impl Writer {
 /// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
 /// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
 /// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
-async fn shard_write(database: &mut WriterCore, request: GuardedWrite, origin: Origin) {
+async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<ShardSeal>, request: GuardedWrite, origin: Origin) {
     match origin {
         Origin::Scoped(_, reply) => {
             let _ = reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
@@ -1221,18 +1229,36 @@ async fn shard_write(database: &mut WriterCore, request: GuardedWrite, origin: O
                     drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
                 }
                 rtdb_tx::adapter_request::SubmitSeal::Exact => {
-                    let result = match answer.await {
-                        Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
-                            Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
-                            Err(error) => Err(error),
-                        },
-                        Err(error) => Err(error),
-                    };
-                    let _ = reply.send(result);
+                    // The actor does not wait for the answer: the submit is queued at its lane and the actor returns, so
+                    // concurrent Exact submits group at the lane. The task follows durability, then hands the receipt
+                    // back to the actor, which seals it (`shard_seal`) and answers.
+                    let seal_jobs = seal_jobs.clone();
+                    drop(tokio::spawn(async move {
+                        match answer.await {
+                            Ok(receipt) => {
+                                if let Err(closed) = seal_jobs.send((receipt, reply)) {
+                                    let (_, reply) = closed.0;
+                                    drop(reply.send(Err(no_writer())));
+                                }
+                            }
+                            Err(error) => drop(reply.send(Err(error))),
+                        }
+                    }));
                 }
             }
         }
     }
+}
+
+/// A typed submit's durable receipt, waiting for the actor to seal it, and the reply it owes.
+type ShardSeal = (Receipt, Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>);
+
+/// The Exact seal of a durable shard typed submit: the actor brings home's merged view through the receipt's frame, then
+/// reads the original seal of the batch holding it, as the main writer's `submit_seal` does.
+async fn shard_seal(database: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    database.applied_through(receipt.basis.position()).await?;
+    let seal = database.write_view().adapter_exact_seal(&receipt).await?;
+    Ok((receipt, seal))
 }
 
 /// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.

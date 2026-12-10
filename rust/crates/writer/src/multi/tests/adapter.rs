@@ -1000,6 +1000,40 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     }
 }
 
+/// At N = 2 concurrent Exact submits no longer reach the shard lane one at a time: the actor queues each and returns, and
+/// the seal is made off the loop once the answer, which follows durability, arrived. Each submit still gets its own
+/// Exact seal, the original seal of the batch holding its frame (`previous_last < position <= last`), the submits that
+/// shared a batch share its seal, and a refused submit does not fail its batch-mates.
+#[tokio::test]
+async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_seal() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _) = writer_with_history(&cell).await;
+    let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, u64::from(n), vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
+    let refused = submission(&cell, &writer, 7, vec![unchanged()], vec![put_value(b"never", b"v")]);
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let submits = writes.iter().cloned().chain(std::iter::once(refused))
+        .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None));
+    let answers = futures::future::join_all(submits).await;
+    let mut lasts = std::collections::BTreeSet::new();
+    for answer in &answers[..writes.len()] {
+        let (receipt, exact) = answer.as_ref().expect("a submit beside a refused one commits");
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        let seal = exact.as_ref().expect("its own Exact seal").witness.seal.clone().expect("an exact seal");
+        let position = receipt.basis.position();
+        assert!(seal.previous_last.0 < position && position <= seal.last.0, "the seal is of the batch holding its own frame");
+        lasts.insert(seal.last.0);
+    }
+    assert!(lasts.len() < writes.len(), "concurrent Exact submits shared batches: {lasts:?}");
+    if let Ok((receipt, _)) = &answers[writes.len()] {
+        assert!(!matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the refused submit is not applied: {receipt:?}");
+    }
+}
+
 #[tokio::test]
 async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let cell = Cell::new();
