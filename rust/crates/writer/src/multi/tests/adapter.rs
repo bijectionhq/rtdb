@@ -143,7 +143,7 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
 async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StageLease, Value as CellValue};
     use rtdb_value::labels::Visibility;
 
     let cell = Cell::new();
@@ -177,8 +177,11 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     cell.at(3_000);
     let mut replacement = definition.clone();
     replacement.indexes[0] = text_index(vec!["label".into()]);
-    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
-    assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Refused(Refusal::IndexBuilding { .. }))));
+    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::Stage {
+        table: replacement.table.clone(), def: replacement.clone(),
+        lease: StageLease { owner: b"writer-test".to_vec(), expires_at_micros: 10_000 },
+    }]);
+    assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     let held = writer.head();
     let generation = held.meta.table(&definition.table.table_ref()).unwrap().generation;
     let old = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();

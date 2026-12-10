@@ -235,7 +235,9 @@ async fn a_define_that_changes_a_placed_table_s_placement_is_refused_and_opens_n
     let (database, mut home, _two) = defined().await;
     let unplaced = TableDef { place_by: None, ..definition() };
     let define = typed(&home, 2, Vec::new(), vec![adapter::Mutation::Define(unplaced)]);
-    assert_eq!(judged(&mut home, define).await, adapter::Evidence::Unrecorded(adapter::Refusal::IncompatibleDefinition { mutation: 0 }));
+    assert_eq!(judged(&mut home, define).await, adapter::Evidence::Unrecorded(adapter::Refusal::IncompatibleDefinition {
+        mutation: 0, table: placed(),
+    }));
     assert!(cross_frames(&database).is_empty());
 }
 
