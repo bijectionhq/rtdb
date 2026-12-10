@@ -6,7 +6,9 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 
+use bincode::Options;
 use rtdb_index::{footprint::{Effect, Use}, section::IndexDelta, witness::DerivedFootprint};
+use serde::{Deserialize, Serialize};
 use rtdb_value::{hash::Digest, timestamp::Timestamp};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
@@ -40,14 +42,30 @@ impl AfterConflict {
     pub fn footprint(&self) -> Result<&[Footprint], Refusal> { self.footprint.as_deref().map_err(|refusal| *refusal) }
 }
 
+/// The most bytes of one reservation's encoded footprint a durable record carries or a decode reads.
+pub const MAX_FOOTPRINT_BYTES: u64 = 1 << 20;
+
 /// One guard of a conflicting attempt, as a reservation holds it: the rows a predicate selects, or a signed dependency.
-#[derive(Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Footprint {
     Predicate(Predicate),
     Signed { predicate: Predicate, dependency: DerivedFootprint<SummaryWitness> },
 }
 
 impl Footprint {
+    fn codec() -> impl bincode::Options { bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(MAX_FOOTPRINT_BYTES) }
+
+    /// The canonical bytes of a reservation's footprint, which home's durable book carries as a record (SHARD-v2 R40): a
+    /// footprint that does not fit [`MAX_FOOTPRINT_BYTES`] has none, and is refused [`Refusal::InvalidFootprint`].
+    pub fn encode_all(footprint: &[Footprint]) -> Result<Vec<u8>, Refusal> {
+        Self::codec().serialize(footprint).map_err(|_| Refusal::InvalidFootprint)
+    }
+
+    /// The footprint [`Footprint::encode_all`] encoded; bytes that are not exactly one are refused [`Refusal::InvalidFootprint`].
+    pub fn decode_all(bytes: &[u8]) -> Result<Vec<Footprint>, Refusal> {
+        Self::codec().deserialize(bytes).map_err(|_| Refusal::InvalidFootprint)
+    }
+
     pub fn predicate(&self) -> &Predicate {
         match self {
             Self::Predicate(predicate) | Self::Signed { predicate, .. } => predicate,
@@ -131,11 +149,13 @@ impl Turn {
     pub fn is_inert(&self) -> bool { self.attempt.is_none() && self.yields_to.is_empty() }
 }
 
-struct Reservation {
-    principal: Digest,
-    class: ClassToken,
-    footprint: Vec<Footprint>,
-    lapse: Timestamp,
+/// One live turn of a [`Book`]: whose it is, the class it holds, the footprint it holds and the instant it lapses.
+#[derive(Clone, Debug)]
+pub struct Reservation {
+    pub principal: Digest,
+    pub class: ClassToken,
+    pub footprint: Vec<Footprint>,
+    pub lapse: Timestamp,
 }
 
 /// The ordering owner holds the queue and calls this value at admission and decision.
@@ -200,6 +220,19 @@ impl Book {
 
     pub fn clear(&mut self) { self.entries.clear(); }
 
+    /// The live turn with `sequence`, if the book holds it.
+    pub fn get(&self, sequence: u64) -> Option<&Reservation> { self.entries.get(&sequence) }
+
+    /// Every live turn, in sequence order: the book home's durable records rebuild.
+    pub fn live(&self) -> impl Iterator<Item = (u64, &Reservation)> { self.entries.iter().map(|(&sequence, turn)| (sequence, turn)) }
+
+    /// Holds `reservation` as the turn with `sequence`, which a durable record of the book names (SHARD-v2 R40): a book rebuilt by
+    /// replay holds the turns the book it replaces held, in their order, and issues no sequence at or below one it restored.
+    pub fn restore(&mut self, sequence: u64, reservation: Reservation) {
+        self.sequence = self.sequence.max(sequence);
+        self.entries.insert(sequence, reservation);
+    }
+
     /// The newest sequence issued: no ticket names a later one.
     pub fn sequence(&self) -> u64 { self.sequence }
 
@@ -207,11 +240,12 @@ impl Book {
     /// predecessor could issue continues above it, so no ticket ever names two reservations.
     pub fn resume_above(&mut self, sequence: u64) { self.sequence = self.sequence.max(sequence); }
 
-    /// Ends every turn that lapsed by `now`, answering whether one did: its waiters may go on.
-    pub fn lapse(&mut self, now: Timestamp) -> bool {
-        let before = self.entries.len();
+    /// Ends every turn that lapsed by `now`, answering their sequences in order: their waiters may go on. A turn lapses at its
+    /// own instant, judged on the time the caller witnessed; the book reads no clock.
+    pub fn lapse(&mut self, now: Timestamp) -> Vec<u64> {
+        let lapsed: Vec<u64> = self.entries.iter().filter(|(_, turn)| turn.lapse <= now).map(|(&sequence, _)| sequence).collect();
         self.expire(now);
-        self.entries.len() != before
+        lapsed
     }
 
     /// How many turns are live.
@@ -219,4 +253,50 @@ impl Book {
 
     /// Whether no turn is live.
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{filter::ValidSelect, model::TableName};
+
+    fn footprint(place: &[u8]) -> Footprint {
+        Footprint::Predicate(Predicate {
+            table: TableName::new("app", "items").unwrap(), places: [place.to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        })
+    }
+
+    /// SHARD-v2 R40: a footprint a durable record carries decodes to the footprint it encoded, and bytes that are not exactly one
+    /// are refused. (Unrun.)
+    #[test]
+    fn a_footprint_round_trips_its_canonical_bytes_and_a_truncation_is_refused() {
+        let held = vec![footprint(b"a"), footprint(b"b")];
+        let bytes = Footprint::encode_all(&held).unwrap();
+        let decoded = Footprint::decode_all(&bytes).unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[0].predicate(), held[0].predicate());
+        assert_eq!(decoded[1].predicate(), held[1].predicate());
+        assert_eq!(Footprint::decode_all(&bytes[..bytes.len() - 1]).unwrap_err(), Refusal::InvalidFootprint);
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert_eq!(Footprint::decode_all(&trailing).unwrap_err(), Refusal::InvalidFootprint);
+    }
+
+    /// SHARD-v2 R40: a book restored from its records keeps its turns in sequence order, issues above the highest, and a lapse
+    /// names the sequences it ended. (Unrun.)
+    #[test]
+    fn a_restored_book_keeps_its_turns_in_order_and_names_the_sequences_a_lapse_ends() {
+        let turn = |lapse| Reservation { principal: [1; 32], class: ClassToken([2; 32]), footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
+        let mut book = Book::default();
+        book.restore(5, turn(100));
+        book.restore(3, turn(50));
+        assert_eq!(book.live().map(|(sequence, _)| sequence).collect::<Vec<_>>(), [3, 5]);
+        assert_eq!(book.sequence(), 5, "no sequence at or below a restored one is issued");
+        assert_eq!(book.lapse(Timestamp(49)), Vec::<u64>::new());
+        assert_eq!(book.lapse(Timestamp(50)), [3]);
+        assert!(book.get(3).is_none() && book.get(5).is_some());
+        assert_eq!(book.lapse(Timestamp(100)), [5]);
+        assert!(book.is_empty());
+    }
 }

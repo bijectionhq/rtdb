@@ -12,7 +12,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
-use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ReservationEvent, ShardId, ShardRecord};
 use rtdb_value::schema::{Ancestor, Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place};
@@ -193,6 +193,11 @@ pub struct ShardPlacement {
     /// one shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     adoptions: BTreeMap<u32, BTreeMap<u64, u64>>,
+    /// The live turns of home's reservation book (`Reservation`, SHARD-v2 R40), by sequence: a `Reserved` adds one, an `Ended` or
+    /// a `Lapsed` removes it. Every replay of home's log and every root checkpoint carries them, so a new home rebuilds the book
+    /// and honours the tickets the old one issued. A database of one shard folds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reservations: BTreeMap<u64, LiveReservation>,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -252,6 +257,17 @@ impl OwnStream {
     pub fn database(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.database) }
 }
 
+/// One live turn of home's reservation book, as the `Reservation` records fold it (SHARD-v2 R40): whose it is, the commit-label
+/// class it holds, the system microsecond it lapses at and its guard footprint in the typed layer's canonical bytes, which this
+/// map carries opaque. The book a home rebuilds on resume is these turns; one a record of `Ended` or `Lapsed` follows is gone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveReservation {
+    pub principal: [u8; 32],
+    pub class: [u8; 32],
+    pub lapse: i64,
+    pub footprint: Vec<u8>,
+}
+
 /// V7: home grants no version above `through_version` and no system time above `through_micros` to a shard that writes
 /// its own log until a later lease, carried by a `Mark`, is durable on home's log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,7 +285,7 @@ impl ShardPlacement {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
-            && self.seats.is_empty() && self.retired.is_empty()
+            && self.seats.is_empty() && self.retired.is_empty() && self.adoptions.is_empty() && self.reservations.is_empty()
     }
 
     /// The databases that held `shard`'s stream before its current one, in database order (SHARD-v2 R1).
@@ -422,6 +438,31 @@ impl ShardPlacement {
         self.adoptions.entry(shard.0).or_default().entry(place).or_insert(at);
         Ok(())
     }
+
+    /// Folds the `Reservation` event for the turn `sequence` (SHARD-v2 R40). A `Reserved` holds the turn; one the map holds
+    /// already keeps its first record, so a repeated record changes nothing. An `Ended` or a `Lapsed` of a turn the map does not
+    /// hold changes nothing either: the turn was ended already, or its `Reserved` is below a root the map restored from. A turn
+    /// has a sequence above 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time.
+    pub(crate) fn reservation(&mut self, sequence: u64, event: &ReservationEvent) -> Result<()> {
+        match event {
+            ReservationEvent::Reserved { principal, class, lapse, footprint } => {
+                if sequence == 0 || footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
+                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+                        "A reservation has a sequence above 0 and a footprint within its byte budget"));
+                }
+                self.reservations.entry(sequence).or_insert_with(|| LiveReservation {
+                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(),
+                });
+            }
+            ReservationEvent::Ended | ReservationEvent::Lapsed => {
+                self.reservations.remove(&sequence);
+            }
+        }
+        Ok(())
+    }
+
+    /// The live turns of home's reservation book, in sequence order: what a home that takes over rebuilds it from.
+    pub fn reservations(&self) -> impl Iterator<Item = (u64, &LiveReservation)> { self.reservations.iter().map(|(&sequence, turn)| (sequence, turn)) }
 
     fn leased(&mut self, lease: VersionLease) {
         self.lease = Some(match self.lease {
@@ -789,6 +830,7 @@ impl ShardPlacement {
             }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
+            ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,
         }
         Ok(next)
     }
@@ -852,6 +894,10 @@ impl Schema for ShardPlacement {
             adoptions: self.adoptions.iter().flat_map(|(&shard, places)| places.iter().map(move |(&place, &at)| proto::AdoptionEntry {
                 shard: Some(shard), place: Some(place), at: Some(at),
             })).collect(),
+            reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {
+                sequence: Some(sequence), principal: Some(turn.principal.to_vec()), class: Some(turn.class.to_vec()),
+                lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -953,6 +999,19 @@ impl ShardPlacement {
                 return Err(invalid_snapshot("A placed shard adopts a Place once, below the record that says so"));
             }
         }
+        let mut reservations = BTreeMap::<u64, LiveReservation>::new();
+        for entry in snapshot.reservations {
+            let sequence = entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a reservation's sequence above 0"))?;
+            let turn = LiveReservation {
+                principal: entry.principal.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation principal"))?,
+                class: entry.class.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation class"))?,
+                lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
+                footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
+            };
+            if turn.footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES || reservations.insert(sequence, turn).is_some() {
+                return Err(invalid_snapshot("A reservation is held once, within its footprint's byte budget"));
+            }
+        }
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -969,6 +1028,7 @@ impl ShardPlacement {
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
             erased_units: erased_units(snapshot.erased_units)?,
             seats,
+            reservations,
             retired,
             adoptions,
             trail: PlacementTrail::default(),
@@ -1757,5 +1817,35 @@ mod tests {
             version: Some(0), adoptions: vec![proto::AdoptionEntry { shard: Some(7), place: Some(1), at: Some(2) }], ..Default::default()
         };
         assert_eq!(ShardPlacement::try_decode(&refused.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
+    }
+
+    fn reserved(sequence: u64, lapse: i64) -> ShardRecord {
+        ShardRecord::Reservation { sequence, event: ReservationEvent::Reserved { principal: [1; 32], class: [2; 32], lapse, footprint: vec![9, 9] } }
+    }
+
+    /// SHARD-v2 R40: the placement map folds home's reservation records into the book a new home rebuilds, a turn once, an end or
+    /// a lapse removing it, a root snapshot carrying the live turns and a map without any encoding none. (Unrun.)
+    #[test]
+    fn the_reservation_book_folds_once_ends_with_its_turn_and_round_trips_a_snapshot() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        assert!(proto::ShardPlacementSnapshot::decode(placement.encode().unwrap().as_slice()).unwrap().reservations.is_empty(), "no turn, no byte");
+        let held = placement.fold_record(&reserved(3, 900), 12).unwrap().fold_record(&reserved(4, 950), 13).unwrap();
+        assert_eq!(held.reservations().map(|(sequence, turn)| (sequence, turn.lapse)).collect::<Vec<_>>(), [(3, 900), (4, 950)]);
+        let again = held.fold_record(&reserved(3, 1), 14).unwrap();
+        assert_eq!(again, held, "a repeated record keeps the first");
+        let decoded = ShardPlacement::try_decode(&held.encode().unwrap()).unwrap();
+        assert_eq!(decoded, held, "the live turns survive a restart from a root");
+        let ended = held.fold_record(&ShardRecord::Reservation { sequence: 3, event: ReservationEvent::Ended }, 15).unwrap()
+            .fold_record(&ShardRecord::Reservation { sequence: 4, event: ReservationEvent::Lapsed }, 16).unwrap();
+        assert_eq!(ended.reservations().count(), 0, "an end and a lapse remove their turns");
+        assert!(ended.fold_record(&ShardRecord::Reservation { sequence: 3, event: ReservationEvent::Ended }, 17).is_ok(), "ending a gone turn changes nothing");
+        assert_eq!(placement.fold_record(&reserved(0, 900), 12).unwrap_err().code.name, PLACEMENT_INVALID);
+        let forged = proto::ShardPlacementSnapshot {
+            version: Some(0), reservations: vec![proto::ReservationEntry {
+                sequence: Some(1), principal: Some(vec![0; 31]), class: Some(vec![0; 32]), lapse: Some(1), footprint: Some(Vec::new()),
+            }], ..Default::default()
+        };
+        assert_eq!(ShardPlacement::try_decode(&forged.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
     }
 }

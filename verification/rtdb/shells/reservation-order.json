@@ -17,9 +17,20 @@
         "rust/crates/shard/src/home/reservations.rs"
       ],
       "require": {
-        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "let defer = state\\.reservations\\.book\\.next_turn\\(own, &turn\\.yields_to, changes, delta\\);",
+        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "defer: state\\.reservations\\.book\\.next_turn\\(own, &turn\\.yields_to, changes, delta\\),",
         "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
-        "a lapsed turn ends and wakes its waiters before any ticket is admitted": "let mut state = self\\.lock\\(\\);\\s*state\\.reservations\\.lapse\\(now\\);\\s*let own = state\\.reservations\\.book\\.admit\\("
+        "a lapsed turn ends, wakes its waiters and is recorded before any ticket is admitted (SHARD-v2 R40)": "let lapsed = state\\.reservations\\.lapse\\(now\\);\\s*let admitted = state\\.reservations\\.book\\.admit\\([\\s\\S]*?self\\.turns_lapsed\\(lapsed\\);",
+        "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "if let Err\\(error\\) = self\\.record_turn\\(sequence, reserved\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*Ok\\(grant\\)",
+        "a settled attempt's turn is recorded ended (SHARD-v2 R40)": "self\\.turns_ended\\(vec!\\[\\(ticket\\.sequence\\(\\), ReservationEvent::Ended\\)\\]\\);",
+        "a lapsed turn is recorded lapsed (SHARD-v2 R40)": "lapsed\\.into_iter\\(\\)\\.map\\(\\|sequence\\| \\(sequence, ReservationEvent::Lapsed\\)\\)",
+        "the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)": "match restored\\(turn\\) \\{\\s*Ok\\(turn\\) => reservations\\.book\\.restore\\(sequence, turn\\),",
+        "the book resumes above the newest durable lease bound (SHARD-v2 R40, V9′)": "reservations\\.book\\.resume_above\\(placement\\.lease\\(\\)\\.map_or\\(0, \\|lease\\| lease\\.through_reservation\\)\\);",
+        "a turn lapses on the time the effects port witnessed, never below the keepers' witness (SHARD-v2 R40)": "fn judged\\(&self, now: Timestamp\\) -> Timestamp \\{ now\\.max\\(self\\.log\\.witnessed_lower\\(\\)\\) \\}",
+        "a reservation is issued and lapsed on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let footprint = match",
+        "an ordered decision is admitted and its lapsed turns ended on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let mut state = self\\.lock\\(\\);"
+      },
+      "forbid": {
+        "a reservation's lapse reads no wall clock: only the effects port's witnessed or keeper time (SHARD-v2 R40)": "SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|\\bnow_micros\\("
       }
     },
     {
@@ -27,7 +38,8 @@
         "rust/crates/shard/src/home.rs"
       ],
       "require": {
-        "a resumed home issues no reservation sequence at or below the newest durable bound (SHARD-v2 R40, V9′)": "reservations: reservations::Reservations::resumed\\(lease\\.map_or\\(0, \\|lease\\| lease\\.through_reservation\\)\\),"
+        "a resumed home rebuilds its book from the turns its log holds live and issues no sequence at or below the newest durable bound (SHARD-v2 R40, V9′)": "let reservations = reservations::Reservations::resumed\\(meta\\.shard_placement\\(\\)\\);",
+        "a resumed home's book is the one its state holds": "marks: mark::MarkLedger::resumed\\(Version\\(meta_mark_w\\)\\),[\\s\\S]*?\\n\\s*reservations,\\n"
       }
     },
     {
@@ -64,6 +76,18 @@
         "a grouped bound is refused before any hold unless the plan proves it moves no group: a row every branch puts that its equalities do not select (SHARD-v2 R45)": "if !rule\\.equals\\.is_empty\\(\\) && !self\\.puts_qualifying\\(&table, rule\\) \\{\\s*continue;\\s*\\}",
         "a grouped bound's domain is the label its equalities fix on the governed column, else the whole table (SHARD-v2 R45)": "let fixed = label\\.and_then\\(\\|label\\| rule\\.equals\\.get\\(&label\\.column\\)\\)\\.map\\(Vec::as_slice\\);\\s*if visibility\\.require\\(governed, fixed\\)\\.is_err\\(\\) \\{",
         "a put qualifies for a bound by its own literal cells, in every branch of the request (SHARD-v2 R45)": "qualifies\\(&self\\.then\\) && \\(self\\.otherwise\\.is_empty\\(\\) \\|\\| qualifies\\(&self\\.otherwise\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "the placement map folds home's reservation records, so every replay and every root holds the book (SHARD-v2 R40)": "ShardRecord::Reservation\\s*\\{\\s*sequence,\\s*event\\s*\\}\\s*=>\\s*next\\.reservation\\(\\*sequence,\\s*event\\)\\?,",
+        "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "self\\.reservations\\.entry\\(sequence\\)\\.or_insert_with\\(",
+        "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => \\{\\s*self\\.reservations\\.remove\\(&sequence\\);",
+        "a snapshot carries the live turns (SHARD-v2 R40)": "reservations: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{",
+        "a snapshot's turns are read back into the map it was written from (SHARD-v2 R40)": "seats,\\s*reservations,\\s*retired,"
       }
     }
   ]

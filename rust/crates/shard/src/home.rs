@@ -215,7 +215,7 @@ impl HomeState {
         // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the Mark (SHARD-v2 §3), whose lease a
         // waiting grant asks again on.
         let mut stage_2_record = false;
-        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) = record {
+        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
@@ -413,7 +413,7 @@ impl HomeResume {
             meta = admit_lazy_schemas(meta, sections)?;
             match record {
                 Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-                    | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {
+                    | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
                     meta = meta.fold_shard_record(placement, version.0)?;
                 }
                 _ => {}
@@ -513,7 +513,7 @@ pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Time
 /// folds, or one of stage 2's `Prepare`, `Stream` and `Mark`, which every replay of home's log folds into the
 /// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
 pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) {
+    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
         return true;
     }
     let entry = probe(record, sections);
@@ -623,6 +623,9 @@ impl Home {
             None => BTreeMap::new(),
         };
         let cursors = cursor_holds::CursorHolds::resumed(meta.pins());
+        // R40, V9′: the book is rebuilt from the turns the log's records hold live (a ticket the old home issued is honoured), and its
+        // sequence resumes above the newest durable bound and every turn, so no ticket names two reservations.
+        let reservations = reservations::Reservations::resumed(meta.shard_placement());
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             log,
@@ -651,8 +654,7 @@ impl Home {
                 cursors,
                 times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),
-                // V9′: the sequence resumes above the newest durable bound, so no ticket names two reservations.
-                reservations: reservations::Reservations::resumed(lease.map_or(0, |lease| lease.through_reservation)),
+                reservations,
                 takeover,
             }),
             globals_committed: watch::channel(0).0,

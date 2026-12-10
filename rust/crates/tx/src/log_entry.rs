@@ -290,7 +290,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }) => false,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
         // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
         // masks as a share it folds does.
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -503,7 +503,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     Ok(match &entry.record {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }) => true,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
             for share in carried_shares(record) {

@@ -157,6 +157,20 @@ impl LastGrant {
     pub fn is_full(&self) -> bool { matches!(self, Self::Full(_)) }
 }
 
+/// What home's [`ShardRecord::Reservation`] records of one turn of the database's reservation book (SHARD-v2 R40).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReservationEvent {
+    /// The turn was reserved: the principal it belongs to, the commit-label class it holds, the instant it lapses (the earlier
+    /// of the caller's deadline and the attempt lease, in system microseconds) and the guard footprint it holds, in the typed
+    /// layer's canonical encoding, which this layer carries opaque. A turn whose lapse is at or before the frame's own is a
+    /// refusal at reserve, so none is written.
+    Reserved { principal: [u8; 32], class: [u8; 32], lapse: i64, footprint: Vec<u8> },
+    /// The turn ended because its attempt settled.
+    Ended,
+    /// The turn ended because it lapsed unsettled, judged on the witnessed or keeper time home's effects port gives.
+    Lapsed,
+}
+
 /// A record kind reserved for a database of more than one stream.
 /// Every version field is a `Version`, never a log position, except where a field says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,6 +208,11 @@ pub enum ShardRecord {
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream
     /// carries to a reader that holds only home's log. Idempotent, keyed by `(shard, place)`.
     Adoption { place: u64, shard: ShardId },
+    /// SHARD-v2 R40: one event of home's reservation book, keyed by the turn's `sequence` in the database's one sequence. Home
+    /// appends it only on conflict (a reserve, a settled attempt, a lapse), in its own batch as a Mark is, and every replay of
+    /// home's log folds it into the placement map, so the book a new home rebuilds is the book the old one held and a ticket the
+    /// old home issued is honoured. Idempotent, keyed by `sequence`; it gates no grant.
+    Reservation { sequence: u64, event: ReservationEvent },
 }
 
 impl ShardRecord {
@@ -207,6 +226,7 @@ impl ShardRecord {
             Self::Stream { .. } => "Stream",
             Self::Mark { .. } => "Mark",
             Self::Adoption { .. } => "Adoption",
+            Self::Reservation { .. } => "Reservation",
         }
     }
 
@@ -214,7 +234,7 @@ impl ShardRecord {
     /// adopted tail belong to the stream that appends them.
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } => RecordScope::Global,
+            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

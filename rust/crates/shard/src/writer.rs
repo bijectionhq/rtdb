@@ -989,7 +989,7 @@ impl ShardWriter {
             }
             // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
             // every shard's placement map holds, as every replay of home's log folds them.
-            Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {
+            Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
                 self.pipeline.fold_control(|meta| meta.fold_shard_record(stage_2, global.version.0))?;
             }
             _ => {}

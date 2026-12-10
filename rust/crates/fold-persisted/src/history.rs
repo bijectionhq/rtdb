@@ -42,7 +42,8 @@ pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage,
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use shard_placement::{
-    Custody, OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, ShardPlacement, VersionLease,
+    Custody, LiveReservation, OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, ShardPlacement,
+    VersionLease,
 };
 
 use std::sync::Arc;

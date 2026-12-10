@@ -13,6 +13,8 @@ use rtdb_typed::{
     submit::TableChanges,
 };
 
+use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
+
 use super::*;
 use super::topology::slot_places;
 use crate::TurnAsk;
@@ -91,25 +93,95 @@ async fn reservations_order_two_owners_by_homes_one_sequence() {
     assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED, "a lapsed attempt ends Expired, with no effect");
 }
 
-/// SHARD-v2 R40, V9′: the reservation sequence is leased in home's Mark, so a home that takes over resumes above every
-/// sequence the old home could issue and no ticket names two reservations. The old home's live turns are leases, not replayed:
-/// a ticket the new home does not hold is refused, definitely. (Guessed fixture: the resumed home registers shard 1 and takes
-/// its own lease before it reserves.)
-#[tokio::test]
-async fn a_resumed_home_keeps_the_reservation_sequence_above_its_durable_bound() {
-    let database = booked().await;
-    let old = database.home.reserve(conflict(1, b"a"), ClassToken([1; 32]), Timestamp(10), Timestamp(500)).await.unwrap();
-    assert!(database.home.version_lease().is_some(), "the old home held a durable lease");
+/// Waits until home's log holds a reservation record `wanted` accepts: home records a settled or lapsed turn in the background,
+/// after the call that ended it answered.
+async fn recorded(database: &Database, wanted: impl Fn(&ReservationEvent) -> bool) {
+    for _ in 0..500 {
+        let landed = database.log.frames().iter()
+            .any(|(_, frame)| matches!(&frame.record, Record::Shard(ShardRecord::Reservation { event, .. }) if wanted(event)));
+        if landed {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("home's log never held the reservation record");
+}
+
+/// A home that takes over `database`'s log: the book it rebuilds is the one its log's records hold. (Guessed fixture: as the
+/// takeover of `a_resumed_home_keeps_the_reservation_sequence_above_its_durable_bound` was, plus the limits, which are not durable.)
+async fn taken_over(database: &Database) -> Arc<Home> {
     let resumed = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
-    assert!(resumed.reservation_sequence() > old.ticket.sequence(), "the sequence resumes above the durable bound");
-    let stale = Turn { attempt: Some(old.ticket.clone()), yields_to: Default::default() };
-    let refused = resumed.order_turn(DATABASE, [1; 32], &stale, Timestamp(11), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
-    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "a turn of the old home is not replayed");
     resumed.registered(ShardId(1));
     resumed.ensure_lease().await.unwrap();
     resumed.set_reservation_limits(limits());
-    let new = resumed.reserve(conflict(1, b"a"), ClassToken([1; 32]), Timestamp(12), Timestamp(500)).await.unwrap();
-    assert!(new.ticket.sequence() > old.ticket.sequence(), "every turn issued after the takeover is ordered after every one before it");
+    resumed
+}
+
+/// SHARD-v2 R40, V9′, K1 point 3: the book is durable. Two reservations are turns of home's log; a home that takes over
+/// rebuilds them in their FIFO order and honours the old ticket, so a holder is not requeued behind a turn issued after its own, and
+/// the sequence resumes above every turn and every bound the old home could issue. (Guessed fixture: the resumed home registers
+/// shard 1 and takes its own lease before it reserves.)
+#[tokio::test]
+async fn the_book_survives_home_failover_in_fifo_order_and_an_old_ticket_is_honoured() {
+    let database = booked().await;
+    let (early, late) = (ClassToken([1; 32]), ClassToken([2; 32]));
+    let first = database.home.reserve(conflict(1, b"a"), early, Timestamp(10), Timestamp(500)).await.unwrap();
+    let second = database.home.reserve(conflict(2, b"a"), late, Timestamp(11), Timestamp(500)).await.unwrap();
+    assert!(database.home.version_lease().is_some(), "the old home held a durable lease");
+    let resumed = taken_over(&database).await;
+    assert_eq!(resumed.live_turns(), vec![first.ticket.sequence(), second.ticket.sequence()], "the book is replayed in FIFO order");
+    assert!(resumed.reservation_sequence() >= second.ticket.sequence(), "the sequence resumes above every turn");
+
+    let delta = IndexDelta::new();
+    let at_a = writes_at(b"a");
+    let honoured = Turn { attempt: Some(first.ticket.clone()), yields_to: [late].into() };
+    let order = resumed.order_turn(DATABASE, [1; 32], &honoured, Timestamp(20), &at_a, &delta).unwrap();
+    assert_eq!((order.turn, order.defer), (Some(first.ticket.sequence()), None), "the old ticket is honoured, first in line");
+    let queued = Turn { attempt: Some(second.ticket.clone()), yields_to: [early].into() };
+    let behind = resumed.order_turn(DATABASE, [2; 32], &queued, Timestamp(20), &at_a, &delta).unwrap();
+    assert_eq!(behind.defer, Some(Timestamp(500)), "the later holder still waits behind the earlier turn, as before the failover");
+    let stranger = Turn { attempt: Some(first.ticket.clone()), yields_to: Default::default() };
+    let refused = resumed.order_turn(DATABASE, [9; 32], &stranger, Timestamp(20), &BTreeMap::new(), &delta).unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "another principal's claim on the ticket is refused");
+
+    let new = resumed.reserve(conflict(3, b"a"), late, Timestamp(21), Timestamp(500)).await.unwrap();
+    assert!(new.ticket.sequence() > second.ticket.sequence(), "every turn issued after the takeover is ordered after every one before it");
+}
+
+/// SHARD-v2 R40: a turn that lapsed, and a turn that settled, are gone after a replay: home records each, once it learns of it,
+/// and the book a later home rebuilds holds neither. A lapse is judged on the time the caller witnessed. (Guessed fixture.)
+#[tokio::test]
+async fn a_lapsed_or_settled_reservation_is_gone_after_replay() {
+    let database = booked().await;
+    let early = ClassToken([1; 32]);
+    let lapsing = database.home.reserve(conflict(1, b"a"), early, Timestamp(10), Timestamp(500)).await.unwrap();
+    let settling = database.home.reserve(conflict(2, b"b"), early, Timestamp(11), Timestamp(900)).await.unwrap();
+    let port = database.port(ShardId::HOME).await;
+    port.finish_turn(&settling.ticket).await.unwrap();
+    recorded(&database, |event| matches!(event, ReservationEvent::Ended)).await;
+    let ticket = Turn { attempt: Some(lapsing.ticket.clone()), yields_to: Default::default() };
+    let late = database.home.order_turn(DATABASE, [1; 32], &ticket, Timestamp(600), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
+    assert_eq!(late.code, rtdb_tx::errors::RESERVATION_EXPIRED, "a lapsed attempt ends Expired");
+    recorded(&database, |event| matches!(event, ReservationEvent::Lapsed)).await;
+    let resumed = taken_over(&database).await;
+    assert!(resumed.live_turns().is_empty(), "neither the lapsed turn nor the settled one is replayed");
+    let stale = Turn { attempt: Some(lapsing.ticket.clone()), yields_to: Default::default() };
+    let gone = resumed.order_turn(DATABASE, [1; 32], &stale, Timestamp(11), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
+    assert_eq!(gone.code, rtdb_tx::errors::RESERVATION_INVALID, "the new home holds no turn for the ticket");
+}
+
+/// SHARD-v2 R40: a turn whose `Lapsed` record no home wrote (home stopped first) still lapses on replay at its own instant, judged
+/// on the time the new home's callers witnessed, so no holder is requeued indefinitely. (Guessed fixture.)
+#[tokio::test]
+async fn an_unrecorded_lapse_ends_on_replay_at_the_turns_own_instant() {
+    let database = booked().await;
+    let held = database.home.reserve(conflict(1, b"a"), ClassToken([1; 32]), Timestamp(10), Timestamp(500)).await.unwrap();
+    let resumed = taken_over(&database).await;
+    assert_eq!(resumed.live_turns(), vec![held.ticket.sequence()]);
+    let turn = Turn { attempt: Some(held.ticket.clone()), yields_to: Default::default() };
+    let lapsed = resumed.order_turn(DATABASE, [1; 32], &turn, Timestamp(500), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
+    assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED);
+    assert!(resumed.live_turns().is_empty(), "the replayed turn lapsed at its own instant");
 }
 
 /// SHARD-v2 R45: every owner of the places of the keys at the pinned predecessor is asked once for its exact unique-key claims,

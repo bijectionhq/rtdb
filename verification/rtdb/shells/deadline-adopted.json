@@ -97,7 +97,7 @@
       ],
       "require": {
         "a shard of stage 1 tells home of its landed Adopted (SHARD-v2 R63) (stage 1)": "for\\s+\\(shard,\\s*place\\)\\s+in\\s+adopted\\s*\\{\\s*self\\.adopted_places_landed\\(shard,\\s*vec!\\[place\\]\\);\\s*\\}",
-        "home's Adoption record is shipped to every shard and folded into home's placement, as its Mark is (SHARD-v2 R63)": "ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+true;"
+        "home's Adoption record is shipped to every shard and folded into home's placement, as its Mark is (SHARD-v2 R63)": "ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+true;"
       }
     },
     {
@@ -105,7 +105,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay folds home's Adoption record into the placement map with its other control records (SHARD-v2 R63)": "matches!\\(record,\\s*ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\)"
+        "a replay folds home's Adoption record into the placement map with its other control records (SHARD-v2 R63)": "matches!\\(record,\\s*ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\)"
       }
     },
     {

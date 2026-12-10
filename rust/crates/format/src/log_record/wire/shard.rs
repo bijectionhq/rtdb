@@ -1,11 +1,11 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56, 57 and 58 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 59 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::error::Result;
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, Share, ShardId, ShardRecord, XactOutcome,
+    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, Share, ShardId, ShardRecord, XactOutcome,
 };
 
 const COMMIT: u32 = 1;
@@ -140,6 +140,37 @@ pub(super) struct Adoption {
     shard: u32,
 }
 
+/// SHARD-v2 R40: one event of home's reservation book, for the turn `sequence`.
+#[derive(Message)]
+pub(super) struct Reservation {
+    #[prost(uint64, tag = "1")]
+    sequence: u64,
+    #[prost(oneof = "WireReservation", tags = "2, 3, 4")]
+    event: Option<WireReservation>,
+}
+
+#[derive(Oneof)]
+enum WireReservation {
+    #[prost(message, tag = "2")]
+    Reserved(WireReserved),
+    #[prost(message, tag = "3")]
+    Ended(Empty),
+    #[prost(message, tag = "4")]
+    Lapsed(Empty),
+}
+
+#[derive(Message)]
+struct WireReserved {
+    #[prost(bytes = "vec", tag = "1")]
+    principal: Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    class: Vec<u8>,
+    #[prost(int64, tag = "3")]
+    lapse: i64,
+    #[prost(bytes = "vec", tag = "4")]
+    footprint: Vec<u8>,
+}
+
 #[derive(Message)]
 struct TailReference {
     #[prost(uint64, tag = "1")]
@@ -226,6 +257,16 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             }),
         }),
         ShardRecord::Adoption { place, shard } => Kind::Adoption(Adoption { place: *place, shard: shard.0 }),
+        ShardRecord::Reservation { sequence, event } => Kind::Reservation(Reservation {
+            sequence: *sequence,
+            event: Some(match event {
+                ReservationEvent::Reserved { principal, class, lapse, footprint } => WireReservation::Reserved(WireReserved {
+                    principal: principal.to_vec(), class: class.to_vec(), lapse: *lapse, footprint: footprint.clone(),
+                }),
+                ReservationEvent::Ended => WireReservation::Ended(Empty {}),
+                ReservationEvent::Lapsed => WireReservation::Lapsed(Empty {}),
+            }),
+        }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant } => Kind::Mark(Mark {
@@ -317,6 +358,23 @@ pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {
 
 pub(super) fn adoption(adoption: Adoption) -> ShardRecord {
     ShardRecord::Adoption { place: adoption.place, shard: ShardId(adoption.shard) }
+}
+
+pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
+    if reservation.sequence == 0 {
+        return Err(invalid("A reservation turn has a sequence above 0"));
+    }
+    let event = match reservation.event.ok_or_else(|| invalid("A reservation record is a reserve, an end or a lapse"))? {
+        WireReservation::Reserved(reserved) => ReservationEvent::Reserved {
+            principal: reserved.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
+            class: reserved.class.try_into().map_err(|_| invalid("A reservation's class token has 32 bytes"))?,
+            lapse: reserved.lapse,
+            footprint: reserved.footprint,
+        },
+        WireReservation::Ended(_) => ReservationEvent::Ended,
+        WireReservation::Lapsed(_) => ReservationEvent::Lapsed,
+    };
+    Ok(ShardRecord::Reservation { sequence: reservation.sequence, event })
 }
 
 pub(super) fn prepare(prepare: ShardDatabase) -> Result<ShardRecord> {

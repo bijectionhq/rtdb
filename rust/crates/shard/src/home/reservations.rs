@@ -8,12 +8,23 @@
 //! candidate changes are judged against every earlier live turn the submission yields to. One that would change such a
 //! turn's footprint is deferred before it holds any effect: its decision is withdrawn and its versions released.
 //!
+//! **Durable book.** The book is home's record, not its memory (K1 point 3: a dominating writer waits at most the queued
+//! reservations times the attempt lease, and a failover must not requeue a holder). A turn is a [`ShardRecord::Reservation`]
+//! of home's own stream: `Reserved` before its ticket is answered, `Ended` when its attempt settles and `Lapsed` when it lapses.
+//! Home appends each only on conflict, in its own batch as it appends a Mark, so the cost is proportional to contention, and every
+//! replay of home's log folds them into the placement map ([`ShardPlacement::reservations`]), which a root checkpoint carries.
+//! A home that takes over rebuilds the book from the map ([`Reservations::resumed`]): the same turns in the same order, so a
+//! ticket the old home issued is honoured and no holder requeues behind a turn issued after its own. Each turn is still bounded by
+//! its lease: the turns an `Ended` or a `Lapsed` could not reach, because home stopped first, lapse on replay at their own instant.
+//!
+//! **Time.** A turn lapses at the instant its record names, judged on the time the effects port gives: the caller's own clock, never
+//! below the newest keeper-witnessed lower bound of home's log ([`Home::judged`]). No wall clock is read here, so a replay judges a
+//! lapse as the home that wrote it did.
+//!
 //! **Durable sequence (V9′).** No sequence above the lease's reservation bound is issued, and the bound is durable in a Mark
 //! before any sequence above it ([`Home::reserve`] waits for the renewal as a grant waits on its version lease). A home that
-//! takes over resumes the sequence above the newest durable bound its log holds ([`Reservations::resumed`]), so no ticket
-//! ever names two reservations. The live turns are leases, not durable state: they are not replayed, and a ticket the new home
-//! does not hold is refused `InvalidTicket` (definite), so its holder reserves again; every turn issued after the takeover is
-//! ordered after every one issued before it.
+//! takes over resumes the sequence above the newest durable bound its log holds and above every turn it restores, so no ticket
+//! ever names two reservations.
 //!
 //! **Settlement and lapse.** An attempt's turn ends when its decision settles ([`Home::finish_turn`]) or when it lapses; either
 //! bumps [`Home::turns_changed`], which a deferred submission's waiter watches. A turn lives at home, not at an owner, so a
@@ -24,16 +35,18 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use rtdb_fold_persisted::history::{LiveReservation, ShardPlacement};
+use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
-    reservation::{AfterConflict, Book, ClassToken, Grant, Limits, Refusal, Ticket, Turn},
+    reservation::{AfterConflict, Book, ClassToken, Footprint, Grant, Limits, Refusal, Reservation, Ticket, Turn},
     submit::TableChanges,
 };
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
 use tokio::sync::watch;
 
-use super::Home;
+use super::{Bound, Home};
 
 /// The answer to one owner's ask of the book ([`Home::order_turn`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,11 +72,18 @@ impl Default for Reservations {
 }
 
 impl Reservations {
-    /// The book of a home resumed over a log whose newest lease bounds the reservation sequence at `bound`: it issues no
-    /// sequence at or below it.
-    pub(super) fn resumed(bound: u64) -> Self {
+    /// The book of a home resumed over a log whose placement map is `placement`: it holds every turn the map's records hold live,
+    /// in sequence order, and issues no sequence at or below the newest durable lease bound or any turn it restored (V9′). A turn
+    /// whose footprint does not decode is dropped, and its ticket is refused `InvalidTicket` as any unknown one is.
+    pub(super) fn resumed(placement: &ShardPlacement) -> Self {
         let mut reservations = Self::default();
-        reservations.book.resume_above(bound);
+        reservations.book.resume_above(placement.lease().map_or(0, |lease| lease.through_reservation));
+        for (sequence, turn) in placement.reservations() {
+            match restored(turn) {
+                Ok(turn) => reservations.book.restore(sequence, turn),
+                Err(refusal) => tracing::error!(sequence, ?refusal, "Home's log holds a reservation whose footprint does not decode"),
+            }
+        }
         reservations
     }
 
@@ -72,16 +92,32 @@ impl Reservations {
 
     fn ended(&self) { self.changed.send_modify(|count| *count = count.wrapping_add(1)); }
 
-    /// Ends the turns that lapsed by `now`, waking their waiters.
-    fn lapse(&mut self, now: Timestamp) {
-        if self.book.lapse(now) {
+    /// Ends the turns that lapsed by `now`, waking their waiters, and answers their sequences: home records each lapse.
+    fn lapse(&mut self, now: Timestamp) -> Vec<u64> {
+        let lapsed = self.book.lapse(now);
+        if !lapsed.is_empty() {
             self.ended();
         }
+        lapsed
     }
+}
+
+/// The turn a placement map holds, as the book holds it.
+fn restored(turn: &LiveReservation) -> std::result::Result<Reservation, Refusal> {
+    Ok(Reservation {
+        principal: turn.principal,
+        class: ClassToken(turn.class),
+        footprint: Footprint::decode_all(&turn.footprint)?,
+        lapse: Timestamp(turn.lapse),
+    })
 }
 
 fn lease_stopped() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reservation waited for its lease")
+}
+
+fn unissued() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A reservation home issued names the principal and the footprint it holds")
 }
 
 impl Home {
@@ -89,16 +125,26 @@ impl Home {
     /// Until set, a reservation is refused `Disabled`.
     pub fn set_reservation_limits(&self, limits: Limits) { self.lock().reservations.limits = Some(limits); }
 
+    /// The instant a lapse is judged at when the caller's effects port says `now`: never below the newest keeper-witnessed lower
+    /// bound of home's log, so a caller whose clock stands still cannot keep a turn alive. Home reads no wall clock.
+    fn judged(&self, now: Timestamp) -> Timestamp { now.max(self.log.witnessed_lower()) }
+
     /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`), for the commit-label class `class`
     /// (K1 point 3): its footprint holds a turn in the database's one sequence, lapsing at the earlier of `deadline` and the
     /// attempt lease. The sequence is issued only under a durable lease bound: past it, the reservation waits for the Mark that
-    /// renews it. The internal entry point of the adapter's reserve verb.
+    /// renews it. The turn is durable in home's log before the ticket is answered ([`ShardRecord::Reservation`]), so a home that
+    /// takes over honours it. The internal entry point of the adapter's reserve verb.
     pub async fn reserve(
         self: &Arc<Self>, conflict: AfterConflict, class: ClassToken, now: Timestamp, deadline: Timestamp,
     ) -> Result<Grant> {
+        let now = self.judged(now);
+        let footprint = match conflict.footprint() {
+            Ok(held) => Some(Footprint::encode_all(held).map_err(rtdb_tx::transact::reservation_refused)?),
+            Err(_) => None,
+        };
         let mut committed = self.globals_committed.subscribe();
         let mut conflict = Some(conflict);
-        loop {
+        let (lapsed, granted, principal): (Vec<u64>, std::result::Result<Grant, Refusal>, Option<Digest>) = loop {
             {
                 let mut guard = self.lock();
                 let state = &mut *guard;
@@ -110,10 +156,12 @@ impl Home {
                     let cut = state.meta.cut();
                     let database = cut.basis.database_id();
                     let incarnation = state.meta.incarnation_at(cut.basis.position());
-                    state.reservations.lapse(now);
+                    let lapsed = state.reservations.lapse(now);
                     let conflict = conflict.take().expect("taken once, under the lock that issues the sequence");
-                    return state.reservations.book.reserve(database, incarnation, conflict, class, now, deadline, limits)
-                        .map_err(rtdb_tx::transact::reservation_refused);
+                    let granted = state.reservations.book.reserve(database, incarnation, conflict, class, now, deadline, limits);
+                    let principal = granted.as_ref().ok()
+                        .and_then(|grant| state.reservations.book.get(grant.ticket.sequence())).map(|turn| turn.principal);
+                    break (lapsed, granted, principal);
                 }
                 // V9′: the bound is durable in a Mark before any sequence above it is issued.
                 self.start_renewal(state);
@@ -121,27 +169,80 @@ impl Home {
             if committed.changed().await.is_err() {
                 return Err(lease_stopped());
             }
+        };
+        self.turns_lapsed(lapsed);
+        let grant = granted.map_err(rtdb_tx::transact::reservation_refused)?;
+        let (Some(principal), Some(footprint)) = (principal, footprint) else { return Err(unissued()) };
+        let sequence = grant.ticket.sequence();
+        let reserved = ReservationEvent::Reserved { principal, class: class.0, lapse: grant.lapse.0, footprint };
+        if let Err(error) = self.record_turn(sequence, reserved).await {
+            // Its holder never learned the ticket: the turn leaves the book, and a record that landed unanswered lapses on replay.
+            self.end_turn(sequence);
+            return Err(error);
+        }
+        Ok(grant)
+    }
+
+    /// Appends one event of the book as a record of home's own stream, a control record that gates no grant, in home's own batch
+    /// as a Mark is. Answers where it landed.
+    async fn record_turn(self: &Arc<Self>, sequence: u64, event: ReservationEvent) -> Result<Bound> {
+        let record = Record::Shard(ShardRecord::Reservation { sequence, event });
+        self.begin_record(record, rtdb_history::Entry::default(), false, false)?.commit().await
+    }
+
+    /// Records `ended` in the background, each after the turn's `Reserved` was durable and none before it: a failure leaves the
+    /// turn to lapse on replay at its own instant, and no caller waits on it.
+    fn turns_ended(&self, ended: Vec<(u64, ReservationEvent)>) {
+        if ended.is_empty() {
+            return;
+        }
+        let (Some(home), Ok(runtime)) = (self.this.upgrade(), tokio::runtime::Handle::try_current()) else { return };
+        drop(runtime.spawn(async move {
+            for (sequence, event) in ended {
+                if let Err(error) = home.record_turn(sequence, event).await {
+                    tracing::warn!(%error, sequence, "Home could not record the end of a reservation yet");
+                }
+            }
+        }));
+    }
+
+    /// Records the lapse of each of `lapsed`.
+    fn turns_lapsed(&self, lapsed: Vec<u64>) {
+        self.turns_ended(lapsed.into_iter().map(|sequence| (sequence, ReservationEvent::Lapsed)).collect());
+    }
+
+    /// Takes the turn `sequence` out of the book, waking its waiters.
+    fn end_turn(&self, sequence: u64) {
+        let mut state = self.lock();
+        let live = state.reservations.book.len();
+        state.reservations.book.finish(Some(sequence));
+        if state.reservations.book.len() != live {
+            state.reservations.ended();
         }
     }
 
     /// Orders one decision that carries `turn` (SHARD-v2 R40): admits the attempt it holds, by `principal`, on `database`, at
     /// `now` (a lapsed attempt is refused `Expired`, a ticket home holds no live turn for `InvalidTicket`), and judges the
     /// decision's candidate `changes` and index `delta` against every earlier live turn whose class it yields to. Lapsed turns
-    /// end first, and wake their waiters.
+    /// end first, wake their waiters and are recorded.
     pub fn order_turn(
         &self, database: [u8; 16], principal: Digest, turn: &Turn, now: Timestamp,
         changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
     ) -> Result<TurnOrder> {
+        let now = self.judged(now);
         let mut state = self.lock();
-        state.reservations.lapse(now);
-        let own = state.reservations.book.admit(database, principal, turn.attempt.as_ref(), now)
-            .map_err(rtdb_tx::transact::reservation_refused)?;
-        let defer = state.reservations.book.next_turn(own, &turn.yields_to, changes, delta);
-        Ok(TurnOrder { turn: own, defer })
+        let lapsed = state.reservations.lapse(now);
+        let admitted = state.reservations.book.admit(database, principal, turn.attempt.as_ref(), now);
+        let order = admitted.map_err(rtdb_tx::transact::reservation_refused).map(|own| TurnOrder {
+            turn: own, defer: state.reservations.book.next_turn(own, &turn.yields_to, changes, delta),
+        });
+        drop(state);
+        self.turns_lapsed(lapsed);
+        order
     }
 
-    /// Ends the turn `ticket` names once its attempt settled, and wakes the submissions deferred behind it. A turn home does
-    /// not hold (it lapsed, or was ended already) changes nothing.
+    /// Ends the turn `ticket` names once its attempt settled, wakes the submissions deferred behind it and records it. A turn home
+    /// does not hold (it lapsed, or was ended already) changes nothing.
     pub fn finish_turn(&self, ticket: &Ticket) {
         let mut state = self.lock();
         if state.meta.cut().basis.database_id() != ticket.database() {
@@ -149,8 +250,13 @@ impl Home {
         }
         let live = state.reservations.book.len();
         state.reservations.book.finish(Some(ticket.sequence()));
-        if state.reservations.book.len() != live {
+        let ended = state.reservations.book.len() != live;
+        if ended {
             state.reservations.ended();
+        }
+        drop(state);
+        if ended {
+            self.turns_ended(vec![(ticket.sequence(), ReservationEvent::Ended)]);
         }
     }
 
@@ -159,4 +265,7 @@ impl Home {
 
     /// The newest reservation sequence home issued.
     pub fn reservation_sequence(&self) -> u64 { self.lock().reservations.sequence() }
+
+    /// The sequences of the turns home's book holds live, in order.
+    pub fn live_turns(&self) -> Vec<u64> { self.lock().reservations.book.live().map(|(sequence, _)| sequence).collect() }
 }
