@@ -1609,7 +1609,7 @@ mod shared_plan_tests {
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT * FROM (SELECT 1) AS a CROSS JOIN (SELECT 2) AS a";
         let options = PrepareOptions::default();
-        let error = super::shared_plan(source, &context, &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
+        let error = super::shared_plan(source, context.binding(), &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
             .err().expect("a binder error must propagate instead of being swallowed and re-planned");
         assert!(!error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
 
