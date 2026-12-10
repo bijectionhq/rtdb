@@ -21,7 +21,7 @@ use rtdb_cell::records::{
 use rtdb_cell::standing::{ExpectedHead, Service, Standing, SuspensionCut, SuspensionId};
 use rtdb_effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
-use rtdb_native_api::admin::v1 as admin;
+use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};

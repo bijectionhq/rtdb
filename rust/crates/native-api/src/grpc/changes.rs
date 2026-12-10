@@ -24,10 +24,11 @@ use rtdb_value::{
 };
 use tonic::{Response, Status};
 
+use rtdb_wire::v1 as proto;
+
 use crate::{
     grpc::cursor_expired,
     grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
-    v1 as proto,
 };
 
 pub const PROGRESS_ONLY: &str = "changes.progress-only";

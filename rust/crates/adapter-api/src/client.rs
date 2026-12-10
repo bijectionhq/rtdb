@@ -16,7 +16,9 @@ use tonic::{
 };
 use tonic_prost::ProstCodec;
 
-use crate::{admin::v1 as admin, cell::v1 as cell, data::v1 as data};
+use rtdb_wire::admin::v1 as admin;
+
+use crate::{cell::v1 as cell, data::v1 as data};
 
 /// gRPC paths of `rtdb.data.v1.Data`.
 pub mod data_paths {

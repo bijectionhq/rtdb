@@ -26,6 +26,8 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 
+use rtdb_wire::v1::{self as proto, at::Selection};
+
 use crate::{
     capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},
     grpc::cursor_expired,
@@ -34,7 +36,6 @@ use crate::{
         session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, query_ipc},
     },
     transact::require_main_source,
-    v1::{self as proto, at::Selection},
 };
 
 const APPLIED_POSITION: &str = "query.applied-position";

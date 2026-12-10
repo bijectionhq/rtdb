@@ -4351,6 +4351,7 @@ dependencies = [
  "rtdb-net",
  "rtdb-source-state",
  "rtdb-value",
+ "rtdb-wire",
  "serde",
  "serde_json",
  "tokio",

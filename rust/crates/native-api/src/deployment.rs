@@ -5,7 +5,7 @@ use bytes::Bytes;
 use prost::Message;
 use tonic::Status;
 
-use crate::admin::v1 as proto;
+use rtdb_wire::admin::v1 as proto;
 
 /// CreateDeployment and DeleteDeployment once admitted: the cell's lifecycle create and drop, which the control plane
 /// decides under retry keys derived from the request.

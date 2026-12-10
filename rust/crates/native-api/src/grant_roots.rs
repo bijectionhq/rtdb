@@ -5,7 +5,9 @@ use rtdb_trust::capability::{RootCeiling, RootRule, RootSet, RootTransition};
 use rtdb_value::names::RootId;
 use tonic::Status;
 
-use crate::{admin::v1 as proto, deployment::decode_admin_body};
+use rtdb_wire::admin::v1 as proto;
+
+use crate::deployment::decode_admin_body;
 
 const REGISTER: &str = "rtdb.admin.v1.RegisterGrantRoot";
 const REMOVE: &str = "rtdb.admin.v1.RemoveGrantRoot";

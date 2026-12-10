@@ -46,13 +46,14 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 use uuid::Uuid;
 
+use rtdb_wire::v1 as proto;
+
 use crate::{
     grpc::{
         native_capabilities, native_paths,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
     },
     transact::{self, check_key, require_main_source},
-    v1 as proto,
 };
 
 pub(crate) const MAX_PAGE_ROWS: u32 = 4096;

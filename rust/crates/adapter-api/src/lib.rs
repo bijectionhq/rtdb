@@ -2,8 +2,6 @@
 
 //! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages with gRPC clients and receipt evidence.
 
-pub use rtdb_wire::admin;
-
 pub mod data {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));

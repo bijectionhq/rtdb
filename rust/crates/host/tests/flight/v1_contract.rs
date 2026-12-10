@@ -4,8 +4,8 @@ use rtdb_unit_store::cache::BufferPool;
 
 use arrow_array::ArrayRef;
 use rtdb_native_api::grpc::NativeClient;
-use rtdb_native_api::session_v1::v1::{Capabilities, Feature};
-use rtdb_native_api::v1::{self as v1, at::Selection};
+use rtdb_wire::session::v1::{Capabilities, Feature};
+use rtdb_wire::v1::{self as v1, at::Selection};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
@@ -604,13 +604,13 @@ async fn get_response<M: Streamed<Trailer = R>, R>(
 }
 
 /// The typed error a status carries; its kind is the one identity on the wire.
-fn error(status: Status, expected: rtdb_value::error::Kind) -> rtdb_native_api::error_v1::v1::Error {
+fn error(status: Status, expected: rtdb_value::error::Kind) -> rtdb_wire::error::v1::Error {
     let metadata = status
         .metadata()
         .get_bin("rtdb-error-bin")
         .expect("typed error");
-    let detail = rtdb_native_api::error_v1::v1::Error::decode(metadata.to_bytes().unwrap()).unwrap();
-    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(&detail).kind, expected);
+    let detail = rtdb_wire::error::v1::Error::decode(metadata.to_bytes().unwrap()).unwrap();
+    assert_eq!(rtdb_wire::error_codec::decode_anomaly(&detail).kind, expected);
     detail
 }
 
@@ -976,8 +976,8 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     client.headers.insert("authorization", "Bearer unknown-session".parse().unwrap());
     let refusal = get::<_, v1::QueryTrailer>(&mut client, bound).await.unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::Unauthenticated);
-    let detail = rtdb_native_api::error_v1::v1::Error::decode(refusal.metadata().get_bin("rtdb-error-bin").expect("typed error").to_bytes().unwrap()).unwrap();
-    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(&detail).category(), AnomalyCategory::Forbidden);
+    let detail = rtdb_wire::error::v1::Error::decode(refusal.metadata().get_bin("rtdb-error-bin").expect("typed error").to_bytes().unwrap()).unwrap();
+    assert_eq!(rtdb_wire::error_codec::decode_anomaly(&detail).category(), AnomalyCategory::Forbidden);
     assert_eq!(detail.message, "unknown session");
     running.stop().await;
 }
@@ -1833,7 +1833,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         ..Default::default()
     }).await.unwrap();
     assert!(matches!(put.outcome, Some(v1::receipt::Outcome::Refused(error))
-        if rtdb_native_api::error_codec::decode_anomaly(&error).kind == rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
+        if rtdb_wire::error_codec::decode_anomaly(&error).kind == rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
 
     let dropped = transact_wire(&mut client, v1::TransactRequest {
         key: vec![5; 16],
@@ -1884,7 +1884,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     };
     let refused = transact_wire(&mut client, stale.clone()).await.unwrap();
     let Some(Outcome::Refused(refusal)) = &refused.outcome else { panic!("expected refusal"); };
-    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(refusal).kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
+    assert_eq!(rtdb_wire::error_codec::decode_anomaly(refusal).kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     assert_eq!(refusal.message, "Requirement 0 failed");
     assert!(!refused.replayed);
     let read = input("SELECT n FROM wire_owner ORDER BY n");

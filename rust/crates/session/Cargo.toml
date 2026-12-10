@@ -47,14 +47,9 @@ uuid.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-http.workspace = true
-tonic = "=0.14.5"
-tower = { version = "=0.5.3", features = ["util"] }
-zeroize.workspace = true
 
 [dev-dependencies]
 prost-types.workspace = true
-rtdb-trust.workspace = true
 rtdb-unit-store.workspace = true
 bytes.workspace = true
 tempfile.workspace = true

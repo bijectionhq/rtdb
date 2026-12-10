@@ -12,7 +12,7 @@ use {
 };
 use tonic::Status;
 
-use crate::v1 as proto;
+use rtdb_wire::v1 as proto;
 
 pub type IndexSpecValidator<'a> = &'a dyn Fn(
     &KindId,

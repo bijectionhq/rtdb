@@ -72,7 +72,7 @@ struct PublishedRoot {
     maximum_scope: serde_json::Value,
 }
 
-fn published(set: rtdb_adapter_api::admin::v1::GrantRootSet) -> Result<Published> {
+fn published(set: rtdb_wire::admin::v1::GrantRootSet) -> Result<Published> {
     let json = |bytes: &[u8]| {
         serde_json::from_slice(bytes).map_err(|error| Anomaly::from_code(crate::errors::OPERATOR, error.to_string()))
     };
@@ -91,9 +91,9 @@ mod tests {
 
     #[test]
     fn a_published_set_prints_its_rules_and_ceilings_as_json() {
-        let set = rtdb_adapter_api::admin::v1::GrantRootSet {
+        let set = rtdb_wire::admin::v1::GrantRootSet {
             version: 3,
-            roots: vec![rtdb_adapter_api::admin::v1::GrantRoot {
+            roots: vec![rtdb_wire::admin::v1::GrantRoot {
                 root_id: "gateway".into(),
                 version: 2,
                 rule: br#"{"kind":"single","key":{"algorithm":"ed25519","public_key":[1,2]}}"#.to_vec(),
@@ -110,9 +110,9 @@ mod tests {
 
     #[test]
     fn a_root_that_is_not_json_does_not_print() {
-        let set = rtdb_adapter_api::admin::v1::GrantRootSet {
+        let set = rtdb_wire::admin::v1::GrantRootSet {
             version: 1,
-            roots: vec![rtdb_adapter_api::admin::v1::GrantRoot {
+            roots: vec![rtdb_wire::admin::v1::GrantRoot {
                 root_id: "gateway".into(),
                 version: 1,
                 rule: b"not json".to_vec(),

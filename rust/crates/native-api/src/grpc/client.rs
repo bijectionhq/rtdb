@@ -13,7 +13,9 @@ use tonic::{
 };
 use tonic_prost::ProstCodec;
 
-use crate::{grpc::native_paths, v1 as proto};
+use rtdb_wire::v1 as proto;
+
+use crate::grpc::native_paths;
 
 /// The client of `rtdb.v1.Rtdb`: native SQL reads, transactions, receipt reads and the change feed.
 #[derive(Clone, Debug)]

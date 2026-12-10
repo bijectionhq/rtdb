@@ -12,7 +12,7 @@ use rtdb_adapter_server::protocol::{
 use rtdb_adapter_server::cell::service::CellRoutes;
 use rtdb_adapter_server::data::service::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
-use rtdb_native_api::admin::v1 as admin;
+use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::WriterEpoch;
 use tonic::{Code, Request, Status, transport::Channel};
 
