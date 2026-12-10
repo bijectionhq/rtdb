@@ -1,4 +1,3 @@
-use rtdb_value::coord::DatabaseId;
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor, read_definition};
@@ -41,12 +40,12 @@ impl BoundHeads {
         }
     }
 
-    pub(super) async fn sealed_changes_read(&self, request: proto::SealedChangesRequest) -> Reply<RowChangeResponse> {
-        let id = uuid::Uuid::from_slice(&request.database_id)
-            .map_err(|_| Reason::InvalidRequest(Empty {}))?;
+    pub(super) async fn sealed_changes_read(&self, decoded: DecodedSealedChanges) -> Reply<(RowChangeResponse, InterestIndex)> {
+        let request = decoded.range;
+        let database = request.database;
+        let id = uuid::Uuid::from_bytes(database.0);
         let (pool, scope) = self.sealed_read_scope(id).await?;
-        let interests = &InterestIndex::of(&request.interests, scope.clone()).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let database = DatabaseId(*id.as_bytes());
+        let interests = decoded.interests.admit(scope.clone());
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if interests.any_every_place() {
             return Err(Reason::Unauthorized(Default::default()));
@@ -55,10 +54,10 @@ impl BoundHeads {
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
         let terminal = sealed.terminal();
         if request.after > terminal {
-            return Err(unsealable(&request.database_id, request.after));
+            return Err(unsealable(database, request.after));
         }
         if let Some(requested) = request.through.filter(|&through| through > terminal) {
-            return Err(unsealable(&request.database_id, requested));
+            return Err(unsealable(database, requested));
         }
         sealed.head().check_not_undone(request.after).map_err(|error| refusal(&error))?;
         if let Some(requested) = request.through {
@@ -66,7 +65,7 @@ impl BoundHeads {
         }
         let target = request.through.unwrap_or(terminal);
         let read = TypedChangesRead {
-            interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
+            interests: &interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
         };
         let source = SealedChanges { sealed: &sealed };
@@ -92,7 +91,7 @@ impl BoundHeads {
         if self.sealed_read_scope(id).await? != (pool, scope) {
             return Err(Reason::Unavailable(Empty {}));
         }
-        Ok(response)
+        Ok((response, interests))
     }
 }
 
@@ -113,9 +112,9 @@ impl TypedChangeSource for SealedChanges<'_> {
     }
 }
 
-fn unsealable(database_id: &Bytes, position: u64) -> Reason {
+fn unsealable(database: DatabaseId, position: u64) -> Reason {
     Reason::CutUnsealable(proto::refusal::CutUnsealable {
-        cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+        cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position, time_micros: None }),
     })
 }
 

@@ -124,17 +124,37 @@ fn place_keys(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct DuplicateInterest(pub InterestId);
 
-impl InterestIndex<()> {
-    /// The index of a sealed request's interests, each read under the request's `scope`, refusing an interest that does
-    /// not decode or reuses an id.
-    pub fn of(interests: &[proto::Interest], scope: ReaderScope) -> Result<Self, Status> {
-        let mut index = Self::default();
-        for interest in interests {
-            let selection = super::verbs::fields::interest(interest)?;
-            index.register(interest.id, typed_wire::selection(selection)?, Admission::request(scope.clone()), None)
-                .map_err(|_| rtdb_adapter_api::status::invalid_request_status("interest ids are distinct"))?;
+/// The bounded selections in a sealed read, before the request acquires its scope.
+pub(crate) struct SealedInterests(Vec<(InterestId, Selection)>);
+
+impl SealedInterests {
+    pub(crate) fn decode(interests: &[proto::Interest]) -> Result<Self, Status> {
+        use super::verbs::fields::{interest, require, require_limit};
+        const MAX: usize = 64;
+        require_limit(
+            !interests.is_empty() && interests.len() <= MAX, proto::refusal::LimitKind::BatchSize, MAX as u64,
+            "a paged change read names 1 to 64 interests",
+        )?;
+        let mut ids = BTreeSet::new();
+        let mut wire = Vec::with_capacity(interests.len());
+        for entry in interests {
+            let selection = interest(entry)?;
+            require(ids.insert(entry.id), "interest ids are distinct")?;
+            wire.push((entry.id, selection));
         }
-        Ok(index)
+        let selections = wire.into_iter().map(|(id, selection)| {
+            Ok((id, typed_wire::selection(selection)?))
+        }).collect::<Result<_, Status>>()?;
+        Ok(Self(selections))
+    }
+
+    pub(crate) fn admit(self, scope: ReaderScope) -> InterestIndex {
+        let mut index = InterestIndex::default();
+        for (id, selection) in self.0 {
+            index.register(id, selection, Admission::request(scope.clone()), None)
+                .expect("decoded sealed interest ids are distinct");
+        }
+        index
     }
 }
 
@@ -484,8 +504,8 @@ mod tests {
             id,
             target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "items".into() }), ..Default::default() })),
         };
-        assert_eq!(InterestIndex::of(&[interest(1), interest(2)], ReaderScope::Unrestricted).unwrap().len(), 2);
-        assert!(InterestIndex::of(&[interest(1), interest(1)], ReaderScope::Unrestricted).is_err());
-        assert!(InterestIndex::of(&[proto::Interest { id: 3, target: None }], ReaderScope::Unrestricted).is_err());
+        assert_eq!(SealedInterests::decode(&[interest(1), interest(2)]).unwrap().admit(ReaderScope::Unrestricted).len(), 2);
+        assert!(SealedInterests::decode(&[interest(1), interest(1)]).is_err());
+        assert!(SealedInterests::decode(&[proto::Interest { id: 3, target: None }]).is_err());
     }
 }

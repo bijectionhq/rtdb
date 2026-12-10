@@ -191,6 +191,7 @@ The held feed checks the bound head at one-second intervals while interests are 
 The event carries the same `RetainedFloor` snapshot and signer domain as the unary read and authorizes delivery under each named live interest.
 A newly registered interest receives the latest observed nonzero watermark so collection between an earlier unary read and registration cannot leave it waiting.
 A `SealedChanges` read builds the same index from its 1 to 64 interests, every one under the request's own authority and scope.
+It decodes those selections once before opening the history and uses the resulting scoped index to check the reply.
 A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as `SealedChanges` does and builds its page with the live read's `rtdb_adapter_server::protocol::pages::typed_read_page`.
 The evidence route receives the admitted database and typed queries, and opens their authenticated section cursors under the captured head.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.

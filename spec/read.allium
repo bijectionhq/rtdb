@@ -408,6 +408,7 @@ entity TypedFeedPage {
     events_under_authority_lapsed_before_delivery: Integer
 
     invariant BoundedSealedInterests {
+        -- SealedChanges decodes its distinct interests once before opening history and uses the resulting scoped index for the page and its reply check.
         sealed_read implies (interest_count >= 1 and interest_count <= 64)
     }
 

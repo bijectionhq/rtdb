@@ -9,6 +9,7 @@ use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, 
 use tonic::Status;
 
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
+use crate::protocol::interests::SealedInterests;
 use rtdb_adapter_api::data::v1 as proto;
 
 const INVALID_DATA_REQUEST: Code = Code::new(
@@ -101,6 +102,32 @@ pub(crate) struct DecodedSealedRead {
 pub(crate) enum SealedReadDecodeError {
     Malformed(Status),
     InvalidPredicate(DatabaseId),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SealedChangeRange {
+    pub(crate) database: DatabaseId,
+    pub(crate) after: u64,
+    pub(crate) through: Option<u64>,
+    pub(crate) limit_groups: u32,
+}
+
+pub(crate) struct DecodedSealedChanges {
+    pub(crate) range: SealedChangeRange,
+    pub(crate) interests: SealedInterests,
+}
+
+impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
+    type Error = Status;
+
+    fn try_from(request: proto::SealedChangesRequest) -> std::result::Result<Self, Status> {
+        let database = database(&request.database_id)?;
+        require(request.through.is_none_or(|through| request.after <= through),
+            "adapter sealed changes cursor is above the requested cut")?;
+        let interests = SealedInterests::decode(&request.interests)?;
+        let range = SealedChangeRange { database, after: request.after, through: request.through, limit_groups: request.limit_groups };
+        Ok(Self { range, interests })
+    }
 }
 
 impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {

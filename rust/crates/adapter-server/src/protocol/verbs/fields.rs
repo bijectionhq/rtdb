@@ -3,7 +3,6 @@
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
-use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
@@ -113,26 +112,6 @@ pub(crate) fn interest(interest: &proto::Interest) -> Result<&proto::Selection, 
     require(selection.places.len() <= rtdb_typed::model::MAX_PLACES, "a selection names at most 64 places")?;
     Ok(selection)
 }
-
-/// The interests of one paged read: 1 to [`MAX_READ_INTERESTS`], with distinct ids. A live feed's interests are bounded
-/// by its memory, not by a count.
-pub(crate) fn interests(interests: &[proto::Interest]) -> Result<(), Status> {
-    require_limit(
-        !interests.is_empty() && interests.len() <= MAX_READ_INTERESTS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_READ_INTERESTS as u64,
-        "a paged change read names 1 to 64 interests",
-    )?;
-    let mut ids = BTreeSet::new();
-    for each in interests {
-        interest(each)?;
-        require(ids.insert(each.id), "interest ids are distinct")?;
-    }
-    Ok(())
-}
-
-/// The most interests one paged (sealed) change read names.
-pub(crate) const MAX_READ_INTERESTS: usize = 64;
 
 pub(crate) fn read_provenance(
     cut: &proto::Cut,

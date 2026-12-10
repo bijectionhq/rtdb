@@ -10,7 +10,6 @@ use rtdb_typed::filter::WitnessSelection;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, to_wire};
-use rtdb_value::labels::ReaderScope;
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -26,7 +25,8 @@ use crate::cell::decode::{
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
-    DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedSealedRead, SealedReadDecodeError,
+    DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead,
+    SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
@@ -1183,25 +1183,25 @@ fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResp
 pub async fn sealed_changes(
     backend: &BoundHeads, request: proto::SealedChangesRequest,
 ) -> Result<proto::SealedChangesReply, Status> {
-    directory::sealed_changes(&request)?;
-    let interests = InterestIndex::of(&request.interests, ReaderScope::Unrestricted)?;
-    let answer = backend.sealed_changes(request.clone()).await;
-    sealed_changes_reply(request, &interests, answer)
+    let decoded = DecodedSealedChanges::try_from(request)?;
+    let range = decoded.range;
+    let answer = backend.sealed_changes(decoded).await;
+    sealed_changes_reply(range, answer)
 }
 
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
 /// of the restore the cursor sits in, or a refusal.
 fn sealed_changes_reply(
-    request: proto::SealedChangesRequest, interests: &InterestIndex, answer: Outcome<RowChangeResponse>,
+    request: SealedChangeRange, answer: Outcome<(RowChangeResponse, InterestIndex)>,
 ) -> Result<proto::SealedChangesReply, Status> {
     use proto::sealed_changes_reply::Outcome;
-    let database_id = request.database_id.clone();
+    let database_id = to_wire(request.database);
     let outcome = match answer {
-        Ok(RowChangeResponse::Page(page)) => {
-            directory::sealed_change_page(&page, &request, interests)?;
+        Ok((RowChangeResponse::Page(page), interests)) => {
+            directory::sealed_change_page(&page, request, &interests)?;
             Outcome::Page(page)
         }
-        Ok(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
+        Ok((RowChangeResponse::Restored { cap, at, cap_time_micros }, _)) => {
             if cap > request.after || request.after >= at {
                 return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
             }

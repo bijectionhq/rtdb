@@ -15,17 +15,6 @@ use crate::protocol::{
 };
 use super::fields::*;
 
-pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(
-        request
-            .through
-            .is_none_or(|through| request.after <= through),
-        "adapter sealed changes cursor is above the requested cut",
-    )?;
-    interests(&request.interests)
-}
-
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
 /// Exact seal at a positive cut, the genesis alone at position zero.
 pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u64, queries: usize, report_work: bool) -> Result<(), Status> {
@@ -49,7 +38,7 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
 
 /// A sealed page is a typed change page whose positive cut carries its Exact seal.
 pub(crate) fn sealed_change_page(
-    page: &proto::RowChangePage, request: &proto::SealedChangesRequest, interests: &InterestIndex,
+    page: &proto::RowChangePage, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
@@ -57,7 +46,7 @@ pub(crate) fn sealed_change_page(
     if page.after != request.after
         || page.after_event.is_some()
         || page.through_event.is_some()
-        || cut.database_id != request.database_id
+        || cut.database_id.as_ref() != request.database.0.as_slice()
         || request.through.is_some_and(|target| through > target)
         || through < page.after
         || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)

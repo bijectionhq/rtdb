@@ -564,7 +564,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table), ..Default::default() })) }],
         ..Default::default()
     };
-    assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
+    assert!(matches!(bound.sealed_changes(changes.try_into().unwrap()).await, Err(Reason::Unauthorized(_))));
     let malformed = Bytes::from_static(&[0; 15]);
     let request = proto::RetainedFootprintRequest {
         databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone() }, query(denied)],
@@ -2134,13 +2134,13 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     };
 
     let bound_epoch = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: Some(1) };
-    assert_eq!(bound_epoch.sealed_changes(request.clone()).await.err(), Some(Reason::Forbidden(Empty {})));
+    assert_eq!(bound_epoch.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Forbidden(Empty {})));
 
     let wrong_grant = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["other"]).await, writer_epoch: None };
-    assert_eq!(wrong_grant.sealed_changes(request.clone()).await.err(), Some(Reason::Unauthorized(Default::default())));
+    assert_eq!(wrong_grant.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
 
     let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
-    assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
+    assert_eq!(authorized.sealed_changes(request.clone().try_into().unwrap()).await.err(), Some(Reason::Unavailable(Empty {})));
     let Some(proto::interest::Target::Selection(selection)) = &request.interests[0].target else { unreachable!() };
     let every_place = proto::SealedChangesRequest {
         interests: vec![proto::Interest {
@@ -2149,11 +2149,12 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         }],
         ..request.clone()
     };
-    assert_eq!(authorized.sealed_changes(every_place).await.err(), Some(Reason::Unauthorized(Default::default())),
+    assert_eq!(authorized.sealed_changes(every_place.try_into().unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())),
         "a sealed read binds no writer epoch, so it never follows every place");
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
-    assert!(matches!(authorized.sealed_changes(bad_id).await.err(), Some(Reason::InvalidRequest(_))));
+    let status = crate::protocol::verbs::sealed_changes(&authorized, bad_id).await.unwrap_err();
+    assert_eq!(status.code(), tonic::Code::InvalidArgument);
 }
 
 #[tokio::test]
