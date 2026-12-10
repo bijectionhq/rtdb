@@ -8,7 +8,7 @@ use {
 };
 use rtdb_index::witness::WitnessEvidence;
 use rtdb_typed::{query::SectionCursor, recorded_answer::RecordedAnswer};
-use rtdb_typed::{reservation::{DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
+use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
 use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -105,6 +105,25 @@ impl ReadTokens {
         Ok(token)
     }
 
+    /// Opens a deciding conflict at a retained predecessor in this database's current incarnation.
+    /// The caller obtains the range and incarnation from the same admitted head.
+    pub async fn open_reservation_conflict(
+        &self, token: &[u8], principal: [u8; 32], scope: &ReaderScope, incarnation: u64,
+        retained: std::ops::RangeInclusive<u64>,
+    ) -> Result<AfterConflict> {
+        let payload = tokens::open_read_token::<ReservationConflictToken>(self.database_id, self.keys.as_ref(), token).await?;
+        let (evidence, bytes) = DecidingConflict::decode(&payload).map_err(rtdb_tx::transact::reservation_refused)?;
+        if evidence.database != *self.database_id.as_bytes() || evidence.principal != principal
+            || evidence.scope != scope.read_fingerprint() || evidence.incarnation != incarnation
+            || !retained.contains(&evidence.position)
+        {
+            return Err(ReservationConflictToken::invalid());
+        }
+        let footprint = Footprint::decode_all(bytes).map_err(rtdb_tx::transact::reservation_refused)?;
+        if footprint.len() != 1 { return Err(ReservationConflictToken::invalid()); }
+        Ok(AfterConflict::admitted(evidence, footprint))
+    }
+
     pub async fn seal_section_cursor(&self, cursor: &SectionCursor) -> Result<Vec<u8>> {
         if cursor.cut.database_id() != *self.database_id.as_bytes() { return Err(SectionCursorToken::invalid()); }
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
@@ -197,5 +216,32 @@ mod tests {
         assert!(super::tokens::open_read_token::<ReservationConflictToken>(Uuid::nil(), &Key, &sealed).await.is_err());
         assert!(super::tokens::open_read_token::<AnswerReadToken>(id, &Key, &sealed).await.is_err());
         assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_conflict_opens_only_for_the_original_authority_at_a_retained_predecessor() {
+        use rtdb_typed::reservation::ConflictId;
+
+        let tokens = ReadTokens::new(Uuid::from_bytes([1; 16]), Arc::new(Key));
+        let scope = ReaderScope::Unrestricted;
+        let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
+            incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
+        let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
+            families: Default::default(), valid: ValidSelect::All, filter: None };
+        let guard = Guard::Absent { predicate: predicate.clone() };
+        let sealed = tokens.seal_reservation_conflict(evidence, &guard, &scope).await.unwrap();
+        let opened = tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 4..=5).await.unwrap();
+        assert_eq!(opened.deciding(), Some(ConflictId { predecessor: 4, attempt: [5; 32] }));
+        assert_eq!(opened.footprint().unwrap()[0].predicate(), &predicate);
+
+        assert!(tokens.open_reservation_conflict(&sealed, [6; 32], &scope, 3, 4..=5).await.is_err());
+        assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &ReaderScope::PublicOnly, 3, 4..=5).await.is_err());
+        assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 2, 4..=5).await.is_err());
+        assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 5..=6).await.is_err());
+        assert!(tokens.open_reservation_conflict(&sealed, [2; 32], &scope, 3, 1..=3).await.is_err());
+        let mut tampered = sealed;
+        let last = tampered.last_mut().unwrap();
+        *last ^= 1;
+        assert!(tokens.open_reservation_conflict(&tampered, [2; 32], &scope, 3, 4..=5).await.is_err());
     }
 }

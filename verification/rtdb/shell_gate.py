@@ -16600,6 +16600,10 @@ class ShellTests(unittest.TestCase):
              "witness.check_context(evidence.database, evidence.incarnation, scope)?;", ""),
             ("a hosted conflict seal binds the authenticated answer dependency and effective authority",
              "issuer.seal_read_token::<ReservationConflictToken>(&payload)?", "payload"),
+            ("a reservation opens the deciding conflict only under its original authority and a retained predecessor",
+             "evidence.principal != principal", "false"),
+            ("a reservation opens the deciding conflict only under its original authority and a retained predecessor",
+             "!retained.contains(&evidence.position)", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

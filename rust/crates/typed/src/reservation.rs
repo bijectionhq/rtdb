@@ -29,6 +29,15 @@ pub struct AfterConflict {
     pub(crate) principal: Digest,
     pub(crate) incarnation: u64,
     pub(crate) footprint: Result<Vec<Footprint>, Refusal>,
+    deciding: Option<ConflictId>,
+}
+
+/// An authenticated retry identity at the predecessor where it was refused.
+/// Different seals of the same refused attempt name the same redemption.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ConflictId {
+    pub predecessor: u64,
+    pub attempt: Digest,
 }
 
 /// A hosted decision's authenticated input for the next attempt's reservation.
@@ -64,14 +73,47 @@ impl DecidingConflict {
         bytes.extend_from_slice(footprint);
         Ok(bytes)
     }
+
+    /// Decodes a conflict payload after the caller has authenticated its seal and purpose.
+    pub fn decode(mut bytes: &[u8]) -> Result<(Self, &[u8]), Refusal> {
+        fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N], Refusal> {
+            let (field, remaining) = bytes.split_first_chunk().ok_or(Refusal::InvalidFootprint)?;
+            *bytes = remaining;
+            Ok(*field)
+        }
+
+        let evidence = Self {
+            database: take(&mut bytes)?,
+            principal: take(&mut bytes)?,
+            scope: take(&mut bytes)?,
+            incarnation: u64::from_be_bytes(take(&mut bytes)?),
+            position: u64::from_be_bytes(take(&mut bytes)?),
+            attempt: take(&mut bytes)?,
+            guard: u32::from_be_bytes(take(&mut bytes)?) as usize,
+        };
+        if bytes.is_empty() || bytes.len() as u64 > MAX_FOOTPRINT_BYTES {
+            return Err(Refusal::InvalidFootprint);
+        }
+        Ok((evidence, bytes))
+    }
 }
 
 impl AfterConflict {
     /// The evidence of `principal`'s conflicting attempt on `database` at `incarnation`, with the guard footprint of the attempt
     /// (or why it has none). The decider that answered the conflict builds it; the ordering owner reserves the next attempt from it.
     pub fn new(database: [u8; 16], principal: Digest, incarnation: u64, footprint: Result<Vec<Footprint>, Refusal>) -> Self {
-        Self { database, principal, incarnation, footprint }
+        Self { database, principal, incarnation, footprint, deciding: None }
     }
+
+    /// Constructs the hosted reservation input from the authenticated deciding attempt.
+    pub fn admitted(evidence: DecidingConflict, footprint: Vec<Footprint>) -> Self {
+        Self {
+            database: evidence.database, principal: evidence.principal, incarnation: evidence.incarnation,
+            footprint: Ok(footprint), deciding: Some(ConflictId { predecessor: evidence.position, attempt: evidence.attempt }),
+        }
+    }
+
+    pub fn deciding(&self) -> Option<ConflictId> { self.deciding }
 
     /// The footprint the reservation will hold, or why the attempt has none.
     pub fn footprint(&self) -> Result<&[Footprint], Refusal> { self.footprint.as_deref().map_err(|refusal| *refusal) }

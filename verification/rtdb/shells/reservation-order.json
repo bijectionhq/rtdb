@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/database/src/read_tokens.rs"],
+      "require": {
+        "a reservation opens the deciding conflict only under its original authority and a retained predecessor": "(?s)pub async fn open_reservation_conflict\\(.*?open_read_token::<ReservationConflictToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;.*?evidence\\.principal != principal.*?evidence\\.scope != scope\\.read_fingerprint\\(\\) \\|\\| evidence\\.incarnation != incarnation.*?!retained\\.contains\\(&evidence\\.position\\).*?AfterConflict::admitted\\(evidence, footprint\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],

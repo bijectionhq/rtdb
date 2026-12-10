@@ -70,6 +70,8 @@ It carries the ordering owner's ticket in `SubmitRequest.reservation_ticket`, id
 The ordered writer keeps both controls outside the canonical submit bytes and uses the authenticated principal when admitting the turn.
 An unrecorded hosted `AssertFailed` can include the deciding guard's footprint in `AssertFailed.reservation_conflict` once its predecessor is visible in the same incarnation.
 The adapter seals the footprint to the original principal, effective read scope, database and attempt, and reuses an authenticated signed dependency for a witness or an answer guard.
+The serving token decoder admits that evidence only under the same authority and at a retained predecessor in the current incarnation.
+It identifies the redemption by the authenticated attempt and predecessor, independent of how many times the same conflict is sealed.
 The writer compares the set against the tokens of live turns at ordering.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.
