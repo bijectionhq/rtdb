@@ -169,6 +169,14 @@ One supervised journal reader feeds the in-memory view for the partitions with h
 A request establishes its initial page or caught-up cursor once, then shares the in-memory page while parked.
 The node checks the capability again before answering.
 
+Each pool's route partition has a private `route-seat-hint` journal keyed by `(home database, shard, seat epoch)`.
+`ControlRecords::seat_routes` exposes `Routes::record_seat_hint` for durable intent and `Routes::seat_hints_for_node` for paged discovery.
+An exact retry succeeds and a different intent at the same epoch conflicts.
+The home placement under the shard seat fence stays authoritative.
+Only placement evidence at a newer epoch authorizes tagged compaction of an old hint.
+The trusted edge can read this register class, and pool nodes can write it in their own pool.
+The private journal has its own keys and retention, so public route positions and snapshots carry no node identities.
+
 ## Suspension, row deadlines, pool feed, and shards
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.

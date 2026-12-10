@@ -6,6 +6,8 @@
     {"Sid": "NodePoolCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-create/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
     {"Sid": "NodePoolMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-mutable/*"])}},
     {"Sid": "NodePoolMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-mutable/*"])}},
+    {"Sid": "NodePoolSeatHintsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-seat-hints/*"])}},
+    {"Sid": "NodePoolSeatHintsWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-seat-hints/*"])}},
     {"Sid": "NodeCellCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}},
     {"Sid": "NodeCellCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
     {"Sid": "NodeCellMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-mutable/*"])}},

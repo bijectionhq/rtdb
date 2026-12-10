@@ -60,10 +60,11 @@ impl Principal {
 }
 
 /// Every grant class, in the order statements are rendered.
-pub const CLASSES: [GrantClass; 7] = [
+pub const CLASSES: [GrantClass; 8] = [
     GrantClass::SelfOwned,
     GrantClass::PoolCreateOnly,
     GrantClass::PoolMutable,
+    GrantClass::PoolSeatHints,
     GrantClass::CellCreateOnly,
     GrantClass::CellMutable,
     GrantClass::CellAdmin,
@@ -73,7 +74,7 @@ pub const CLASSES: [GrantClass; 7] = [
 /// The scope kind every key of `class` leads with.
 pub const fn scope_kind(class: GrantClass) -> ScopeKind {
     match class {
-        GrantClass::SelfOwned | GrantClass::PoolCreateOnly | GrantClass::PoolMutable => ScopeKind::Pool,
+        GrantClass::SelfOwned | GrantClass::PoolCreateOnly | GrantClass::PoolMutable | GrantClass::PoolSeatHints => ScopeKind::Pool,
         GrantClass::CellCreateOnly | GrantClass::CellMutable | GrantClass::CellAdmin => ScopeKind::Cell,
         GrantClass::DomainMutable => ScopeKind::Domain,
     }
@@ -84,6 +85,7 @@ const fn class_sid(class: GrantClass) -> &'static str {
         GrantClass::SelfOwned => "PoolSelf",
         GrantClass::PoolCreateOnly => "PoolCreate",
         GrantClass::PoolMutable => "PoolMutable",
+        GrantClass::PoolSeatHints => "PoolSeatHints",
         GrantClass::CellCreateOnly => "CellCreate",
         GrantClass::CellMutable => "CellMutable",
         GrantClass::CellAdmin => "CellAdmin",
@@ -142,17 +144,19 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
         (Worker, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
         (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
         (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
+        (Node, PoolSeatHints) => Grant::write(OwnPool, Write::Conditional, OwnPool),
         (Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
         (Node, CellMutable | DomainMutable) => Grant::write(Scope, Write::Conditional, Scope),
         (Node, CellAdmin) => Grant::read(Scope),
-        (Worker, PoolCreateOnly | PoolMutable | CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::NONE,
+        (Worker, PoolCreateOnly | PoolMutable | PoolSeatHints | CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::NONE,
         (Follower, PoolCreateOnly | PoolMutable) => Grant::read(EveryPool),
         (Follower, CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::read(Scope),
-        (Ingress, SelfOwned) => Grant::read(EveryPool),
+        (Follower, PoolSeatHints) => Grant::NONE,
+        (Ingress, SelfOwned | PoolSeatHints) => Grant::read(EveryPool),
         (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
         (Ingress, PoolCreateOnly | PoolMutable | CellMutable | DomainMutable) => Grant::NONE,
         (Control, SelfOwned) => Grant::write(EveryPool, Write::OwnKey, EveryPool),
-        (Control, PoolMutable) => Grant::write(EveryPool, Write::Conditional, EveryPool),
+        (Control, PoolMutable | PoolSeatHints) => Grant::write(EveryPool, Write::Conditional, EveryPool),
         (Control, CellCreateOnly | CellAdmin) => Grant::write(Scope, Write::Conditional, Scope),
         (Control, PoolCreateOnly | CellMutable | DomainMutable) => Grant::NONE,
     }

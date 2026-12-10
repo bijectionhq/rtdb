@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::{ControlFamily, ControlRecords, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
+pub(super) mod seats;
 mod transition;
 
 /// The newest route changes each pool keeps.

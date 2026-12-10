@@ -689,6 +689,36 @@ rule RouteFeedReadsOnTheCell {
         caller_covers_cell = true
 }
 
+entity SeatHint {
+    pool: String
+    database: String
+    shard: Integer
+    places: List<String>
+    node: String
+    seat_epoch: Integer
+    durable: Boolean
+}
+
+rule RecordPrivateSeatIntent {
+    -- The pool's internal journal stores one immutable intent per (database, shard, seat_epoch).
+    -- The same intent can be replayed and a different payload at the same key is refused.
+    -- Seat hints have no public route position and never appear in RouteChanges or RouteSnapshot.
+    when: SeatHintRecorded(hint)
+    requires: hint.shard > 0 and not hint.places.empty
+
+    ensures:
+        hint.durable = true
+}
+
+rule CompactSeatIntentAfterFence {
+    -- Compact only the exact hint observed and only after home's placement proves that its epoch was superseded.
+    when: SeatHintCompacted(hint, placement_epoch)
+    requires: hint.durable and placement_epoch > hint.seat_epoch
+
+    ensures:
+        hint.durable = false
+}
+
 enum RoutePoolState {
     open
     closed

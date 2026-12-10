@@ -19,7 +19,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_blob::{
-    CreateOutcome, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, error::Error, key::ObjectKey,
+    CreateOutcome, ListContinuation, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
 };
 
@@ -151,6 +151,8 @@ pub enum GrantClass {
     PoolCreateOnly,
     /// Pool-scoped CAS and deletable records (e.g. due reports, receipts, names).
     PoolMutable,
+    /// Pool-scoped advisory routing records readable by the trusted edge.
+    PoolSeatHints,
     /// Cell-scoped create-only records (e.g. route/birth claims, terminal and quarantine evidence).
     CellCreateOnly,
     /// Cell-scoped CAS and deletable records written by pool nodes (e.g. census fence).
@@ -167,6 +169,7 @@ impl GrantClass {
             Self::SelfOwned => "self",
             Self::PoolCreateOnly => "pool-create",
             Self::PoolMutable => "pool-mutable",
+            Self::PoolSeatHints => "pool-seat-hints",
             Self::CellCreateOnly => "cell-create",
             Self::CellMutable => "cell-mutable",
             Self::CellAdmin => "cell-admin",
@@ -635,6 +638,21 @@ impl<T> Register<T> {
 
     pub async fn list_page(&self, prefix: &RegisterPrefix, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         self.store.list(prefix.as_str(), after, limit).await
+    }
+
+    /// Scans one provider page in provider order, using its opaque continuation.
+    pub async fn scan_page(
+        &self, prefix: &RegisterPrefix, continuation: Option<&ListContinuation>, limit: usize,
+    ) -> Result<(Vec<RegisterKey>, Option<ListContinuation>)> {
+        let directory = register_object_key(prefix.as_str().trim_end_matches('/'))?;
+        let page = self.store.space.list_page(Some(&directory), continuation, limit, &ReadContext::foreground())
+            .await.map_err(read_error)?;
+        let keys = page.entries.into_iter().filter_map(|entry| {
+            let key = entry.key.to_string();
+            (key.starts_with(prefix.as_str()) && key.split('/').all(|part| !part.starts_with('.')))
+                .then_some(RegisterKey(key))
+        }).collect();
+        Ok((keys, page.next))
     }
 }
 

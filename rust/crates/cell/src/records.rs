@@ -38,6 +38,7 @@ pub use routes::{
     ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RoutePosition,
     RouteSlot, RouteSnapshot,
 };
+pub use routes::seats::{Routes, SeatHint};
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,
@@ -66,6 +67,8 @@ pub enum ControlFamily {
     RouteJournal,
     /// Control-owned route journal CAS tip and retention floor for each pool.
     RouteJournalBounds,
+    /// Internal seat-intent journal records in one pool's route partition.
+    RouteSeatHint,
     /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
     /// Pool-local index of routes and admitted relocations for retirement and snapshots.
@@ -129,10 +132,11 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Route,
         Self::RouteJournal,
         Self::RouteJournalBounds,
+        Self::RouteSeatHint,
         Self::RoutePoolClosure,
         Self::RoutePoolReference,
         Self::GenesisDatabase,
@@ -190,6 +194,7 @@ impl ControlFamily {
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 3),
+            Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
@@ -1327,6 +1332,7 @@ impl ControlRecords {
     pub fn store(&self) -> &RegisterStore { &self.store }
 
     pub fn routes(&self) -> Register<RouteSlot> { self.store.family(ControlFamily::Route.declaration()) }
+    pub fn seat_routes(&self) -> Routes { Routes::new(self.store.family(ControlFamily::RouteSeatHint.declaration())) }
     pub fn route_journal(&self) -> Register<RouteEntry> { self.store.family(ControlFamily::RouteJournal.declaration()) }
     pub fn route_pool_closures(&self) -> Register<ClosedRoutePool> {
         self.store.family(ControlFamily::RoutePoolClosure.declaration())

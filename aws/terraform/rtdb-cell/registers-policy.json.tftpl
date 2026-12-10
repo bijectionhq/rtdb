@@ -1,6 +1,7 @@
 {
   "ingress": [
     {"Sid": "IngressPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/*/self/*"]))}},
+    {"Sid": "IngressPoolSeatHintsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-seat-hints/*"])}},
     {"Sid": "IngressCellCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}},
     {"Sid": "IngressCellAdminRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-admin/*"])}}
   ],
@@ -9,6 +10,8 @@
     {"Sid": "ControlPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
     {"Sid": "ControlPoolMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-mutable/*"])}},
     {"Sid": "ControlPoolMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-mutable/*"])}},
+    {"Sid": "ControlPoolSeatHintsRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-seat-hints/*"])}},
+    {"Sid": "ControlPoolSeatHintsWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-seat-hints/*"])}},
     {"Sid": "ControlCellCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}},
     {"Sid": "ControlCellCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}},
     {"Sid": "ControlCellAdminRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-admin/*"])}},
