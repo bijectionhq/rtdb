@@ -52,6 +52,9 @@ entity SearchIndex {
 -- A source-backed SQL erase corrects only the retained epochs that sample its erased source contributions.
 -- It resolves placement with the canonical locality or the checkpoint's exact row identity directory.
 -- Erasure of an aggregate-only SQL checkpoint still reads the masked signed corpus until the next publication.
+-- An unsharded inherited mask folds its captured ancestor suffix and numeric source corrections in the same authenticated entry as its census.
+-- It corrects existing samples and the live image at the held row cut without advancing that cut.
+-- Checkpoints without complete numeric history cease serving epochs when the mask is reflected.
 
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
 -- Capacity refusal propagates as a typed read anomaly.

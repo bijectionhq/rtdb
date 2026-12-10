@@ -495,6 +495,34 @@ impl PlaceEpochs {
         Ok(next)
     }
 
+    /// An inherited ledger advance has an ordered decision version and leaves the transaction cut fixed.
+    /// Its numeric evidence retires sources sampled through that cut, including a sample at the current head.
+    pub fn apply_inherited_source_erasure(
+        &self, head: TimedCut, decision: Version, edit: &SourceErase,
+        corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
+    ) -> Result<Self> {
+        let at = head.basis.version();
+        if decision <= at || at < self.through() || self.images.clock.is_some_and(|clock| head.system_time < clock)
+            || !edit.changes.is_empty()
+        {
+            return Err(invalid());
+        }
+        let sources = self.sources.as_ref().ok_or_else(invalid)?;
+        let (sources, expected) = sources.erase(decision, edit)?;
+        if expected != corrections { return Err(invalid()); }
+        let (mut next, live) = self.correct_erasure_samples(decision, corrections)?;
+        for (label, delta) in live {
+            let previous = next.images.partitions.get(&label).ok_or_else(invalid)?;
+            let epoch = previous.fold_live_delta(head.into(), delta.corpus, floor)?;
+            next.images.partitions.insert(label, Arc::new(epoch));
+            next.apply_expiries(label, at, delta.expiries, floor)?;
+        }
+        next.images.through = at;
+        next.images.clock = Some(head.system_time);
+        next.sources = Some(sources);
+        Ok(next)
+    }
+
     pub fn matches_visibility(&self, visibility: Option<&str>) -> bool { self.images.visibility.as_deref() == visibility }
 
     pub fn through(&self) -> Version { self.images.through }
@@ -642,6 +670,13 @@ impl PlaceEpochs {
         if at <= self.through() || self.images.clock.is_some_and(|clock| cut.system_time < clock) {
             return Err(invalid());
         }
+        let (next, live) = self.correct_erasure_samples(at, corrections)?;
+        next.apply(at, cut.system_time.0, live, floor)
+    }
+
+    fn correct_erasure_samples(
+        &self, decision: Version, corrections: BTreeMap<TextLabel, ErasePartition>,
+    ) -> Result<(Self, BTreeMap<TextLabel, PartitionDelta>)> {
         let mut next = self.clone();
         let mut live = BTreeMap::new();
         for (label, mut correction) in corrections {
@@ -649,7 +684,7 @@ impl PlaceEpochs {
                 let previous = next.images.partitions.get_mut(&label).ok_or_else(invalid)?;
                 let epochs = Arc::make_mut(previous);
                 for subtraction in correction.published {
-                    if subtraction.through >= at || subtraction.from > subtraction.through || subtraction.count <= 0 {
+                    if subtraction.through >= decision || subtraction.from > subtraction.through || subtraction.count <= 0 {
                         return Err(invalid());
                     }
                     let range = subtraction.from..=subtraction.through;
@@ -667,7 +702,7 @@ impl PlaceEpochs {
             }
             live.insert(label, correction.live);
         }
-        next.apply(at, cut.system_time.0, live, floor)
+        Ok((next, live))
     }
 
     fn apply_expiries(&mut self, label: TextLabel, at: Version, delta: BTreeMap<i64, i128>, floor: Version) -> Result<()> {
@@ -927,6 +962,10 @@ impl CorpusEpochs {
     pub fn apply(&self, cut: impl Into<SampleCut>, delta: CorpusDelta, floor: Version) -> Result<Self> {
         let cut = cut.into();
         if cut.at <= self.through { return Err(invalid()); }
+        self.fold_live_delta(cut, delta, floor)
+    }
+
+    fn fold_live_delta(&self, cut: SampleCut, delta: CorpusDelta, floor: Version) -> Result<Self> {
         let mut next = self.clone();
         next.through = cut.at;
         let live = next.live.as_mut().ok_or_else(invalid)?;

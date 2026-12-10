@@ -90,6 +90,54 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
 }
 
 #[tokio::test]
+async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let document = |id: &[u8]| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
+        adapter::Mutation::Put { table, row }
+    };
+    let write = submission(&cell, &parent, 1, vec![], vec![
+        adapter::Mutation::Define(definition.clone()), document(b"gone"), document(b"kept"),
+    ]);
+    assert!(matches!(submit(&mut parent, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut child, _) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    let before = child.head();
+    let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
+    let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
+    let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE).unwrap()
+        .statistics(before.cut().basis.version(), &[]).unwrap().1.documents;
+    assert_eq!(documents(&before), 2);
+
+    cell.at(2_000);
+    let erase = request(42, RowEffect::Erase {
+        table: definition.table.table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], permit_digest: None,
+    });
+    assert!(matches!(parent.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
+    assert!(child.apply_lineage_masks().await.unwrap());
+    assert!(!child.apply_lineage_masks().await.unwrap());
+    let reflected = child.head();
+    assert_eq!(reflected.cut(), before.cut());
+    assert_eq!(documents(&reflected), 1);
+    let replayed = cell.reader(CHILD).await.head();
+    assert_eq!(replayed.cut(), before.cut());
+    assert_eq!(documents(&replayed), 1);
+}
+
+#[tokio::test]
 async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 

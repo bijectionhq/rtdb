@@ -28,6 +28,9 @@ A source-backed SQL erase subtracts its exact contributions from the retained sa
 Home and `_id`-placed tables resolve the affected statistics from the declared locality.
 Other placements resolve them by the exact row identity in the numeric source directory.
 Aggregate-only checkpoints still fall back to the masked signed corpus.
+An unsharded lineage-mask entry carries its exact source corrections beside the reflected ancestor positions and census.
+Replay applies those corrections to the current row cut and its retained samples independently of later payload masks.
+Only checkpoints without complete source histories are retired by a mask carrying corrections.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
 A published corpus combines independent document and length axes with frequent-term epochs and exact rare-term posting counts.
 Changing the corpus can therefore change scores and ordering even when a query's filter returns the same documents.

@@ -898,10 +898,19 @@ impl Committed {
         self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
     }
 
-    fn install_masked_census(&mut self, version: Version, erases: &[([u8; 16], u64)]) -> Result<()> {
+    fn install_lineage_mask(
+        &mut self, version: Version, erases: &[([u8; 16], u64)],
+        correction: Option<rtdb_fold_persisted::sections::TextEraseCorrections>,
+    ) -> Result<()> {
         let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
             .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
-        let head = self.transactions.head().clone().with_folded_lineage_mask(erases, census);
+        let head = self.transactions.head().clone();
+        let head = if let Some(evidence) = correction {
+            let meta = head.meta.with_corrected_lineage_mask(version, erases, evidence)?.with_census_fold(census);
+            head.with_meta(Arc::new(meta))
+        } else {
+            head.with_folded_lineage_mask(erases, census)
+        };
         self.transactions.rebase(head)
     }
 
@@ -1023,9 +1032,13 @@ impl Committed {
                 }
                 <rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME => {
                     let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
+                    if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() {
+                        return Err(invalid("A lineage mask is a control entry"));
+                    }
                     if !self.rooted(frame_version) {
                         let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
-                        self.install_masked_census(frame_version, &erases)?;
+                        let evidence = entry.sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
+                        self.install_lineage_mask(frame_version, &erases, evidence)?;
                     }
                 }
                 <rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME => {
@@ -1207,10 +1220,16 @@ impl Committed {
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
+                | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
                         return Err(invalid("A transaction owner section requires its batch"));
+                    }
+                }
+                <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
+                    use rtdb_fold_persisted::sections::{LineageMask, TxBatch};
+                    use rtdb_value::schema::Schema;
+                    if entry.sections.section(TxBatch::NAME).is_none() && entry.sections.section(LineageMask::NAME).is_none() {
+                        return Err(invalid("Text statistics erase evidence requires its transaction or inherited mask"));
                     }
                 }
                 // A restore's rewind of the source (Pass F X7-r), which the entry's `Restored` already folded through

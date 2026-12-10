@@ -536,6 +536,33 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_inherited_text_erasure_corrects_the_held_cut_with_its_mask(self):
+        shell = "text-statistics-epoch"
+        for law, original, mutant in (
+            ("erasure applies the signed live transition after the bounded sample subtractions",
+             "let (next, live) = self.correct_erasure_samples(at, corrections)?;",
+             "let (next, live) = (self.clone(), BTreeMap::new());"),
+            ("erasure applies the signed live transition after the bounded sample subtractions",
+             "epochs.documents.values.subtract(range, subtraction.count)?", "()"),
+            ("an inherited erase corrects matching source evidence at the unchanged row cut",
+             "if decision <= at || at < self.through()",
+             "if decision < at || at < self.through()"),
+            ("an inherited erase corrects matching source evidence at the unchanged row cut",
+             "previous.fold_live_delta(head.into(), delta.corpus, floor)?",
+             "previous.fold_live_delta(decision.into(), delta.corpus, floor)?"),
+            ("reflecting a mask installs its corrected samples and retires only unbacked images",
+             "for (key, place) in self.unbacked.clone() {", "for (key, place) in self.images.keys().cloned() {"),
+            ("reflecting a mask installs its corrected samples and retires only unbacked images",
+             "index.text_epochs.retire_unbacked();", "index.text_epochs = TextEpochs::default();"),
+            ("an unsharded lineage mask signs its correction against the same captured ancestor prefix",
+             "suffix.extend(self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?);",
+             "suffix.extend(self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), None, through).await?);"),
+            ("mask replay installs correction and census before rebasing the unchanged cut",
+             "self.install_lineage_mask(frame_version, &erases, evidence)?;",
+             "self.install_lineage_mask(frame_version, &erases, None)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_aws_and_logkeeper_default_https_features_are_forbidden_in_every_manifest(self):
         manifest = RULES / "aws-sdk-https.json"
         sdk = "an AWS SDK default HTTPS connector"
@@ -1155,8 +1182,8 @@ class ShellTests(unittest.TestCase):
              "if cut != self.head() { return Err(invalid()); }",
              ("", "if cut.basis != self.head().basis { return Err(invalid()); }")),
             ("erase evidence is bound to the applying timed cut and its named place checkpoints",
-             "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;",
-             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;",)),
+             "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",
+             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;\n            if let Some(edit) = sources.remove",)),
             ("the source directory points only to places that retain this exact row identity",
              "locations.remove(&location);", ("",)),
             ("erase resolves native text sources from declared locality or the exact row identity directory",
@@ -1169,10 +1196,11 @@ class ShellTests(unittest.TestCase):
             ("an inherited erase corrects only retained source versions covered by its ledger suffix",
              ".filter(|&version| epochs.contains_source_version(version))", ("",)),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
-             "if expected != corrections { return Err(invalid()); }",
-             ("", "if false { return Err(invalid()); }")),
+             "if expected != corrections { return Err(invalid()); }\n        let mut next = self.fold_erasure",
+             ("let mut next = self.fold_erasure", "if false { return Err(invalid()); }\n        let mut next = self.fold_erasure")),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
-             "next.sources = Some(sources);", ("",)),
+             "let mut next = self.fold_erasure(cut, corrections, floor)?;\n        next.sources = Some(sources);",
+             ("let next = self.fold_erasure(cut, corrections, floor)?;",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
              "let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));",
              ("let through = last;",)),
@@ -6414,7 +6442,7 @@ class ShellTests(unittest.TestCase):
              "if version.0 == 0 || rows.is_empty() {",
              ("if false {", "if version.0 == 0 {")),
             ("a replay claims the address section as the transaction's own",
-             "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME\n", ("",)),
+             "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {", ("=> {",)),
             ("the key and the label fields stay reserved, never reused (SHARD-v2 R61)",
              "reserved 3, 7;", ("reserved 3;",)),
         ):

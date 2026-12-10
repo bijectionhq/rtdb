@@ -38,6 +38,8 @@ pub(crate) struct TextEpochs {
     images: imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>,
     by_place: imbl::OrdMap<(TableRef, Vec<u8>), imbl::OrdSet<SectionKey>>,
     by_iid: imbl::OrdMap<(TableRef, Iid), imbl::OrdSet<(SectionKey, Vec<u8>)>>,
+    // Older or rewound checkpoints have no complete live source evidence.
+    unbacked: imbl::OrdSet<(SectionKey, Vec<u8>)>,
     /// The partials this owner absorbed from givers of their last cell of a place it also owns (SHARD-v2 R57 §3.1), by
     /// projection, place and origin. Summed with the owner's own image of the place, never carried apart from it.
     absorbed: imbl::OrdMap<(SectionKey, Vec<u8>, PartialOrigin), Arc<PlaceEpochs>>,
@@ -65,7 +67,33 @@ impl TextEpochs {
         let mut keys = self.by_place.get(&locality).cloned().unwrap_or_default();
         keys.insert(key.clone());
         self.by_place.insert(locality, keys);
-        self.images.insert((key, place), set);
+        let address = (key, place);
+        if set.has_live_source_history() {
+            self.unbacked.remove(&address);
+        } else {
+            self.unbacked.insert(address.clone());
+        }
+        self.images.insert(address, set);
+    }
+
+    fn remove_image(&mut self, key: SectionKey, place: Vec<u8>) {
+        let address = (key, place);
+        self.unbacked.remove(&address);
+        if let Some(removed) = self.images.remove(&address) {
+            let (key, place) = &address;
+            self.index_sources(key, place, None, removed.source_iids().collect::<BTreeSet<_>>());
+        }
+    }
+
+    fn retire_unbacked(&mut self) {
+        for (key, place) in self.unbacked.clone() {
+            let locality = (key.table.clone(), place.clone());
+            if let Some(keys) = self.by_place.get_mut(&locality) {
+                keys.remove(&key);
+                if keys.is_empty() { self.by_place.remove(&locality); }
+            }
+            self.remove_image(key, place);
+        }
     }
 
     fn index_sources(
@@ -227,6 +255,36 @@ impl DbHead {
         Ok(next)
     }
 
+    /// Reflects one unsharded mask and its authenticated numeric evidence at the same control entry.
+    pub fn with_corrected_lineage_mask(
+        &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections,
+    ) -> Result<Self> {
+        let head = self.head();
+        let admitted = self.admitted_schemas().schemas()
+            .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
+        if !self.shard_placement().is_absent() || !admitted || decision <= head.basis.version()
+            || evidence.cut().basis != rtdb_value::coord::Cut::new(head.basis.database_id(), decision.0)
+            || evidence.cut().system_time != head.system_time
+        {
+            return Err(invalid());
+        }
+        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let (places, mut sources) = evidence.into_transitions();
+        if places.len() != sources.len() { return Err(invalid()); }
+        let mut next = self.clone();
+        for ((key, place), labels) in places {
+            let edit = sources.remove(&(key.clone(), place.clone())).ok_or_else(invalid)?;
+            let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
+            let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
+            let changed = edit.retired.iter().map(|version| version.iid).collect::<BTreeSet<_>>();
+            next.install_text_epoch_update(key, place, epochs, changed);
+        }
+        let index = next.index_mut();
+        index.text_epochs.retire_unbacked();
+        index.erasure.record_lineage_masks(erases);
+        Ok(next)
+    }
+
     /// The epoch sets this head holds as its own at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats,
     /// R27). Never read per label here; a set moves as one value.
     pub fn moved_text_epochs(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> Vec<(SectionKey, Vec<u8>, Arc<PlaceEpochs>)> {
@@ -304,9 +362,7 @@ impl DbHead {
         }
         if let Some(keys) = epochs.by_place.remove(&(table.clone(), place.to_vec())) {
             for key in keys {
-                if let Some(removed) = epochs.images.remove(&(key.clone(), place.to_vec())) {
-                    epochs.index_sources(&key, place, None, removed.source_iids().collect::<BTreeSet<_>>());
-                }
+                epochs.remove_image(key, place.to_vec());
             }
         }
     }
@@ -656,6 +712,8 @@ mod tests {
 
     #[test]
     fn inherited_text_erase_plans_only_the_named_sources_from_the_reflected_suffix() -> Result<()> {
+        use rtdb_history::admission::SchemaAdmitted;
+        use rtdb_value::schema::Framed;
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let table = TableRef::new("app", "docs");
         let legacy = TableRef::new("app", "legacy");
@@ -671,10 +729,17 @@ mod tests {
         let left = first.apply_sources(cut(11, 110), BTreeMap::from([
             (a, contribution(-1, -3)), (newer, contribution(1, 5)),
         ]), Version(0))?;
-        let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?;
+        let inventory = crate::catalog::roots::host_inventory();
+        let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?.admit_schemas(
+            SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory,
+        )?;
         head.install_text_epochs(key.clone(), b"left".to_vec(), left);
         head.install_text_epochs(key.clone(), b"right".to_vec(), PlaceEpochs::from_sources(cut(10, 100), None,
             BTreeMap::from([(b, contribution(1, 4))]))?);
+        head.install_text_epochs(key.clone(), b"other".to_vec(), PlaceEpochs::from_sources(cut(11, 110), None,
+            BTreeMap::from([(VersionId { iid: [3; 16], ..b }, contribution(1, 7))]))?);
+        head.install_text_epochs(key.clone(), b"aggregate-only".to_vec(), PlaceEpochs::from_corpus(Version(10),
+            CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() })?);
         let suffix = [
             ErasedSubjects {
                 t_e: Timestamp(110),
@@ -693,15 +758,24 @@ mod tests {
                 versions: BTreeMap::new(),
             },
         ];
-        let plan = head.prepare_inherited_text_erase(cut(20, 200), &suffix)?;
+        let plan = head.prepare_inherited_text_erase(cut(20, 110), &suffix)?;
         assert_eq!(plan.affected_tables, BTreeSet::from([table.clone(), legacy]));
         let edits = plan.corrections.source_transitions();
         assert_eq!(edits[&(key.clone(), b"left".to_vec())].retired, BTreeSet::from([a]));
         assert_eq!(edits[&(key.clone(), b"right".to_vec())].retired, BTreeSet::from([b]));
-        let reflected = head.advance(cut(20, 200))?.with_text_erase_corrections(plan.corrections)?;
-        let stats = |at, place: &[u8]| reflected.text_epochs(&key, place).unwrap().statistics(at, &[]).unwrap().1;
+        let section = Framed::encode(&plan.corrections)?.into_untyped();
+        let evidence: TextEraseCorrections = section.decode()?;
+        let erases = [([9; 16], 7)];
+        assert!(head.with_corrected_lineage_mask(Version(21), &erases, evidence.clone()).is_err());
+        let reflected = head.with_corrected_lineage_mask(Version(20), &erases, evidence)?;
+        assert_eq!(reflected.head(), head.head());
+        assert_eq!(reflected.applied_erase_mask([9; 16]), Some(7));
+        let reopened = DbHead::restore(&reflected.snapshots()?, &inventory)?;
+        assert!(reopened.text_epochs(&key, b"aggregate-only").is_none());
+        let stats = |at, place: &[u8]| reopened.text_epochs(&key, place).unwrap().statistics(at, &[]).unwrap().1;
         assert_eq!(stats(Version(10), b"left").documents, 0);
-        assert_eq!(stats(Version(20), b"left").length, 5);
+        assert_eq!(stats(Version(11), b"left").length, 5);
+        assert_eq!(stats(Version(11), b"other").length, 7);
         assert_eq!(stats(Version(10), b"right").documents, 0);
         Ok(())
     }

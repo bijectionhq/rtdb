@@ -6,12 +6,19 @@ use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::exact_mirror::ExactMasking;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::Result;
 
 use super::WriterCore;
+
+fn reflected_prefix(head: &DbHead, database: [u8; 16]) -> Option<u64> {
+    let cap = head.ancestors().iter().find(|ancestor| ancestor.database_id == database)
+        .map(|ancestor| ancestor.forked_at);
+    head.applied_erase_mask(database).max(cap)
+}
 
 impl WriterCore {
     fn unapplied_lineage_masks(&self, ledgers: &LedgerMark) -> Vec<([u8; 16], u64)> {
@@ -26,10 +33,7 @@ impl WriterCore {
         }
         let mut erases = Vec::new();
         for database in databases {
-            let cap = head.meta.ancestors().iter()
-                .find(|ancestor| ancestor.database_id == database)
-                .map(|ancestor| ancestor.forked_at);
-            let applied_erase = head.meta.applied_erase_mask(database).max(cap);
+            let applied_erase = reflected_prefix(&head.meta, database);
             if let Some(position) = ledgers.newest(database)
                 && Some(position) > applied_erase
             {
@@ -77,24 +81,44 @@ impl WriterCore {
                 self.plane().lineage_mask(self, erases, &masks).await?;
                 return Ok(true);
             }
-            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus};
+            use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus, TextEraseCorrections};
             use rtdb_format::log_record::shard::ShardId;
-            use rtdb_value::schema::Framed;
-            use rtdb_value::coord::{DatabaseId, Version};
+            use rtdb_value::schema::{Framed, Schema};
+            use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 
             let writer_epoch = self.authority()?;
             let time = self.commit_time().await?;
             let removals = self.masked_deadline_rows(&masks).await?;
-            let fold = self.head().census_for_lineage_masks(time, &masks)?;
-            let position = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
-            let digest = self.persist_census_snapshot(writer_epoch, position, &fold).await?;
+            let head = self.head();
+            let fold = head.census_for_lineage_masks(time, &masks)?;
+            let next = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
+            let version = self.state().stream.version(next)?;
+            let admitted = head.meta.admitted_schemas().schemas()
+                .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
+            let mut sections = Vec::new();
+            if admitted {
+                let mut suffix = Vec::new();
+                for &(database, through) in &erases {
+                    let after = reflected_prefix(&head.meta, database);
+                    suffix.extend(self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?);
+                }
+                let cut = TimedCut {
+                    basis: Cut::new(head.cut().basis.database_id(), version.0),
+                    system_time: head.cut().system_time,
+                };
+                let evidence = head.meta.prepare_inherited_text_erase(cut, &suffix)?.corrections;
+                head.meta.with_corrected_lineage_mask(version, &erases, evidence.clone())?;
+                sections.push(Framed::encode(&evidence)?.into_untyped());
+            }
+            let digest = self.persist_census_snapshot(writer_epoch, next.0, &fold).await?;
             let mask_section = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
             })?.into_untyped();
             let census_section = Framed::encode(&CensusSnapshot {
                 entries: vec![PersistedCensus { shard: ShardId::HOME, digest }],
             })?.into_untyped();
-            let sections = rtdb_history::Entry::new(vec![mask_section, census_section])?;
+            sections.extend([mask_section, census_section]);
+            let sections = rtdb_history::Entry::new(sections)?;
             self.writes().append_lineage_mask(writer_epoch, sections, removals).await?;
             return Ok(true);
         }
