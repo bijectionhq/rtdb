@@ -26,6 +26,15 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/judge/bounds.rs"
+      ],
+      "require": {
+        "first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)": "\\bfor \\(slot, end\\) in std::iter::once\\(self\\.initial\\)\\.chain\\(self\\.mutation_ends\\.iter\\(\\)\\.copied\\(\\)\\)\\.enumerate\\(\\)[\\s\\S]*?let delta = contribution\\(replay\\.stored\\(table, &row_key\\)\\?\\) - before;[\\s\\S]*?prefix \\+= delta;[\\s\\S]*?if slot > 0 && first\\.is_none\\(\\) && prefix > i128::from\\(headroom\\) \\{\\s*let mutation_index = u32::try_from\\(slot - 1\\)\\.expect\\(\"submitted mutation ordinal\"\\);",
+        "headroom is taken from the decisive reclaim only for a cleared single-owner debit (R65)": "let first_crossing = if state\\.cleared && state\\.spends\\.len\\(\\) == 1 \\{\\s*let headroom = refused\\.max\\.saturating_sub\\(refused\\.spent\\);\\s*ordered\\.first_crossing\\(overlay, changes, key, owner, headroom\\)\\?\\s*\\} else \\{\\s*None"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/adapter/frame.rs"
       ],
       "require": {
@@ -45,7 +54,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the public refusal exposes both source lists only inside a cleared disclosure": "capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),\\s+contributing_mutation_indices:\\s+disclosure\\.contributors\\.mutations\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s+contributing_condition_add_indices:\\s+disclosure\\.contributors\\.condition_adds\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),"
+        "the public refusal exposes both source lists only inside a cleared disclosure": "capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),\\s+contributing_mutation_indices:\\s+disclosure\\.contributors\\.mutations\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s+contributing_condition_add_indices:\\s+disclosure\\.contributors\\.condition_adds\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s+first_crossing:\\s+disclosure\\.first_crossing\\.map\\(\\|crossing\\|\\s+refusal::capacity_exceeded::Crossing\\s+\\{\\s+mutation_index:\\s+crossing\\.mutation_index,\\s+headroom:\\s+crossing\\.headroom,\\s+\\}\\),"
       }
     }
   ]

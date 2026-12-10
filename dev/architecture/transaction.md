@@ -53,7 +53,11 @@ A cleared total-bound denial has its own ordered receipt and ledger entry with n
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.
 The judge omits overwritten effects, zero-net rows and net refunds.
-An identity-free capacity refusal omits both index lists, the fit bit and the bound's identity.
+`CapacityExceeded.first_crossing` records the first mutation whose cumulative signed effect on the refused group exceeds the available headroom at judgement, and includes that headroom.
+The prefix follows the selected arm's submitted order after any successful condition's adds, including temporary spends and later refunds.
+The final net debit decides whether the arm fits, independently of the prefix.
+The crossing is currently available for one spending owner.
+An identity-free capacity refusal omits both index lists, the fit bit, the crossing and the bound's identity.
 An exact denied Publish retry reads its receipt before the staging directory, and Abandon can still release the denied manifest's parts.
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.

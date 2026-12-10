@@ -267,6 +267,10 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
                 full: Some(disclosure.full),
                 contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
                 contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
+                first_crossing: disclosure.first_crossing.map(|crossing| proto::adapter_refusal::capacity_exceeded::Crossing {
+                    mutation_index: crossing.mutation_index,
+                    headroom: crossing.headroom,
+                }),
             }),
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
@@ -340,7 +344,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
             index: required(duplicate.index, "a duplicate index's name")?,
         },
         Kind::CapacityExceeded(capacity) => {
-            use rtdb_typed::submit::{BoundContributors, Capacity, CapacityDisclosure};
+            use rtdb_typed::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure};
             let disclosure = match capacity.full {
                 Some(full) if capacity.contributing_mutation_indices.windows(2).all(|pair| pair[0] < pair[1])
                     && capacity.contributing_condition_add_indices.windows(2).all(|pair| pair[0] < pair[1]) => Some(CapacityDisclosure {
@@ -352,6 +356,10 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
                             mutations: capacity.contributing_mutation_indices.into_iter().collect(),
                             condition_adds: capacity.contributing_condition_add_indices.into_iter().collect(),
                         },
+                        first_crossing: capacity.first_crossing.map(|crossing| BoundCrossing {
+                            mutation_index: crossing.mutation_index,
+                            headroom: crossing.headroom,
+                        }),
                     }),
                 None if capacity == proto::adapter_refusal::CapacityExceeded::default() => None,
                 _ => return Err(family::invalid("Invalid capacity disclosure")),

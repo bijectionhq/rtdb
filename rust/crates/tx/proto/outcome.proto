@@ -455,6 +455,11 @@ message AdapterRefusal {
     optional bool full = 4;
     repeated uint32 contributing_mutation_indices = 5;
     repeated uint32 contributing_condition_add_indices = 6;
+    Crossing first_crossing = 7;
+    message Crossing {
+      uint32 mutation_index = 1;
+      uint64 headroom = 2;
+    }
   }
   oneof kind {
     WindowSide outside_window = 1;

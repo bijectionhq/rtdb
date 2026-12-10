@@ -2772,6 +2772,12 @@ message Refusal {
     repeated uint32 contributing_mutation_indices = 5;
     // Sorted, distinct, zero-based indices of the successful condition's adds contributing to the refused debit.
     repeated uint32 contributing_condition_add_indices = 6;
+    // Present only in a cleared disclosure with a single submitted order.
+    Crossing first_crossing = 7;
+    message Crossing {
+      uint32 mutation_index = 1;
+      uint64 headroom = 2;
+    }
   }
   message UnknownTable { Table table = 1; }
   message IncompatibleDefinition {

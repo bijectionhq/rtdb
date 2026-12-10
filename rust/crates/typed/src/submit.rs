@@ -809,6 +809,15 @@ pub struct CapacityDisclosure {
     pub full: bool,
     #[serde(default)]
     pub contributors: BoundContributors,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_crossing: Option<BoundCrossing>,
+}
+
+/// The first mutation whose signed prefix exceeds the available headroom of the refused group.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BoundCrossing {
+    pub mutation_index: u32,
+    pub headroom: u64,
 }
 
 /// Zero-based sources of the refused debit, in the selected mutation arm and the successful condition's add group.
@@ -821,14 +830,15 @@ pub struct BoundContributors {
 impl Capacity {
     /// The refusal of a spend of the bound `table`.`index` at `scope`, carrying the fit/full bit only where `cleared`.
     pub fn refused(table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool) -> Refusal {
-        Self::with_contributors(table, index, scope, cleared, full, BoundContributors::default())
+        Self::with_contributors(table, index, scope, cleared, full, BoundContributors::default(), None)
     }
 
     pub(crate) fn with_contributors(
         table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool, contributors: BoundContributors,
+        first_crossing: Option<BoundCrossing>,
     ) -> Refusal {
         Refusal::CapacityExceeded(Box::new(Self {
-            disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors }),
+            disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),
         }))
     }
 }

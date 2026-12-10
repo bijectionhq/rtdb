@@ -1293,6 +1293,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     let (branch, disclosure) = cause.bound_denial().unwrap();
     assert_eq!(branch, Branch::Primary);
     assert_eq!(disclosure.contributors.mutations, std::collections::BTreeSet::from([0]));
+    assert_eq!(disclosure.first_crossing, Some(rtdb_typed::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
     assert_eq!(denial.basis.position(), setup.basis.position() + 1);
     assert_eq!(stored_rows(&writer).await.len(), 1);
     let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();

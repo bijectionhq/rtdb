@@ -231,6 +231,10 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 full: Some(disclosure.full),
                 contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
                 contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
+                first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {
+                    mutation_index: crossing.mutation_index,
+                    headroom: crossing.headroom,
+                }),
             }),
         ),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence

@@ -39,7 +39,7 @@ use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
-    submit::{BoundContributors, Capacity, DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
+    submit::{BoundContributors, BoundCrossing, Capacity, DeleteValidTime, Lineage, Predecessor, Refusal, SystemOrigin, Write},
 };
 
 /// A bounded total of a table.
@@ -270,8 +270,74 @@ impl<'a> Changes<'a> {
     }
 }
 
+/// The materialized writes of each mutation, preceded by any successful condition's writes.
+pub(super) struct OrderedWrites<'a> {
+    pub(super) writes: &'a [Write],
+    pub(super) initial: usize,
+    pub(super) mutation_ends: &'a [usize],
+}
+
+impl OrderedWrites<'_> {
+    fn first_crossing<V: Predecessor>(
+        &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey, owner: u64, headroom: u64,
+    ) -> Result<Option<BoundCrossing>, Refusal> {
+        let def = overlay.defined(&key.table)?;
+        let totals = bounded(&def);
+        let total = totals.iter().find(|total| total.index == key.index).expect("held bound");
+        let contribution = |row: Option<Row>| row
+            .filter(|row| BoundKey::of(&key.table, &key.index, total.bound, row) == *key)
+            .map_or(0, |row| quantity(total.bound, &row));
+
+        let end = self.mutation_ends.last().copied().unwrap_or(self.initial);
+        let start = self.writes[..end].iter().rposition(|write| match write {
+            Write::Drop(table) => *table == key.table,
+            Write::Define { def, lineage: Lineage::Fresh, .. } => def.table == key.table,
+            _ => false,
+        }).map_or(0, |index| index + 1);
+        let mut replay = Overlay::new(overlay.view);
+        if start > 0 {
+            replay.fresh.insert(key.table.clone());
+        }
+
+        let mut cursor = start;
+        let mut prefix = 0i128;
+        let mut first = None;
+        for (slot, end) in std::iter::once(self.initial).chain(self.mutation_ends.iter().copied()).enumerate() {
+            for write in &self.writes[cursor..end.max(start)] {
+                let (table, row_key) = match write {
+                    Write::Put { table, row } => (table, row.key()),
+                    Write::Delete { table, key, .. } | Write::Erase { table, key, .. } => (table, key.clone()),
+                    _ => continue,
+                };
+                if *table != key.table {
+                    continue;
+                }
+                let row_change = changes.0.get(&(table.clone(), row_key.clone()));
+                if row_change.is_none_or(|change| change.erase_only && total.keeps_erased) {
+                    continue;
+                }
+                let before = contribution(replay.stored(table, &row_key)?);
+                replay.record(write)?;
+                let delta = contribution(replay.stored(table, &row_key)?) - before;
+                if delta != 0 && overlay.view.view.bound_owner(table, &row_key) != owner {
+                    return Ok(None);
+                }
+                prefix += delta;
+            }
+            cursor = end.max(start);
+            if slot > 0 && first.is_none() && prefix > i128::from(headroom) {
+                let mutation_index = u32::try_from(slot - 1).expect("submitted mutation ordinal");
+                first = Some(BoundCrossing { mutation_index, headroom });
+            }
+        }
+        Ok(first)
+    }
+}
+
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
-pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>) -> Result<Vec<Write>, Refusal> {
+pub(super) fn spend<V: Predecessor>(
+    view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
+) -> Result<Vec<Write>, Refusal> {
     let time = view.time;
     let mut held: BTreeMap<BoundKey, Held> = BTreeMap::new();
     for ((table, key), changed) in &changes.0 {
@@ -312,7 +378,25 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
     let mut unread = Vec::new();
     for (key, state) in &mut held {
         match judge_bound(view, key, state) {
-            Ok(()) => {}
+            Ok(None) => {}
+            Ok(Some((owner, refused))) => {
+                let first_crossing = if state.cleared && state.spends.len() == 1 {
+                    let headroom = refused.max.saturating_sub(refused.spent);
+                    ordered.first_crossing(overlay, changes, key, owner, headroom)?
+                } else {
+                    None
+                };
+                let mut contributors = BoundContributors::default();
+                for (&owner, sources) in &state.contributors {
+                    if state.spends[&owner] > 0 {
+                        contributors.mutations.extend(&sources.mutations);
+                        contributors.condition_adds.extend(&sources.condition_adds);
+                    }
+                }
+                return Err(Capacity::with_contributors(
+                    key.table.clone(), key.index.clone(), state.scope.clone(), state.cleared, refused.full(), contributors, first_crossing,
+                ));
+            }
             Err(Unread::Keys(keys)) => unread.extend(keys),
             Err(Unread::Refused(refusal)) => return Err(refusal),
         }
@@ -373,7 +457,9 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 
 /// Every owner's net change of one bound, refunds first (they never refuse, and what they return a reclaim folds back), each judged
 /// over the rows as the earlier ones left them.
-fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held) -> Result<(), Unread> {
+fn judge_bound<V: Predecessor>(
+    view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held,
+) -> Result<Option<(u64, ledger::Refused)>, Unread> {
     let mut spends: Vec<(u64, i128)> = bound.spends.iter().map(|(owner, delta)| (*owner, *delta)).filter(|(_, delta)| *delta != 0).collect();
     spends.sort_by_key(|(_, delta)| *delta);
     for (owner, delta) in spends {
@@ -410,19 +496,7 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
                     }
                     break;
                 }
-                Judged::Refused(refused) => {
-                    let mut contributors = BoundContributors::default();
-                    for (&owner, sources) in &bound.contributors {
-                        if bound.spends[&owner] > 0 {
-                            contributors.mutations.extend(&sources.mutations);
-                            contributors.condition_adds.extend(&sources.condition_adds);
-                        }
-                    }
-                    let capacity = Capacity::with_contributors(
-                        key.table.clone(), key.index.clone(), bound.scope.clone(), bound.cleared, refused.full(), contributors,
-                    );
-                    return Err(Unread::Refused(capacity));
-                }
+                Judged::Refused(refused) => return Ok(Some((owner, refused))),
                 Judged::NeedsParent => parent = Some(bound.parent(view, key)?),
                 Judged::NeedsBlocks(_) => {
                     let read = parent.clone().unwrap_or_else(|| BoundRow::new(bound.max));
@@ -431,7 +505,7 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn refusal(unread: Unread) -> Refusal {

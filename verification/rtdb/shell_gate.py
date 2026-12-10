@@ -12837,19 +12837,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("bound-attribution", law, original, (mutant,))
 
+    def test_bound_crossing_uses_ordered_signed_prefixes_and_cleared_headroom(self):
+        for law, original, mutants in (
+            ('first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)',
+             'prefix += delta;', ('prefix += delta.max(0);',)),
+            ('first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)',
+             'if slot > 0 && first.is_none() && prefix > i128::from(headroom) {',
+             ('if slot > 0 && prefix > i128::from(headroom) {', 'if slot > 0 && first.is_none() && prefix >= i128::from(headroom) {')),
+            ('headroom is taken from the decisive reclaim only for a cleared single-owner debit (R65)',
+             'let first_crossing = if state.cleared && state.spends.len() == 1 {',
+             ('let first_crossing = if state.spends.len() == 1 {', 'let first_crossing = if state.cleared {')),
+            ('the public refusal exposes both source lists only inside a cleared disclosure',
+             'first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {',
+             ('first_crossing: None, /*',)),
+        ):
+            self.check_rejected_replacements("bound-attribution", law, original, mutants)
+
     def test_the_commit_judge_spends_a_bounded_total_and_refuses_capacity_only_after_a_reclaim(self):
         shell = "bound-judge"
         for law, original, mutants in (
             ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
-             "let bounded = match bounds::spend(judged, &overlay, &bound_changes) {\n        Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),\n        judged => judged?,\n    };\n    writes.extend(bounded);",
+             "let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered) {\n        Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),\n        judged => judged?,\n    };\n    writes.extend(bounded);",
              ("let bounded: Vec<Write> = Vec::new();\n    writes.extend(bounded);",)),
             ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
              "if writes_bounds(op) {", ("if false {",)),
             ("a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)",
              "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
             ("a bound refuses CapacityExceeded only where the ledger refused after its reclaim at one cut (SHARD-v2 R59)",
-             "return Err(Unread::Refused(capacity));",
-             ("break;", "return Err(Unread::Refused(Refusal::EvidenceUnavailable));")),
+             "Judged::Refused(refused) => return Ok(Some((owner, refused))),",
+             ("Judged::Refused(_) => break,", "Judged::Refused(_) => return Err(Unread::Refused(Refusal::EvidenceUnavailable)),")),
             ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
              "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
             ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
@@ -12930,7 +12946,7 @@ class ShellTests(unittest.TestCase):
              ("self.scope.contains(name) && column(name) == Some(ColumnType::Binary)",
               "self.cleared_reader_scopes.is_empty() && column(name) == Some(ColumnType::Binary)")),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
-            (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors }),")),
+            (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing }),")),
             (never, "OnFull::Owe => {\n            parent.overdraw(owner, &mut block, add);",
              ("OnFull::Owe => {\n            return Judged::Refused(refusal(&parent, &block, add));",)),
             (lapse, "block.lapse(now);\n            others.values_mut().for_each(|other| other.lapse(now));",

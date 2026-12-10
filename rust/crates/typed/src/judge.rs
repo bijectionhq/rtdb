@@ -444,6 +444,10 @@ struct Overlay<'v, V> {
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
+    fn new(view: &'v AtCommit<'v, V>) -> Self {
+        Self { view, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() }
+    }
+
     fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
         match self.defs.get(table) {
             Some(def) => Ok(def.clone()),
@@ -710,7 +714,7 @@ fn materialize<'v, V: Predecessor>(
 ) -> Result<BatchOutcome, Refusal> {
     let condition = submit.selected_adds(branch);
     let view = judged.view;
-    let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
+    let mut overlay = Overlay::new(judged);
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
@@ -739,6 +743,8 @@ fn materialize<'v, V: Predecessor>(
         bound_changes.record(judged.time, &write, source);
         append(&mut overlay, &mut writes, write)?;
     }
+    let initial_writes = writes.len();
+    let mut mutation_ends = Vec::with_capacity(ops.len());
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
@@ -908,6 +914,7 @@ fn materialize<'v, V: Predecessor>(
             bound_changes.record(judged.time, &write, Some(source));
             append(&mut overlay, &mut writes, write)?;
         }
+        mutation_ends.push(writes.len());
     }
     if branch == Branch::Primary
         && let Some(Alternative { condition: Condition::RequireUnique(unique), on_false }) = &submit.alternative
@@ -946,7 +953,8 @@ fn materialize<'v, V: Predecessor>(
     let ended = bounds::ended(judged, &overlay, &writes)?;
     writes.extend(ended);
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
-    let bounded = match bounds::spend(judged, &overlay, &bound_changes) {
+    let ordered = bounds::OrderedWrites { writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends };
+    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered) {
         Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
         judged => judged?,
     };
