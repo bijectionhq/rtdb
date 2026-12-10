@@ -267,11 +267,19 @@ impl ShardWriter {
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
             self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
         }
+        let mut applied_globals = false;
         for global in globals {
             self.apply_global(&global).await?;
+            applied_globals = true;
         }
         self.pipeline.withdraw();
         self.settle_live();
+        // SHARD-v2 A13: the next `forwarded` call names `globals_through`, which home takes as this shard's
+        // acknowledgement that it folded every global through it (a history floor raise is answered only once every
+        // shard did). The call is idempotent: home keeps the highest `globals_through` it was told.
+        if applied_globals && self.shard != ShardId::HOME {
+            self.port.forwarded(self.shard, self.stream_applied(), self.globals_through).await?;
+        }
         Ok(())
     }
 
@@ -459,10 +467,27 @@ impl ShardWriter {
     /// Appends `sections`, a Pass B control entry such as `Punctured`, as one frame of this writer's stream at a fresh
     /// grant, after catching up where an outcome is unknown.
     pub async fn append_control_sections(&mut self, sections: rtdb_history::Entry) -> Result<()> {
-        self.append_control_frame(Record::Beacon, sections).await
+        self.append_control_frame(Record::Beacon, sections, false).await.map(drop)
     }
 
-    async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry) -> Result<()> {
+    /// Appends `sections`, a global record of the visible class on home's own stream, which gates every other shard's
+    /// grants until it commits (SHARD-v2 §5): a history floor raise (A13). A `HistoryFloorRaised` among them folds into
+    /// this writer's own head at the version it landed at, as every other shard folds it from home's globals. Returns
+    /// that version.
+    pub async fn append_global_sections(&mut self, sections: rtdb_history::Entry) -> Result<Version> {
+        let appended = sections.clone();
+        let version = self.append_control_frame(Record::Beacon, sections, true).await?;
+        for section in appended.sections() {
+            if section.family() == <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME {
+                self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+            }
+        }
+        self.globals_through = self.globals_through.max(version);
+        self.settle_live();
+        Ok(version)
+    }
+
+    async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry, global: bool) -> Result<Version> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         if self.uncertain {
             self.catch_up().await?;
@@ -471,7 +496,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()),
-            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), global: false }],
+            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), global }],
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;
@@ -490,14 +515,14 @@ impl ShardWriter {
                 // The frame folds nothing, but it is the stream's head now: a fresh read waits for the writer's
                 // acknowledged head to reach it (SHARD-v1 §4), so the writer acknowledges it.
                 self.settle_live();
-                Ok(())
+                Ok(grant.version)
             }
             Ok(None) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no control frame")),
             Err(error) if is_definite(&error) => Err(error),
             Err(error) => match self.reopen_lost(before).await {
                 Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => {
                     self.settle_live();
-                    Ok(())
+                    Ok(grant.version)
                 }
                 Ok(_) => Err(error),
                 Err(_) => {
@@ -763,6 +788,11 @@ impl ShardWriter {
                     let head = self.pipeline.durable().head();
                     let census = head.load_lineage_mask_census(&snapshot.entries, self.shard).await?;
                     self.rebase(head.clone().with_folded_lineage_mask(&erases, census))?;
+                }
+                // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor
+                // before any later version; the shard acknowledges it through its next `forwarded` call.
+                <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
+                    self.pipeline.fold_control(|meta| meta.fold_control(section, global.version.0))?;
                 }
                 _ => {}
             }

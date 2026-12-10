@@ -243,6 +243,17 @@ impl ShardReader {
     /// Whether any reader holds this shard's retention: its trim waits while one does.
     pub fn pinned(&self) -> bool { self.progress.pinned_floor().is_some() }
 
+    /// The lowest version a pinned reader holds on this shard, `None` while none does ([`ShardProgress::pinned_floor`]):
+    /// the cut a history floor raise is clamped to on this shard (SHARD-v2 A21, one version line).
+    pub fn pinned_floor(&self) -> Option<Version> { self.progress.pinned_floor() }
+
+    /// The history floor this shard's writer has folded, `None` before any raise: the raise's position on home's version
+    /// line and the time of its batch. A shard folds a raise before it is granted above it (A13), so a read of its
+    /// published state refuses a cut below it from the record on.
+    pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
+        self.progress.head().and_then(|head| head.meta.raised_floor())
+    }
+
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
     /// Mark.
@@ -433,6 +444,26 @@ impl ShardReads {
     pub async fn attach(&self) -> Result<HomeRegistration> {
         let reader = self.readers.values().next().ok_or_else(|| not_running(ShardId::HOME))?;
         reader.attach().await
+    }
+
+    /// The history floor in force now across the shards this runtime serves: the highest raise any of them has folded
+    /// (SHARD-v2 A13, A21). A raise is answered only once every shard folded it, so after the answer every shard holds
+    /// it; this is the one function a shard follower's bounded-read admission calls for "the floor in force now"
+    /// (the follower mechanism of the unsharded database, `rt-raise-2`, replaces its body when it lands).
+    pub fn floor_in_force(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
+        self.readers.values().filter_map(ShardReader::raised_floor).max_by_key(|raised| raised.position)
+    }
+
+    /// Refuses [`crate::errors::CUT_RETIRED`] a read at the version `at` below the history floor in force now
+    /// ([`ShardReads::floor_in_force`]): an exact or pinned read of a version a raise retired, whatever state the shard
+    /// it reads had folded at `at`.
+    pub fn require_not_retired(&self, at: Version) -> Result<()> {
+        match self.floor_in_force() {
+            Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,
+                "A read below the history floor is refused: the history below it is retired")
+                .with_context("floor", raised.position.into())),
+            _ => Ok(()),
+        }
     }
 
     /// A fresh read of `shards` ([`fresh_across`]): the version every one answers at, and the state each published once

@@ -3349,3 +3349,61 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
     assert_eq!((reader.applied(), reader.epoch()), (Version(above), 1));
     assert!(peers.answers(ShardId(1), Version(above)).await.unwrap(), "home answers the durable prefix complete");
 }
+
+/// SHARD-v2 A13, A21, R1 at N = 2: a raise is a gating global every shard folds, answered only after the idle shard 1
+/// acknowledged it, so a pinned cut below the floor is refused CutRetired on the shard that never wrote after it, and
+/// the raise published each shard's root.
+#[tokio::test]
+async fn a_raise_at_two_shards_is_folded_on_both_and_refuses_reads_below_it_on_the_idle_shard() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
+    let high = writer.shard_transact(&placed_put(3, 3, "high", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+
+    let raised = writer.raise_floor(high.basis.position()).await.unwrap();
+    assert_eq!((raised.raised_to, raised.clamp), (high.basis.position(), None));
+    let sharded = writer.sharded().unwrap();
+    assert!(sharded.home().unacknowledged(sharded.home().last_global()).is_empty(), "every shard acknowledged before the answer");
+    let reads = sharded.reads();
+    let one = reads.readers.get(&ShardId(1)).unwrap();
+    assert_eq!(one.raised_floor().map(|floor| floor.position), Some(high.basis.position()), "the idle shard folded the raise");
+    let refused = reads.pin_cut(&std::collections::BTreeSet::from([ShardId(1)]), rtdb_value::coord::Version(low.basis.position()))
+        .await.unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::CUT_RETIRED.name, "a read below the floor on the idle shard is refused CutRetired");
+    assert!(raised.floor.position > 0, "home's restorable floor rose");
+    assert!(!sharded.roots().is_empty(), "the raise published each shard's root");
+}
+
+/// SHARD-v2 A21: a pin on shard 1 clamps the raise and the reply names shard 1.
+#[tokio::test]
+async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let high = writer.shard_transact(&placed_put(2, 2, "high", Place::Home)).await.unwrap();
+    let at = rtdb_value::coord::Version(low.basis.position());
+    let pin = writer.sharded().unwrap().reads().pin_cut(&std::collections::BTreeSet::from([ShardId(1)]), at).await.unwrap();
+
+    let raised = writer.raise_floor(high.basis.position()).await.unwrap();
+    let clamp = raised.clamp.expect("the pin clamped the raise");
+    assert_eq!((clamp.shard, clamp.at, raised.raised_to), (Some(1), at.0, at.0));
+    drop(pin);
+}

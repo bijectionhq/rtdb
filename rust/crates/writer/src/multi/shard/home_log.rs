@@ -100,6 +100,14 @@ pub trait HomeLog: Send + Sync {
     /// position.
     async fn restorable_floor(&self) -> Result<u64> { Ok(0) }
 
+    /// Raises the restorable floor of this log's database to the log position `position` (SHARD-v2 R1 at N > 1, A21): the
+    /// position of the first frame of its own stream that a history floor raise keeps. Monotone: a position at or below
+    /// the floor in force changes nothing. Returns whether the floor rose. A log with no head annex has no floor to raise.
+    async fn raise_restorable_floor(&self, position: u64) -> Result<bool> {
+        let _ = position;
+        Ok(false)
+    }
+
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
     /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
     /// reads no frame evidence back refuses.
@@ -141,6 +149,16 @@ impl SegmentHomeLog {
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
     fn next(&self) -> Lsn { *self.next.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    async fn restorable_floor(&self) -> Result<u64> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        super::super::flush::history_floor_in_force(&seat.log).await
+    }
+
+    async fn raise_restorable_floor(&self, position: u64) -> Result<bool> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        super::super::flush::raise_log_floor(&seat.log, rtdb_log::restorable_floor::RestorableFloor { position, time_micros: None }).await
+    }
 
     /// The seat's newest witness, as today's writer reads it at its own append (`Authority::witnessed_lower`).
     fn witnessed_lower(&self) -> Timestamp {

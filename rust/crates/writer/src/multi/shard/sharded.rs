@@ -163,6 +163,61 @@ impl Sharded {
             .and_then(|reader| reader.pinned_floor_time())
     }
 
+    /// The lowest version a pinned reader holds on each shard other than home that has one (SHARD-v2 A21, ix-interface 2):
+    /// the cut a history floor raise is clamped to on that shard. Every shard counts on home's one version line, so no
+    /// mapping is needed: a pin names the global version it reads at.
+    pub(crate) fn shard_pins(&self) -> Vec<(ShardId, Version)> {
+        self.shards().into_iter().filter(|shard| *shard != ShardId::HOME).filter_map(|shard| {
+            let floor = self.writers.get(&shard).map(|writer| writer.reader().pinned_floor())
+                .or_else(|| self.lanes.get(&shard).map(|lane| lane.reader().pinned_floor())).flatten()?;
+            Some((shard, floor))
+        }).collect()
+    }
+
+    /// Logs the global `sections`, a history floor raise, on home's stream as a visible-class record, which gates every
+    /// other shard's grants (SHARD-v2 §5, A13), and returns once home and every shard acknowledged folding it
+    /// ([`Sharded::acknowledge_globals`]). Returns the version it landed at.
+    pub(crate) async fn raise_floor_global(&mut self, sections: rtdb_history::Entry) -> Result<Version> {
+        self.rest().await?;
+        let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let version = home_writer.append_global_sections(sections).await?;
+        self.acknowledge_globals().await?;
+        Ok(version)
+    }
+
+    /// Has every writer here other than home fold the global records home holds, which acknowledges them to home
+    /// ([`ShardWriter::catch_up`]), then waits for every shard home places, those running on other nodes included, to
+    /// have acknowledged them, at most one detection interval ([`Home::await_globals_applied`], A13). A repeat of an
+    /// interrupted raise finishes here.
+    pub(crate) async fn acknowledge_globals(&mut self) -> Result<()> {
+        self.rest().await?;
+        for (shard, writer) in &mut self.writers {
+            if *shard != ShardId::HOME {
+                writer.catch_up().await?;
+            }
+        }
+        self.home.await_globals_applied(self.home.last_global(), super::read::READ_PATIENCE).await
+    }
+
+    /// Raises each shard database's restorable floor to the first frame of its own stream at or above `raised_to`
+    /// (SHARD-v2 R1 at N > 1): a shard keeps the frames from the raised batch on, and its next trim root records the
+    /// floor as its `writer_history_floor`. A shard whose stream holds no frame at or above `raised_to` has nothing to
+    /// retire in its own log yet and keeps its floor. Returns whether any floor rose, in which case the shard's next
+    /// trim is due again.
+    pub(crate) async fn raise_shard_floors(&mut self, raised_to: Version) -> Result<bool> {
+        let mut rose = false;
+        for (shard, port) in &self.own_ports {
+            let log = port.log();
+            let frames = log.stream_end(*shard, Version(raised_to.0.saturating_sub(1))).await?;
+            let Some(first) = frames.iter().find(|frame| frame.version >= raised_to) else { continue };
+            if log.raise_restorable_floor(first.lsn.0).await? {
+                rose = true;
+                self.trimmed.remove(shard);
+            }
+        }
+        Ok(rose)
+    }
+
     /// The shards running here, home included, at rest or as tasks.
     pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().chain(self.lanes.keys()).copied().collect() }
 
@@ -896,7 +951,7 @@ impl WriterCore {
         Ok((self.read_pins.pin(at, time), head))
     }
 
-    fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
+    pub(crate) fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
         self.sharded.as_deref_mut()
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
     }

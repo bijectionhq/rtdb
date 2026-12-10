@@ -21,7 +21,9 @@ pub const ERASURE_DEADLINE_UNKNOWN: Code =
 /// writer to resolve it: retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
-pub const FLOOR_RAISE_SHARDED: Code = Code::new("rtdb.shard/floor-raise", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A history floor raise that a shard did not acknowledge folding within the detection interval (SHARD-v2 A13, §7): the
+/// raise is logged and gating, and a repeat finishes it once the shard folded it or its successor did.
+pub const FLOOR_UNACKED: Code = Code::new("rtdb.shard/floor-unacked", Kind::Busy(BusyKind::Busy));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));
 pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));

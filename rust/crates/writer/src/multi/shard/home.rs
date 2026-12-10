@@ -82,6 +82,8 @@ pub struct Home {
     idle: Notify,
     /// The number of frames home appended on a shard's behalf (SHARD-v1 §6.8), which an idle shard writer folds.
     pushed: watch::Sender<u64>,
+    /// Bumped whenever a shard's acknowledgement of home's globals rose ([`Home::await_globals_applied`]).
+    applied: watch::Sender<u64>,
     /// `mark_backstop` in microseconds (SHARD-v2 §3): how often a backstop Mark is written while a follower or feed is
     /// attached and some grant is unaccounted for.
     backstop_micros: AtomicU64,
@@ -499,6 +501,11 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
 }
 
+/// Whether `sections` carry a `HistoryFloorRaised` (SHARD-v2 A13): the visible-class global a shard acknowledges.
+pub(super) fn floor_raised(sections: &rtdb_history::Entry) -> bool {
+    sections.section(<rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_format::schema::Schema>::NAME).is_some()
+}
+
 /// `record` / `sections` as an entry a classifier reads.
 fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_log::Entry<Record> {
     rtdb_log::segment_log::Entry {
@@ -626,11 +633,65 @@ impl Home {
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
             pushed: watch::channel(0).0,
+            applied: watch::channel(0).0,
             backstop_micros: AtomicU64::new(u64::try_from(MARK_BACKSTOP.as_micros()).unwrap_or(u64::MAX)),
         })
     }
 
     pub fn home_epoch(&self) -> WriterEpoch { self.lock().sequencer.home_epoch() }
+
+    /// The version of the newest global record home still holds for its shards, `Version(0)` once every shard has
+    /// acknowledged them all.
+    pub fn last_global(&self) -> Version { self.lock().globals.last().map_or(Version(0), |global| global.version) }
+
+    /// The shards other than home that hold a range and have not acknowledged folding home's globals through `through`.
+    pub fn unacknowledged(&self, through: Version) -> Vec<ShardId> {
+        let state = self.lock();
+        state.meta.shard_placement().shards()
+            .filter(|shard| *shard != ShardId::HOME && !state.meta.shard_placement().ranges_of(*shard).is_empty())
+            .filter(|shard| state.globals_applied.get(shard).copied().unwrap_or(Version(0)) < through)
+            .collect()
+    }
+
+    /// Whether home holds a global record `shard` has not acknowledged: its lane then catches up on home's next push,
+    /// as it does for a frame home owes it, so an idle shard folds a raise at once.
+    pub fn owes_globals(&self, shard: ShardId) -> bool {
+        let state = self.lock();
+        shard != ShardId::HOME
+            && state.globals.last().is_some_and(|last| last.version > state.globals_applied.get(&shard).copied().unwrap_or(Version(0)))
+    }
+
+    /// Waits until every shard other than home that holds a range acknowledged folding home's globals through `through`
+    /// (SHARD-v2 A13): what answers a history floor raise. The wait is bounded by `patience`, the detection interval
+    /// (§7): a shard silent that long is failed over by the detector and its successor folds the raise before it
+    /// serves, and this call is refused Busy [`crate::errors::FLOOR_UNACKED`] naming the first such shard; a repeat of
+    /// the raise finishes it.
+    pub async fn await_globals_applied(&self, through: Version, patience: std::time::Duration) -> Result<()> {
+        let mut changed = self.applied.subscribe();
+        let wait = async {
+            loop {
+                if self.unacknowledged(through).is_empty() {
+                    return Ok(());
+                }
+                if changed.changed().await.is_err() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                        "Home stopped while a history floor raise waited for the shards"));
+                }
+            }
+        };
+        match tokio::time::timeout(patience, wait).await {
+            Ok(answer) => answer,
+            Err(_) => {
+                let silent = self.unacknowledged(through);
+                if silent.is_empty() {
+                    return Ok(());
+                }
+                Err(Anomaly::from_code(crate::errors::FLOOR_UNACKED,
+                    "A shard did not acknowledge folding the history floor raise within the detection interval")
+                    .with_context("shard", silent[0].0.into()))
+            }
+        }
+    }
 
     /// Raises the database-wide predecessor to `time`, a time a stream of the log took that home's own state did not
     /// see: every later grant's time lies above it (V1, SHARD-v1 §5). A shard opened from its root after home resumed
@@ -1460,6 +1521,8 @@ impl Home {
                     if ships {
                         state.globals.push(GlobalRecord { version, record: record.clone(), sections: sections.clone() });
                     }
+                    // SHARD-v2 A13: a raise is pushed to every shard at once, so an idle shard folds it and acknowledges.
+                    pushed |= ships && floor_raised(&sections);
                 }
                 // A cross-shard record (SHARD-v2 §4) wakes whoever waits on its transaction: a participant's grant on
                 // its copy, a gating global on every `Xact` below it.
@@ -1879,7 +1942,17 @@ impl ShardPort for Home {
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        let state = self.lock();
+        let mut state = self.lock();
+        // SHARD-v2 A13: a shard that asks for the globals above `globals_after` has folded every one through it: the
+        // acknowledgement a history floor raise waits on. Keyed by its content and idempotent (home keeps the highest).
+        // `u64::MAX` is a reader's "none", never an acknowledgement.
+        if shard != ShardId::HOME && globals_after.0 != u64::MAX {
+            let applied = state.globals_applied.entry(shard).or_insert(Version(0));
+            if *applied < globals_after {
+                *applied = globals_after;
+                self.applied.send_modify(|count| *count = count.wrapping_add(1));
+            }
+        }
         let frames = state.forwarded.get(&shard).into_iter().flatten().filter(|frame| frame.version > after).cloned().collect();
         let globals = state.globals.iter().filter(|global| global.version > globals_after).cloned().collect();
         Ok(Forwarded { frames, globals })

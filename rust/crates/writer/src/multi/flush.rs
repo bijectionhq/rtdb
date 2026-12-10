@@ -774,6 +774,15 @@ pub(super) async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Resul
     Ok(rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position)
 }
 
+/// Raises the restorable floor on `log`'s head to `floor` (monotone: a floor at or below the one in force changes
+/// nothing) and returns whether it rose. The head annex is raised before any prefix below it can be retired.
+pub(super) async fn raise_log_floor(log: &rtdb_log::DatabaseLog, floor: rtdb_log::restorable_floor::RestorableFloor) -> Result<bool> {
+    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+    let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
+    log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+    Ok(before < floor.position)
+}
+
 impl FlushRead<'_> {
     pub(super) async fn advance_history_floor(&self, writer_epoch: AppendAuthority) -> Result<Versioned<Head>> {
         let head = self.database.state().transactions.head();
@@ -797,6 +806,26 @@ impl FlushRead<'_> {
         let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
         self.database.raised_restorable_floor(&head);
         Ok(head)
+    }
+
+    /// Raises home's own database's restorable floor to `floor`, a floor a history floor raise computed over the
+    /// shards' version line (SHARD-v2 R1 at N > 1): the checks of [`Self::advance_restorable_floor`] without its
+    /// projection from the window. Returns whether it rose.
+    pub(super) async fn raise_restorable_floor_to(
+        &self, writer_epoch: AppendAuthority, floor: rtdb_log::restorable_floor::RestorableFloor,
+    ) -> Result<bool> {
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let log = &seat.log;
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if !matches!(&observed.head.value, Head::Hot { segment, .. } if *segment == seat.segment().id)
+            || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
+        {
+            return Err(no_writer());
+        }
+        let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
+        let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+        self.database.raised_restorable_floor(&head);
+        Ok(before < floor.position)
     }
 
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing

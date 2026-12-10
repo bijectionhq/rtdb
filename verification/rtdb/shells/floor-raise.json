@@ -1,0 +1,85 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a history floor raise is a visible-class global that gates every other shard's grants (SHARD-v2 A13, A21)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(true\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+self\\.pipeline\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control\\(section,\\s+global\\.version\\.0\\)\\)\\?;\\s+\\}",
+        "a shard acknowledges the globals it folded to home through its next forwarded call (SHARD-v2 A13)": "if\\s+applied_globals\\s+&&\\s+self\\.shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+self\\.port\\.forwarded\\(self\\.shard,\\s+self\\.stream_applied\\(\\),\\s+self\\.globals_through\\)\\.await\\?;\\s+\\}",
+        "home's own writer appends a raise as a global ask, which gates": "append_control_frame\\(Record::Beacon,\\s+sections,\\s+true\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+state\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control\\(section,\\s+global\\.version\\.0\\)\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)": "if\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+globals_after\\.0\\s+!=\\s+u64::MAX\\s+\\{",
+        "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, \u00a77)": "tokio::time::timeout\\(patience,\\s+wait\\)\\.await\\s+\\{[\\s\\S]*?crate::errors::FLOOR_UNACKED"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)": "append_global_sections\\(sections\\)\\.await\\?;\\s+self\\.acknowledge_globals\\(\\)\\.await\\?;\\s+Ok\\(version\\)",
+        "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+writer\\.catch_up\\(\\)\\.await\\?;\\s+\\}\\s+\\}\\s+self\\.home\\.await_globals_applied\\(self\\.home\\.last_global\\(\\),\\s+super::read::READ_PATIENCE\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/floor_raise.rs"
+      ],
+      "require": {
+        "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)": "return\\s+self\\.raise_floor_sharded\\(requested\\)\\.await;[\\s\\S]*?self\\.sharded_or_refuse\\(\\)\\?\\.raise_floor_global\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;",
+        "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)": "for\\s+\\(shard,\\s+at\\)\\s+in\\s+self\\.sharded\\(\\)\\.map\\(shard::Sharded::shard_pins\\)\\.unwrap_or_default\\(\\)\\s+\\{\\s+if\\s+clamp\\.is_none_or\\(\\|held\\|\\s+at\\.0\\s+<\\s+held\\.at\\)\\s+\\{\\s+clamp\\s+=\\s+Some\\(FloorClamp\\s+\\{\\s+holder:\\s+FloorHolder::PinnedCut,\\s+at:\\s+at\\.0,\\s+shard:\\s+Some\\(shard\\.0\\)\\s+\\}\\);",
+        "home's and each shard database's restorable floor are raised and their roots published after a raise (SHARD-v2 R1, A21)": "raise_restorable_floor_to\\(writer_epoch,\\s+floor\\)\\.await\\?;\\s+let\\s+shards_rose\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.raise_shard_floors\\(Version\\(raised\\.position\\)\\)\\.await\\?;\\s+if\\s+home_rose\\s+\\|\\|\\s+shards_rose\\s+\\{[\\s\\S]*?\\.flush_all\\(\\)\\.await\\?;"
+      },
+      "forbid": {
+        "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/pinned.rs"
+      ],
+      "require": {
+        "a pinned cut below the history floor in force is refused CutRetired (SHARD-v2 A13)": "self\\.require_not_retired\\(at\\)\\?;\\s+let\\s+readers"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "the floor in force now across a shard runtime is the highest raise a shard folded: the follower seam (SHARD-v2 A13)": "readers\\.values\\(\\)\\.filter_map\\(ShardReader::raised_floor\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/errors.rs"
+      ],
+      "require": {
+        "an unacknowledged raise is Busy and a repeat finishes it": "FLOOR_UNACKED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/floor-unacked\",\\s+Kind::Busy\\(BusyKind::Busy\\)\\)"
+      }
+    }
+  ]
+}

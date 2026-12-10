@@ -3084,6 +3084,82 @@ class ShellTests(unittest.TestCase):
             ("let time = cut.system_time;",
              "let time = if cut.basis.position() <= at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };"))
 
+    def test_a_history_floor_raise_gates_and_waits_for_every_shard(self):
+        shell = "floor-raise"
+        self.check_rejected_replacements(
+            shell, "a history floor raise is a visible-class global that gates every other shard's grants (SHARD-v2 A13, A21)",
+            "HistoryFloorRaised as Schema>::NAME).is_some() {",
+            ("HistoryFloorRaised as Schema>::NAME).is_none() {",))
+        self.check_rejected_replacements(
+            shell, "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)",
+            "meta.fold_control(section, global.version.0))?;",
+            ("meta.fold_control(section, 0))?;",))
+        self.check_rejected_replacements(
+            shell, "a shard acknowledges the globals it folded to home through its next forwarded call (SHARD-v2 A13)",
+            "if applied_globals && self.shard != ShardId::HOME {",
+            ("if false && self.shard != ShardId::HOME {",))
+        self.check_rejected_replacements(
+            shell, "home's own writer appends a raise as a global ask, which gates",
+            "self.append_control_frame(Record::Beacon, sections, true).await?;",
+            ("self.append_control_frame(Record::Beacon, sections, false).await?;",))
+        self.check_rejected_replacements(
+            shell, "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)",
+            "state.fold_control(|meta| meta.fold_control(section, global.version.0))?;",
+            ("state.fold_control(|meta| meta.fold_control(section, 0))?;",))
+        self.check_rejected_replacements(
+            shell, "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)",
+            "if shard != ShardId::HOME && globals_after.0 != u64::MAX {",
+            ("if shard != ShardId::HOME {",))
+        self.check_rejected_replacements(
+            shell, "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, §7)",
+            "Anomaly::from_code(crate::errors::FLOOR_UNACKED,",
+            ("Anomaly::from_code(crate::errors::SHARD_STALE,",))
+        self.check_rejected_replacements(
+            shell, "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)",
+            "self.acknowledge_globals().await?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement",
+            "self.home.await_globals_applied(self.home.last_global(), super::read::READ_PATIENCE).await",
+            ("Ok(())",))
+        self.check_rejected_replacements(
+            shell, "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement",
+            "if *shard != ShardId::HOME {",
+            ("if false {",))
+        self.check_rejected_replacements(
+            shell, "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)",
+            "self.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;",
+            ("self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;",))
+        self.check_forbidden_replacements(
+            shell, "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)",
+            "self.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;",
+            ("self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;",
+             "return Err(Anomaly::from_code(crate::errors::FLOOR_RAISE_SHARDED, \"refused\"));"))
+        self.check_rejected_replacements(
+            shell, "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)",
+            "shard: Some(shard.0) });",
+            ("shard: None });",))
+        self.check_rejected_replacements(
+            shell, "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)",
+            "if clamp.is_none_or(|held| at.0 < held.at) {",
+            ("if clamp.is_none() {",))
+        self.check_rejected_replacements(
+            shell, "home's and each shard database's restorable floor are raised and their roots published after a raise (SHARD-v2 R1, A21)",
+            "if home_rose || shards_rose {",
+            ("if home_rose {",))
+        self.check_rejected_replacements(
+            shell, "a pinned cut below the history floor in force is refused CutRetired (SHARD-v2 A13)",
+            "self.require_not_retired(at)?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "the floor in force now across a shard runtime is the highest raise a shard folded: the follower seam (SHARD-v2 A13)",
+            ".max_by_key(|raised| raised.position)",
+            (".min_by_key(|raised| raised.position)",))
+        self.check_rejected_replacements(
+            shell, "an unacknowledged raise is Busy and a repeat finishes it",
+            'Code::new("rtdb.shard/floor-unacked", Kind::Busy(BusyKind::Busy))',
+            ('Code::new("rtdb.shard/floor-unacked", Kind::Fault(FaultKind::Internal))',))
+
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
         home = "writer_history_floor: history_floor,"

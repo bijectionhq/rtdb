@@ -93,7 +93,7 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 
     let raised = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
 
-    assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: held }));
+    assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: held, shard: None }));
     assert_eq!(raised.raised_to, held);
     rtdb_fold_persisted::read::read(&writer.head(), None, cut(&receipts[1])).unwrap();
     assert!(refused_below_the_floor(&writer, &receipts[0]), "the raise went as far as the hold");
@@ -117,12 +117,12 @@ async fn a_raise_is_clamped_by_a_fork_childs_birth_cut() {
     parent.flush_writer().flush().await.unwrap();
 
     let pending = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
-    assert_eq!(pending.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a pending fork's pin clamps the raise");
+    assert_eq!(pending.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at, shard: None }), "a pending fork's pin clamps the raise");
 
     rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let linked = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
-    assert_eq!(linked.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a linked child's birth clamps it");
+    assert_eq!(linked.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at, shard: None }), "a linked child's birth clamps it");
     assert!(linked.floor.position <= at, "the parent keeps every cut the child was born from");
     let born_over = receipts.iter().rev().find(|receipt| receipt.basis.position() <= at).unwrap();
     rtdb_fold_persisted::read::read(&parent.head(), None, cut(born_over)).unwrap();

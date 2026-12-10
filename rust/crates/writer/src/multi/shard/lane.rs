@@ -173,7 +173,8 @@ async fn drive(
                 let shard = writer.shard();
                 // Stage 2: home owes a shard writing its own log the frames it appends there, which its port appends
                 // as the writer catches up (`OwnLogPort::forwarded`).
-                let owed = routes.home().owes(shard);
+                // SHARD-v2 A13: and a global record home holds that this shard has not acknowledged (a history floor raise).
+                let owed = routes.home().owes(shard) || routes.home().owes_globals(shard);
                 if (owed || routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through()))
                     && let Err(error) = writer.catch_up().await
                 {

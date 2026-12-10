@@ -1792,6 +1792,10 @@ message FloorClamp {
   FloorHolder holder = 1;
   // The lowest position the holder keeps readable, which the raise went to.
   uint64 at = 2;
+  // The shard whose hold clamped the raise, of a database of more than one shard; absent for a database of one shard
+  // and for a hold of home's own (SHARD-v2 A21: each shard clamps by its own pins, and the minimum across shards
+  // is where the raise went).
+  optional uint32 shard = 3;
 }
 
 message RaisedFloor {

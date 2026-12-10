@@ -480,9 +480,16 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
 /// shard may pass until it commits: a definition or a table's placement class, a `Place` or a
 /// `Stream`, a `Restored`, any masking record, or an erase by unit, whose marker rows every shard's ledger of closed
 /// units folds at the record's version (SHARD-v2 A13, [`crate::erased_units::closed_by`]). Retention records (pins, holds, the window)
-/// are global but never gate a grant.
+/// are global but never gate a grant, except a history floor raise, which gates until every shard folded it (A13).
 pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if sections_masking(&entry.sections)? {
+        return Ok(true);
+    }
+    // SHARD-v2 §5, A13, A21: a history floor raise is visible-class. R1's contract is that once a raise is answered no
+    // read below the floor is served on any shard, and "a shard trims only after folding" protects storage, not
+    // readability: no other shard is granted above the raise before it folded it, and the raise is answered only once
+    // every shard acknowledged folding it (the writer's `raise_floor`).
+    if entry.sections.section(<rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME).is_some() {
         return Ok(true);
     }
     if entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME).is_some() {
@@ -734,6 +741,9 @@ mod tests {
         assert!(gates_shard_grants(&section_entry(&rtdb_fold_persisted::sections::Punctured {
             issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
         })).unwrap());
+        assert!(gates_shard_grants(&section_entry(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+            position: Version(3), time: 30,
+        })).unwrap(), "a history floor raise is visible-class: no shard is granted above it before it folded it (A13)");
         for retention in [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             entry_of(Record::Beacon),

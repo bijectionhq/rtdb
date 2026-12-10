@@ -146,6 +146,10 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
                 let census = head.load_lineage_mask_census(&snapshot.entries, own).await?;
                 state.rebase(head.clone().with_folded_lineage_mask(&erases, census))?;
             }
+            // SHARD-v2 A13: a history floor raise folds at home's version, as the live shard folds it.
+            <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
+                state.fold_control(|meta| meta.fold_control(section, global.version.0))?;
+            }
             _ => {}
         }
     }

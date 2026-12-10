@@ -27,6 +27,9 @@ pub enum FloorHolder {
 pub struct FloorClamp {
     pub holder: FloorHolder,
     pub at: u64,
+    /// The shard whose hold clamped the raise, `None` for a database of one shard and for a hold of home's own
+    /// (SHARD-v2 A21).
+    pub shard: Option<u32>,
 }
 
 /// What a raise left in force.
@@ -52,13 +55,21 @@ impl WriterCore {
     /// `writer_history_floor`; the roots, files and log below it are then collectable. At or below the floor in force it
     /// changes nothing. A repeat after an interrupted raise finishes it.
     /// Admitted as erasure, so a suspended database is still purged. Refuses `rtdb.multi/floor-past-head` for a cut past
-    /// the head, and `rtdb.shard/floor-raise` while the database runs more than one shard: home's roots record each
-    /// shard's floor, and the shard runtime raises none yet.
+    /// the head.
+    ///
+    /// A database of more than one shard raises through [`WriterCore::raise_floor_sharded`], under one guarantee
+    /// (SHARD-v2 A13, A21, V6'): the raise is one global `HistoryFloorRaised` on home's stream at the version `vg` it
+    /// takes, stamped at `vg` on every shard, and **it is visible-class**: no shard other than home is granted above `vg`
+    /// before it folded it. It is answered only once home and **every** shard acknowledged folding it, so after the
+    /// answer no shard serves a read below the floor, an idle shard with no grant included. Each shard clamps the
+    /// requested floor by its own pins, the minimum across shards is where it goes, and the reply names the shard whose
+    /// hold clamped it. The wait is bounded by one detection interval: a shard silent that long is failed over (§7), its
+    /// successor folds the raise from home's log before it serves, and the call is refused Busy `rtdb.shard/floor-unacked`
+    /// (a repeat finishes the raise). A database of one shard is unchanged.
     pub async fn raise_floor(&mut self, requested: u64) -> Result<FloorRaise> {
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         if self.sharded.is_some() {
-            return Err(Anomaly::from_code(crate::errors::FLOOR_RAISE_SHARDED,
-                "A database of more than one shard raises no history floor until its shard runtime does"));
+            return self.raise_floor_sharded(requested).await;
         }
         self.refresh().await?;
         let writer_epoch = self.authority()?;
@@ -86,6 +97,55 @@ impl WriterCore {
         Ok(FloorRaise { requested, raised_to, floor, clamp })
     }
 
+    /// [`WriterCore::raise_floor`] of a database of more than one shard. Over writers at rest: clamps `requested` by every
+    /// shard's pins and home's holds; logs one global `HistoryFloorRaised` and waits for every shard's acknowledgement
+    /// ([`Sharded::raise_floor_global`]); raises home's and each shard database's restorable floor; and publishes home's
+    /// flush root and each shard's trim root, which record the floor as their `writer_history_floor`.
+    async fn raise_floor_sharded(&mut self, requested: u64) -> Result<FloorRaise> {
+        let writer_epoch = self.authority()?;
+        self.sharded_or_refuse()?.rest().await?;
+        let head = self.sharded().and_then(shard::Sharded::home_head).ok_or_else(no_writer)?;
+        if requested > head.cut().basis.position() {
+            return Err(Anomaly::from_code(crate::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
+        }
+        // Each shard clamps by its own holds: home by its pins, scoped holds, pinned cuts and fork pins, every other shard
+        // by its read pins. One version line, so the clamps compare as they are, and the lowest is where the raise goes.
+        let mut clamp = self.floor_clamp(&head).await?;
+        for (shard, at) in self.sharded().map(shard::Sharded::shard_pins).unwrap_or_default() {
+            if clamp.is_none_or(|held| at.0 < held.at) {
+                clamp = Some(FloorClamp { holder: FloorHolder::PinnedCut, at: at.0, shard: Some(shard.0) });
+            }
+        }
+        let clamp = clamp.filter(|clamp| clamp.at < requested);
+        let raised_to = clamp.map_or(requested, |clamp| clamp.at);
+        let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
+        let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, raised_to).await?;
+        if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
+            let section = rtdb_format::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
+                .into_untyped();
+            self.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;
+        } else {
+            // A repeat after an interrupted raise: the record is logged, so it is acknowledged and published again.
+            self.sharded_or_refuse()?.acknowledge_globals().await?;
+        }
+        let head = self.sharded().and_then(shard::Sharded::home_head).ok_or_else(no_writer)?;
+        if let Some(raised) = head.meta.raised_floor() {
+            let position = rtdb_fold_persisted::persisted::batch_written_at(&head, &self.buffers, raised.time).await?;
+            let floor = RestorableFloor { position, time_micros: Some(raised.time.0) };
+            let home_rose = self.flush_read().raise_restorable_floor_to(writer_epoch, floor).await?;
+            let shards_rose = self.sharded_or_refuse()?.raise_shard_floors(Version(raised.position)).await?;
+            if home_rose || shards_rose {
+                // Home's flush root and each shard's trim root are published the way a database of one shard publishes a
+                // raise (`publish_raised_floor`): their next roots record the floors just raised.
+                self.sharded_or_refuse()?.flush_all().await?;
+            }
+        }
+        let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        Ok(FloorRaise { requested, raised_to, floor, clamp })
+    }
+
     /// Whether the last raise this head folded is not yet in force: the head annex's floor, or the newest root's
     /// `writer_history_floor`, still lies below the first batch at the raised time.
     async fn floor_raise_pending(&self) -> Result<bool> {
@@ -104,7 +164,7 @@ impl WriterCore {
         let mut lowest = None::<FloorClamp>;
         let mut hold = |holder, at: u64| {
             if lowest.is_none_or(|clamp| at < clamp.at) {
-                lowest = Some(FloorClamp { holder, at });
+                lowest = Some(FloorClamp { holder, at, shard: None });
             }
         };
         for (_, pin) in head.meta.live_pins(None) {

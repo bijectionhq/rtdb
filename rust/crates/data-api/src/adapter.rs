@@ -644,7 +644,7 @@ impl WriteCall {
                 position: raise.floor.position,
                 time_micros: raise.floor.time_micros,
             }),
-            clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at }),
+            clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at, shard: clamp.shard }),
             seal: bytes::Bytes::new(),
         };
         if let Some(capability) = self.principal.capability() {

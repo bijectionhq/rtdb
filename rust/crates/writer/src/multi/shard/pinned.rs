@@ -90,6 +90,7 @@ impl ShardReads {
     ///
     /// [`SHARD_INCOMPLETE`]: super::read::SHARD_INCOMPLETE
     pub async fn pin_cut(&self, shards: &BTreeSet<ShardId>, at: Version) -> Result<PinnedCut> {
+        self.require_not_retired(at)?;
         let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
             .collect::<Result<Vec<ShardReader>>>()?;
         // Pinned before the wait, so a trim or a flush that runs while the cut waits cannot take what it will read.
