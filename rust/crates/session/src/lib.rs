@@ -23,7 +23,6 @@ pub use role_memberships::{MembershipRead, role_memberships};
 
 mod visibility;
 pub use visibility::{ROW_VISIBILITY, ServingScope};
-pub use rtdb_query_scan::ReaderScope;
 
 pub mod snapshot_token;
 pub mod statement_settings;

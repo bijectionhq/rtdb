@@ -11,14 +11,14 @@ use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, AdmittedQuery, ROW_VISIBILITY, ReaderScope, ResultCursor, StatementRead,
+    Admitted, AdmittedQuery, ROW_VISIBILITY, ResultCursor, StatementRead,
     node_runtime::Database,
     restart::{ReadRestarts, after_delivery},
 };
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
     error::{Anomaly, Result as ValueResult},
-    labels::LabelScope,
+    labels::{LabelScope, ReaderScope},
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};

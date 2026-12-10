@@ -13,11 +13,11 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, labels::ReaderScope, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
-    OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, ReaderScope, RowVisibility,
+    OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
     observation::visit_arrow_buffers, page_temporal, summarize_headers};

@@ -1002,7 +1002,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
         let (view, basis) = scope.query(&reply, writer.files(), &cell.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
         assert_eq!(basis, raw.basis);
-        assert_eq!(view.reader_scope, rtdb_query_scan::ReaderScope::scoped(scope.labels.clone()));
+        assert_eq!(view.reader_scope, rtdb_value::labels::ReaderScope::scoped(scope.labels.clone()));
         let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
         columns.push(unloaded.partitions().first().read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
     }

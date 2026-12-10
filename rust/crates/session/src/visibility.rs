@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::visibility::{admit_scoped, event_visible};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_query_scan::ReaderScope;
+use rtdb_value::labels::ReaderScope;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,

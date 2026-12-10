@@ -3,7 +3,6 @@ pub mod side_index;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;
-pub use rtdb_query_scan::ReaderScope;
 mod cursor;
 mod operators;
 mod limit_bounds;

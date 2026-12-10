@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition, Read};
-use rtdb_query_scan::ReaderScope;
+use rtdb_value::labels::ReaderScope;
 pub use rtdb_unit_store::ReadLease;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{

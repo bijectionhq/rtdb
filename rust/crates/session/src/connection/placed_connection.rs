@@ -5,7 +5,7 @@ use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::Cut as Basis;
 use crate::portable::ReadFloor;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
-use rtdb_query_scan::ReaderScope;
+use rtdb_value::labels::ReaderScope;
 use rtdb_tx::values::TxOp;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};

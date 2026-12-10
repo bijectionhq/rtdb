@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::value::Value;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelScope {
     pub read: BTreeSet<Vec<u8>>,
@@ -22,6 +24,56 @@ impl LabelScope {
     }
 }
 
+/// The principal's read scope, placed unchanged from auth admission.
+///
+/// An unrestricted reader is explicit ([`ReaderScope::Unrestricted`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ReaderScope {
+    /// Unrestricted full-read scope: every winning row version is visible.
+    #[default]
+    Unrestricted,
+    /// Label-scoped reader: a winning version of a governed table is visible iff its label is in `labels.read`.
+    Scoped { labels: LabelScope },
+}
+
+impl ReaderScope {
+    pub fn unrestricted() -> Self {
+        Self::Unrestricted
+    }
+
+    pub fn scoped(labels: LabelScope) -> Self {
+        Self::Scoped { labels }
+    }
+
+    pub fn is_scoped(&self) -> bool {
+        matches!(self, Self::Scoped { .. })
+    }
+
+    pub fn labels(&self) -> Option<&LabelScope> {
+        match self {
+            Self::Unrestricted => None,
+            Self::Scoped { labels } => Some(labels),
+        }
+    }
+
+    pub fn admits_bytes(&self, label: Option<&[u8]>) -> bool {
+        match self {
+            Self::Unrestricted => true,
+            Self::Scoped { labels } => label.is_some_and(|bytes| !bytes.is_empty() && labels.read.contains(bytes)),
+        }
+    }
+
+    pub fn admits_value(&self, value: &Value) -> bool {
+        match self {
+            Self::Unrestricted => true,
+            Self::Scoped { labels } => match value {
+                Value::Binary(bytes) | Value::FixedSizeBinary(bytes) if !bytes.is_empty() => labels.read.contains(bytes),
+                _ => false,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +90,19 @@ mod tests {
         ];
         assert_eq!(scope.main_read_database_id([3; 16]), expected);
         assert_eq!(LabelScope { write: BTreeSet::new(), ..scope }.main_read_database_id([3; 16]), expected);
+    }
+
+    #[test]
+    fn only_a_nonempty_label_in_the_read_scope_is_visible() {
+        let scope = ReaderScope::scoped(LabelScope {
+            read: BTreeSet::from([vec![1]]),
+            write: BTreeSet::new(),
+        });
+        assert!(scope.admits_value(&Value::Binary(vec![1])));
+        assert!(scope.admits_value(&Value::FixedSizeBinary(vec![1])));
+        assert!(!scope.admits_value(&Value::Binary(vec![2])));
+        assert!(!scope.admits_value(&Value::Binary(vec![])));
+        assert!(!scope.admits_value(&Value::Null));
+        assert!(ReaderScope::unrestricted().admits_value(&Value::Null));
     }
 }

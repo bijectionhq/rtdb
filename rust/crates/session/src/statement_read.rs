@@ -27,7 +27,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, Ti
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
-use rtdb_query_scan::ReaderScope;
+use rtdb_value::labels::ReaderScope;
 
 /// A captured statement basis shared by preparation and execution.
 #[derive(Clone)]

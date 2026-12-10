@@ -4,7 +4,7 @@ use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, OverlaidCapture};
-use rtdb_query_scan::ReaderScope;
+use rtdb_value::labels::ReaderScope;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 

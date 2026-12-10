@@ -557,7 +557,7 @@ pub struct ReadSettings {
     pub timezone: String,
     pub system_time_cap: Option<Timestamp>,
     pub snapshot_token: Option<Arc<str>>,
-    pub reader_scope: rtdb_query_scan::ReaderScope,
+    pub reader_scope: rtdb_value::labels::ReaderScope,
     pub delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
 }
 
@@ -566,7 +566,7 @@ impl ReadSettings {
     pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>) -> Self {
         Self {
             clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None, snapshot_token: None,
-            reader_scope: rtdb_query_scan::ReaderScope::Unrestricted, delivery_guard: None,
+            reader_scope: rtdb_value::labels::ReaderScope::Unrestricted, delivery_guard: None,
         }
     }
 }
@@ -638,7 +638,7 @@ pub struct QueryContext {
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
     plaintext: Arc<PlaintextView>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
-    reader_scope: rtdb_query_scan::ReaderScope,
+    reader_scope: rtdb_value::labels::ReaderScope,
     read_ctx: rtdb_unit_store::ReadContextSlot,
 }
 
@@ -791,7 +791,7 @@ impl QueryContext {
     }
 
 
-    pub fn reader_scope(&self) -> &rtdb_query_scan::ReaderScope {
+    pub fn reader_scope(&self) -> &rtdb_value::labels::ReaderScope {
         &self.reader_scope
     }
 

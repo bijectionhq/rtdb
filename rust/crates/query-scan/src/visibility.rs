@@ -4,57 +4,7 @@
 //! over each partition's captured [`Snapshot`] and the statement's explicit [`ReaderScope`].
 
 use rtdb_fold_persisted::{live::IndexBatch, snapshot::Snapshot};
-use rtdb_value::{error::Result, id::TableRef, labels::LabelScope, value::Value};
-
-/// The principal's read scope, placed unchanged from auth admission.
-///
-/// An unrestricted reader is explicit ([`ReaderScope::Unrestricted`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum ReaderScope {
-    /// Unrestricted full-read scope: every winning row version is visible.
-    #[default]
-    Unrestricted,
-    /// Label-scoped reader: a winning version of a governed table is visible iff its label is in `labels.read`.
-    Scoped { labels: LabelScope },
-}
-
-impl ReaderScope {
-    pub fn unrestricted() -> Self {
-        Self::Unrestricted
-    }
-
-    pub fn scoped(labels: LabelScope) -> Self {
-        Self::Scoped { labels }
-    }
-
-    pub fn is_scoped(&self) -> bool {
-        matches!(self, Self::Scoped { .. })
-    }
-
-    pub fn labels(&self) -> Option<&LabelScope> {
-        match self {
-            Self::Unrestricted => None,
-            Self::Scoped { labels } => Some(labels),
-        }
-    }
-
-    pub fn admits_bytes(&self, label: Option<&[u8]>) -> bool {
-        match self {
-            Self::Unrestricted => true,
-            Self::Scoped { labels } => label.is_some_and(|bytes| !bytes.is_empty() && labels.read.contains(bytes)),
-        }
-    }
-
-    pub fn admits_value(&self, value: &Value) -> bool {
-        match self {
-            Self::Unrestricted => true,
-            Self::Scoped { labels } => match value {
-                Value::Binary(bytes) | Value::FixedSizeBinary(bytes) if !bytes.is_empty() => labels.read.contains(bytes),
-                _ => false,
-            },
-        }
-    }
-}
+use rtdb_value::{error::Result, id::TableRef, labels::{LabelScope, ReaderScope}};
 
 /// Per-partition-scan visibility transient joining one partition's declared label column with [`ReaderScope`].
 #[derive(Clone, Debug)]
@@ -104,26 +54,5 @@ impl RowVisibility {
             return Ok(false);
         };
         Ok(!bytes.is_empty() && labels.read.contains(bytes))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use super::*;
-
-    #[test]
-    fn only_a_nonempty_label_in_the_read_scope_is_visible() {
-        let scope = ReaderScope::scoped(LabelScope {
-            read: BTreeSet::from([vec![1]]),
-            write: BTreeSet::new(),
-        });
-        assert!(scope.admits_value(&Value::Binary(vec![1])));
-        assert!(scope.admits_value(&Value::FixedSizeBinary(vec![1])));
-        assert!(!scope.admits_value(&Value::Binary(vec![2])));
-        assert!(!scope.admits_value(&Value::Binary(vec![])));
-        assert!(!scope.admits_value(&Value::Null));
-        assert!(ReaderScope::unrestricted().admits_value(&Value::Null));
     }
 }
