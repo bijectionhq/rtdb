@@ -16,11 +16,9 @@ all-backends = ["rtdb-host/all-backends"]
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
-rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
-rtdb-cell.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-deploy.workspace = true
 rtdb-query.workspace = true

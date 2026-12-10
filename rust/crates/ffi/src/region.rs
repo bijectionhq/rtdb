@@ -1,10 +1,9 @@
 use std::{future::Future, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_deploy::config::{Config, NodeProcess, Process};
+use rtdb_deploy::config::{Config, Process};
 use rtdb_host::handle::{Attachment, HostHandle};
 use rtdb_host::memory::MemoryMedia;
-use rtdb_host::spec::{NodeSections, ProcessSpec, Role};
 use rtdb_host::ServerHandle;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
@@ -66,14 +65,14 @@ impl EmbeddedRegion {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         validate_empty_properties(properties)?;
-        let (config, node) = node_config(config, memory_bytes)?;
+        let config = node_config(config, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let name = name.to_owned();
         let (handle, attachment, driver) = Self::run_on(&runtime, move || async move {
             let effects = rtdb_effects::system::effects();
             let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            let spec = node.spec(&config.deployment, now)?;
-            let providers = rtdb_deploy::providers::node_providers(&config.deployment, node.scale()?, effects).await?;
+            let spec = config.spec(now)?;
+            let providers = rtdb_deploy::providers::providers(&config.deployment, &config.process, effects).await?;
             let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
             let driver = tokio::spawn(driver.run());
             match handle.attach(&name).await {
@@ -105,30 +104,7 @@ impl EmbeddedRegion {
             let media = MemoryMedia::new(effects)?;
             let providers = media.providers("local").await?;
             let cache_dir = EphemeralDir::create()?;
-            let configuration = rtdb_host::config::NodeConfiguration::from_engine(
-                rtdb_host::config::yaml::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
-                now,
-            )?;
-            let memory = configuration.execution_memory(memory_bytes)?;
-            let spec = ProcessSpec {
-                role: Role::Node(NodeSections {
-                    configuration,
-                    allocation_limit_bytes: memory_bytes,
-                    memory,
-                    limits: media.limits(),
-                    scale: rtdb_log::keeper::Scale::default(),
-                    peer: "127.0.0.1:0".parse().expect("loopback socket address"),
-                    client: "127.0.0.1:0".parse().expect("loopback socket address"),
-                    advertise_host: None,
-                    peer_cache: None,
-                    cache_dir: cache_dir.path().to_owned(),
-                    local_compaction: true,
-                    agent: rtdb_cell::agent::AgentOptions::default(),
-                    history_policy: rtdb_cell::records::HistoryPolicy::default(),
-                    max_nodes: None,
-                    shard_home: rtdb_host::spec::ShardHome::Local,
-                }),
-            };
+            let spec = media.embedded_node_spec(cache_dir.path(), memory_bytes, now)?;
             let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
             let driver = tokio::spawn(driver.run());
             match handle.attach(&name).await {
@@ -228,17 +204,17 @@ impl EmbeddedRegion {
 impl Drop for EmbeddedRegion { fn drop(&mut self) { let _ = self.close(); } }
 
 /// The node a region opens: a configuration document naming a node, whose allocation limit is the open call's.
-fn node_config(config: &str, memory_bytes: usize) -> Result<(Config, NodeProcess)> {
-    let config = Config::decode(config)
+fn node_config(config: &str, memory_bytes: usize) -> Result<Config> {
+    let mut config = Config::decode(config)
         .map_err(|error| super::invalid(format!("Not a node configuration document: {}", error.message.unwrap_or_default())))?;
-    let Process::Node(node) = &config.process else {
+    let Process::Node(node) = &mut config.process else {
         return Err(super::invalid("An embedded region's configuration document names a node process"));
     };
     if node.memory_limit_bytes.is_some() {
         return Err(super::invalid("memoryLimitBytes is the open call's allocation limit, not the document's"));
     }
-    let node = NodeProcess { memory_limit_bytes: Some(memory_bytes), ..node.clone() };
-    Ok((config, node))
+    node.memory_limit_bytes = Some(memory_bytes);
+    Ok(config)
 }
 
 fn validate_empty_properties(properties: &str) -> Result<()> {

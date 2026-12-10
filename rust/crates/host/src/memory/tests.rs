@@ -16,6 +16,24 @@ fn media() -> MemoryMedia {
     MemoryMedia::new(rtdb_effects::system::effects()).unwrap()
 }
 
+#[tokio::test]
+async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
+    let media = media();
+    let cache_dir = std::path::Path::new("ephemeral-cache");
+    let allocation_limit = 256 << 20;
+    let spec = media.embedded_node_spec(cache_dir, allocation_limit, std::time::UNIX_EPOCH).unwrap();
+    let Role::Node(node) = spec.role else { panic!("expected embedded node") };
+    assert_eq!(node.allocation_limit_bytes, allocation_limit);
+    assert_eq!(node.limits.quiet_ms(), media.limits().quiet_ms());
+    assert_eq!(node.cache_dir, cache_dir);
+    assert!(node.configuration.server.is_none());
+    assert!(node.configuration.flight_sql.is_none());
+    assert!(node.configuration.health.is_none());
+    assert_eq!(node.peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
+    assert_eq!(node.client, node.peer);
+    assert_eq!(node.shard_home, crate::spec::ShardHome::Local);
+}
+
 fn minimal_configuration() -> crate::config::NodeConfiguration {
     crate::config::NodeConfiguration::from_yaml_with_environment(
         "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}",

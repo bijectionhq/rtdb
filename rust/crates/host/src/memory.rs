@@ -5,6 +5,8 @@
 //! through it. The effects given to [`MemoryMedia::new`] are the one time source of the keeper set and the certificate
 //! authority. `MemoryMedia` takes no fault plan and names no decorator; `rtdb-deploy` never builds one.
 
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -27,6 +29,7 @@ use crate::providers::{
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
+use crate::spec::{NodeSections, ProcessSpec, Role, ShardHome};
 
 /// The cell every process over memory media belongs to.
 pub const MEMORY_CELL: &str = "memory";
@@ -94,6 +97,37 @@ impl MemoryMedia {
     /// The log limits the keepers run under, which every process over these media takes as its `CellLimits`.
     pub fn limits(&self) -> CellLimits {
         LIMITS
+    }
+
+    /// Settings for the single node of an ephemeral embedded cell.
+    pub fn embedded_node_spec(
+        &self, cache_dir: &Path, allocation_limit_bytes: usize, now: SystemTime,
+    ) -> Result<ProcessSpec> {
+        let configuration = crate::config::NodeConfiguration::from_engine(
+            crate::config::yaml::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
+            now,
+        )?;
+        let memory = configuration.execution_memory(allocation_limit_bytes)?;
+        let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+        Ok(ProcessSpec {
+            role: Role::Node(NodeSections {
+                configuration,
+                allocation_limit_bytes,
+                memory,
+                limits: self.limits(),
+                scale: rtdb_log::keeper::Scale::default(),
+                peer: loopback,
+                client: loopback,
+                advertise_host: None,
+                peer_cache: None,
+                cache_dir: cache_dir.to_owned(),
+                local_compaction: true,
+                agent: rtdb_cell::agent::AgentOptions::default(),
+                history_policy: rtdb_cell::records::HistoryPolicy::default(),
+                max_nodes: None,
+                shard_home: ShardHome::Local,
+            }),
+        })
     }
 
     /// The keeper set's lifecycle handle; it yields no port.

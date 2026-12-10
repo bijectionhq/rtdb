@@ -48,7 +48,7 @@ pub async fn providers(deployment: &Deployment, process: &Process, effects: Effe
 /// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's media under the domain's key home, and the cell's client certificate. `scale` is the
 /// share of the keepers' hints the node reads.
-pub async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
+async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
     let key_home = key_home(deployment).await?;

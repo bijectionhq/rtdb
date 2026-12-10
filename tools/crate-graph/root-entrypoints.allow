@@ -214,6 +214,7 @@ rtdb-host	rust/crates/host/src/logging.rs	struct LogConfig	Installs root logging
 rtdb-host	rust/crates/host/src/memory.rs	const MEMORY_CELL	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn client_root	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn control_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn embedded_node_spec	Supplies the single node's settings for an embedded cell over memory media (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn ingress_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn keepers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn limits	Builds one cell's shared memory media and each process's providers over them (Pass O).
