@@ -1016,6 +1016,8 @@ impl Writer {
                 sharded.resume();
                 sharded.flush_due()
             });
+            let expiry_delay = database.row_expiry_delay();
+            let monotonic = database.monotonic();
             let submission = if let Some(control) = pending.take() {
                 match control {
                     Control::Shutdown(reply) => Submission::Shutdown(reply),
@@ -1047,6 +1049,18 @@ impl Writer {
                     () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {
                         if let Err(error) = Box::pin(database.shard_enforce_flush()).await {
                             tracing::warn!(code = %error.code.name, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
+                        }
+                        status.publish(&database);
+                        continue;
+                    }
+                    () = async { monotonic.sleep(expiry_delay.expect("armed row expiry")).await }, if expiry_delay.is_some() => {
+                        match Box::pin(database.sweep_row_expiry_page()).await {
+                            Ok(true) if upload.is_none() => upload = start_cut(&mut database).await,
+                            Ok(_) => {}
+                            Err(error) => {
+                                tracing::warn!(code = %error.code.name, "The row expiry sweep will retry");
+                                database.defer_row_expiry();
+                            }
                         }
                         status.publish(&database);
                         continue;
@@ -1535,7 +1549,8 @@ async fn burst(
                 *pending = control;
                 continue;
             }
-            submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none() && occupied < CAPACITY => {
+            submission = input.recv(), if input_open && pending.is_none() && barrier.is_none() && stopped.is_none()
+                && occupied < CAPACITY && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero()) => {
                 match submission {
                     Some(Submission::Write(work)) if work.batchable() => {
                         let mut group = vec![work];

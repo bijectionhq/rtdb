@@ -360,6 +360,7 @@ impl ErasureView<'_> {
         };
         let extra = crate::due::DeriveInput {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
+            row_expiry_micros: self.database.row_expiry_due(),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

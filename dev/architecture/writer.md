@@ -24,6 +24,16 @@ A batch that reserves row deadlines goes alone with nothing in flight, and `Sent
 When a batch fails, the burst drains every later batch in flight: if all failed definitely it sends them again, as prepared, once per burst; otherwise later writes are withdrawn (definite) or unknown, and the writer recovers once.
 Erases and validation-only writes stay alone between groups, and at N > 1 the shard writers group-commit typed submits the same way (SHARD-v2): one grant and one append per batch, a cross-shard transaction alone.
 
+## Expired typed rows
+
+The single-shard writer owns the next expiry and the continuation of an expiry-index pass.
+The writer takes a keeper-time cutoff for the pass and uses bounded key seeks to find due candidates at each place and the first future expiry there.
+It submits at most one page between groups as an ordinary typed system batch, with the assigned-time recheck in [transaction.md](transaction.md).
+The cursor advances past every examined key, including entries still carried by a kept row and retired keys that await compaction.
+If another write changes the head during the pass, the writer finishes the pass and inspects again so a change behind the cursor is picked up.
+Otherwise the writer arms at the earliest future expiry found across the places.
+The cell takes the pending deadline from the settled park, and a newly seated writer reconstructs its schedule from the index.
+
 ## Fencing, staging, and shards
 
 RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.

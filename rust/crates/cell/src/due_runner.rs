@@ -1093,6 +1093,7 @@ impl DueRunner {
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DueKind::Sweep => DuePurpose::Sweep { at_micros },
             DueKind::PinExpiry => DuePurpose::PinExpiry { at_micros },
+            DueKind::RowExpiry => DuePurpose::RowExpiry { at_micros },
         };
         self.fire_purpose(db()?, &purpose).await
     }

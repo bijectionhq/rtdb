@@ -758,6 +758,11 @@ value DueInvitation {
     fired: Boolean
 }
 
+-- A row expiry invitation for a parked database is armed from its settled root before the Cold head is exposed.
+-- A fire before the park seals keeps the invitation, and a suspension defers it.
+-- A live Cold head wakes its writer to resume expiry inspection, and an ended head settles the invitation without a wake.
+-- A restore derives the invitation again from the restored head.
+
 rule ClaimDueInvitation {
     -- Ownership hand-off neither loses nor double-fires a due.
     -- A fire first claims its invitation: one CAS of the subject index retires the invitation's generation and indexes a successor generation one escalation ceiling ahead.

@@ -14,6 +14,10 @@ Entries of one table select disjoint, non-adjacent rows; raw key ranges are not 
 A node's client front (`rtdb_edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before Flight SQL (`h2`).
 Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire server and binds no pgwire listener, its engine settings name no `server` section, and a client offering both protocols speaks Flight SQL.
 
+The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
+It retains the invitation while the head is Hot or suspended, wakes a Cold serving database, and settles an invitation for an ended database.
+Restore re-arms inspection from the restored head.
+
 ## Pool membership as a log
 
 A pool's published membership is three register families, not one record.

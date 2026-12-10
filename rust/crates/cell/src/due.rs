@@ -47,6 +47,9 @@ pub fn due_commit(set: &DueSet) -> Vec<Due> {
             DuePurpose::Dispose { at_micros } => {
                 items.push(Due { kind: DueKind::Dispose, at: pacing_millis(Some(*at_micros)) });
             }
+            DuePurpose::RowExpiry { at_micros } => {
+                items.push(Due { kind: DueKind::RowExpiry, at: crate::due_queue::pacing_millis(*at_micros) });
+            }
             _ => {}
         }
     }
@@ -61,6 +64,7 @@ pub fn due_commit(set: &DueSet) -> Vec<Due> {
 /// - `Sweep`: a sampled verification, `SWEEP_EVERY` after `now_millis`, while any erasure is owed.
 /// - `Collect`: now when collection is pending, and at the earliest live pin's expiry.
 /// - `Dispose`: at the disposal instant when a dropped head still awaits disposal.
+/// - `RowExpiry`: at the next expiry the parked database's writer owes.
 pub fn due(set: &DueSet, now_millis: Millis) -> Vec<Due> {
     let mut items = due_commit(set);
     if set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Erase { .. })) {
@@ -75,6 +79,14 @@ pub fn due(set: &DueSet, now_millis: Millis) -> Vec<Due> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_expiry_sweep_paces_the_wake_at_or_after_the_writer_due_time() {
+        let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10_001 }]);
+        assert_eq!(due_commit(&set), [Due { kind: DueKind::RowExpiry, at: 11 }]);
+        assert_eq!(DueKind::RowExpiry.as_str(), "row_expiry");
+        assert!(crate::decide::owed_after_move(DueKind::RowExpiry));
+    }
 
     #[test]
     fn an_open_erase_owes_its_job_now_and_a_sampled_sweep_a_week_on() {

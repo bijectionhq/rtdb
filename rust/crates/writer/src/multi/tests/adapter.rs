@@ -35,6 +35,116 @@ async fn stored_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>
     stored_rows_at(database, database.head().cut()).await
 }
 
+fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
+    let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+    row.place = place.to_vec();
+    row.expires = Some(adapter::Instant::At(expires));
+    adapter::Mutation::Put { table, row }
+}
+
+#[tokio::test]
+async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let mut ops = vec![adapter::Mutation::Define(definition)];
+    for id in 0..=adapter::SWEEP_PAGE_SIZE as u16 {
+        ops.push(expiring_put(ADAPTER_PLACE, &id.to_be_bytes(), 2_000));
+    }
+    ops.extend([
+        expiring_put(ADAPTER_PLACE, b"extended", 2_000),
+        expiring_put(b"another", b"live", 5_000),
+    ]);
+    let write = submission(&cell, &writer, 1, vec![], ops);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    cell.at(1_200);
+    let extension = submission(&cell, &writer, 2, vec![], vec![expiring_put(ADAPTER_PLACE, b"extended", 3_250)]);
+    assert!(matches!(submit(&mut writer, epoch, extension).await.adapter, Some(Evidence::Applied { .. })));
+    let before = writer.head().cut();
+
+    for _ in 0..6 {
+        if writer.row_expiry_due() == Some(2_000) { break; }
+        assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    }
+    assert_eq!(writer.row_expiry_due(), Some(2_000));
+
+    cell.at(2_000);
+    let mut remaining = Vec::new();
+    for _ in 0..10 {
+        if writer.row_expiry_due() == Some(3_250) { break; }
+        if writer.sweep_row_expiry_page().await.unwrap() {
+            remaining.push(stored_rows(&writer).await.len());
+        }
+    }
+    assert_eq!(remaining, [3, 2]);
+    assert_eq!(writer.row_expiry_due(), Some(3_250));
+    let kept: BTreeSet<_> = stored_rows(&writer).await.into_iter().map(|(key, _)| key).collect();
+    assert_eq!(kept, BTreeSet::from([adapter_key(b"extended"), rtdb_format::place::row_key(b"another", b"live")]));
+    assert_eq!(stored_rows_at(&writer, before).await.len(), adapter::SWEEP_PAGE_SIZE + 3);
+}
+
+#[tokio::test]
+async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.valid_time = true;
+    definition.expires = true;
+    let slice = |from, to, expires| {
+        let adapter::Mutation::Put { table, mut row } = expiring_put(b"a", b"partly-live", expires) else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition),
+        slice(0, 100, 2_000),
+        expiring_put(b"z", b"expired", 2_000),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let second = submission(&cell, &writer, 2, vec![], vec![slice(100, 200, 3_000)]);
+    assert!(matches!(submit(&mut writer, epoch, second).await.adapter, Some(Evidence::Applied { .. })));
+
+    cell.at(2_000);
+    assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    assert!(writer.sweep_row_expiry_page().await.unwrap());
+    assert!(!writer.sweep_row_expiry_page().await.unwrap());
+    assert_eq!(writer.row_expiry_due(), Some(3_000));
+    let rows = stored_rows(&writer).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, rtdb_format::place::row_key(b"a", b"partly-live"));
+}
+
+#[tokio::test]
+async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"row", 2_000),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let due_position = writer.state().head.0 + 1;
+    let pipeline = crate::WriterHandle::new(writer);
+    let mut applied = pipeline.watch_applied();
+    cell.at(2_000);
+    tokio::time::timeout(std::time::Duration::from_secs(5), applied.wait_local_at_least(due_position))
+        .await.unwrap().unwrap();
+    assert!(pipeline.inspect(|writer| writer.head().cut().system_time.0).await >= 2_000);
+}
+
 /// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
 async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
     stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {
@@ -1710,7 +1820,7 @@ async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt(
     definition.expires = true;
     let expiring = |id: &[u8], expires| {
         let adapter::Mutation::Put { table, mut row } = put_value(id, b"value") else { unreachable!() };
-        row.expires = Some(expires);
+        row.expires = Some(adapter::Instant::At(expires));
         adapter::Mutation::Put { table, row }
     };
     let arm = |id: &[u8], role: &str, at_micros| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {

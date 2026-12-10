@@ -102,12 +102,15 @@ pub enum DueKind {
     Source,
     RegisterDisposal,
     RowDeadline,
+    /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep.
+    RowExpiry,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline, Self::ResolveFamily,
+        Self::RowExpiry,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -128,6 +131,7 @@ impl DueKind {
             Self::Source => "source",
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
+            Self::RowExpiry => "row_expiry",
         }
     }
 

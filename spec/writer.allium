@@ -8,6 +8,14 @@ use "./history.allium" as history
 use "./log.allium" as log
 use "./read.allium" as read
 
+-- Row expiry inspection and continuation are writer-owned while serving.
+-- A pass scans each place's expiry index through a fixed keeper-time cutoff and nominates at most 64 entries per turn.
+-- Each nominated page is judged at its own ordered commit time (transaction SweepExpiredRows).
+-- Every examined index key advances the cursor, including keys still carried by a version of a kept row.
+-- If another write moves the head during the pass, the writer inspects again after finishing the pass.
+-- Otherwise the writer's next due time is the earliest future expiry found across all places, and none when no future entry exists.
+-- A successor writer reconstructs the schedule from its admitted head.
+
 value RetryKey {
     namespace: String
     key: String

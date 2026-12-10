@@ -133,6 +133,8 @@ pub enum DuePurpose {
     Collect { due_at_micros: Option<i64> },
     /// Folded history pin expiry (wakes writer).
     PinExpiry { at_micros: i64 },
+    /// The next typed row expiry sweep wakes the writer when the database is parked.
+    RowExpiry { at_micros: i64 },
     /// Parked runnable source wake demand (sampled by its database's `source` due entry).
     Source(SourceDemand),
     /// Pool-level lease release (never wakes database; matched by `DueRunner`, X7-r').
@@ -188,6 +190,7 @@ impl DuePurpose {
             Self::ResolveFamily { position } => DueKey::ResolveFamily { position: *position },
             Self::Collect { .. } => DueKey::Collect,
             Self::PinExpiry { .. } => DueKey::PinExpiry,
+            Self::RowExpiry { .. } => DueKey::RowExpiry,
             Self::Source(demand) => DueKey::Source { upstream_id: demand.upstream_id.clone() },
             Self::LeaseRelease(release) => DueKey::LeaseRelease { generation: release.generation() },
             Self::RowDeadline(row) => DueKey::RowDeadline {
@@ -252,6 +255,7 @@ impl DuePurpose {
             }
             (Self::Awake { at_micros: a }, Self::Awake { at_micros: b }) => Self::Awake { at_micros: a.min(b) },
             (Self::Sweep { at_micros: a }, Self::Sweep { at_micros: b }) => Self::Sweep { at_micros: a.min(b) },
+            (Self::RowExpiry { at_micros: a }, Self::RowExpiry { at_micros: b }) => Self::RowExpiry { at_micros: a.min(b) },
             (a, _) => a,
         }
     }
@@ -285,6 +289,7 @@ pub enum DueKey {
     Orphan { segment: Vec<u8> },
     Awake,
     Sweep,
+    RowExpiry,
 }
 
 /// Stage within a head version's [`ReportPosition`]: `Cover < Sealed(lsn)` (T11a-P).
@@ -459,6 +464,7 @@ pub struct DeriveInput {
     pub collect_due_micros: Option<i64>,
     pub needs_collect: bool,
     pub earliest_pin_expiry_micros: Option<i64>,
+    pub row_expiry_micros: Option<i64>,
     /// Runnable source binding demand (only present when pass F's pure `SourceBinding` runnable
     /// predicate returns true; never set for `Halted`, `Rewound`, `Inherited` or absent bindings).
     pub runnable_source: Option<SourceDemand>,
@@ -503,6 +509,9 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
     }
     if let Some(at_micros) = input.earliest_pin_expiry_micros {
         items.push(DuePurpose::PinExpiry { at_micros });
+    }
+    if disposition == Disposition::Parked && let Some(at_micros) = input.row_expiry_micros {
+        items.push(DuePurpose::RowExpiry { at_micros });
     }
     for pending in &input.pending_releases {
         items.push(DuePurpose::LeaseRelease(Release::Superseded(pending.clone())));

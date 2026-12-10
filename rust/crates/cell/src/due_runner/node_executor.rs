@@ -661,6 +661,15 @@ impl DueExecutor for NodeDueExecutor {
                     Ok(FireOutcome::Done)
                 }
             },
+            DuePurpose::RowExpiry { .. } => match self.classify_head(db).await? {
+                HeadFireState::Cold => match self.acts.wake(db, false, SeatKind::Serving).await? {
+                    Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
+                    Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
+                },
+                HeadFireState::Hot => Ok(FireOutcome::NotYet),
+                HeadFireState::Suspended => Ok(FireOutcome::Deferred),
+                HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+            },
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
             DuePurpose::LeaseRelease(_) | DuePurpose::RowDeadline(_) | DuePurpose::Source(_) => {
                 Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "LeaseRelease, RowDeadline, and Source purposes are dispatched directly by DueRunner"))

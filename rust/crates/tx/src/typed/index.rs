@@ -152,9 +152,12 @@ pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
     Some((place, instant as i64, &rest[8..]))
 }
 
-/// Whether `table` holds a typed table's `expires` index ([`Index::Expires`]): a catalog that holds one holds a typed
-/// table, whose rows a sweep may find expired.
-pub fn is_expiry_index(table: &TableRef) -> bool { table.table.ends_with(&format!("${}", Index::Expires.suffix())) }
+/// The typed table whose `expires` index has this storage name.
+pub fn expiry_table(index: &TableRef) -> Option<TableName> {
+    let (name, suffix) = index.table.rsplit_once('$')?;
+    if suffix != Index::Expires.suffix() { return None; }
+    TableName::new(&index.schema, name)
+}
 
 /// The `expires` entries at `expiries` that name the row at storage key `key`, which a sweep ends
 /// ([`crate::adapter_request::Write::EndExpiries`]).

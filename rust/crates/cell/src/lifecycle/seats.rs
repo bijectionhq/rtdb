@@ -561,6 +561,11 @@ impl Seats {
     async fn seal_park(
         &self, db: Db, serving: &DatabaseHandle, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
     ) -> Result<Versioned<Head>> {
+        // The cover can predate an admitted write. Arm from the fenced root before making it Cold.
+        if let Err(error) = self.arm_row_expiry(db, &parked.due).await {
+            self.release(db).await;
+            return Err(error);
+        }
         // What the park reads of its settled head is never the park's to fail on.
         let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
             tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
@@ -644,6 +649,7 @@ impl Seats {
         let (head, restored) = reader.restore_cold_cut(&log, to, HeadVersion(version), scope_change).await?;
         if restored.is_some() {
             self.reconcile_restored_row_deadlines(db).await?;
+            self.arm_restored_row_expiry(db).await?;
         }
         let after = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: after.writer_epoch })
@@ -657,6 +663,7 @@ impl Seats {
             return Ok(None);
         };
         self.reconcile_restored_row_deadlines(db).await?;
+        self.arm_restored_row_expiry(db).await?;
         let restore = recorded.restore;
         let scope = restore
             .scope_change
@@ -701,6 +708,19 @@ impl Seats {
                 self.node.as_str(),
             )
             .await?;
+        }
+        Ok(())
+    }
+
+    async fn arm_restored_row_expiry(&self, db: Db) -> Result<()> {
+        let due = self.derive(db, Disposition::Parked).await?;
+        self.arm_row_expiry(db, &due).await
+    }
+
+    async fn arm_row_expiry(&self, db: Db, set: &DueSet) -> Result<()> {
+        if let Some(expiry) = crate::due::due_commit(set).into_iter().find(|due| due.kind == DueKind::RowExpiry) {
+            let marker = DueMarker::of_db(self.pool.clone(), expiry.at, DueKind::RowExpiry, db);
+            self.registers.timers().arm(&marker, self.node.as_str()).await?;
         }
         Ok(())
     }
