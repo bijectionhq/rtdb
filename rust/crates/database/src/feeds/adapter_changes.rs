@@ -17,7 +17,9 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
 use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
-use rtdb_shard::{PlacementChange, SectionSource as ShardSections};
+use rtdb_fold_persisted::{history::IndexHead, sections::RowAddresses};
+use rtdb_shard::{Access, EventPosition, Marker, PlacementChange, SectionSource as ShardSections, admits_reader};
+use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
@@ -96,6 +98,8 @@ pub enum AdapterChanges {
     /// end at. `seen` is the applied head.
     Touches {
         seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget>,
+        /// Signed positions whose row histories no longer contain an event.
+        markers: Vec<Marker>,
         /// The placement changes of the `Place` records at versions in `(after, through]` (SHARD-v2 ix-interface 3): a place that
         /// moved owners, ordered at its version, each emitted once across pages. Empty at one shard.
         placements: Vec<PlacementChange>,
@@ -121,13 +125,14 @@ pub async fn read_adapter_changes_from_floor(
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let mut budget = storage.read_budget()?;
     let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time).await?;
+    let markers = read_address_markers([(ShardId::HOME, head.fold().meta.index().as_ref())], request, through, &touches, &mut budget)?;
     let mut times = BTreeMap::from([(through, through_time)]);
-    for at in touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>() {
+    for at in touches.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
             entry.insert(time(at).await?);
         }
     }
-    Ok(AdapterChanges::Touches { seen, through, touches, times, memory: Arc::new(budget), placements: Vec::new() })
+    Ok(AdapterChanges::Touches { seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new() })
 }
 
 /// One stream of a feed across shards: a shard and the head it published once it was complete.
@@ -217,15 +222,57 @@ pub async fn read_adapter_changes_merged(
     for touch in touches {
         if !unique.iter().rev().take_while(|held| held.at == touch.at).any(|held| *held == touch) { unique.push(touch); }
     }
+    let address_heads = owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref()));
+    let markers = read_address_markers(address_heads, request, through, &unique, &mut budget)?;
     let mut times = BTreeMap::from([(through, through_time)]);
-    for at in unique.iter().map(|touch| touch.at).collect::<BTreeSet<_>>() {
+    for at in unique.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
             entry.insert(line_time(&source, owners, line, at).await?);
         }
     }
     Ok(AdapterChanges::Touches {
-        seen: complete, through, touches: unique, times, memory: Arc::new(budget), placements: placements(after, through),
+        seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placements(after, through),
     })
+}
+
+fn read_address_markers<'a>(
+    heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, request: &AdapterChangesRequest,
+    through: u64, touches: &[AdapterTouch], budget: &mut ReadBudget,
+) -> Result<Vec<Marker>> {
+    // A routing cell cannot prove membership in a requested row-key range.
+    let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
+    if !request.ranges.is_empty() || first > through {
+        return Ok(Vec::new());
+    }
+    let commits = heads.into_iter().flat_map(|(shard, head)| {
+        head.row_addresses(Version(first)..=Version(through)).map(move |commit| (shard, commit))
+    });
+    collect_address_markers(commits, request, touches, budget)
+}
+
+fn collect_address_markers<'a>(
+    commits: impl IntoIterator<Item = (ShardId, &'a RowAddresses)>, request: &AdapterChangesRequest,
+    touches: &[AdapterTouch], budget: &mut ReadBudget,
+) -> Result<Vec<Marker>> {
+    let mut markers = BTreeMap::new();
+    for (shard, commit) in commits {
+        let at = commit.version();
+        let Some(rows) = commit.positioned_rows() else { continue; };
+        for (row, key) in rows {
+            let position = EventPosition { at, key };
+            if row.table != request.table || row.owner != shard.0 || !request.retains_event(at.0, key)
+                || !admits_reader(&request.scope, &Access { governed: row.governed })
+                || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
+            {
+                continue;
+            }
+            if let std::collections::btree_map::Entry::Vacant(slot) = markers.entry(position) {
+                budget.charge((std::mem::size_of::<Marker>() + row.table.schema.len() + row.table.table.len()) as u64)?;
+                slot.insert(Marker { position, table: row.table.clone() });
+            }
+        }
+    }
+    Ok(markers.into_values().collect())
 }
 
 /// The touches of the request's ranges that `head` holds in `(after, through]`, ascending by position: one stream's
@@ -349,7 +396,12 @@ async fn collect_touches(
             for (index, event, at, receipt, change) in changes.into_iter().rev() {
                 let visible = match &change {
                     AdapterChange::Put { .. } => readable(head, table, event, scope),
-                    AdapterChange::ErasedImage => readable_address(head, table, key, event.system_from, scope),
+                    AdapterChange::ErasedImage => {
+                        let basis = Basis::new(current.basis.database_id(), at);
+                        let governed = rtdb_value::labels::Visibility::builtin(table).is_some()
+                            || head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
+                        admits_reader(scope, &Access { governed })
+                    }
                     AdapterChange::Delete | AdapterChange::Erase { .. } => {
                         readable_before(head, table, events, event.system_from, scope)
                     }
@@ -500,6 +552,7 @@ pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &Databas
             seen: head.cut().basis.position(),
             through,
             touches: Vec::new(),
+            markers: Vec::new(),
             times: BTreeMap::from([(through, through_time)]),
             memory: Arc::new(storage.read_budget()?),
             placements: Vec::new(),
@@ -643,6 +696,44 @@ mod tests {
             1, 0, 0, 0, 0, 0, 0, 1, 0, 179, 66, 144, 226, 169, 231, 126,
             161, 203, 65, 43, 225, 228, 178, 1, 151, 169, 154, 211, 167, 81, 202, 74,
         ]);
+    }
+
+    #[test]
+    fn signed_address_markers_use_original_positions_and_require_governed_table_coverage() {
+        use rtdb_fold_persisted::sections::RowAddress;
+        use rtdb_value::cell::Cell;
+
+        let table = TableRef::new("app", "rows");
+        let row = |table, owner, governed| RowAddress { table, owner, governed, cell: Cell::At(9) };
+        let commit = RowAddresses::from_writer([1; 16], Version(6), vec![
+            (row(table.clone(), 2, false), [1; 32]),
+            (row(table.clone(), 2, true), [3; 32]),
+            (row(table.clone(), 2, false), [5; 32]),
+            (row(TableRef::new("app", "different"), 2, false), [6; 32]),
+            (row(table.clone(), 3, false), [7; 32]),
+            (row(table.clone(), 2, false), [9; 32]),
+        ]).unwrap();
+        let surviving = AdapterTouch {
+            at: 6, event_key: [5; 32], key: row_key(b"place", b"id"), change: AdapterChange::Delete,
+            before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        };
+        let mut request = AdapterChangesRequest {
+            table, ranges: Vec::new(), after: 6, after_event: Some([3; 32]), through: Some(6),
+            scope: ReaderScope::Unrestricted,
+        };
+        let markers = |request: &AdapterChangesRequest| {
+            collect_address_markers(
+                [(ShardId(1), &commit), (ShardId(2), &commit), (ShardId(2), &commit)],
+                request, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(),
+            ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
+        };
+        let delivered = |key| (EventPosition { at: Version(6), key: [key; 32] }, request.table.clone());
+        assert_eq!(markers(&request), vec![delivered(3), delivered(9)]);
+        let public = delivered(9);
+        request.scope = ReaderScope::scoped(Default::default());
+        assert_eq!(markers(&request), vec![public.clone()]);
+        request.scope = ReaderScope::PublicOnly;
+        assert_eq!(markers(&request), vec![public]);
     }
 
     fn row_iids(class: PlacementClass) -> RowIids {

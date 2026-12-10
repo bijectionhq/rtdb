@@ -409,6 +409,8 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
     -- It retains no erasable material: no row key, no label, no cell value. Positions are stable across erasure without retaining erased key material.
     -- An address-only event is delivered as "event at position p in this table, erased", and never with its cell, which derives from the row's iid and would link the erased events of one row.
     -- On a table with a visibility declaration the marker goes only to a caller whose visibility covers the whole table; every other reader skips it as it skips an invisible event. On any other table the caller's table read right admits it.
+    -- Hosted positioned pages reuse an address's signed writer receipt when its row history no longer supplies the event.
+    -- When only a table address survives, an interest must cover the entire table without a row predicate.
     when: AddressSurvivedPurge(address)
     ensures:
         address.holds_erasable_material = false

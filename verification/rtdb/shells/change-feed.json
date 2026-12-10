@@ -105,9 +105,10 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "positioned erased images reuse their receipt after interest and visibility admission": "(?s)AdapterChange::ErasedImage if read\\.event_pages\\.is_some\\(\\) => HostedChange::ErasedAddress.*?for \\(interest, selection, read_as\\) in read\\.interests\\.reading\\(name, place\\) \\{\\s*if read_as != scope \\{ continue; \\}.*?HostedChange::ErasedRange \\{ \\.\\. \\} \\| HostedChange::ErasedAddress \\{ \\.\\. \\} => touch\\.visible\\.then.*?event_key: touch\\.event_key\\.to_vec\\(\\)\\.into\\(\\)",
+        "positioned erased images reuse their receipt after interest and visibility admission": "(?s)AdapterChange::ErasedImage if read\\.event_pages\\.is_some\\(\\) => HostedChange::ErasedAddress.*?for \\(interest, selection, read_as\\) in read\\.interests\\.reading\\(name, place\\) \\{\\s*if read_as != scope \\{ continue; \\}.*?HostedChange::ErasedRange \\{ \\.\\. \\} \\| HostedChange::ErasedAddress \\{ \\.\\. \\} => touch\\.visible\\.then.*?writer_receipt: Some\\(writer_receipt\\(touch\\.at, touch\\.event_key\\)\\?\\)",
         "a partial hosted page resumes exclusively within the same commit": "touch\\.at == read\\.after && read\\.after_event\\.is_some_and\\(\\|after\\| \\{\\s*\\(touch\\.event_key\\.as_slice\\(\\), interest\\) <= \\(after\\.event_key\\.as_ref\\(\\), after\\.interest\\)\\s*\\}\\) \\{\\s*continue;",
-        "a partial hosted page bounds event count and encoded row groups": "(?s)let mut count = boundary\\(remaining_events\\.min\\(events\\.len\\(\\)\\)\\);.*?let bytes = prost::encoding::message::encoded_len\\(3, &group\\);\\s*if bytes > remaining_bytes \\{\\s*count = boundary\\(count / 2\\);\\s*continue;\\s*\\}.*?if count < events\\.len\\(\\) \\{\\s*let \\(event_key, interest\\) = delivery_position\\(&events\\[count - 1\\]\\);"
+        "a partial hosted page bounds event count and encoded row groups": "(?s)let mut count = boundary\\(remaining_events\\.min\\(events\\.len\\(\\)\\)\\);.*?let bytes = prost::encoding::message::encoded_len\\(3, &group\\);\\s*if bytes > remaining_bytes \\{\\s*count = boundary\\(count / 2\\);\\s*continue;\\s*\\}.*?if count < events\\.len\\(\\) \\{\\s*let \\(event_key, interest\\) = delivery_position\\(&events\\[count - 1\\]\\);",
+        "retained markers use the signed position on a positioned page under their own interest": "(?s)if read\\.event_pages\\.is_some\\(\\) \\{\\s*for marker in markers.*?for \\(interest, read_as\\) in read\\.interests\\.reading_markers\\(name\\) \\{\\s*if read_as != scope \\|\\|.*?\\(key\\.as_slice\\(\\), interest\\) <= \\(after\\.event_key\\.as_ref\\(\\), after\\.interest\\).*?change: HostedChange::ErasedAddress \\{ table: name\\.clone\\(\\) \\},\\s*writer_receipt: Some\\(writer_receipt\\(at, key\\)\\?\\)"
       }
     },
     {
@@ -124,8 +125,10 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "hosted redacted events keep the receipt of the writer event without reading its images": "(?s)let receipt = writer_change_key\\(table, event\\.header\\(\\)\\);\\s*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*let change = match &event\\.operation \\{\\s*StoredOperation::Put\\(_\\) \\| StoredOperation::Delete if hidden => AdapterChange::ErasedImage,.*?AdapterChange::ErasedImage => readable_address\\(head, table, key, event\\.system_from, scope\\),.*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\).*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,",
-        "a hosted history resume keeps the boundary receipt for other interests": "fn retains_event\\(&self, at: u64, receipt: \\[u8; 32\\]\\) -> bool \\{\\s*at > self\\.after \\|\\| \\(at == self\\.after && self\\.after_event\\.is_some_and\\(\\|after\\| receipt >= after\\)\\)"
+        "hosted redacted events keep the receipt of the writer event without reading its images": "(?s)let receipt = writer_change_key\\(table, event\\.header\\(\\)\\);\\s*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*let change = match &event\\.operation \\{\\s*StoredOperation::Put\\(_\\) \\| StoredOperation::Delete if hidden => AdapterChange::ErasedImage,.*?AdapterChange::ErasedImage => \\{.*?admits_reader\\(scope, &Access \\{ governed \\}\\)\\s*\\}.*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\).*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,",
+        "a hosted history resume keeps the boundary receipt for other interests": "fn retains_event\\(&self, at: u64, receipt: \\[u8; 32\\]\\) -> bool \\{\\s*at > self\\.after \\|\\| \\(at == self\\.after && self\\.after_event\\.is_some_and\\(\\|after\\| receipt >= after\\)\\)",
+        "the signed address supplies a missing event only for its owner table and admitted reader": "(?s)let Some\\(rows\\) = commit\\.positioned_rows\\(\\) else \\{ continue; \\};.*?row\\.table != request\\.table \\|\\| row\\.owner != shard\\.0 \\|\\| !request\\.retains_event\\(at\\.0, key\\)\\s*\\|\\| !admits_reader\\(&request\\.scope, &Access \\{ governed: row\\.governed \\}\\)\\s*\\|\\| touches\\.binary_search_by_key\\(&\\(at\\.0, key\\), \\|touch\\| \\(touch\\.at, touch\\.event_key\\)\\)\\.is_ok\\(\\).*?slot\\.insert\\(Marker \\{ position, table: row\\.table\\.clone\\(\\) \\}\\);",
+        "a row range is never matched from a routing cell alone": "if !request\\.ranges\\.is_empty\\(\\) \\|\\| first > through \\{\\s*return Ok\\(Vec::new\\(\\)\\);"
       }
     },
     {
@@ -242,6 +245,14 @@
       ],
       "require": {
         "shared attachment admission checks live grant, capability, cancellation, and current attachment": "(?s)pub fn check_attachment\\(.*?attachment\\.placed\\(\\)\\.authorize_provisioned\\(principal\\)\\?;\\s*check_capability\\(\\)\\?;\\s*if cancellation\\.is_cancelled\\(\\) \\{\\s*return Err\\(interrupted\\(\\)\\);\\s*\\}\\s*require_current\\(\\)\\.map_err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/interests.rs"
+      ],
+      "require": {
+        "a table-only marker requires a whole table interest with no row filter": "(?s)fn reading_markers.*?flat_map\\(\\|interests\\| interests\\.every_place\\.iter\\(\\)\\.copied\\(\\)\\).*?selection\\.filter\\.is_none\\(\\)\\.then_some\\(\\(id, &registered\\.admission\\.scope\\)\\)"
       }
     }
   ]

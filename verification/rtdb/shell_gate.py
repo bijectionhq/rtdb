@@ -12010,6 +12010,24 @@ class ShellTests(unittest.TestCase):
             ("positioned erased images reuse their receipt after interest and visibility admission",
              "HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone())",
              "HostedChange::ErasedAddress { .. } => Some(change.clone())"),
+            ("positioned erased images reuse their receipt after interest and visibility admission",
+             "writer_receipt(touch.at, touch.event_key)?", "writer_receipt(touch.at, [0; 32])?"),
+            ("retained markers use the signed position on a positioned page under their own interest",
+             "writer_receipt(at, key)?", "writer_receipt(at, [0; 32])?"),
+            ("retained markers use the signed position on a positioned page under their own interest",
+             "(key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
+             "(key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)"),
+            ("the signed address supplies a missing event only for its owner table and admitted reader",
+             "row.owner != shard.0 || ", ""),
+            ("the signed address supplies a missing event only for its owner table and admitted reader",
+             "|| !admits_reader(&request.scope, &Access { governed: row.governed })", ""),
+            ("the signed address supplies a missing event only for its owner table and admitted reader",
+             "|| touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()", ""),
+            ("a row range is never matched from a routing cell alone",
+             "if !request.ranges.is_empty() || first > through", "if first > through"),
+            ("a table-only marker requires a whole table interest with no row filter",
+             "selection.filter.is_none().then_some((id, &registered.admission.scope))",
+             "Some((id, &registered.admission.scope))"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 
@@ -12068,8 +12086,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
-            "AdapterChange::ErasedImage => readable_address(head, table, key, event.system_from, scope),",
-            ("AdapterChange::ErasedImage => true,",),
+            "admits_reader(scope, &Access { governed })",
+            ("true",),
         )
 
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):

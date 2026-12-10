@@ -86,11 +86,11 @@ pub async fn project_typed_changes<A>(
                 }
                 // A place that moved owners changes where its touches were read, never which touches the page holds: interests
                 // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
-                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times, memory, .. } => {
+                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, markers, times: table_times, memory, .. } => {
                     seen = seen.min(table_seen);
                     through = through.min(table_through);
                     times.extend(table_times);
-                    touched.push((name, scope, touches));
+                    touched.push((name, scope, touches, markers));
                     touch_memory.push(memory);
                 }
             }
@@ -101,7 +101,14 @@ pub async fn project_typed_changes<A>(
     }
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<InterestChange>>::new();
-    for (name, scope, touches) in touched {
+    let writer_receipt = |at, event_key: [u8; 32]| -> Outcome<proto::ChangeWriterReceipt> {
+        let time = times.get(&at).ok_or_else(incomplete)?;
+        Ok(proto::ChangeWriterReceipt {
+            commit: Some(proto::Cut { database_id: to_wire(database), position: at, time_micros: Some(time.0) }),
+            event_key: event_key.to_vec().into(),
+        })
+    };
+    for (name, scope, touches, markers) in touched {
         let def = &tables[name];
         for touch in touches {
             if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
@@ -139,12 +146,30 @@ pub async fn project_typed_changes<A>(
                     HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
                 };
                 if let Some(selected) = selected {
-                    let writer_receipt = proto::ChangeWriterReceipt {
-                        commit: Some(proto::Cut { database_id: to_wire(database), position: touch.at, time_micros: Some(time.0) }),
-                        event_key: touch.event_key.to_vec().into(),
-                    };
                     groups.entry(touch.at).or_default().push(InterestChange {
-                        interest, change: selected, writer_receipt: Some(writer_receipt),
+                        interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key)?),
+                    });
+                }
+            }
+        }
+        if read.event_pages.is_some() {
+            for marker in markers {
+                let at = marker.position.at.0;
+                let key = marker.position.key;
+                if marker.table != name.table_ref() || at > through || at < read.after
+                    || (at == read.after && read.after_event.is_none())
+                {
+                    continue;
+                }
+                for (interest, read_as) in read.interests.reading_markers(name) {
+                    if read_as != scope || (at == read.after && read.after_event.is_some_and(|after| {
+                        (key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
+                    })) {
+                        continue;
+                    }
+                    groups.entry(at).or_default().push(InterestChange {
+                        interest, change: HostedChange::ErasedAddress { table: name.clone() },
+                        writer_receipt: Some(writer_receipt(at, key)?),
                     });
                 }
             }
@@ -419,7 +444,11 @@ mod tests {
 
     /// A source that records the key ranges each table's read asks for.
     #[derive(Default)]
-    struct Recording(Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>, Vec<rtdb_database::feeds::AdapterTouch>);
+    struct Recording(
+        Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>,
+        Vec<rtdb_database::feeds::AdapterTouch>,
+        Vec<rtdb_shard::Marker>,
+    );
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
@@ -429,9 +458,10 @@ mod tests {
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
             self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
-            let through = self.1.last().map_or(0, |touch| touch.at);
+            let through = self.1.last().map_or(0, |touch| touch.at)
+                .max(self.2.last().map_or(0, |marker| marker.position.at.0));
             Ok(AdapterChanges::Touches {
-                seen: through, through, touches: self.1.clone(), times: BTreeMap::from([(through, Timestamp(7))]),
+                seen: through, through, touches: self.1.clone(), markers: self.2.clone(), times: BTreeMap::from([(through, Timestamp(7))]),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -494,7 +524,7 @@ mod tests {
         let source = Recording(Mutex::default(), vec![
             erase(1, start.clone(), end.clone()),
             erase(2, point, Some(point_end)),
-        ]);
+        ], Vec::new());
         let mut interests = InterestIndex::default();
         interests.register(1, selection("items", &[place]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
@@ -540,7 +570,7 @@ mod tests {
                 latest_erasure: None,
             }).collect();
             Ok(AdapterChanges::Touches {
-                seen: 1, through: 1, touches, times: BTreeMap::from([(1, Timestamp(7))]),
+                seen: 1, through: 1, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -608,7 +638,7 @@ mod tests {
         interests.register(3, selection("items", &[b"elsewhere"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
-        let first = Recording(Mutex::default(), vec![touch(1, AdapterChange::Delete, true)]);
+        let first = Recording(Mutex::default(), vec![touch(1, AdapterChange::Delete, true)], Vec::new());
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
             else { panic!("expected first page") };
@@ -616,7 +646,7 @@ mod tests {
         let erased = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::ErasedImage, true),
             touch(2, AdapterChange::ErasedImage, false),
-        ]);
+        ], Vec::new());
         let after = first.through_event.as_ref().unwrap();
         let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
         let RowChangeResponse::Page(next) = project_typed_changes(&erased, database, read).await.unwrap()
@@ -628,5 +658,37 @@ mod tests {
         assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
         assert!(next.groups[0].rows.is_empty());
         assert!(next.through_event.is_none());
+    }
+
+    #[tokio::test]
+    async fn fully_purged_markers_resume_between_interests_without_row_material() {
+        let mut interests = InterestIndex::default();
+        for id in [1, 2] {
+            interests.register(id, selection("items", &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        }
+        interests.register(3, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let marker = rtdb_shard::Marker {
+            position: rtdb_shard::EventPosition { at: Version(1), key: [7; 32] },
+            table: TableRef::new("public", "items"),
+        };
+        let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
+        let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
+        let db = DatabaseId([1; 16]);
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&source, db, read).await.unwrap()
+            else { panic!("expected first page") };
+        let after = first.through_event.as_ref().unwrap();
+        assert_eq!((after.event_key.as_ref(), after.interest), (&[7; 32][..], 1));
+
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
+        let RowChangeResponse::Page(second) = project_typed_changes(&source, db, read).await.unwrap()
+            else { panic!("expected second page") };
+        let [event] = second.groups[0].events.as_slice() else { panic!("expected the second interest only") };
+        assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
+        assert_eq!(event.interest, 2);
+        assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
+        assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+        assert!(second.groups[0].rows.is_empty());
+        assert!(second.through_event.is_none());
     }
 }

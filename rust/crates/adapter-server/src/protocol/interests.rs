@@ -259,6 +259,18 @@ impl<A> InterestIndex<A> {
         self.tables.get(table).into_iter().flat_map(|interests| interests.scopes.iter().map(|(scope, _)| scope))
     }
 
+    /// An address alone proves only table membership.
+    pub fn reading_markers<'a>(&'a self, table: &TableName)
+        -> impl Iterator<Item = (InterestId, &'a ReaderScope)> + 'a
+    {
+        self.tables.get(table).into_iter().flat_map(|interests| interests.every_place.iter().copied())
+            .filter_map(|id| {
+                let registered = self.interests.get(&id)?;
+                let selection = registered.target.selection()?;
+                selection.filter.is_none().then_some((id, &registered.admission.scope))
+            })
+    }
+
     /// What a page reads of `table` for its interests: only the key ranges of their explicit places, unless one follows
     /// every place or a family. A table no interest reads is read whole by no page ([`Self::tables`] omits it).
     pub fn table_read(&self, table: &TableName) -> TableRead {
