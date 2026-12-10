@@ -285,6 +285,9 @@ Ingress follows one definite placement redirect.
 
 ## Suspension, row deadlines, pool feed, and shards
 
+ArmedDeadlines and FiredDeadlines decode the pool, table selection, purpose and paging inputs before dispatch.
+The authorized route applies the existing continuation digest to the decoded selection.
+
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.
 The adapter decodes `Suspend`, `ReadSuspension` and `Resume` into typed scope and cut values at the verb boundary.
 The hosted lifecycle desk receives those values and the adapter checks receipts against the caller's original scope and cut.

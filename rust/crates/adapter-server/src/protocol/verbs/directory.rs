@@ -15,43 +15,6 @@ use crate::protocol::{
 };
 use super::fields::*;
 
-pub(crate) fn armed_deadlines(request: &proto::ArmedDeadlinesRequest) -> Result<(), Status> {
-    require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
-    table(request.table.as_ref())?;
-    require(request.row_key_prefix.len() <= 4096, "invalid armed deadline row key prefix")?;
-    require(request.purpose.is_empty() || rtdb_history::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
-    require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
-    require_limit(
-        request.limit <= 128,
-        proto::refusal::LimitKind::PageSize,
-        128,
-        "invalid armed deadline page size",
-    )?;
-    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
-        "invalid armed deadline continuation")
-}
-
-pub(crate) fn fired_deadlines(request: &proto::FiredDeadlinesRequest) -> Result<(), Status> {
-    require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-    match (&request.table, &request.table_prefix) {
-        (Some(exact), None) => table(Some(exact))?,
-        (None, Some(prefix)) => require(
-            rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix",
-        )?,
-        _ => return Err(invalid_request_status("a fired deadline page names one table or one table prefix")),
-    }
-    require(rtdb_history::row_deadline::valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
-    require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
-    require_limit(
-        request.limit <= rtdb_history::row_deadline::MAX_FIRED_PAGE_SIZE,
-        proto::refusal::LimitKind::PageSize,
-        u64::from(rtdb_history::row_deadline::MAX_FIRED_PAGE_SIZE),
-        "invalid fired deadline page size",
-    )?;
-    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
-        "invalid fired deadline continuation")
-}
-
 pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     require(

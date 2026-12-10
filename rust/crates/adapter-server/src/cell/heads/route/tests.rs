@@ -3033,7 +3033,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
         pool: pool.to_string(), table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: "leases_".into() }),
         purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
     };
-    let first = backend.fired_deadlines(request.clone()).await.unwrap();
+    let first = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
     let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");
     let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
@@ -3042,7 +3042,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
 
     let last = backend.fired_deadlines(proto::FiredDeadlinesRequest {
         continuation: Some(continuation), limit: 2, ..request
-    }).await.unwrap();
+    }.try_into().unwrap()).await.unwrap();
     let [due] = last.dues.as_slice() else { panic!("expected one readable due on the last page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_d");
     assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));

@@ -18,8 +18,8 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::cell::decode::{
-    BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
+    BindSourceDecodeError, DecodedArmedDeadlines, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
@@ -1301,8 +1301,8 @@ pub async fn armed_deadlines(
     backend: &BoundHeads, request: proto::ArmedDeadlinesRequest,
 ) -> Result<proto::ArmedDeadlinesReply, Status> {
     use proto::armed_deadlines_reply::Outcome;
-    directory::armed_deadlines(&request)?;
-    let outcome = match backend.armed_deadlines(request).await {
+    let decoded = DecodedArmedDeadlines::try_from(request)?;
+    let outcome = match backend.armed_deadlines(decoded).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
     };
@@ -1314,8 +1314,8 @@ pub async fn fired_deadlines(
     backend: &BoundHeads, request: proto::FiredDeadlinesRequest,
 ) -> Result<proto::FiredDeadlinesReply, Status> {
     use proto::fired_deadlines_reply::Outcome;
-    directory::fired_deadlines(&request)?;
-    let outcome = match backend.fired_deadlines(request).await {
+    let decoded = DecodedFiredDeadlines::try_from(request)?;
+    let outcome = match backend.fired_deadlines(decoded).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FiredDeadlines, reason, true)),
     };

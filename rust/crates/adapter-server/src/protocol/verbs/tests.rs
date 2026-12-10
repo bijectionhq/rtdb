@@ -3283,8 +3283,8 @@ fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most
         row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(), limit: 128,
         ..Default::default()
     };
-    assert!(directory::armed_deadlines(&request).is_ok());
-    assert!(directory::armed_deadlines(&proto::ArmedDeadlinesRequest { purpose: String::new(), ..request.clone() }).is_ok(),
+    assert!(DecodedArmedDeadlines::try_from(request.clone()).is_ok());
+    assert!(DecodedArmedDeadlines::try_from(proto::ArmedDeadlinesRequest { purpose: String::new(), ..request.clone() }).is_ok(),
         "an empty purpose selects every purpose");
     for invalid in [
         proto::ArmedDeadlinesRequest { pool: String::new(), ..request.clone() },
@@ -3293,9 +3293,9 @@ fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most
         proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
         proto::ArmedDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
     ] {
-        assert_eq!(directory::armed_deadlines(&invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(DecodedArmedDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
-    assert!(directory::armed_deadlines(&proto::ArmedDeadlinesRequest { limit: 129, ..request }).is_err());
+    assert!(DecodedArmedDeadlines::try_from(proto::ArmedDeadlinesRequest { limit: 129, ..request }).is_err());
 }
 
 #[tokio::test]
@@ -3410,8 +3410,8 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
         purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"), limit: 128,
         ..Default::default()
     };
-    assert!(directory::fired_deadlines(&request).is_ok());
-    assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest { row_key_prefix: Bytes::new(), ..request.clone() }).is_ok(),
+    assert!(DecodedFiredDeadlines::try_from(request.clone()).is_ok());
+    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { row_key_prefix: Bytes::new(), ..request.clone() }).is_ok(),
         "an empty prefix selects every row key of the table");
     for invalid in [
         proto::FiredDeadlinesRequest { pool: String::new(), ..request.clone() },
@@ -3425,12 +3425,12 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
         proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
         proto::FiredDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
     ] {
-        assert_eq!(directory::fired_deadlines(&invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(DecodedFiredDeadlines::try_from(invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
-    assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest {
+    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest {
         table: None, table_prefix: request.table.clone(), ..request.clone()
     }).is_ok());
-    assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest { limit: 129, ..request }).is_err());
+    assert!(DecodedFiredDeadlines::try_from(proto::FiredDeadlinesRequest { limit: 129, ..request }).is_err());
 }
 
 fn raised(requested: u64, raised_to: u64, clamp: Option<proto::FloorClamp>) -> proto::RaisedFloor {

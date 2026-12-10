@@ -12,7 +12,7 @@ use rtdb_cell::{
     seal_history::HistoryStart,
 };
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
-use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
+use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef};
 use tonic::Status;
 
 use crate::protocol::proto;
@@ -336,6 +336,94 @@ impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
             through,
         })
     }
+}
+
+#[derive(Debug)]
+pub(crate) struct DecodedArmedDeadlines {
+    pub(crate) pool: Pool,
+    pub(crate) table: TableRef,
+    pub(crate) purpose: Option<String>,
+    pub(crate) row_key_prefix: Bytes,
+    pub(crate) window: (i64, i64),
+    pub(crate) limit: usize,
+    pub(crate) continuation: Option<Bytes>,
+}
+
+impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
+    type Error = Status;
+
+    fn try_from(request: proto::ArmedDeadlinesRequest) -> Result<Self, Status> {
+        require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
+        let table = due_table(request.table)?;
+        require(request.row_key_prefix.len() <= 4096, "invalid armed deadline row key prefix")?;
+        require(request.purpose.is_empty() || rtdb_history::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
+        require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
+        require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid armed deadline page size")?;
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+            "invalid armed deadline continuation")?;
+        Ok(Self {
+            pool: Pool::new(request.pool),
+            table,
+            purpose: (!request.purpose.is_empty()).then_some(request.purpose),
+            row_key_prefix: request.row_key_prefix,
+            window: (request.not_before_micros, request.through_micros),
+            limit: if request.limit == 0 { 64 } else { request.limit as usize },
+            continuation: request.continuation,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum FiredDeadlineTable {
+    Exact(TableRef),
+    Prefix(TableRef),
+}
+
+#[derive(Debug)]
+pub(crate) struct DecodedFiredDeadlines {
+    pub(crate) pool: Pool,
+    pub(crate) table: FiredDeadlineTable,
+    pub(crate) purpose: String,
+    pub(crate) row_key_prefix: Bytes,
+    pub(crate) limit: usize,
+    pub(crate) continuation: Option<Bytes>,
+}
+
+impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
+    type Error = Status;
+
+    fn try_from(request: proto::FiredDeadlinesRequest) -> Result<Self, Status> {
+        use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE, valid_role};
+        require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
+        let table = match (request.table, request.table_prefix) {
+            (Some(table), None) => FiredDeadlineTable::Exact(due_table(Some(table))?),
+            (None, Some(prefix)) => {
+                require(rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
+                FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name))
+            }
+            _ => return Err(invalid_request_status("a fired deadline page names one table or one table prefix")),
+        };
+        require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
+        require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
+        require_limit(request.limit <= MAX_FIRED_PAGE_SIZE, proto::refusal::LimitKind::PageSize,
+            u64::from(MAX_FIRED_PAGE_SIZE), "invalid fired deadline page size")?;
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+            "invalid fired deadline continuation")?;
+        Ok(Self {
+            pool: Pool::new(request.pool),
+            table,
+            purpose: request.purpose,
+            row_key_prefix: request.row_key_prefix,
+            limit: if request.limit == 0 { DEFAULT_FIRED_PAGE_SIZE } else { request.limit as usize },
+            continuation: request.continuation,
+        })
+    }
+}
+
+fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
+    let table = table.filter(|table| !table.schema.is_empty() && !table.name.is_empty())
+        .ok_or_else(|| invalid_request_status("adapter table requires a schema and name"))?;
+    Ok(TableRef::new(table.schema, table.name))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
