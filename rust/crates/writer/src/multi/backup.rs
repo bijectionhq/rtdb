@@ -44,7 +44,7 @@ impl Forks<'_> {
             let meta = &self.database.state().transactions.head().meta;
             let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after).and_then(|held| held.at);
             let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
-                name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None,
+                name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HeldPin { at: original_at, ..held })
@@ -52,6 +52,7 @@ impl Forks<'_> {
             let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),
+                cursor_started: None,
             })?.into_untyped();
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(held)

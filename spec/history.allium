@@ -255,6 +255,18 @@ entity EmbeddedCursorPin {
     expires_micros: Integer
 }
 
+entity DurableCursorPin {
+    -- R62. A cursor enrollment uses the same quota and raises and releases the same floor as an ordinary named pin.
+    -- HistoryPin records the fixed deadline and the opening record's position as the enrollment generation.
+    -- Advance replaces the pinned commit in that same live slot only with a strictly later position and a nondecreasing system time.
+    -- A stale generation, a deadline change or a move at or after witnessed expiry is refused.
+    -- A retention snapshot preserves the enrollment generation, acknowledged commit and deadline.
+    enrolled_at: Integer
+    version: Integer
+    time_micros: Integer
+    expires_micros: Integer
+}
+
 ---- Rules
 
 rule SelectRecoveryBase {

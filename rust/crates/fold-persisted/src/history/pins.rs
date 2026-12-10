@@ -10,7 +10,7 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_history::history_pin::{HeldPin, check_window, fold_pin};
+use rtdb_history::history_pin::{HeldPin, check_window, fold_cursor_pin, fold_pin};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::history::DbHead;
@@ -43,6 +43,15 @@ impl DbHead {
 }
 
 impl Retention {
+    pub(crate) fn apply_cursor_pin(
+        &mut self, name: String, pin: HeldPin, position: u64, witnessed_lo: Option<Timestamp>, limit: usize,
+    ) -> Result<()> {
+        self.expire_pins(witnessed_lo);
+        let pin = fold_cursor_pin(&name, pin, self.pins.get(&name).copied(), self.pins.len(), limit, position, witnessed_lo)?;
+        self.pins.insert(name, pin);
+        Ok(())
+    }
+
     pub(crate) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
         check_window(pin)?;
         self.expire_pins(witnessed_lo);
@@ -74,7 +83,7 @@ mod tests {
 
     /// The head after folding the history pin `name` logged at `version`.
     fn pin_at(meta: &DbHead, version: u64, name: &str, time: i64, expires: i64, after: Option<u64>) -> Result<DbHead> {
-        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None };
+        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None };
         meta.fold_control(&control_section(&pin), version)
     }
 
@@ -124,7 +133,7 @@ mod tests {
         let held = pin(&DbHead::genesis([1; 16]), "snapshot", 0, 10)?;
         let expired = held.witnessed(Timestamp(10));
         let reused = pin_at(&expired, 2, "snapshot", 5, 15, None)?;
-        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None }));
+        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None }));
 
         let cleaned = release(&expired, "other")?;
         assert!(cleaned.retention().pins.is_empty());
@@ -167,6 +176,40 @@ mod tests {
         assert!(pin(&renewed.witnessed(Timestamp(124)), "second", 2, 200).is_err());
         assert!(pin(&renewed.witnessed(Timestamp(125)), "second", 2, 200)?.pin("second").is_some());
         assert!(pin(&release(&renewed, "first")?, "second", 2, 200)?.pin("second").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_cursor_pin_moves_only_its_live_generation_without_renewing_the_shared_slot() -> Result<()> {
+        use rtdb_history::history_pin::CursorPinWindow;
+        use rtdb_value::{coord::Version, error::{ConflictKind, Kind}};
+
+        let limits = HeadLimits { pins: 1, ..HeadLimits::default() };
+        let head = DbHead::genesis([1; 16]).with_limits(limits).witnessed(Timestamp(20));
+        let expires = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
+        let initial = HistoryPin {
+            name: "cursor".into(), time: 10, expires: expires.0, after: Some(Version(2)),
+            original_at: None, cursor_started: Some(20),
+        };
+        let record = |head: &DbHead, at, pin: &HistoryPin| head.fold_control(&control_section(pin), at);
+        let held = record(&head, 4, &initial)?;
+        assert_eq!(held.oldest_pin(), Some(Timestamp(10)));
+        assert_eq!(pin(&held, "another", 20, 100).unwrap_err().kind, Kind::Conflict(ConflictKind::CapacityExceeded));
+
+        let advanced = HistoryPin {
+            time: 30, after: Some(Version(6)), original_at: Some(Version(4)), ..initial.clone()
+        };
+        assert!(record(&held, 7, &HistoryPin { expires: expires.0 + 1, ..advanced.clone() }).is_err());
+        assert!(record(&held, 7, &HistoryPin { original_at: Some(Version(3)), ..advanced.clone() }).is_err());
+        assert!(record(&held, 7, &HistoryPin { time: 9, ..advanced.clone() }).is_err());
+        let moved = record(&held, 7, &advanced)?;
+        assert_eq!(moved.oldest_pin(), Some(Timestamp(30)));
+        assert_eq!(moved.pin("cursor").map(|pin| (pin.at, pin.after, pin.expires)), Some((Some(4), Some(6), expires)));
+        assert!(record(&moved, 8, &advanced).is_err());
+        let expired = moved.witnessed(expires);
+        assert!(record(&expired, 8, &advanced).is_err());
+        assert_eq!(expired.oldest_pin(), None);
+        assert!(pin(&expired, "ordinary", expires.0, expires.0 + 1).is_ok());
         Ok(())
     }
 }

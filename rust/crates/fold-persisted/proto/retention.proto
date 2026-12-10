@@ -9,6 +9,8 @@ message HistoryPin {
   optional sint64 expires = 3;
   optional uint64 after = 4;
   optional uint64 original_at = 5;
+  // Present for a bounded cursor enrollment and every move of that enrollment.
+  optional sint64 cursor_started_at_micros = 6;
 }
 
 // Releases the named history pin.

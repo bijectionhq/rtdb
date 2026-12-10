@@ -27,6 +27,8 @@ pub struct HeldPin {
     pub at: Option<u64>,
     #[serde(default)]
     pub after: Option<u64>,
+    #[serde(default)]
+    pub cursor_started: Option<Timestamp>,
 }
 
 impl HeldPin {
@@ -47,17 +49,22 @@ impl CursorPinWindow {
         let micros = |duration: Duration| i64::try_from(duration.as_micros()).expect("pin durations fit");
         let maximum = now.0.saturating_add(micros(CURSOR_PIN_MAX_LIFETIME));
         let expires = cut_time.map_or(maximum, |time| maximum.min(time.0.saturating_add(micros(MAX_HISTORY_WINDOW))));
-        let warn_at = expires.saturating_sub(micros(CURSOR_PIN_NOTICE));
-        if warn_at <= now.0 {
+        let window = Self::from_expiry(Timestamp(expires));
+        if window.warn_at <= now {
             return Err(Anomaly::from_code(OUT_OF_WINDOW, "The retained cut cannot be held long enough to warn before expiry"));
         }
-        Ok(Self { warn_at: Timestamp(warn_at), expires: Timestamp(expires) })
+        Ok(window)
+    }
+
+    pub fn from_expiry(expires: Timestamp) -> Self {
+        let notice = i64::try_from(CURSOR_PIN_NOTICE.as_micros()).expect("pin notice fits");
+        Self { warn_at: Timestamp(expires.0.saturating_sub(notice)), expires }
     }
 }
 
 /// A live feed hold keeps its original cut and appends only an extension of its expiry.
 pub fn feed_renewal(name: &str, held: HeldPin, after: u64, until: Timestamp) -> Result<Option<Timestamp>> {
-    if held.after != Some(after) {
+    if held.cursor_started.is_some() || held.after != Some(after) {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
             .with_context("pin", name.into()));
     }
@@ -76,13 +83,43 @@ pub fn check_window(pin: HeldPin) -> Result<()> {
 /// Fold a pin after the owner has removed elapsed entries from its pin register.
 pub fn fold_pin(name: &str, pin: HeldPin, held: Option<HeldPin>, count: usize, limit: usize) -> Result<HeldPin> {
     match held {
-        Some(held) if held.time == pin.time && held.after == pin.after => {
+        Some(held) if held.time == pin.time && held.after == pin.after
+            && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
+        {
             Ok(HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
         }
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
             .with_context("pin", name.into())),
         None if count >= limit => Err(Anomaly::capacity_exceeded()),
         None => Ok(pin),
+    }
+}
+
+/// Replays a cursor enrollment or a move of that same generation in the shared pin register.
+pub fn fold_cursor_pin(
+    name: &str, pin: HeldPin, held: Option<HeldPin>, count: usize, limit: usize,
+    position: u64, witnessed: Option<Timestamp>,
+) -> Result<HeldPin> {
+    let conflict = || Anomaly::from_code(CONFLICT, "The cursor pin does not advance its live enrollment")
+        .with_context("pin", name.into());
+    let (Some(started), Some(after), Some(enrolled)) = (pin.cursor_started, pin.after, pin.at) else {
+        return Err(conflict());
+    };
+    if after >= position || enrolled > position || !pin.holds(witnessed) {
+        return Err(conflict());
+    }
+    match (enrolled == position, held) {
+        (true, None) => {
+            let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
+            if window.expires != pin.expires {
+                return Err(conflict());
+            }
+            fold_pin(name, pin, None, count, limit)
+        }
+        (false, Some(held)) if held.at == pin.at && held.cursor_started == pin.cursor_started
+            && held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)
+            && pin.time >= held.time => Ok(pin),
+        _ => Err(conflict()),
     }
 }
 
@@ -113,7 +150,7 @@ mod tests {
 
     #[test]
     fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
-        let pin = HeldPin { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2) };
+        let pin = HeldPin { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None };
         assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19)).unwrap(), None);
         assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21)).unwrap(), Some(Timestamp(21)));
         assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21)).unwrap_err().code, CONFLICT);

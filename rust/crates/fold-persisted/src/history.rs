@@ -367,7 +367,9 @@ impl IndexHead {
             IndexFamily::HistoryPin(record) => {
                 let position = self.cut.basis.position();
                 let (after, original_at) = (record.after.map(|after| after.0), record.original_at.map(|at| at.0));
-                if original_at.is_some_and(|at| at >= position || after.is_some_and(|cursor| at <= cursor)) {
+                if original_at.is_some_and(|at| at >= position
+                    || (record.cursor_started.is_none() && after.is_some_and(|cursor| at <= cursor)))
+                {
                     return Err(invalid("A history pin renewal names an invalid original position"));
                 }
                 let pin = HeldPin {
@@ -375,8 +377,13 @@ impl IndexHead {
                     expires: Timestamp(record.expires),
                     at: Some(original_at.unwrap_or(position)),
                     after,
+                    cursor_started: record.cursor_started.map(Timestamp),
                 };
-                self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;
+                if pin.cursor_started.is_some() {
+                    self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;
+                } else {
+                    self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;
+                }
             }
             IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
@@ -873,7 +880,7 @@ mod tests {
         let retention = Entry::new(vec![
             Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
             Framed::encode(&HistoryPin {
-                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None,
+                name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None,
             }).unwrap().into_untyped(),
             Framed::encode(&Punctured {
                 issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
@@ -1059,7 +1066,7 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let limits = crate::meta::HeadLimits { pins: 1, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
-        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None })
+        let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None })
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();

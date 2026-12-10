@@ -10200,6 +10200,24 @@ class ShellTests(unittest.TestCase):
             ("cut.position != group.at", "cut.database_id != *database"),
         )
 
+    def test_durable_cursor_pin_generation_progress_and_expiry(self):
+        law = "a durable cursor pin moves a live generation forward without changing its deadline"
+        for original, replacement in (
+            ("|| !pin.holds(witnessed)", ""),
+            ("if window.expires != pin.expires", "if false"),
+            ("held.at == pin.at && held.cursor_started == pin.cursor_started", "true"),
+            ("held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)", "true"),
+            ("|previous| after > previous", "|previous| after >= previous"),
+            ("&& pin.time >= held.time => Ok(pin)", "=> Ok(pin)"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "fold-meta",
+            "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
+            "self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;",
+            ("self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;",),
+        )
+
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
         bound = "a partial hosted page bounds event count and encoded row groups"
         for original, replacement in (

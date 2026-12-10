@@ -27,6 +27,14 @@
     },
     {
       "paths": [
+        "rust/crates/history/src/history_pin.rs"
+      ],
+      "require": {
+        "a durable cursor pin moves a live generation forward without changing its deadline": "(?s)pub fn fold_cursor_pin.*?if after >= position \\|\\| enrolled > position \\|\\| !pin\\.holds\\(witnessed\\).*?if window\\.expires != pin\\.expires.*?\\(false, Some\\(held\\)\\) if held\\.at == pin\\.at && held\\.cursor_started == pin\\.cursor_started\\s*&& held\\.expires == pin\\.expires && held\\.after\\.is_some_and\\(\\|previous\\| after > previous\\)\\s*&& pin\\.time >= held\\.time => Ok\\(pin\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/verbs/fields.rs"
       ],
       "require": {

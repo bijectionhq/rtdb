@@ -34,6 +34,7 @@ pub struct HistoryPin {
     pub expires: i64,
     pub after: Option<Version>,
     pub original_at: Option<Version>,
+    pub cursor_started: Option<i64>,
 }
 
 impl Schema for HistoryPin {
@@ -47,6 +48,7 @@ impl Schema for HistoryPin {
             expires: Some(self.expires),
             after: self.after.map(|version| version.0),
             original_at: self.original_at.map(|version| version.0),
+            cursor_started_at_micros: self.cursor_started,
         }.encode_to_vec())
     }
 
@@ -68,6 +70,7 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
             expires,
             after: pin.after.map(Version),
             original_at: pin.original_at.map(Version),
+            cursor_started: pin.cursor_started_at_micros,
         })
     }
 }
@@ -420,11 +423,12 @@ mod tests {
             expires: 350,
             after: Some(Version(7)),
             original_at: Some(Version(8)),
+            cursor_started: Some(33),
         };
         assert_eq!(HistoryPin::try_decode(&pin.encode().unwrap()).unwrap(), pin);
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None }.encode_to_vec()).is_err());
-        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: None, time: Some(1), expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: None, expires: Some(2), after: None, original_at: None, cursor_started_at_micros: None }.encode_to_vec()).is_err());
+        assert!(HistoryPin::try_decode(&proto::HistoryPin { name: Some("a".into()), time: Some(1), expires: None, after: None, original_at: None, cursor_started_at_micros: None }.encode_to_vec()).is_err());
 
         let released = HistoryPinReleased { name: "nightly".into() };
         assert_eq!(HistoryPinReleased::try_decode(&released.encode().unwrap()).unwrap(), released);

@@ -83,9 +83,13 @@ impl MemoryDatabase {
                 "The cursor pin identity is already enrolled"));
         }
         let cut_time = self.cursor_pin_cut(cursor)?;
-        let window = CursorPinWindow::starting(time.max(self.retention.witnessed_time()), cut_time)?;
+        let started = time.max(self.retention.witnessed_time());
+        let window = CursorPinWindow::starting(started, cut_time)?;
         let opened_at = self.next_cut(time)?;
-        let held = HeldPin { time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at), after: Some(cursor.version().0) };
+        let held = HeldPin {
+            time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
+            after: Some(cursor.version().0), cursor_started: Some(started),
+        };
         let held = fold_pin(&name, held, None, self.retention.holds.len(), DEFAULT_PIN_LIMIT)?;
         self.retention.holds.insert(name.clone(), held);
         self.publish_control(opened_at, time);
@@ -185,7 +189,7 @@ impl MemoryDatabase {
             }
         };
         let at = self.next_cut(time)?;
-        let pin = HeldPin { time: basis_time, expires: request.until, at: Some(at), after: Some(after) };
+        let pin = HeldPin { time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None };
         check_window(pin)?;
         if !pin.holds(self.retention.witnessed_lo) {
             return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));

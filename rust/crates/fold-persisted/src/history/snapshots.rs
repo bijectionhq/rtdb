@@ -264,6 +264,7 @@ impl Schema for Retention {
                 expires: Some(pin.expires.0),
                 after: pin.after,
                 original_at: pin.at,
+                cursor_started_at_micros: pin.cursor_started.map(|time| time.0),
             }).collect(),
             window_micros: Some(self.window_micros),
             raised_position: self.raised.map(|raised| raised.position),
@@ -301,6 +302,7 @@ impl Schema for Retention {
                 expires: Timestamp(required(pin.expires, "a pin's expiry")?),
                 at: pin.original_at,
                 after: pin.after,
+                cursor_started: pin.cursor_started_at_micros.map(Timestamp),
             };
             if pins.insert(name, held).is_some() {
                 return Err(invalid("A retention snapshot names a pin twice"));
@@ -965,7 +967,11 @@ mod tests {
     fn retention_erasure_witness_and_catalog_round_trip() -> Result<()> {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
-        retention.apply_pin("nightly".into(), HeldPin { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1) }, None, 8)?;
+        retention.apply_pin("nightly".into(), HeldPin { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None }, None, 8)?;
+        let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
+        retention.apply_cursor_pin("cursor".into(), HeldPin {
+            time: Timestamp(10), expires: window.expires, at: Some(4), after: Some(3), cursor_started: Some(Timestamp(20)),
+        }, 4, Some(Timestamp(20)), 8)?;
         let hold = ScopedHold {
             id: [8; 16], owner: [7; 32], basis: Basis::new([1; 16], 2), valid_at: Timestamp(5), expires_at: Timestamp(50),
             publication: PublicationAddress { table: 3, iid: Iid([4; 16]) }, publication_written: Basis::new([1; 16], 1),

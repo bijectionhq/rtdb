@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn a_fork_child_holds_none_of_its_parents_feed_holds() -> Result<()> {
         let hold = crate::sections::HistoryPin {
-            name: "feed".into(), time: 200, expires: 10_000, after: Some(Version(2)), original_at: None,
+            name: "feed".into(), time: 200, expires: 10_000, after: Some(Version(2)), original_at: None, cursor_started: None,
         };
         let parent = parent()?.fold_control(&crate::history::control_section(&hold), 3)?;
         assert!(parent.pin("feed").is_some_and(|held| held.after == Some(2)));
