@@ -513,6 +513,22 @@ fn answer_changed(
     } else {
         sought_rows(view, defined, &query.predicate)?
     };
+    if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
+        let through = view.cut.system_time;
+        let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
+        let valid_until = Timestamp(query.predicate.valid.section_window().to);
+        let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section| {
+            let places: BTreeSet<_> = view.meta().kept_erased_places(section, through)
+                .filter(|place| query.predicate.admits_place(place)
+                    && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place))
+                .collect();
+            places.into_iter().try_fold(0, |count, place| {
+                let kept = view.meta().kept_erased_total(section, place, through, valid_until)?;
+                rtdb_index::total::add_kept(count, kept.count)
+            })
+        })?;
+        return Ok(conflict(!agrees));
+    }
     Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
 }
 

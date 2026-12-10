@@ -37,6 +37,10 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.
+Totals without custom valid-time slices can also issue a recorded answer for an explicit place or ordinary family selection.
+Replay applies the same signed contribution and overflow policy and includes the admitted carries at the predecessor.
+For a total with an implicit clock, expiry is evaluated at the assigned time.
+An explicit fixed frame retains the clock named by the query.
 Indexed place-set observations also seal the signed membership dependency.
 When either dependency may have changed, the ordered evaluator resolves the recorded group at its registry place under the reader's scope and re-answers over the resulting member places.
 An observation of a staged row, count or group answer seals the overlay with the query.

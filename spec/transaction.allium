@@ -134,6 +134,9 @@ rule CommitTransaction {
 -- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.
 -- Expiry of an admitted staged addition can require re-evaluation without an intervening committed write.
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
+-- A fixed-frame total without custom valid-time slices authenticates its count and finished sums.
+-- Its replay includes the signed contribution of the current group and the admitted carries at the predecessor.
+-- Its implicit expiry clock is the assigned time, and an explicit fixed expiry clock retains the recorded time.
 -- Response seals and the physical origin of a row are delivery metadata.
 
 -- An event total declared with on_expire Fold counts an eligible event through its lifetime and after expiry.

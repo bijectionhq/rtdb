@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
-        "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?query\\.section_after\\.is_none\\(\\) && !query\\.predicate\\.every_place\\(\\).*?Self::can_record\\(query\\) && match \\(query\\.predicate\\.membership\\(\\), footprint\\.membership\\(\\)\\).*?\\(Some\\(membership\\), Some\\(dependency\\)\\) =>.*?Some\\(&dependency\\.range\\),\\s*_ => false,.*?if !Self::admits_dependency\\(query, &footprint\\) \\{ return Ok\\(None\\); \\}.*?if self\\.query\\.predicate\\.membership\\(\\)\\.is_some\\(\\) \\{ return Ok\\(None\\); \\}.*?pub fn decode.*?if !Self::admits_dependency\\(&answer\\.query, answer\\.witness\\.footprint\\(\\)\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}"
+        "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?query\\.section_after\\.is_none\\(\\) && !query\\.predicate\\.every_place\\(\\).*?Self::can_record\\(query\\) && match \\(query\\.predicate\\.membership\\(\\), footprint\\.membership\\(\\)\\).*?\\(Some\\(membership\\), Some\\(dependency\\)\\) =>.*?Some\\(&dependency\\.range\\),\\s*_ => false,.*?if !Self::admits_dependency\\(query, &footprint\\) \\{ return Ok\\(None\\); \\}.*?if self\\.query\\.predicate\\.membership\\(\\)\\.is_some\\(\\) \\|\\| matches!\\(self\\.query\\.shape, Shape::Total \\{ \\.\\. \\}\\) \\{ return Ok\\(None\\); \\}.*?pub fn decode.*?if !Self::admits_dependency\\(&answer\\.query, answer\\.witness\\.footprint\\(\\)\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}"
       }
     },
     {
@@ -25,6 +25,7 @@
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
+        "a total guard compares both the signed contribution and admitted carries at the correct clocks": "(?s)pub fn agrees_total.*?let live_at = frame\\.map_or\\(time, \\|frame\\| frame\\.live_at\\);.*?signed\\(&target, .*?summary\\.add\\(&entry\\.signed_summary\\(\\)\\).*?carries\\(&key\\)\\?.*?total::finish\\(summary, \\*overflow\\).*?let count = total::add_kept\\(total\\.count, kept\\)\\?;.*?Ok\\(answer\\) => Ok\\(digest\\(&answer\\)\\? == Some\\(self\\.digest\\)\\),",
         "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\);",
         "only staged additions observed at the cut can expire out of the answer": "(?s)admitted_staged_rows\\(&self\\.query, self\\.witness\\.cut\\(\\)\\.system_time, access, visibility\\)\\s*\\.any\\(\\|row\\| self\\.query\\.predicate\\.matches\\(row\\) && !row\\.live_at\\(time\\.0\\)\\)"
       }

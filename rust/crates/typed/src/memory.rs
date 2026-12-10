@@ -1063,7 +1063,20 @@ impl Predecessor for PredecessorView<'_> {
         };
         let rows = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
             .map(|(row, _)| row).filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
-        Ok(if answer.agrees(&table.def.def, rows, time, access, label).map_err(invalid)? { None } else { conflict() })
+        let agrees = if matches!(query.shape, Shape::Total { .. }) {
+            let until = Timestamp(query.predicate.valid.section_window().to);
+            answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section| {
+                let carries = self.db.state.kept_counts.iter().filter_map(|((key, place, at), count)| {
+                    (key == section && query.predicate.admits_place(place)
+                        && rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place))
+                        .then_some((*at, *count))
+                });
+                Ok(rtdb_index::total::kept_total(carries, until)?.count)
+            })
+        } else {
+            answer.agrees(&table.def.def, rows, time, access, label)
+        }.map_err(invalid)?;
+        Ok(if agrees { None } else { conflict() })
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
@@ -2212,6 +2225,47 @@ mod tests {
     }
 
     #[test]
+    fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
+            group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased: false,
+            overflow: Default::default(), on_expire: Default::default(),
+        } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let event = |id, amount, expires| {
+            let Mutation::Put { table, mut row } = put(id, "group", b"subject") else { unreachable!() };
+            row.expires = Some(crate::submit::Instant::At(expires));
+            row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![event(1, 2, 8), event(2, 3, 10)]);
+        let query = Query { shape: Shape::Total {
+            index: "total".into(), group: vec![Value::Utf8("group".into())], frame: None,
+        }, ..text() };
+        let scope = ReaderScope::Unrestricted;
+        let observe = |db: &MemoryDatabase| {
+            let answer = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
+            assert_eq!(answer.result.answers[0].answer, Answer::Total { count: 2, sums: vec![5] });
+            answer.recorded_answers.into_iter().next().flatten().unwrap()
+        };
+        let sealed = observe(&db);
+        let check = |db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>| {
+            let submit = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16], ops: Vec::new(),
+                guards: vec![Guard::Answer { sealed }], alternative: None, within: None,
+            };
+            db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 3, vec![event(1, 4, 8), event(2, 1, 10)]);
+        assert!(matches!(check(&mut db, 4, sealed), Ok(Evidence::Validated { .. })));
+        let sealed = observe(&db);
+        assert_eq!(check(&mut db, 8, sealed), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
+    #[test]
     fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
         use crate::{model::OnExpire, query::TotalFrame};
 
@@ -2243,6 +2297,7 @@ mod tests {
         let scope = ReaderScope::Unrestricted;
         let read = complete(db.read(&[query], Some(basis), &scope, 1 << 20, Timestamp(9), None)).unwrap();
         let witness = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        let sealed = read.recorded_answers[0].as_ref().unwrap().clone();
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
         let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
         let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, entries);
@@ -2254,6 +2309,11 @@ mod tests {
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(11)).unwrap(), None);
         assert_eq!(total(&db, None, 11), expected);
         assert_eq!(total(&db, Some(basis), 9), expected);
+        let submit = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![43; 16], ops: Vec::new(),
+            guards: vec![Guard::Answer { sealed }], alternative: None, within: None,
+        };
+        assert!(matches!(db.submit(&submit, [4; 32], &visibility, Timestamp(11)), Ok(Evidence::Validated { .. })));
         let rows = Query { shape: Shape::Count, ..text() };
         let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(0));

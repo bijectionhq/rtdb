@@ -3,20 +3,25 @@ use std::borrow::Cow;
 
 use bincode::Options;
 use rtdb_value::{
-    coord::TimedCut, error::Result, hash::Digest, labels::{ReaderScope, RowAccess},
+    coord::TimedCut, error::{IncorrectKind, Kind, Result}, hash::Digest, labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_index::{
+    derive::signed,
+    projection::VersionId,
     read_token::{AnswerReadToken, TokenPayload},
+    section::{SectionKey, Sign, WideSummary},
+    total,
     witness::{DerivedFootprint, WitnessEvidence, witness_encoding},
 };
 use crate::filter::WitnessSelection;
 use crate::{
     filter::Keyset,
-    model::{Row, TableDef},
+    index_projection::{Image, index_targets, section_key},
+    model::{Defined, IndexKind, OnExpire, Row, TableDef},
     query::{AggregateFragment, Answer, Group, GroupFragment, Query, Shape},
     read::{TypedAnswer, admitted_staged_rows, row_answer_with_staged},
 };
@@ -34,6 +39,7 @@ enum AnswerValue<'a> {
     Rows { rows: Vec<Row>, resume: &'a Option<Keyset> },
     Count(u64),
     Groups(Cow<'a, [Group]>),
+    Total { count: u64, sums: &'a [i128] },
 }
 
 impl RecordedAnswer {
@@ -41,7 +47,12 @@ impl RecordedAnswer {
 
     pub fn can_record(query: &Query) -> bool {
         query.section_after.is_none() && !query.predicate.every_place()
-            && matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
+            && match &query.shape {
+                Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } => true,
+                Shape::Total { frame, .. } => query.predicate.membership().is_none()
+                    && frame.is_none_or(|frame| !frame.moving_valid_time),
+                _ => false,
+            }
     }
 
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>) -> bool {
@@ -58,6 +69,7 @@ impl RecordedAnswer {
 
     pub fn capture(cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
+        if matches!(query.shape, Shape::Total { .. }) && answer.def.valid_time { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
         if !Self::admits_dependency(query, &footprint) { return Ok(None); }
@@ -85,6 +97,50 @@ impl RecordedAnswer {
         Ok(digest(&answer)? == Some(self.digest))
     }
 
+    /// Rebuild the same signed contribution over the selected current rows of an event table.
+    /// The carry source reads at the predecessor's cut, independently of the total's expiry clock.
+    #[allow(clippy::too_many_arguments)]
+    pub fn agrees_total<'a>(
+        &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        access: RowAccess<'_>, visibility: Option<&str>, carries: impl FnOnce(&SectionKey) -> Result<u64>,
+    ) -> Result<bool> {
+        let Shape::Total { index, group, frame } = &self.query.shape else { return Err(AnswerReadToken::invalid()); };
+        let def = &defined.def;
+        if def.valid_time { return Ok(false); }
+        let Some(IndexKind::Total { sums, keeps_erased, overflow, on_expire, .. }) = def.index(index).map(|index| &index.kind)
+            else { return Ok(false); };
+        let Some(key) = section_key(def, index, generation) else { return Ok(false); };
+        let Some(target) = index_targets(defined, generation, time.0).find(|target| target.key == key) else { return Ok(false); };
+        let live_at = frame.map_or(time, |frame| frame.live_at);
+        let folds = *on_expire == OnExpire::Fold;
+        let mut summary = WideSummary::zero(sums.len());
+        let mut entries = Vec::new();
+        let predicate = &self.query.predicate;
+        let window = predicate.valid.section_window();
+        let live = |row: &Row| live_at.0 < if folds { i64::MAX } else { row.expires.unwrap_or(i64::MAX) };
+        for row in rows.filter(|row| window.width() > 0 && predicate.matches(row) && live(row)
+            && access.admits(visibility.and_then(|column| row.visibility_label(column))))
+        {
+            let range = crate::seek::ordered_prefix(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
+            let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
+            let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, ordinal: 0 } };
+            signed(&target, (0, 0), &image, Sign::Plus, &[slice], true, &mut entries);
+            for entry in entries.drain(..).filter(|entry| entry.key.starts_with(&range.0)) {
+                summary = summary.add(&entry.signed_summary());
+            }
+        }
+        let kept = if *keeps_erased || folds { carries(&key)? } else { 0 };
+        let answer = total::finish(summary, *overflow).and_then(|total| {
+            let count = total::add_kept(total.count, kept)?;
+            Ok(Answer::<(Row, ())>::Total { count, sums: total.sums })
+        });
+        match answer {
+            Ok(answer) => Ok(digest(&answer)? == Some(self.digest)),
+            Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn encode(&self) -> Result<Option<Vec<u8>>> {
         if let Some(bytes) = self.try_encode()? { return Ok(Some(bytes)); }
         let mut covered = self.clone();
@@ -96,7 +152,7 @@ impl RecordedAnswer {
         {
             return Ok(Some(bytes));
         }
-        if self.query.predicate.membership().is_some() { return Ok(None); }
+        if self.query.predicate.membership().is_some() || matches!(self.query.shape, Shape::Total { .. }) { return Ok(None); }
         *covered.witness.footprint_mut() = DerivedFootprint::place_selection();
         covered.try_encode()
     }
@@ -134,6 +190,7 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         Answer::Groups(groups) => AnswerValue::Groups(Cow::Borrowed(groups)),
         Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: None } =>
             AnswerValue::Groups(Cow::Owned(groups.iter().cloned().map(GroupFragment::into_group).collect())),
+        Answer::Total { count, sums } => AnswerValue::Total { count: *count, sums },
         _ => return Ok(None),
     };
     let bytes = witness_encoding().serialize(&value).map_err(|_| AnswerReadToken::invalid())?;
