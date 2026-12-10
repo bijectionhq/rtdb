@@ -85,6 +85,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Busy(BusyKind::BasisAhead) => ErrorKind::BusyBasisAhead,
         Kind::Busy(BusyKind::ErasurePending) => ErrorKind::BusyErasurePending,
         Kind::Unavailable(UnavailableKind::Unavailable) => ErrorKind::Unavailable,
+        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => ErrorKind::UnavailableVectorUncalibrated,
         Kind::Unavailable(UnavailableKind::Stopping) => ErrorKind::UnavailableStopping,
         Kind::Unavailable(UnavailableKind::PeerIo) => ErrorKind::UnavailablePeerIo,
         Kind::Unavailable(UnavailableKind::TerminalUnsealed) => {
@@ -274,6 +275,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             .map(str::to_owned),
         overload: native.overload().map(|dimension| wire_overload(dimension) as i32),
         erased_unit: native.erased_unit().map(<[u8]>::to_vec),
+        expected_calibration_bound: native.expected_calibration_bound(),
     }
 }
 
@@ -363,6 +365,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::BusyBasisAhead => Kind::Busy(BusyKind::BasisAhead),
         ErrorKind::BusyErasurePending => Kind::Busy(BusyKind::ErasurePending),
         ErrorKind::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+        ErrorKind::UnavailableVectorUncalibrated => Kind::Unavailable(UnavailableKind::VectorUncalibrated),
         ErrorKind::UnavailableStopping => Kind::Unavailable(UnavailableKind::Stopping),
         ErrorKind::UnavailablePeerIo => Kind::Unavailable(UnavailableKind::PeerIo),
         ErrorKind::UnavailableTerminalUnsealed => {
@@ -450,6 +453,11 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     {
         anomaly = anomaly.with_retry_after(delay);
     }
+    if let Some(bound) = wire.expected_calibration_bound
+        && anomaly.is(&Kind::Unavailable(UnavailableKind::VectorUncalibrated))
+    {
+        anomaly = anomaly.with_expected_calibration_bound(bound);
+    }
     if let Some(feature) = &wire.feature {
         anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
     }
@@ -472,6 +480,22 @@ pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vector_calibration_refusal_preserves_the_kind_and_optional_bound() {
+        let kind = Kind::Unavailable(UnavailableKind::VectorUncalibrated);
+        let error = Anomaly::from_code(kind.code(), "calibration required");
+        let wire = encode_anomaly(&error);
+        assert_eq!(wire.kind, ErrorKind::UnavailableVectorUncalibrated as i32);
+        assert_eq!(wire.expected_calibration_bound, None);
+        let wire = encode_anomaly(&error.with_expected_calibration_bound(0.25));
+        assert_eq!(wire.expected_calibration_bound, Some(0.25));
+        let decoded = decode_anomaly(&wire);
+        assert!(decoded.is(&kind));
+        assert_eq!(decoded.expected_calibration_bound(), Some(0.25));
+        let unrelated = Error { kind: ErrorKind::Unavailable as i32, ..wire };
+        assert_eq!(decode_anomaly(&unrelated).expected_calibration_bound(), None);
+    }
 
     #[test]
     fn anomaly_error_wire_roundtrip_preserves_kind_effect_limit_route_and_retry_after() {

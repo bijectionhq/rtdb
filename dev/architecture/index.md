@@ -181,3 +181,6 @@ A learned generation requires a place-owner log write, coverage and activation a
 
 The cutover of the SQL side-index plug-ins follows stage 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.
+
+A vector read that needs committed calibration returns `VectorUncalibrated`.
+The typed refusal and ingress error carry `expected_calibration_bound` when the error has a diagnosed certified distance bound.

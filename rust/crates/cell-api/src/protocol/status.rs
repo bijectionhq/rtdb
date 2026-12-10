@@ -87,6 +87,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::InvalidPredicate(_)
         | Reason::InvalidReadWitness(_)
         | Reason::ErasedAggregateField(_)
+        | Reason::VectorUncalibrated(_)
         | Reason::Forbidden(_)
         | Reason::Unsupported(_)
         | Reason::HoldConflict(_)
@@ -153,7 +154,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::Redirect(_)
         | Reason::NotResident(_)
         | Reason::IncompleteHistory(_)
-        | Reason::Unindexed(_) => Code::Unavailable,
+        | Reason::Unindexed(_)
+        | Reason::VectorUncalibrated(_) => Code::Unavailable,
         Reason::Fenced(_)
         | Reason::WriterEpochStale(_)
         | Reason::Suspended(_)

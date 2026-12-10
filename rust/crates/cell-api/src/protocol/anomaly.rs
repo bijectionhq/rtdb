@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    Overload, RouteRefusal,
+    Overload, RouteRefusal, UnavailableKind,
 };
 
 use crate::protocol::proto::{
@@ -10,7 +10,7 @@ use crate::protocol::proto::{
     refusal::{
         Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, Unsupported,
-        WriterEpochStale,
+        VectorUncalibrated, WriterEpochStale,
     },
 };
 
@@ -103,6 +103,9 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
+        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
+            expected_calibration_bound: error.expected_calibration_bound(),
+        }),
         Kind::Incorrect(IncorrectKind::HoldConflict) => Reason::HoldConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
@@ -387,6 +390,17 @@ mod tests {
             Some(Reason::InvalidRequest(Empty {})),
             "the context fills a payload; it never chooses the refusal"
         );
+    }
+
+    #[test]
+    fn vector_calibration_refusal_carries_only_a_diagnosed_bound() {
+        let error = Anomaly::from_code(rtdb_tx::errors::VECTOR_UNCALIBRATED, "calibration required");
+        assert_eq!(anomaly_refusal(&error), Some(Reason::VectorUncalibrated(VectorUncalibrated {
+            expected_calibration_bound: None,
+        })));
+        assert_eq!(anomaly_refusal(&error.with_expected_calibration_bound(0.25)), Some(Reason::VectorUncalibrated(VectorUncalibrated {
+            expected_calibration_bound: Some(0.25),
+        })));
     }
 
     #[test]

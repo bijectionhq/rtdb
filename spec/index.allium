@@ -196,6 +196,7 @@ rule RankFlatVectorsAtCut {
     -- The combined inspection bound applies across all selected places.
     -- Exact requests and small filtered populations rank exactly within the logical work bound.
     -- An approximate request beyond the flat population bound requires committed calibration and cannot return a heuristic approximation in its absence.
+    -- A calibration refusal reports VectorUncalibrated and carries the expected certified distance bound when diagnosed.
     when: FlatVectorsRanked(state, eligible_versions, hit_versions, examined, exact)
 
     ensures:

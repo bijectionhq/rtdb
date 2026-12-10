@@ -279,6 +279,7 @@ pub enum UnavailableKind {
     PeerIo,
     TerminalUnsealed,
     ReadRestartsExhausted,
+    VectorUncalibrated,
     /// A unit's key is not held yet: the reader decides whether an erase explains the absence.
     KeyMissing,
     /// A register compare-and-set may or may not have landed; the register is read again before it is retried.
@@ -480,6 +481,7 @@ impl Kind {
             Self::Unavailable(
                 UnavailableKind::Unavailable
                 | UnavailableKind::ReadRestartsExhausted
+                | UnavailableKind::VectorUncalibrated
                 | UnavailableKind::KeyMissing
                 | UnavailableKind::OutcomeUnknown
                 | UnavailableKind::LogUnavailable
@@ -498,6 +500,7 @@ impl Kind {
 
     pub fn effect(&self) -> OutcomeEffect {
         match self {
+            Self::Unavailable(UnavailableKind::VectorUncalibrated) => OutcomeEffect::NotApplied,
             Self::Interrupted(InterruptedKind::CompletionUnknown) | Self::Unavailable(_) | Self::Fault(_) => {
                 OutcomeEffect::MayHaveApplied
             }
@@ -614,6 +617,7 @@ impl Kind {
             Self::Busy(BusyKind::ParkUnsettled) => "rtdb.error/busy-park-unsettled",
             Self::Busy(BusyKind::Overloaded(dimension)) => dimension.code(),
             Self::Unavailable(UnavailableKind::Unavailable) => "rtdb.error/unavailable",
+            Self::Unavailable(UnavailableKind::VectorUncalibrated) => "rtdb.error/unavailable-vector-uncalibrated",
             Self::Unavailable(UnavailableKind::Stopping) => "rtdb.error/unavailable-stopping",
             Self::Unavailable(UnavailableKind::PeerIo) => "rtdb.error/unavailable-peer-io",
             Self::Unavailable(UnavailableKind::TerminalUnsealed) => "rtdb.error/unavailable-terminal-unsealed",
@@ -783,6 +787,22 @@ impl Anomaly {
         match &self.kind {
             Kind::Conflict(ConflictKind::Erased { unit }) => Some(unit),
             _ => None,
+        }
+    }
+
+    /// The distance bound a vector calibration refusal requires, when the producer diagnosed one.
+    pub fn expected_calibration_bound(&self) -> Option<f64> {
+        if self.is(&Kind::Unavailable(UnavailableKind::VectorUncalibrated)) {
+            self.context.get("expected-calibration-bound")?.as_f64()
+        } else {
+            None
+        }
+    }
+
+    pub fn with_expected_calibration_bound(self, bound: f64) -> Self {
+        match serde_json::Number::from_f64(bound) {
+            Some(bound) => self.with_context("expected-calibration-bound", Value::Number(bound)),
+            None => self,
         }
     }
 

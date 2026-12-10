@@ -2158,6 +2158,11 @@ message ServingScope {
 }
 
 message Refusal {
+  message VectorUncalibrated {
+    // The certified distance bound required of calibration, when diagnosed.
+    optional double expected_calibration_bound = 1;
+  }
+
   message GrantRootRotationStale {
     // Absent if the named root is not registered.
     optional uint64 current_root_version = 1;
@@ -2565,6 +2570,8 @@ message Refusal {
     Empty invalid_read_witness = 78;
     // DEFINITE: a total configured to keep erased contributions reads an erasable field.
     Empty erased_aggregate_field = 79;
+    // The approximate vector read needs committed calibration that certifies the request.
+    VectorUncalibrated vector_uncalibrated = 80;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

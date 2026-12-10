@@ -100,5 +100,5 @@ pub const VECTOR_WORK: Code = Code::new(
     "rtdb.index/vector-work", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
 );
 pub const VECTOR_UNCALIBRATED: Code = Code::new(
-    "rtdb.index/vector-uncalibrated", Kind::Unavailable(UnavailableKind::Unavailable),
+    "rtdb.index/vector-uncalibrated", Kind::Unavailable(UnavailableKind::VectorUncalibrated),
 );

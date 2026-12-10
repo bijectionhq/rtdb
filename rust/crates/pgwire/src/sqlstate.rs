@@ -120,7 +120,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::ReadRestartsExhausted => SqlState("40001"),
-            UnavailableKind::Unavailable
+            UnavailableKind::VectorUncalibrated
+            | UnavailableKind::Unavailable
             | UnavailableKind::Stopping
             | UnavailableKind::PeerIo
             | UnavailableKind::TerminalUnsealed
