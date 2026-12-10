@@ -20,7 +20,6 @@ rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true
-rtdb-cell.workspace = true
 rtdb-observe.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true

@@ -6,10 +6,6 @@ pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const UNKNOWN_ERASURE: Code = Code::new(
-    "rtdb.adapter/unknown-erasure",
-    Kind::NotFound(NotFoundKind::NotFound),
-);
 pub const DUPLICATE_HANDLE: Code = Code::new(
     "rtdb.flight-sql/duplicate-handle",
     Kind::Fault(FaultKind::Internal),
@@ -273,10 +269,6 @@ pub const CURSOR_EXPIRED: Code = Code::new(
 pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
     "rtdb/follower-progress-unavailable",
     Kind::Unavailable(UnavailableKind::Unavailable),
-);
-pub const FOLLOWER_SOURCE: Code = Code::new(
-    "rtdb/follower-source",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const FOREIGN_BASIS: Code = Code::new(
     "rtdb/foreign-basis",

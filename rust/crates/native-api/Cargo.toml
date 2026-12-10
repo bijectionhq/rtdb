@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-database.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
-rtdb-cell.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-session.workspace = true

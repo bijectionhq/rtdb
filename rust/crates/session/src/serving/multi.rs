@@ -186,7 +186,7 @@ impl MultiFollower {
     async fn admitted(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<HeldRead> {
         let at = self.confirmed(at).await?;
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
-            return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
+            return Err(Anomaly::from_code(rtdb_database::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
         let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
         let head = admission.mask(&self.follower_head()?);
@@ -932,7 +932,7 @@ impl Attachment {
             let head = self.current_head().await?;
             let current = head.cut();
             if position == 0 || position > current.basis.position() {
-                return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
+                return Err(Anomaly::from_code(rtdb_database::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
             let held = self.erase_held(&head, position).await?;

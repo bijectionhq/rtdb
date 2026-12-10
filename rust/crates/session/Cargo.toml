@@ -21,7 +21,6 @@ rtdb-keys.workspace = true
 rtdb-auth.workspace = true
 rtdb-crypto.workspace = true
 futures.workspace = true
-rtdb-cell.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-eval.workspace = true
 rtdb-xtql.workspace = true

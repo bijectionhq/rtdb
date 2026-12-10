@@ -85,7 +85,7 @@ USES = {
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
     'cell': 'database',
     'auth': 'outbound trust',
-    'session': 'auth cell database keys log tx',
+    'session': 'auth database keys log tx',
     'adapter-api': 'trust',
     'adapter-server': 'grpc native-api trust log net tx',  # Peer relays carry NetStream.
     'shard-api': 'tx writer',
@@ -109,6 +109,7 @@ FORBIDDEN = {
     ('rtdb-native-api', 'rtdb-store'): 'A protocol translator reaches stored objects only through the cell.',
     ('rtdb-ordered-index', 'rtdb-store'): 'Section objects are reached only through the ordered-index section media.',
     ('rtdb-ordered-index', 'tokio'): 'Runtime and file access go through ports the host implements.',
+    ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-fold-core'): 'Session reaches databases only through cell handles and ports.',
     ('rtdb-session', 'rtdb-fold-persisted'): 'Session reaches databases only through cell handles and ports.',
     ('rtdb-session', 'rtdb-store'): 'Session reaches stored objects only through the cell.',
