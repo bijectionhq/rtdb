@@ -34,7 +34,7 @@
         "rust/crates/writer/src/multi/shard/writer/adoption.rs"
       ],
       "require": {
-        "apply_tail restricts to the moved places or those the receiver's placement map gives it": "let\\s+owns\\s*=\\s*\\|place:\\s*Place\\|\\s*moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(place\\)\\)\\s*\\|\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*self\\.shard;\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places\\(&head,\\s*owns\\)\\?\\);"
+        "apply_tail restricts to the moved places or those the receiver's placement map gives it": "let\\s+owns\\s*=\\s*\\|place:\\s*Place\\|\\s*moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(place\\)\\)\\s*\\|\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*self\\.shard;\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(&head,\\s*owns,\\s*self\\.typed_places\\)\\?\\);"
       }
     },
     {

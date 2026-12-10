@@ -46,6 +46,7 @@ mod own_log;
 mod park;
 mod pinned;
 mod index_read;
+mod ranked;
 mod read_pins;
 mod remote_peers;
 mod remote_topology;
@@ -97,6 +98,7 @@ pub use read::{
     fresh_across, retired_below,
 };
 pub use pinned::{PinnedCut, PinnedShard};
+pub use ranked::RankedCut;
 pub use read_pins::{ReadPin, ReadPins};
 pub use index_read::{IndexSections, SectionKey, SectionSource};
 pub use rtdb_fold_persisted::history::PlacementChange;

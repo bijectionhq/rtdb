@@ -58,6 +58,7 @@ mod expiry;
 pub use expiry::row_place;
 pub(crate) use expiry::row_place_by;
 mod resolve;
+mod routers;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::PeerReads;

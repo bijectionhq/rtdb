@@ -184,7 +184,7 @@ impl ShardWriter {
 
     /// Releases the versions of a grant that wrote nothing, so home's gate does not wait on them. A release that does
     /// not land leaves the writer uncertain: its next request takes what home holds.
-    async fn release_granted(&mut self, versions: Vec<Version>) {
+    pub(super) async fn release_granted(&mut self, versions: Vec<Version>) {
         self.pipeline.withdraw();
         let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: versions,

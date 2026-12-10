@@ -602,3 +602,144 @@ async fn a_receiver_whose_database_holds_no_deadline_store_refuses_the_slots_it_
     let refused = bare.adopt_slots(&everywhere(), [(slot_row(b"moved"), armed_slots(1, 1))].into()).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::ROW_DEADLINE_TIMER);
 }
+
+// A router generation is a place's, not a shard's (SHARD-v2 ix-routers, I3): only the place's current owner stages or
+// activates one, behind its own epoch and seat, and the generations of a place follow it through a split. Typed places lie
+// at home today, so these tests locate the router place `alpha` at `ONE`.
+
+use rtdb_fold_core::index::generation::{Coverage, RouterGenerationId, RouterScope};
+use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
+
+fn router_places(name: &[u8]) -> Place {
+    if name == b"alpha" { ONE } else { Place::Home }
+}
+
+fn kept_places(name: &[u8]) -> Place {
+    if name == b"kept" { Place::At([0x70, 0, 0, 0]) } else { ONE }
+}
+
+fn router_scope(place: &[u8]) -> RouterScope {
+    RouterScope { table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: place.to_vec() }
+}
+
+fn covered() -> Coverage { Coverage { segments: 0, built: 0 } }
+
+/// Orders `change` on `writer` planned against its own head and the ledgers it reads now.
+async fn router_change(writer: &mut ShardWriter, change: RouterChange) -> Result<Receipt> {
+    let planned = writer.plan_routers().await?;
+    writer.commit_router(planned, RouterCommit { basis: writer.router_basis(), change }).await
+}
+
+async fn stage_router(writer: &mut ShardWriter, place: &[u8]) -> Result<Receipt> {
+    let training = RouterTraining { model: vec![1], units: Default::default() };
+    router_change(writer, RouterChange::Stage { scope: router_scope(place), training }).await
+}
+
+fn generation_staged_by(staged: &Receipt, place: &[u8]) -> RouterGenerationId {
+    RouterGenerationId { scope: router_scope(place), staged_at: Version(staged.basis.position()) }
+}
+
+#[tokio::test]
+async fn a_stale_owner_is_refused_the_stage_and_the_activation_of_a_place_it_gave_away() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    let staged = stage_router(&mut one, b"alpha").await.unwrap();
+    let refused = stage_router(&mut one, b"beta").await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::SHARD_STALE, "a place home owns is not shard 1's to stage");
+
+    split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let id = generation_staged_by(&staged, b"alpha");
+    let stage = stage_router(&mut one, b"alpha").await.unwrap_err();
+    let activate = router_change(&mut one, RouterChange::Activate { id, coverage: covered() }).await.unwrap_err();
+    assert_eq!((stage.code, activate.code), (crate::errors::SHARD_STALE, crate::errors::SHARD_STALE),
+        "the giver no longer owns the place, so it neither stages nor activates a generation of it");
+}
+
+#[tokio::test]
+async fn a_seat_taken_over_at_a_later_epoch_refuses_the_old_seat_its_router_changes() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut old = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    assert_eq!(database.home.fence(ShardId(1), None).await.unwrap(), 2);
+    let refused = stage_router(&mut old, b"alpha").await.unwrap_err();
+    assert!(is_stale(&refused), "the old epoch's grant is refused for good: {refused:?}");
+    assert!(old.fenced());
+
+    let mut successor = database.writer(ShardId(1), 2).await.with_typed_places(router_places);
+    stage_router(&mut successor, b"alpha").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_router_stage_retried_under_the_same_plan_answers_the_one_receipt() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    let planned = one.plan_routers().await.unwrap();
+    let request = RouterCommit {
+        basis: one.router_basis(),
+        change: RouterChange::Stage { scope: router_scope(b"alpha"), training: RouterTraining { model: vec![1], units: Default::default() } },
+    };
+    let staged = one.commit_router(planned.clone(), request.clone()).await.unwrap();
+    let retried = one.commit_router(planned, request).await.unwrap();
+    assert_eq!(staged.basis, retried.basis);
+    assert!(retried.replayed);
+}
+
+#[tokio::test]
+async fn a_generation_follows_its_place_through_a_split_and_only_the_receiver_may_activate_it() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let staged = stage_router(&mut one, b"alpha").await.unwrap();
+    let id = generation_staged_by(&staged, b"alpha");
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(router_places);
+    assert!(two.held_router_generations().await.unwrap().is_empty(), "a receiver holds nothing of the place before it adopts it");
+
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    let held = two.held_router_generations().await.unwrap();
+    assert_eq!(held.iter().map(|(generation, _)| generation.id().clone()).collect::<Vec<_>>(), [id.clone()],
+        "the receiver holds the generation of the place it was given");
+    router_change(&mut two, RouterChange::Activate { id: id.clone(), coverage: covered() }).await.unwrap();
+    let refused = router_change(&mut one, RouterChange::Activate { id, coverage: covered() }).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::SHARD_STALE, "the giver kept its copy of the rows and none of the place");
+}
+
+#[tokio::test]
+async fn a_generation_of_a_place_the_giver_keeps_stays_with_it_through_a_split() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(kept_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let kept = stage_router(&mut one, b"kept").await.unwrap();
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(kept_places);
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    assert!(two.held_router_generations().await.unwrap().is_empty(), "the receiver holds no generation of a place it was not given");
+    router_change(&mut one, RouterChange::Activate { id: generation_staged_by(&kept, b"kept"), coverage: covered() }).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shard_reports_retirement_only_of_what_its_stream_ordered_and_a_shard_holding_nothing_reports_after_the_erase() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    let staged = stage_router(&mut one, b"alpha").await.unwrap();
+    let id = generation_staged_by(&staged, b"alpha");
+    let model = one.held_router_generations().await.unwrap().remove(0).1;
+    let tainted = router_change(&mut one, RouterChange::Taint { id }).await.unwrap();
+    let erased_at = Version(tainted.basis.position());
+
+    // The model's stored row still stands: the shard cannot report a retirement the purge has not made true.
+    let refused = one.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED);
+
+    // A shard that holds no copy reports once it applied the erase, and not before.
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut two = database.writer(ShardId(2), 1).await;
+    let pending = two.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
+    assert_eq!(pending.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
+}

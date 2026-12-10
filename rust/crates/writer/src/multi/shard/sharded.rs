@@ -541,6 +541,64 @@ impl Sharded {
         Ok(receipt)
     }
 
+    /// Orders `request`, a change of a router generation (SHARD-v2 ix-routers), on the shard writer that owns its place now,
+    /// with every writer at rest: the owner of the place at home's placement map, fenced by its own epoch and seat and by
+    /// the erase ledgers `planned` was read from ([`ShardWriter::commit_router`]). A change planned at another basis than
+    /// the owner's head is refused by its decision, and is planned again.
+    pub(crate) async fn commit_router(
+        &mut self, planned: rtdb_fold_core::erasure::LedgerMark, request: rtdb_tx::typed::routers::RouterCommit,
+    ) -> Result<Receipt> {
+        use rtdb_tx::typed::routers::RouterChange;
+        self.resume();
+        self.rest().await?;
+        let place = match &request.change {
+            RouterChange::Stage { scope, .. } => scope.place.clone(),
+            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => id.scope.place.clone(),
+        };
+        let located = self.writers.get(&ShardId::HOME)
+            .ok_or_else(|| invalid("Home's writer runs while shards do"))?.typed_place(&place);
+        let owner = self.home.placement().owner(located).shard;
+        let writer = self.writers.get_mut(&owner).ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE,
+            "No writer of the shard that owns the router's place runs here").with_context("shard", owner.0.into()))?;
+        writer.commit_router(planned, request).await
+    }
+
+    /// Retires, on every shard that holds a copy, the router generations of the `models` an erase at `erased_at` names
+    /// (SHARD-v2 ix-routers), and answers one witness per database of `members` and model: the database the shard's
+    /// stream lives in, or home's for a shard of stage 1, at the version its last shard retired the model at. A
+    /// `member` no shard runs on any more, a shard merged away whose copy was disposed of with its database, is
+    /// witnessed at home's version. A shard another node runs refuses retryably: that node reports for it.
+    pub(crate) async fn retire_routers(
+        &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<rtdb_fold_core::index::generation::RouterRetirement>> {
+        use rtdb_fold_core::index::generation::RouterRetirement;
+        self.resume();
+        self.rest().await?;
+        let placement = self.home.placement();
+        let mut shards: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).collect();
+        shards.insert(ShardId::HOME);
+        let mut databases: BTreeMap<uuid::Uuid, BTreeMap<rtdb_value::id::Iid, Version>> = BTreeMap::new();
+        for shard in shards {
+            let database = placement.stream_of(shard).map_or(home, |own| own.database());
+            let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE,
+                "No writer of a shard that may hold a router copy runs here").with_context("shard", shard.0.into()))?;
+            let retired = writer.retire_routers(erased_at, models).await?;
+            let entry = databases.entry(database).or_default();
+            for (model, at) in retired {
+                entry.entry(model).and_modify(|held| *held = (*held).max(at)).or_insert(at);
+            }
+        }
+        let home_retired = databases.get(&home).cloned().unwrap_or_default();
+        for member in members {
+            if !databases.contains_key(member) {
+                databases.insert(*member, home_retired.clone());
+            }
+        }
+        Ok(databases.into_iter().flat_map(|(database, retired)| retired.into_iter().map(move |(model, retired_at)| {
+            RouterRetirement { database: *database.as_bytes(), model, retired_at }
+        })).collect())
+    }
+
     /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
     /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
     pub(crate) fn resume(&mut self) {

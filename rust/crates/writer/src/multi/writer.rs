@@ -86,7 +86,9 @@ enum Submission {
     Ingest(Box<IngestBatch>, Reply<Ingested>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<RouterCommit>, reply: Reply<Receipt> },
-    RetireRouters { erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>> },
+    RetireRouters {
+        erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
+    },
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -718,11 +720,13 @@ impl WriterHandle {
         self.request(|reply| Submission::Router { writer_epoch, planned, request: Box::new(request), reply }).await
     }
 
-    /// Commits retirement for the router models the completed erase audit named.
+    /// Commits retirement for the router models the completed erase audit named, on every shard that holds a copy of
+    /// them: one witness per model for each database of `members`, the issuer and every shard database the erase's ledger
+    /// entry names, which the purge waits on (SHARD-v2 ix-routers).
     pub async fn retire_erased_routers(
-        &self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
+        &self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        self.request(|reply| Submission::RetireRouters { erased_at, models, reply }).await
+        self.request(|reply| Submission::RetireRouters { erased_at, members, models, reply }).await
     }
 
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
@@ -1255,8 +1259,8 @@ impl Writer {
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
-                Submission::RetireRouters { erased_at, models, reply } => {
-                    let result = Box::pin(database.writes().retire_erased_routers(erased_at, models)).await;
+                Submission::RetireRouters { erased_at, members, models, reply } => {
+                    let result = Box::pin(database.writes().retire_erased_routers(erased_at, members, models)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2128,9 +2132,9 @@ impl WriteView<'_> {
 
 impl Writes<'_> {
     async fn retire_erased_routers(
-        &mut self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
+        &mut self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        if self.database.sharded().is_some() { return Err(no_writer()); }
+        if self.database.sharded().is_some() { return self.retire_sharded_routers(erased_at, &members, &models).await; }
         self.database.refresh_for_write().await?;
         let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };
         let authority = self.database.authority()?;
@@ -2174,6 +2178,32 @@ impl Writes<'_> {
         Ok(retired)
     }
 
+    /// [`Self::retire_erased_routers`] on a database of shards: every shard that holds a copy of a model retires it in its
+    /// own stream, each behind the purge the erase's ledger entry records for the shard's own database, and the witnesses
+    /// name each database the erase reached (SHARD-v2 ix-routers).
+    async fn retire_sharded_routers(
+        &mut self, erased_at: Version, members: &BTreeSet<Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<RouterRetirement>> {
+        use rtdb_fold_persisted::ledger::erase_ledger;
+        self.database.refresh_for_write().await?;
+        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        let issuer = self.database.options.database;
+        for model in models {
+            self.require_router_purge(erased_at, *model).await?;
+        }
+        for member in members.iter().filter(|member| **member != issuer) {
+            let unlogged = erase_ledger::unlogged_punctures(
+                self.database.store.as_ref(), &self.database.options.domain, issuer, *member,
+            ).await?;
+            if unlogged.contains(&erased_at.0) {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED,
+                    "The erase has not settled a shard database's stored router model"));
+            }
+        }
+        self.database.sharded_or_refuse()?.retire_routers(erased_at, issuer, members, models).await
+    }
+
     async fn apply_router(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
     ) -> Result<Receipt> {
@@ -2207,7 +2237,11 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh_for_write().await?;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
-        if self.database.sharded().is_some() { return Err(no_writer()); }
+        if self.database.sharded().is_some() {
+            // The owner of the place orders it, behind its own epoch and seat and the planned ledgers (SHARD-v2 ix-routers).
+            self.database.require_admitted(RequestKind::Write)?;
+            return self.database.sharded_or_refuse()?.commit_router(planned.clone(), request).await;
+        }
         self.database.erasure_work().hold_family_closure().await?;
         let view = self.database.write_view();
         view.require_available_for_admission()?;

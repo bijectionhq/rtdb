@@ -581,6 +581,21 @@ impl ResolvedTransact {
         Ok(Self { effects, receipt_elsewhere, appended: None, ..self.clone() })
     }
 
+    /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
+    /// place its generation's scope names, `places` locating that name at a [`Place`], instead of at `Home`: a router
+    /// generation follows its logical place across a split, a merge and a seat transfer. Every other effect is retained
+    /// exactly as [`Self::retaining_places`] retains it.
+    pub fn retaining_places_and_routers(
+        &self, head: &HeadState, owns: impl Fn(Place) -> bool, places: fn(&[u8]) -> Place,
+    ) -> Result<Self> {
+        use crate::typed::router_places::router_place;
+        let mut retained = self.retaining_places(head, &owns)?;
+        retained.effects.retain(|effect| router_place(effect).is_none());
+        retained.effects.extend(self.effects.iter()
+            .filter(|effect| router_place(effect).is_some_and(|place| owns(places(&place)))).cloned());
+        Ok(retained)
+    }
+
     /// Marks whether this transaction's receipt row lies outside the applying shard:
     /// used when folding a cross-shard share whose effects its coordinator already split
     /// for the participant, so only the shard owning the anchor writes the receipt row.

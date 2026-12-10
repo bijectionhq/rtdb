@@ -213,3 +213,49 @@ async fn a_pinned_shard_derives_a_section_again_through_the_head_s_definitions_a
     let refused = maintained.derivation.derive(&unknown, &[], &Default::default()).unwrap_err();
     assert_eq!(refused.code.name, rtdb_fold_core::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
 }
+
+fn ranked_places(name: &[u8]) -> Place {
+    if name == b"alpha" { ONE } else { Place::Home }
+}
+
+/// The places each shard of a ranked cut serves through the views both phases rank through.
+fn served(cut: &crate::multi::shard::RankedCut) -> Vec<(ShardId, Vec<u8>)> {
+    let admitted = std::collections::BTreeMap::new();
+    let places = cut.sources(&admitted).iter().map(|(shard, source)| (*shard, source.place.to_vec())).collect();
+    places
+}
+
+#[tokio::test]
+async fn a_ranked_read_routes_each_place_to_its_owner_at_the_cut_and_keeps_that_cut_through_a_split() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let places = BTreeSet::from([b"alpha".to_vec(), b"home".to_vec()]);
+    let key = section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap();
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let everything = (Vec::new(), Vec::new());
+
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+    let cut = reads.ranked_cut(&places, ranked_places, at, &source, &key, &everything).await.unwrap();
+    assert_eq!(cut.version(), at);
+    assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "each place routes to the shard that owns it at the cut");
+    assert_eq!(cut.places_of(ShardId(1)), Some(&BTreeSet::from([b"alpha".to_vec()])));
+    let statistics = served(&cut);
+    assert_eq!(statistics, [(ShardId::HOME, b"home".to_vec()), (ShardId(1), b"alpha".to_vec())]);
+    assert!(one.reader().pinned(), "the cut holds every owning shard's retention until the read ends");
+
+    // A split between the statistics phase and the scoring phase moves the place from the cut's owner.
+    let split = database.home.place(
+        vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }], ShardId(3), 1,
+    ).await.unwrap().through;
+    let after = reads_of(&database, [home.reader(), one.reader()]);
+    assert_eq!(after.owner_at(ONE, split).unwrap().shard, ShardId(3), "from the Place on, alpha is the receiver's");
+    assert_eq!(served(&cut), statistics, "the scoring phase reads the owners the cut was opened at");
+    let again = after.ranked_cut(&places, ranked_places, at, &source, &key, &everything).await.unwrap();
+    assert_eq!(served(&again), statistics, "a read at the same cut still routes to that cut's owners, not the current ones");
+    drop((cut, again));
+    assert!(!one.reader().pinned(), "the pins release once the read has delivered");
+}

@@ -65,7 +65,7 @@ impl ShardWriter {
                     let placement = head.meta.shard_placement().clone();
                     let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
                     let owns = |place: Place| moved.iter().any(|range| range.holds(place)) || placement.owner(place).shard == self.shard;
-                    let record = TransactionRecord::Tx(tx.retaining_places(&head, owns)?);
+                    let record = TransactionRecord::Tx(tx.retaining_places_and_routers(&head, owns, self.typed_places)?);
                     self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
                 }
                 Record::Shard(ShardRecord::Place { .. }) => {
@@ -148,7 +148,7 @@ impl ShardWriter {
         let head = self.pipeline.durable().head().clone();
         let placement = head.meta.shard_placement().clone();
         let own = self.shard;
-        let retained = tx.retaining_places(&head, |place: Place| placement.owner(place).shard == own)?;
+        let retained = tx.retaining_places_and_routers(&head, |place: Place| placement.owner(place).shard == own, self.typed_places)?;
         self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         Ok(())
     }

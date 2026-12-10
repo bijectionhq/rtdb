@@ -286,15 +286,21 @@ impl NodePoolDueWork {
         let model_table = rtdb_tx::typed::routers::router_models_table();
         for position in erase_ledger::listed(store.as_ref(), domain, db.0).await? {
             let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, db.0, position).await? else { continue };
-            if !entry.shards.is_empty() || !entry.tables.iter().any(|(table, _)| *table == model_table) { continue; }
+            if !entry.tables.iter().any(|(table, _)| *table == model_table) { continue; }
             let (_, subjects) = erase_ledger::subjects(store.as_ref(), domain, db.0, position).await?;
             let models = subjects.reach(&model_table).unwrap_or_default();
             let evidence = progress.evidence(db.0, position).await?;
             let at = Version(position);
-            if evidence.retired_routers(|owner| owner == *db.0.as_bytes(), at, models.keys().copied()).is_some() {
+            // The issuer and every shard database the entry names each retire the models they hold (SHARD-v2): the
+            // purge of the router surface waits on all of them.
+            let members: std::collections::BTreeSet<uuid::Uuid> = std::iter::once(db.0).chain(entry.shards()).collect();
+            let member_bytes: std::collections::BTreeSet<[u8; 16]> = members.iter().map(|member| *member.as_bytes()).collect();
+            if evidence.retired_routers(&member_bytes, at, models.keys().copied()).is_some() {
                 continue;
             }
-            if !evidence.covered.contains_key(&db.0) || !evidence.landings_judged() || !evidence.recovery_settled() {
+            if members.iter().any(|member| !evidence.covered.contains_key(member))
+                || !evidence.landings_judged() || !evidence.recovery_settled()
+            {
                 return Err(router_retirement_pending());
             }
             let mut seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
@@ -306,7 +312,7 @@ impl NodePoolDueWork {
             let result = async {
                 let writer = seated.writer.writer();
                 let head = writer.confirmed_head().await?;
-                let retired = writer.retire_erased_routers(at, models.into_keys().collect()).await?;
+                let retired = writer.retire_erased_routers(at, members, models.into_keys().collect()).await?;
                 let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
                 let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), db.0, position));
                 let progress = EraseProgressRecords::new(&marking, domain);

@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use rtdb_fold_core::erasure::{FamilyErase, LineageErasures};
+use rtdb_fold_core::erasure::{FamilyErase, LedgerMark, LineageErasures, PublicationAdmission, admit_publication};
 use rtdb_fold_persisted::{history::ShardPlacement, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
@@ -96,5 +96,18 @@ impl FamilyClosure {
     /// [`require_resolved_in`] over the erasures this closure last read.
     pub fn require_resolved_at(&self, placement: &ShardPlacement) -> Result<()> {
         require_resolved_in(&self.current(), placement)
+    }
+
+    /// The newest entry of each ledger of the chain as the database last read it: the mark a router change is planned
+    /// against (SHARD-v2 ix-routers). A closure with no family reads none.
+    pub fn mark(&self) -> LedgerMark {
+        self.read.as_ref().map_or_else(|| LedgerMark::empty(), |read| read.reader.mark())
+    }
+
+    /// Whether a ledger of the chain holds an entry newer than `planned` records, as the database last read it
+    /// ([`FamilyClosure::hold`] reads afresh first): a change planned before that entry is planned again, so it never
+    /// carries a model or a generation the entry erased (SHARD-v2 ix-routers, the ledger fence of the owner port).
+    pub fn overtaken(&self, planned: &LedgerMark) -> bool {
+        admit_publication(planned, &self.mark()) == PublicationAdmission::Overtaken
     }
 }

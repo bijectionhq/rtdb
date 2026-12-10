@@ -211,10 +211,9 @@ async fn retired_routers(
     if !entry.tables.iter().any(|(table, _)| *table == models) { return Ok(Some(Default::default())); }
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(site.store.as_ref(), &site.domain, issuer, position).await?;
     let models = subjects.reach(&models).unwrap_or_default();
-    Ok(evidence.retired_routers(
-        |database| database == *issuer.as_bytes() || entry.shards.contains(&database),
-        rtdb_value::coord::Version(position), models.into_keys(),
-    ))
+    // Every shard database that held a copy retires it: the purge waits on each, not on the first to report (SHARD-v2).
+    let members: std::collections::BTreeSet<[u8; 16]> = std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied()).collect();
+    Ok(evidence.retired_routers(&members, rtdb_value::coord::Version(position), models.into_keys()))
 }
 
 /// What the status read found beside the erase job's records.

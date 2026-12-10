@@ -297,7 +297,9 @@ rule ActivateStagedGeneration {
         state.active_identity = identity
 
 rule SettleRouterPurge {
-    -- I3 and I8 require a retirement from the place owner for every model named by the unit erase.
+    -- I3 and I8 require a retirement from every database the erase reached for every model named by the unit erase:
+    -- the issuer and each shard database, since a shard that ever held a place keeps the copy it held.
+    -- Only the current owner of a place stages or activates its generation, and the generations follow the place when it moves.
     -- The erase adds the model version to the ordinary erase subjects and taints the generation in the same commit.
     -- The model leaves the data pages and log under the ordinary erase audit and punctures.
     -- Every learned section of a tainted generation, including entries of surviving row versions, is removed by the page patch and masked from reads and new files.

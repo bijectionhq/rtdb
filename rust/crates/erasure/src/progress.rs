@@ -80,13 +80,18 @@ pub struct EraseEvidence {
 }
 
 impl EraseEvidence {
-    /// The retirement facts for every model the erase named in the specified owner's ledger.
+    /// The retirement facts for every model the erase named, from every database of `members`, the issuer and each shard
+    /// database its ledger entry names (SHARD-v2 ix-routers): a shard that ever held a place keeps the copy it held, so
+    /// the purge of the router surface settles only once each of them retired the model after the erase. `None` while a
+    /// member has not.
     pub fn retired_routers(
-        &self, owns: impl Fn([u8; 16]) -> bool, erased_at: Version, models: impl IntoIterator<Item = Iid>,
+        &self, members: &BTreeSet<[u8; 16]>, erased_at: Version, models: impl IntoIterator<Item = Iid>,
     ) -> Option<BTreeSet<RouterRetirement>> {
-        models.into_iter().map(|model| self.router_retirements.iter().find(|retirement| {
-            owns(retirement.database) && retirement.model == model && retirement.retired_at > erased_at
-        }).copied()).collect()
+        models.into_iter().flat_map(|model| members.iter().map(move |member| (*member, model))).map(|(member, model)| {
+            self.router_retirements.iter().find(|retirement| {
+                retirement.database == member && retirement.model == model && retirement.retired_at > erased_at
+            }).copied()
+        }).collect()
     }
 
     /// Whether every landing recorded without a witness was judged since.
@@ -373,10 +378,29 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let settled = |evidence: &EraseEvidence| evidence.retired_routers(|db| db == owner, Version(20), [left, right]);
+        let settled = |evidence: &EraseEvidence| evidence.retired_routers(&BTreeSet::from([owner]), Version(20), [left, right]);
         assert_eq!(settled(&evidence), None);
         evidence.router_retirements.insert(good_right);
         assert_eq!(settled(&evidence), Some(BTreeSet::from([good_left, good_right])));
+    }
+
+    #[test]
+    fn a_purge_waits_for_the_retirement_of_every_shard_database_that_held_the_model() {
+        let (issuer, first, second) = ([1; 16], [2; 16], [3; 16]);
+        let model = Iid([5; 16]);
+        let retired = |database| RouterRetirement { database, model, retired_at: Version(30) };
+        let members = BTreeSet::from([issuer, first, second]);
+        let mut evidence = EraseEvidence { router_retirements: BTreeSet::from([retired(issuer), retired(first)]), ..Default::default() };
+        assert_eq!(evidence.retired_routers(&members, Version(20), [model]), None, "a shard that has not reported holds the purge");
+        evidence.router_retirements.insert(RouterRetirement { retired_at: Version(19), ..retired(second) });
+        assert_eq!(evidence.retired_routers(&members, Version(20), [model]), None, "a retirement before the erase is no evidence");
+        evidence.router_retirements.insert(retired(second));
+        assert_eq!(
+            evidence.retired_routers(&members, Version(20), [model]),
+            Some(BTreeSet::from([retired(issuer), retired(first), retired(second)])),
+        );
+        assert_eq!(evidence.retired_routers(&BTreeSet::from([issuer]), Version(20), [model]), Some(BTreeSet::from([retired(issuer)])),
+            "a database of one shard settles on its own retirement, as before");
     }
 
     #[test]

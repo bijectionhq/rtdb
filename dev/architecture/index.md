@@ -37,6 +37,9 @@ The four kinds differ only in key, payload, group bound and residual check.
   Activation consumes coverage at the planned basis and checks that no training unit has been closed.
   A tainted router cannot activate, and retirement refuses while the learned model row is still admitted.
   The unsharded writer submits through `WriterHandle::commit_router` under the seat epoch and lineage erase-ledger fence.
+  At N > 1 the shard that owns the place at the placement map orders the same request (`ShardWriter::commit_router`) under its own `(shard, epoch, home_epoch)` grant and the planned ledgers, and a stale owner, a fenced seat or a place it gave away is refused `SHARD_STALE`.
+  A generation is the place's, not the shard's: its rows follow the place through a split, a merge and a seat transfer (`ResolvedTransact::retaining_places_and_routers`), and the giver keeps the copy it held.
+  A ranked read routes each place to `owner_at(place, cut)` and holds one `PinnedCut` over every owner through both phases (`ShardReads::ranked_cut`), so a move or a trim between statistics and scoring cannot change the answer.
   `RouterTraining::fit` trains `RouterModel` on normalized vectors at one place and retains every sampled unit in the model's provenance.
   Learned binary splits use cosine pivots and grow in depth with the population.
   The split keeps ties together and leaves at least 64 samples in each child.
@@ -102,7 +105,7 @@ The model and the typed store's ordered indexes are cut over: the logged `table$
   The page patch drops those section descriptors and punctures their superseded units even where the file holds only surviving data rows.
   Reads, flush and compaction exclude those sections under the same ledger.
   Once the erase audit and regional punctures settle, the unsharded place owner commits retirement and the erase job records `RouterRetirement` evidence.
-  Every model named by the erase must have evidence from its place owner after the erase cut before the receipt settles.
+  Every model named by the erase must have evidence after the erase cut from every database the erase reached, the issuer and each shard database its ledger entry names, before the receipt settles: a shard that ever held a place keeps the copy it held, and retires it in its own stream (`ShardWriter::retire_routers`), or reports a version above the erase where it holds none.
   The router surface binds the model storage ids, owner databases and retirement cuts into its digest.
 
 Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy (`IndexDef.text_analyzer`, default `simple`).
