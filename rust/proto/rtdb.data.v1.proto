@@ -2125,12 +2125,9 @@ message ErasePending {
   Cut erased = 1;
   sint64 erase_by_micros = 2;
   sint64 target_micros = 3;
-  // Every live member of the issuing root's fork family, every fork and
-  // restore-chain incarnation, has masked the erase by unit in its own log:
-  // from then no write carrying an erased unit commits, and no read returns
-  // one, anywhere in the family. Its purge across the family completes later,
-  // when the reply turns into a PurgeReceipt naming every member. True for an
-  // erase that reaches no other member.
+  // The issuer committed the mask for its fork family, including forks and
+  // restore-chain incarnations. Read admission obeys this mask. Purge is
+  // reported separately by a PurgeReceipt naming the covered databases.
   bool family_masked = 4;
 }
 

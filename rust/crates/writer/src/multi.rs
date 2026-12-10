@@ -34,7 +34,7 @@ pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, Wri
 mod lineage_masks;
 pub mod erasure;
 pub mod expiry;
-pub use adapter_submit::EraseSite;
+pub use adapter_submit::{CommittedErase, EraseSite};
 pub(crate) mod fork;
 pub mod adapter_submit;
 pub mod cut_evidence;

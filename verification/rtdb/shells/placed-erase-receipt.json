@@ -46,7 +46,7 @@
         "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
-        "hosted erase status uses the configured marks": "match &self\\.masking_marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store\\.as_ref\\(\\), issuer, position\\)\\.await,",
+        "hosted erase status uses the configured marks": "let entry = match &self\\.masking_marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store\\.as_ref\\(\\), issuer, position\\)\\.await,[\\s\\S]*?\\}\\?;\\s*Ok\\(entry\\.map\\(CommittedErase\\)\\)",
         "the erase site receives the domain masking marks": "masking_marks: self\\.database\\.options\\.masking_marks\\.clone\\(\\),"
       }
     },
@@ -55,8 +55,9 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "each member counts only after its resolving entry is committed": "Some\\(at\\) => site\\.committed_entry\\(member, at\\)\\.await\\?\\.map\\(\\|entry\\| \\(at, entry\\)\\),\\s*None => None,\\s*\\};\\s*family\\.push\\(\\(member, resolved\\)\\);[\\s\\S]*?let family_masked = family\\.iter\\(\\)\\.all\\(\\|\\(_, resolved\\)\\| resolved\\.is_some\\(\\)\\);",
-        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(entry\\)\\s*=\\s*site\\.committed_entry\\(site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);"
+        "each member counts only after its resolving entry is committed": "async fn purge_family\\([\\s\\S]*?Some\\(at\\) => site\\.committed_entry\\(member, at\\)\\.await\\?\\.map\\(\\|entry\\| \\(at, entry\\.into_entry\\(\\)\\)\\),\\s*None => None,\\s*\\};\\s*family\\.push\\(\\(member, resolved\\)\\);",
+        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(committed\\)\\s*=\\s*site\\.committed_entry\\(site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+entry\\s*=\\s*committed\\.into_entry\\(\\);\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);",
+        "the family mask is acknowledged from the issuer's marked entry independently of member purge": "let Some\\(committed\\) = site\\.committed_entry\\(site\\.database, position\\)\\.await\\? else \\{[^}]*\\};\\s*let entry = committed\\.into_entry\\(\\);[\\s\\S]*?let family_masked = true;[\\s\\S]*?return Ok\\(ErasureState::Pending \\{ erased, target, erase_by, family_masked \\}\\);[\\s\\S]*?let family = purge_family\\(&site, position, &entry\\)\\.await\\?;[\\s\\S]*?family_purged\\(&site, &family, &mut routers, &mut kept_totals\\)\\.await\\?"
       },
       "forbid": {
         "the erase status never recomputes the legal deadline": "legal_erase_by\\("

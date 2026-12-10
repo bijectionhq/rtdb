@@ -127,7 +127,7 @@ entity EraseStatusAnswer {
     -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
     -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
     -- In a deployment with masking registers, erase status answers no decision until the live mark covers the requested entry.
-    -- The family reports masked only once the live mark of each member covers its resolving entry.
+    -- The issuer reports the family mask as committed once its live mark covers the entry.
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.
@@ -322,8 +322,8 @@ rule EveryMemberResolvesTheFamilyErase {
 }
 
 rule FamilyEraseCompletesInTwoPhases {
-    -- The root's erase answers pending until it is masked across the family: every live, undisposed member resolved it,
-    -- so the closure holds in every member's log; the pending answer says so in family_masked.
+    -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
+    -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
     -- From then on no write carrying the unit commits anywhere in the family and no read returns it.
     -- It answers purged, with its receipt, only once its own purge and each member's purge of its resolution are
     -- complete: every member's erase job covered its resolution and the recovery region holds every puncture it made.

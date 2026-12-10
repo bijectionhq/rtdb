@@ -85,26 +85,14 @@ impl DatabaseHandle {
         let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
         let position = erased.position();
-        let Some(entry) = site.committed_entry(site.database, position).await? else {
+        let Some(committed) = site.committed_entry(site.database, position).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
+        let entry = committed.into_entry();
         let erased = Cut { basis: erased, system_time: entry.t_e };
         let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
-        // An erase by unit this database issued reaches every other live member of its fork family through that
-        // member's own resolution: the family has masked it once every one resolved it in its own log.
-        let mut family = Vec::new();
-        if !entry.units.is_empty() && entry.resolves.is_empty() {
-            for (member, resolved) in rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(
-                site.store.as_ref(), &site.domain, site.database, position,
-            ).await? {
-                let resolved = match resolved {
-                    Some(at) => site.committed_entry(member, at).await?.map(|entry| (at, entry)),
-                    None => None,
-                };
-                family.push((member, resolved));
-            }
-        }
-        let family_masked = family.iter().all(|(_, resolved)| resolved.is_some());
+        // The issuer's committed entry is the family mask. Member resolutions still evidence physical purge.
+        let family_masked = true;
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
             .evidence(site.database, position).await?;
         // A database of shards holds rows of its own in each shard's database, which its erase job covers like any other
@@ -122,6 +110,7 @@ impl DatabaseHandle {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         }
         let mut kept_totals = evidence.kept_totals.clone();
+        let family = purge_family(&site, position, &entry).await?;
         kept_totals.extend(entry.kept_totals);
         let Some(members) = family_purged(&site, &family, &mut routers, &mut kept_totals).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
@@ -147,6 +136,25 @@ impl DatabaseHandle {
         }.evidence();
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
+}
+
+/// The committed member resolutions required by the existing physical purge receipt.
+async fn purge_family(
+    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
+) -> Result<Vec<(uuid::Uuid, Option<(u64, rtdb_fold_persisted::ledger::erase_ledger::Entry)>)>> {
+    let mut family = Vec::new();
+    if !entry.units.is_empty() && entry.resolves.is_empty() {
+        for (member, resolved) in rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(
+            site.store.as_ref(), &site.domain, site.database, position,
+        ).await? {
+            let resolved = match resolved {
+                Some(at) => site.committed_entry(member, at).await?.map(|entry| (at, entry.into_entry())),
+                None => None,
+            };
+            family.push((member, resolved));
+        }
+    }
+    Ok(family)
 }
 
 /// The physical receipt evidence from each member whose own resolution has purged in every region.

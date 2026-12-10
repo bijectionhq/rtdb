@@ -3284,8 +3284,8 @@ class ShellTests(unittest.TestCase):
              "Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),",
              ("Some(through) if through >= position => written_entry(store, &self.domain, issuer, position).await,",)),
             ("each member counts only after its resolving entry is committed",
-             "site.committed_entry(member, at).await?.map(|entry| (at, entry))",
-             ("site.committed_entry(site.database, position).await?.map(|entry| (at, entry))",)),
+             "site.committed_entry(member, at).await?.map(|entry| (at, entry.into_entry()))",
+             ("site.committed_entry(site.database, position).await?.map(|entry| (at, entry.into_entry()))",)),
             ("hosted erase status uses the configured marks",
              "Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,",
              ("Some(_) => rtdb_fold_persisted::ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,",)),
@@ -3294,6 +3294,18 @@ class ShellTests(unittest.TestCase):
              ("masking_marks: None,",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_a_committed_family_mask_does_not_wait_for_member_purge(self):
+        law = "the family mask is acknowledged from the issuer's marked entry independently of member purge"
+        self.check_rejected_replacements("placed-erase-receipt", law, "let family_masked = true;", (
+            "let family_masked = false;",
+            "let family_masked = purge_family(&site, position, &entry).await?.iter().all(|(_, entry)| entry.is_some());",
+        ))
+        self.check_rejected_replacements(
+            "placed-erase-receipt", law,
+            "let family = purge_family(&site, position, &entry).await?;",
+            ("let family = Vec::new();",),
+        )
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
         law = "an erase's sealed ledger entry is create only and preserves a racing winner"

@@ -25,7 +25,7 @@ pub enum RowChangeResponse {
 #[derive(Clone, Debug, PartialEq)]
 pub enum EraseStatus {
     /// Masked at `erased`; the physical purge is aimed at `target_micros` and owed by `erase_by_micros`.
-    /// `family_masked`: every live member of the issuer's fork family masked the erase in its own log.
+    /// `family_masked`: the issuer has published the mask its fork family must obey at read admission.
     Pending { erased: proto::Cut, target_micros: i64, erase_by_micros: i64, family_masked: bool },
     Purged(proto::PurgeReceipt),
 }
