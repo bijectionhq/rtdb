@@ -28,6 +28,8 @@ hyper-util = { version = "=0.1.18", features = ["tokio"] }
 
 [dev-dependencies]
 rtdb-writer.workspace = true
+rtdb-index.workspace = true
+rtdb-typed.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }
 tokio = { workspace = true, features = ["test-util"] }

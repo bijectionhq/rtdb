@@ -18,6 +18,7 @@
 //! | `mark`, `register` | §3 on-demand Mark, lease registration | a Mark is keyed by its `w`; a registration is a TTL lease, so a lost reply leaks one that expires |
 //! | `take_read_lease`, `renew_read_lease`, `release_read_lease`, `read_floor` | ix-interface 2, A21: a pinned cut's retention on an owner its reader cannot pin in memory | a lease is a TTL lease with a maximum, so a lost reply leaks one that expires; a renewal and a release name its id; `read_floor` is a read |
 //! | `publish_shard_root` | R4 root publication: a seated shard's flushed root reaches home's root of roots | keyed by the root, monotone; only at the current seat epoch |
+//! | `reserve`, `check_turn`, `finish_turn` | R40: home's durable reservation book: a turn reserved (once: a repeat would issue a second), the earlier live turns a decision yields to with their footprints, a settled attempt's turn ended | `reserve` is made once and a lost reply leaves the turn to lapse; `check_turn` lapses what passed and answers the same on a repeat; `finish_turn` is idempotent. The decision's rows never cross: its owner judges its candidate against the rivals ([`HomeSide::order_turn`]) |
 //! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
 //!
 //! A participant's read at `v - 1` (X2) is not a call to home: the coordinator reads the participant through its
@@ -46,7 +47,8 @@ use super::home::Home;
 use super::home_log::HomeLog;
 use super::own_log::ShardDatabases;
 use super::port::{
-    CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ShardPort, StreamRound, TurnAsk, XactAsk,
+    CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ReserveAsk, ShardPort, StreamRound, TurnAsk,
+    TurnCheckAsk, XactAsk,
 };
 use super::xacts::XactEnd;
 
@@ -232,11 +234,25 @@ pub trait HomeSide: Send + Sync {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant>;
     /// Releases the read lease `id` ([`ShardPort::release_read_lease`]).
     async fn release_read_lease(&self, id: u64) -> Result<()>;
-    /// Orders one decision that carries a reservation turn by home's book ([`ShardPort::order_turn`], SHARD-v2 R40). A transport
-    /// that carries no book refuses `SHARD_UNSUPPORTED`.
-    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> {
+    /// Reserves the next turn of home's durable book ([`ShardPort::reserve`], SHARD-v2 R40). Not idempotent: a transport makes the call
+    /// once, and a reply it loses leaves the turn to lapse. A transport that carries no book refuses `SHARD_UNSUPPORTED`.
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
         let _ = ask;
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport carries no reservation book"))
+    }
+    /// What home's book answers the decision `ask` names (SHARD-v2 R40): the attempt admitted at its own turn, and the earlier live turns
+    /// it yields to, with the footprint each holds. The decision's rows never cross: its owner judges them against the rivals
+    /// ([`HomeSide::order_turn`]). A read that also lapses the turns past `now`; a repeat answers the same. A transport that carries no book
+    /// refuses `SHARD_UNSUPPORTED`.
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
+        let _ = ask;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport carries no reservation book"))
+    }
+    /// Orders one decision that carries a reservation turn by home's book ([`ShardPort::order_turn`], SHARD-v2 R40): what home's book
+    /// answers ([`HomeSide::check_turn`]) judged against the decision's candidate by its owner, wherever home is.
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> {
+        let check = self.check_turn(ask.check()).await?;
+        Ok(super::TurnOrder { turn: check.turn, defer: check.defer(ask.changes, ask.delta) })
     }
     /// Ends a settled attempt's turn ([`ShardPort::finish_turn`]).
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
@@ -314,6 +330,12 @@ impl HomeSide for LocalHome {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { ShardPort::renew_read_lease(&*self.0, id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { ShardPort::release_read_lease(&*self.0, id).await }
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
+        self.0.reserve(ask.conflict, ask.class, ask.now, ask.deadline).await
+    }
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
+        self.0.check_turn(ask.database, ask.principal, ask.turn, ask.now)
+    }
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { ShardPort::order_turn(&*self.0, ask).await }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { ShardPort::finish_turn(&*self.0, ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(self.0.cut_time(cut)) }
@@ -494,6 +516,8 @@ impl HomeSide for HomeEndpoint {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.local.renew_read_lease(id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.local.release_read_lease(id).await }
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.local.reserve(ask).await }
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { self.local.check_turn(ask).await }
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { self.local.order_turn(ask).await }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.local.finish_turn(ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.local.cut_time(cut).await }
@@ -651,6 +675,12 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { resending(self.attempts, || self.inner.renew_read_lease(id)).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { resending(self.attempts, || self.inner.release_read_lease(id)).await }
+    // A reservation is not idempotent: a repeat after a lost reply would issue a second turn, so it is made once, and the caller that
+    // lost the reply reserves again, the lost turn lapsing at its own instant.
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.inner.reserve(ask).await }
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
+        resending(self.attempts, || self.inner.check_turn(ask)).await
+    }
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { resending(self.attempts, || self.inner.order_turn(ask)).await }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
         resending(self.attempts, || self.inner.finish_turn(ticket)).await
@@ -727,6 +757,7 @@ impl ShardPort for RemoteShardPort {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.home.renew_read_lease(id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.home.release_read_lease(id).await }
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home.reserve(ask).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home.cut_time(cut).await }
     async fn certify_cut(&self) -> Result<Version> { self.home.certify_cut().await }
     async fn xact_ready(&self, v: Version) -> Result<()> { self.home.xact_ready(v).await }
@@ -835,6 +866,8 @@ impl HomeSide for LossyHome {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { lossy!(self, "renew_read_lease", self.inner.renew_read_lease(id)) }
     async fn release_read_lease(&self, id: u64) -> Result<()> { lossy!(self, "release_read_lease", self.inner.release_read_lease(id)) }
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { lossy!(self, "reserve", self.inner.reserve(ask)) }
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> { lossy!(self, "check_turn", self.inner.check_turn(ask)) }
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { lossy!(self, "order_turn", self.inner.order_turn(ask)) }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { lossy!(self, "finish_turn", self.inner.finish_turn(ticket)) }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { lossy!(self, "cut_time", self.inner.cut_time(cut)) }

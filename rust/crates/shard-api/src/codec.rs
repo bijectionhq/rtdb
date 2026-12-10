@@ -12,7 +12,8 @@ use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, Win
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
-    AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
+    reservation::{AfterConflict, Check, ClassToken, Footprint, Grant, Refusal, Rival, Ticket, Turn},
+    AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StreamRound, XactAsk, XactEnd,
 };
 
@@ -383,6 +384,119 @@ pub fn end_from(wire: &pb::XactEndReply) -> Result<XactEnd> {
 pub fn owed(owing: Owing) -> pb::OwedReply { pb::OwedReply { owes: owing.owes, lost_floor: owing.lost_floor.map(|floor| floor.0), error: None } }
 
 pub fn owed_from(wire: &pb::OwedReply) -> Owing { Owing { owes: wire.owes, lost_floor: wire.lost_floor.map(Version) } }
+
+fn array<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N]> { bytes.try_into().map_err(|_| malformed(what)) }
+
+/// The number a typed [`Refusal`] travels as in a reserve request whose conflict left no footprint.
+fn refusal_number(refusal: Refusal) -> u32 {
+    match refusal {
+        Refusal::Disabled => 1,
+        Refusal::EmptyFootprint => 2,
+        Refusal::InvalidFootprint => 3,
+        Refusal::CapacityExceeded => 4,
+        Refusal::InvalidTicket => 5,
+        Refusal::Expired => 6,
+    }
+}
+
+fn refusal_from(number: u32) -> Result<Refusal> {
+    Ok(match number {
+        1 => Refusal::Disabled,
+        2 => Refusal::EmptyFootprint,
+        3 => Refusal::InvalidFootprint,
+        4 => Refusal::CapacityExceeded,
+        5 => Refusal::InvalidTicket,
+        6 => Refusal::Expired,
+        _ => return Err(malformed("reservation refusal")),
+    })
+}
+
+pub fn ticket(ticket: &Ticket) -> pb::TurnTicket {
+    pb::TurnTicket { database: ticket.database().to_vec(), sequence: ticket.sequence(), lapse: ticket.lapse().0 }
+}
+
+pub fn ticket_from(wire: &pb::TurnTicket) -> Result<Ticket> {
+    Ok(Ticket::new(array(&wire.database, "ticket database")?, wire.sequence, Timestamp(wire.lapse)))
+}
+
+/// A reserve ask as a request (SHARD-v2 R40): the conflict evidence, with its footprint as the typed layer's canonical bytes.
+pub fn reserve_request(ask: &ReserveAsk) -> Result<pb::ReserveRequest> {
+    use pb::reserve_request::Footprint as Held;
+    let conflict = &ask.conflict;
+    let footprint = match conflict.footprint() {
+        Ok(held) => Held::Held(Footprint::encode_all(held).map_err(|_| malformed("reservation footprint"))?),
+        Err(refusal) => Held::Refusal(refusal_number(refusal)),
+    };
+    Ok(pb::ReserveRequest {
+        database: conflict.database().to_vec(), principal: conflict.principal().to_vec(), incarnation: conflict.incarnation(),
+        footprint: Some(footprint), class: ask.class.0.to_vec(), now: ask.now.0, deadline: ask.deadline.0,
+    })
+}
+
+/// The ask a reserve request names. A footprint that does not decode is the evidence of one that cannot be held, which the book
+/// refuses as it does any other.
+pub fn reserve_ask(wire: &pb::ReserveRequest) -> Result<ReserveAsk> {
+    use pb::reserve_request::Footprint as Held;
+    let footprint: std::result::Result<Vec<Footprint>, Refusal> = match wire.footprint.as_ref().ok_or_else(|| malformed("reservation footprint"))? {
+        Held::Held(bytes) => Footprint::decode_all(bytes),
+        Held::Refusal(number) => Err(refusal_from(*number)?),
+    };
+    Ok(ReserveAsk {
+        conflict: AfterConflict::new(array(&wire.database, "database")?, array(&wire.principal, "principal")?, wire.incarnation, footprint),
+        class: ClassToken(array(&wire.class, "class token")?),
+        now: Timestamp(wire.now),
+        deadline: Timestamp(wire.deadline),
+    })
+}
+
+pub fn reserve_reply(grant: &Grant) -> pb::ReserveReply {
+    pb::ReserveReply { ticket: Some(ticket(&grant.ticket)), count: grant.count, lease_micros: grant.lease_micros, error: None }
+}
+
+pub fn reserve_reply_from(wire: &pb::ReserveReply) -> Result<Grant> {
+    let ticket = ticket_from(wire.ticket.as_ref().ok_or_else(|| malformed("reservation ticket"))?)?;
+    Ok(Grant { lapse: ticket.lapse(), ticket, count: wire.count, lease_micros: wire.lease_micros })
+}
+
+/// A turn check as a request: the attempt, the classes it yields to, its principal and the ordering instant, never the decision's rows.
+pub fn check_request(ask: &TurnCheckAsk<'_>) -> pb::CheckTurnRequest {
+    pb::CheckTurnRequest {
+        database: ask.database.to_vec(), principal: ask.principal.to_vec(), attempt: ask.turn.attempt.as_ref().map(ticket),
+        yields_to: ask.turn.yields_to.iter().map(|class| class.0.to_vec()).collect(), now: ask.now.0,
+    }
+}
+
+/// The database, principal, turn and instant a turn check names.
+pub fn check_ask_from(wire: &pb::CheckTurnRequest) -> Result<([u8; 16], [u8; 32], Turn, Timestamp)> {
+    let turn = Turn {
+        attempt: wire.attempt.as_ref().map(ticket_from).transpose()?,
+        yields_to: wire.yields_to.iter().map(|class| array(class, "class token").map(ClassToken)).collect::<Result<_>>()?,
+    };
+    Ok((array(&wire.database, "database")?, array(&wire.principal, "principal")?, turn, Timestamp(wire.now)))
+}
+
+pub fn check_reply(check: &Check) -> Result<pb::CheckTurnReply> {
+    Ok(pb::CheckTurnReply {
+        turn: check.turn,
+        lapse: check.lapse.map(|lapse| lapse.0),
+        rivals: check.rivals.iter().map(|rival| Ok(pb::RivalTurn {
+            sequence: rival.sequence, lapse: rival.lapse.0,
+            footprint: Footprint::encode_all(&rival.footprint).map_err(|_| malformed("rival footprint"))?,
+        })).collect::<Result<_>>()?,
+        error: None,
+    })
+}
+
+pub fn check_from(wire: &pb::CheckTurnReply) -> Result<Check> {
+    Ok(Check {
+        turn: wire.turn,
+        lapse: wire.lapse.map(Timestamp),
+        rivals: wire.rivals.iter().map(|rival| Ok(Rival {
+            sequence: rival.sequence, lapse: Timestamp(rival.lapse),
+            footprint: Footprint::decode_all(&rival.footprint).map_err(|_| malformed("rival footprint"))?,
+        })).collect::<Result<_>>()?,
+    })
+}
 
 pub fn database(wire: &[u8]) -> Result<uuid::Uuid> {
     uuid::Uuid::from_slice(wire).map_err(|_| malformed("database id"))

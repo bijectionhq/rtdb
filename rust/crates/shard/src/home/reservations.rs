@@ -40,7 +40,7 @@ use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
-    reservation::{AfterConflict, Book, ClassToken, Footprint, Grant, Limits, Refusal, Reservation, Ticket, Turn},
+    reservation::{AfterConflict, Book, Check, ClassToken, Footprint, Grant, Limits, Refusal, Reservation, Ticket, Turn},
     submit::TableChanges,
 };
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
@@ -221,24 +221,31 @@ impl Home {
         }
     }
 
-    /// Orders one decision that carries `turn` (SHARD-v2 R40): admits the attempt it holds, by `principal`, on `database`, at
-    /// `now` (a lapsed attempt is refused `Expired`, a ticket home holds no live turn for `InvalidTicket`), and judges the
-    /// decision's candidate `changes` and index `delta` against every earlier live turn whose class it yields to. Lapsed turns
-    /// end first, wake their waiters and are recorded.
-    pub fn order_turn(
-        &self, database: [u8; 16], principal: Digest, turn: &Turn, now: Timestamp,
-        changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
-    ) -> Result<TurnOrder> {
+    /// What home's book answers one decision that carries `turn` (SHARD-v2 R40): admits the attempt it holds, by `principal`, on
+    /// `database`, at `now` (a lapsed attempt is refused `Expired`, a ticket home holds no live turn for `InvalidTicket`), and
+    /// answers every earlier live turn whose class it yields to, with its footprint. Lapsed turns end first, wake their waiters and
+    /// are recorded. Everything a decision's owner needs of the book to order it, whether it is in this process or across a network.
+    pub fn check_turn(&self, database: [u8; 16], principal: Digest, turn: &Turn, now: Timestamp) -> Result<Check> {
         let now = self.judged(now);
         let mut state = self.lock();
         let lapsed = state.reservations.lapse(now);
         let admitted = state.reservations.book.admit(database, principal, turn.attempt.as_ref(), now);
-        let order = admitted.map_err(rtdb_tx::transact::reservation_refused).map(|own| TurnOrder {
-            turn: own, defer: state.reservations.book.next_turn(own, &turn.yields_to, changes, delta),
-        });
+        let check = admitted.map_err(rtdb_tx::transact::reservation_refused)
+            .map(|own| state.reservations.book.check(own, &turn.yields_to));
         drop(state);
         self.turns_lapsed(lapsed);
-        order
+        check
+    }
+
+    /// Orders one decision that carries `turn` (SHARD-v2 R40): [`Home::check_turn`], judged against the decision's candidate
+    /// `changes` and index `delta`. One that would change an earlier live turn's footprint is deferred to the instant that turn
+    /// lapses.
+    pub fn order_turn(
+        &self, database: [u8; 16], principal: Digest, turn: &Turn, now: Timestamp,
+        changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
+    ) -> Result<TurnOrder> {
+        let check = self.check_turn(database, principal, turn, now)?;
+        Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })
     }
 
     /// Ends the turn `ticket` names once its attempt settled, wakes the submissions deferred behind it and records it. A turn home

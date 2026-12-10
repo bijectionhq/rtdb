@@ -17,7 +17,8 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timest
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_shard::{
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
-    Report, ShardRoot, SubmitAnswer, StreamRound, XactAsk, XactEnd, peer_lost,
+    Report, ReserveAsk, ShardRoot, SubmitAnswer, StreamRound, TurnCheckAsk, XactAsk, XactEnd, peer_lost,
+    reservation::{Check, Grant, Ticket},
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tonic::{Code, Request, Status, transport::{Channel, Endpoint, server::Connected}};
@@ -242,6 +243,21 @@ impl HomeSide for GrpcHome {
     async fn certify_cut(&self) -> Result<Version> {
         let reply: pb::CertifyCutReply = self.call(paths::CERTIFY_CUT, pb::Empty {}).await?;
         Ok(Version(reply.at))
+    }
+
+    async fn reserve(&self, ask: ReserveAsk) -> Result<Grant> {
+        let reply: pb::ReserveReply = self.call(paths::RESERVE, codec::reserve_request(&ask)?).await?;
+        codec::reserve_reply_from(&reply)
+    }
+
+    async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<Check> {
+        let reply: pb::CheckTurnReply = self.call(paths::CHECK_TURN, codec::check_request(&ask)).await?;
+        codec::check_from(&reply)
+    }
+
+    async fn finish_turn(&self, ticket: &Ticket) -> Result<()> {
+        let _: pb::Done = self.call(paths::END_TURN, pb::EndTurnRequest { ticket: Some(codec::ticket(ticket)) }).await?;
+        Ok(())
     }
 
     async fn owed(&self, shard: ShardId) -> Result<Owing> {

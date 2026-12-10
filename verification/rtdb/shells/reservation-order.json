@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
         "the hosted submit orders under exactly its decoded opaque yield set": "(?s)async fn submit_bound.*?let turn = yielded_turn\\(&request\\.yields_to\\)\\?;.*?\\.adapter_submit_ordered\\(\\s*self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\), principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\), turn, speculation, &self\\.cancellation,.*?fn yielded_turn.*?tokens\\.iter\\(\\)\\.map\\(\\|token\\| \\{\\s*token\\.as_ref\\(\\)\\.try_into\\(\\)\\.map\\(ClassToken\\).*?Ok\\(Turn \\{ attempt: None, yields_to \\}\\)"
       }
     },
     {
-      "paths": ["rust/crates/database/src/adapter.rs"],
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
       "require": {
         "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_ordered\\(epoch, principal, submit, seal, grant, visibility, turn, speculation\\)\\.await\\?"
       }
@@ -17,7 +21,6 @@
         "rust/crates/shard/src/home/reservations.rs"
       ],
       "require": {
-        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "defer: state\\.reservations\\.book\\.next_turn\\(own, &turn\\.yields_to, changes, delta\\),",
         "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
         "a lapsed turn ends, wakes its waiters and is recorded before any ticket is admitted (SHARD-v2 R40)": "let lapsed = state\\.reservations\\.lapse\\(now\\);\\s*let admitted = state\\.reservations\\.book\\.admit\\([\\s\\S]*?self\\.turns_lapsed\\(lapsed\\);",
         "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "if let Err\\(error\\) = self\\.record_turn\\(sequence, reserved\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*Ok\\(grant\\)",
@@ -27,7 +30,8 @@
         "the book resumes above the newest durable lease bound (SHARD-v2 R40, V9′)": "reservations\\.book\\.resume_above\\(placement\\.lease\\(\\)\\.map_or\\(0, \\|lease\\| lease\\.through_reservation\\)\\);",
         "a turn lapses on the time the effects port witnessed, never below the keepers' witness (SHARD-v2 R40)": "fn judged\\(&self, now: Timestamp\\) -> Timestamp \\{ now\\.max\\(self\\.log\\.witnessed_lower\\(\\)\\) \\}",
         "a reservation is issued and lapsed on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let footprint = match",
-        "an ordered decision is admitted and its lapsed turns ended on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let mut state = self\\.lock\\(\\);"
+        "an ordered decision is admitted and its lapsed turns ended on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let mut state = self\\.lock\\(\\);",
+        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "\\.map\\(\\|own\\| state\\.reservations\\.book\\.check\\(own, &turn\\.yields_to\\)\\);[\\s\\S]*?Ok\\(TurnOrder \\{ turn: check\\.turn, defer: check\\.defer\\(changes, delta\\) \\}\\)"
       },
       "forbid": {
         "a reservation's lapse reads no wall clock: only the effects port's witnessed or keeper time (SHARD-v2 R40)": "SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|\\bnow_micros\\("
@@ -47,7 +51,8 @@
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
-        "only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)": "own_turn\\.is_none_or\\(\\|own\\| sequence < own\\) && yields_to\\.contains\\(&other\\.class\\)"
+        "only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)": "own_turn\\.is_none_or\\(\\|own\\| sequence < own\\) && yields_to\\.contains\\(&other\\.class\\)",
+        "a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)": "rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta\\)\\)\\)\\s*\\.map\\(\\|rival\\| self\\.lapse\\.map_or\\(rival\\.lapse, \\|lapse\\| lapse\\.min\\(rival\\.lapse\\)\\)\\)"
       }
     },
     {
@@ -88,6 +93,50 @@
         "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => \\{\\s*self\\.reservations\\.remove\\(&sequence\\);",
         "a snapshot carries the live turns (SHARD-v2 R40)": "reservations: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{",
         "a snapshot's turns are read back into the map it was written from (SHARD-v2 R40)": "seats,\\s*reservations,\\s*retired,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_side.rs"
+      ],
+      "require": {
+        "a turn on an owner seated on another node is ordered by what home's book answers, judged by its owner, never refused unsupported (SHARD-v2 R40)": "let check = self\\.check_turn\\(ask\\.check\\(\\)\\)\\.await\\?;\\s*Ok\\(super::TurnOrder \\{ turn: check\\.turn, defer: check\\.defer\\(ask\\.changes, ask\\.delta\\) \\}\\)",
+        "a reservation is made once: a repeat after a lost reply would issue a second turn (SHARD-v2 R40)": "async fn reserve\\(&self, ask: ReserveAsk\\) -> Result<rtdb_typed::reservation::Grant> \\{ self\\.inner\\.reserve\\(ask\\)\\.await \\}"
+      },
+      "forbid": {
+        "a reservation is never resent: each answered ask issues a turn (SHARD-v2 R40)": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.reserve"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "the tonic service serves home's durable book: reserve, check and end (SHARD-v2 R40)": "paths::RESERVE => call!\\(reserve\\),\\s*paths::CHECK_TURN => call!\\(check_turn\\),\\s*paths::END_TURN => call!\\(end_turn\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/client.rs"
+      ],
+      "require": {
+        "the remote port reserves, checks and ends a turn over the wire (SHARD-v2 R40)": "self\\.call\\(paths::RESERVE, [\\s\\S]*?self\\.call\\(paths::CHECK_TURN, [\\s\\S]*?self\\.call\\(paths::END_TURN,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "a turn check names the attempt and the classes it yields to, never the decision's rows (SHARD-v2 R40)": "pub fn check_request\\(ask: &TurnCheckAsk<'_>\\) -> pb::CheckTurnRequest \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/paths.rs"
+      ],
+      "forbid": {
+        "a follower never reserves, checks or ends a turn: the reservation calls are a shard writer's (SHARD-v2 R40)": "FOLLOWER_CALLS: \\[&str; \\d+\\] = \\[[^\\]]*\\b(?:RESERVE|CHECK_TURN|END_TURN)\\b"
       }
     }
   ]

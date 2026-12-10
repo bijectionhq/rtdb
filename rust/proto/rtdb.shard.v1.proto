@@ -309,6 +309,73 @@ message CertifyCutReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// SHARD-v2 R40, K1 point 3: home's reservation book is durable (a Reservation record of its own stream), so a turn is reserved, checked and
+// ended over the network as it is in process. All of it is additive.
+//
+// A turn's ticket: the database whose ordering owner issued it, the turn's place in the owner's one sequence, and the system microsecond it lapses.
+message TurnTicket {
+  bytes database = 1;
+  uint64 sequence = 2;
+  int64 lapse = 3;
+}
+
+// A caller whose attempt conflicted asks for the next turn of the database's one sequence. The evidence is the conflicting attempt's: its
+// database (16 bytes), principal (32), incarnation, and its guard footprint in the typed layer's canonical bytes or the refusal that left it
+// none (the typed Refusal's number: 1 disabled, 2 empty footprint, 3 invalid footprint, 4 capacity exceeded, 5 invalid ticket, 6 expired).
+// class is the 32-byte commit-label class token the turn holds; now is the caller's effects-port time and deadline the latest instant it
+// wants the turn to last, both system microseconds. Not idempotent: each answered ask issues a turn, and a reply lost leaves it to lapse.
+message ReserveRequest {
+  bytes database = 1;
+  bytes principal = 2;
+  uint64 incarnation = 3;
+  oneof footprint {
+    bytes held = 4;
+    uint32 refusal = 5;
+  }
+  bytes class = 6;
+  int64 now = 7;
+  int64 deadline = 8;
+}
+
+// The turn issued, durable in home's log before it is answered: its ticket, how many turns the grant covers, and its lease in microseconds.
+message ReserveReply {
+  TurnTicket ticket = 1;
+  uint32 count = 2;
+  uint64 lease_micros = 3;
+  rtdb.error.v1.Error error = 15;
+}
+
+// An owner asks home's book what it needs to order one decision that carries a turn: the attempt (absent for a submission that holds none),
+// the 32-byte class tokens it yields to, the principal on the database, and the ordering instant. The decision's rows never cross.
+message CheckTurnRequest {
+  bytes database = 1;
+  bytes principal = 2;
+  optional TurnTicket attempt = 3;
+  repeated bytes yields_to = 4;
+  int64 now = 5;
+}
+
+// An earlier live turn the submission yields to, with the footprint it holds in the typed layer's canonical bytes.
+message RivalTurn {
+  uint64 sequence = 1;
+  int64 lapse = 2;
+  bytes footprint = 3;
+}
+
+// The attempt's own turn once admitted and when it lapses (absent for a submission that holds no attempt), and the rivals in sequence order.
+// The owner judges its decision's candidate against the rivals' footprints: nothing of the decision reaches home.
+message CheckTurnReply {
+  optional uint64 turn = 1;
+  optional int64 lapse = 2;
+  repeated RivalTurn rivals = 3;
+  rtdb.error.v1.Error error = 15;
+}
+
+// The attempt settled: its turn ends. Idempotent. The reply is Done.
+message EndTurnRequest {
+  TurnTicket ticket = 1;
+}
+
 message OwedReply {
   bool owes = 1;
   optional uint64 lost_floor = 2;
@@ -516,4 +583,8 @@ service ShardPort {
   rpc ReadFloor(ShardRequest) returns (ReadFloorReply);
   rpc CutTime(CutTimeRequest) returns (CutTimeReply);
   rpc CertifyCut(Empty) returns (CertifyCutReply);
+  // SHARD-v2 R40: home's durable reservation book. Additive.
+  rpc Reserve(ReserveRequest) returns (ReserveReply);
+  rpc CheckTurn(CheckTurnRequest) returns (CheckTurnReply);
+  rpc EndTurn(EndTurnRequest) returns (Done);
 }

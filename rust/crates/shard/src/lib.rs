@@ -102,9 +102,14 @@ pub use serving::ShardServing;
 pub use slots::{DeadlineSlots, MovedPlaces};
 pub use home_log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
-    AppendTerms, Ask, Bound, CommittedFrame, TurnAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
+/// The reservation types a shard port's reserve and turn calls speak, which a transport carries without a dependency of its own on
+/// the typed layer.
+pub mod reservation {
+    pub use rtdb_typed::reservation::{AfterConflict, Check, ClassToken, Footprint, Grant, Refusal, Rival, Ticket, Turn};
+}
 pub(crate) use port::late;
 pub use xacts::XactEnd;
 pub use marks::{MarkVector, Marks};

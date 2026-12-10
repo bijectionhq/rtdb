@@ -323,6 +323,34 @@ pub struct TurnAsk<'a> {
     pub delta: &'a rtdb_index::section::IndexDelta,
 }
 
+/// An owner's ask of home's reservation book for what it needs to order one decision that carries a turn (SHARD-v2 R40,
+/// [`HomeSide::check_turn`](super::HomeSide::check_turn)): the attempt and the classes it yields to, never the decision's rows. Home
+/// answers the earlier live turns those classes hold, which the owner judges its decision against.
+#[derive(Clone, Copy)]
+pub struct TurnCheckAsk<'a> {
+    pub database: [u8; 16],
+    pub principal: [u8; 32],
+    pub turn: &'a rtdb_typed::reservation::Turn,
+    pub now: Timestamp,
+}
+
+impl<'a> TurnAsk<'a> {
+    /// The part of the ask home's book answers.
+    pub fn check(&self) -> TurnCheckAsk<'a> {
+        TurnCheckAsk { database: self.database, principal: self.principal, turn: self.turn, now: self.now }
+    }
+}
+
+/// A caller's ask for the next turn of the database's one reservation sequence (SHARD-v2 R40, K1 point 3): the evidence that its
+/// attempt conflicted, the commit-label class the turn holds, the caller's effects-port time and the latest instant it wants the turn to
+/// last. Not idempotent: each answered ask issues a turn, which a lost reply leaves to lapse.
+pub struct ReserveAsk {
+    pub conflict: rtdb_typed::reservation::AfterConflict,
+    pub class: rtdb_typed::reservation::ClassToken,
+    pub now: Timestamp,
+    pub deadline: Timestamp,
+}
+
 fn no_book() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reaches no reservation book")
 }
@@ -415,6 +443,29 @@ pub trait ShardPort: Send + Sync {
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> {
         let _ = cut;
         Ok(None)
+    }
+
+    /// Orders one decision that carries a reservation turn by home's book, the database's one FIFO sequence (SHARD-v2 R40): the
+    /// attempt is admitted (a lapsed one refused `Expired`), and a submission whose candidate changes would change an earlier
+    /// live turn it yields to is answered with the instant to order it again. Idempotent: a repeat after a lost reply answers
+    /// the same. A port that reaches no book refuses [`SHARD_UNSUPPORTED`], and a decision that carries a turn is refused.
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::home::TurnOrder> {
+        let _ = ask;
+        Err(no_book())
+    }
+
+    /// Ends the turn `ticket` names once its attempt settled (SHARD-v2 R40). Idempotent. A port that reaches no book refuses
+    /// [`SHARD_UNSUPPORTED`], and the turn ends when it lapses.
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
+        let _ = ticket;
+        Err(no_book())
+    }
+
+    /// Reserves the next turn of the database's one sequence for a caller whose attempt conflicted (SHARD-v2 R40, K1 point 3), durable
+    /// in home's log before the ticket is answered. A port that reaches no book refuses [`SHARD_UNSUPPORTED`].
+    async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
+        let _ = ask;
+        Err(no_book())
     }
 
     /// A cut of the one version line that home certifies under its current tenure (SHARD-v2 R49): every decision home acknowledged before

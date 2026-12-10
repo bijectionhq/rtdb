@@ -23,7 +23,7 @@ pub struct Limits {
 }
 
 /// Evidence that this principal's prior attempt ended with a caller guard conflict.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct AfterConflict {
     pub(crate) database: [u8; 16],
     pub(crate) principal: Digest,
@@ -40,6 +40,15 @@ impl AfterConflict {
 
     /// The footprint the reservation will hold, or why the attempt has none.
     pub fn footprint(&self) -> Result<&[Footprint], Refusal> { self.footprint.as_deref().map_err(|refusal| *refusal) }
+
+    /// The database the conflicting attempt ran on.
+    pub fn database(&self) -> [u8; 16] { self.database }
+
+    /// The principal whose attempt conflicted.
+    pub fn principal(&self) -> Digest { self.principal }
+
+    /// The incarnation of the database the attempt ran under.
+    pub fn incarnation(&self) -> u64 { self.incarnation }
 }
 
 /// The most bytes of one reservation's encoded footprint a durable record carries or a decode reads.
@@ -72,7 +81,8 @@ impl Footprint {
         }
     }
 
-    fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
+    /// Whether a decision that changes `changes` and writes `delta` changes what this guard reads.
+    pub fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
         let predicate = self.predicate();
         let change = changes.get(&predicate.table);
         if change.is_some_and(|change| change.wholesale.is_some()) { return true; }
@@ -99,6 +109,11 @@ pub struct Ticket {
 }
 
 impl Ticket {
+    /// The ticket for `sequence` of `database`'s ordering owner, lapsing at `lapse`: what a caller presents back, rebuilt from the
+    /// parts the owner answered. It names a turn only the owner's book holds, for the principal it belongs to, so holding one
+    /// proves nothing.
+    pub fn new(database: [u8; 16], sequence: u64, lapse: Timestamp) -> Self { Self { database, sequence, lapse } }
+
     /// The database whose ordering owner issued it.
     pub fn database(&self) -> [u8; 16] { self.database }
 
@@ -125,6 +140,37 @@ pub enum Refusal {
     CapacityExceeded,
     InvalidTicket,
     Expired,
+}
+
+/// An earlier live turn a submission yields to, as the book holds it: where it stands in the sequence, when it lapses and what it
+/// guards. The durable record of a turn is exactly this and its principal, so a remote owner judges a decision against the
+/// rivals home answers without the decision's rows crossing the network.
+#[derive(Clone, Debug)]
+pub struct Rival {
+    pub sequence: u64,
+    pub lapse: Timestamp,
+    pub footprint: Vec<Footprint>,
+}
+
+/// What the ordering owner's book answers one decision that carries a turn (SHARD-v2 R40): the attempt's own turn once admitted,
+/// when that turn lapses, and the earlier live turns the submission yields to, in sequence order. It judges a decision's
+/// candidate without the book ([`Check::defer`]).
+#[derive(Clone, Debug, Default)]
+pub struct Check {
+    /// The sequence of the attempt's own turn; `None` for a submission that holds no attempt.
+    pub turn: Option<u64>,
+    /// When the attempt's own turn lapses.
+    pub lapse: Option<Timestamp>,
+    pub rivals: Vec<Rival>,
+}
+
+impl Check {
+    /// Where the decision, whose candidate changes are `changes` and `delta`, yields: the instant of the first rival whose footprint
+    /// it would change (or the attempt's own lapse, if earlier). `None` where nothing an earlier turn holds changes.
+    pub fn defer(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> Option<Timestamp> {
+        self.rivals.iter().find(|rival| rival.footprint.iter().any(|footprint| footprint.changed(changes, delta)))
+            .map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))
+    }
 }
 
 #[derive(Default)]
@@ -202,16 +248,24 @@ impl Book {
         }
     }
 
+    /// What the book answers a decision whose attempt holds `own_turn` and which yields to the classes `yields_to`: the earlier live
+    /// turns of those classes, in sequence order.
+    pub fn check(&self, own_turn: Option<u64>, yields_to: &BTreeSet<ClassToken>) -> Check {
+        Check {
+            turn: own_turn,
+            lapse: own_turn.and_then(|own| self.entries.get(&own)).map(|turn| turn.lapse),
+            rivals: self.entries.iter()
+                .filter_map(|(&sequence, other)| (own_turn.is_none_or(|own| sequence < own) && yields_to.contains(&other.class))
+                    .then(|| Rival { sequence, lapse: other.lapse, footprint: other.footprint.clone() }))
+                .collect(),
+        }
+    }
+
     pub fn next_turn(
         &self, own_turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
         changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
     ) -> Option<Timestamp> {
-        let own_lapse = own_turn.and_then(|own| self.entries.get(&own)).map(|turn| turn.lapse);
-        self.entries.iter().find_map(|(&sequence, other)| {
-            (own_turn.is_none_or(|own| sequence < own) && yields_to.contains(&other.class)
-                && other.footprint.iter().any(|footprint| footprint.changed(changes, delta)))
-                .then(|| own_lapse.map_or(other.lapse, |lapse| lapse.min(other.lapse)))
-        })
+        self.check(own_turn, yields_to).defer(changes, delta)
     }
 
     pub fn finish(&mut self, turn: Option<u64>) {

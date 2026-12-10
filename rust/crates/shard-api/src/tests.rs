@@ -222,3 +222,86 @@ async fn only_a_shard_publishes_its_own_root_and_a_stale_epoch_is_refused() {
     let refused = writer.publish_shard_root(ShardId(1), 1, published_root(1)).await.unwrap_err();
     assert!(is_stale(&refused), "home's placement seats no writer of shard 1 at epoch 1");
 }
+
+/// SHARD-v2 R40: a turn on an owner seated on another node is no longer refused unsupported. A shard writer reserves at home, the
+/// turn durable in home's log; checks a submission against the book over the wire (home answers the rivals' footprints, never
+/// the decision's rows, and the owner judges its candidate); and ends the turn when its attempt settles. A follower may do none of it.
+/// (Unrun; the home fixture is guessed: an in-memory home takes its own lease before it reserves.)
+#[tokio::test]
+async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
+    use std::{collections::BTreeMap, num::{NonZeroU32, NonZeroU64}};
+    use rtdb_index::section::IndexDelta;
+    use rtdb_shard::{ReserveAsk, TurnAsk, reservation::{AfterConflict, ClassToken, Footprint, Turn}};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{Row, TableName, ValidTime}, reservation::Limits, submit::TableChanges};
+
+    let endpoint = endpoint();
+    endpoint.home().set_reservation_limits(Limits {
+        outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
+    });
+    endpoint.home().ensure_lease().await.unwrap();
+    let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    let items = TableName::new("app", "items").unwrap();
+    let early = ClassToken([1; 32]);
+    let predicate = Predicate { table: items.clone(), places: [b"a".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None };
+    let reserve = |footprint| ReserveAsk {
+        conflict: AfterConflict::new([1; 16], [7; 32], 0, footprint), class: early, now: Timestamp(10), deadline: Timestamp(500),
+    };
+    let grant = writer.reserve(reserve(Ok(vec![Footprint::Predicate(predicate)]))).await.unwrap();
+    assert_eq!(grant.ticket.database(), [1; 16]);
+    assert_eq!(endpoint.home().live_turns(), vec![grant.ticket.sequence()], "the turn is in home's book");
+
+    let row = |place: &[u8]| Row {
+        id: b"k".to_vec(), place: place.to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None, columns: Default::default(),
+    };
+    let changing = |place: &[u8]| BTreeMap::from([(items.clone(), TableChanges { images: vec![(Version(9), row(place))], wholesale: None, expiring: Vec::new() })]);
+    let (delta, turn) = (IndexDelta::new(), Turn { attempt: None, yields_to: [early].into() });
+    let ask = |changes| TurnAsk { database: [1; 16], principal: [8; 32], turn: &turn, now: Timestamp(20), changes, delta: &delta };
+    let (at_a, at_b) = (changing(b"a"), changing(b"b"));
+    assert_eq!(writer.order_turn(ask(&at_a)).await.unwrap().defer, Some(Timestamp(500)), "a decision that changes the turn's footprint yields, judged by its owner");
+    assert_eq!(writer.order_turn(ask(&at_b)).await.unwrap().defer, None, "one that changes nothing the turn holds goes on");
+
+    let holder = Turn { attempt: Some(grant.ticket.clone()), yields_to: Default::default() };
+    let own = writer.order_turn(TurnAsk { database: [1; 16], principal: [7; 32], turn: &holder, now: Timestamp(21), changes: &at_a, delta: &delta }).await.unwrap();
+    assert_eq!(own.turn, Some(grant.ticket.sequence()), "the holder's ticket is admitted over the wire");
+    let stranger = TurnAsk { database: [1; 16], principal: [9; 32], turn: &holder, now: Timestamp(21), changes: &at_a, delta: &delta };
+    assert_eq!(writer.order_turn(stranger).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_INVALID, "another principal's claim is refused in-band");
+
+    writer.finish_turn(&grant.ticket).await.unwrap();
+    assert!(endpoint.home().live_turns().is_empty(), "the settled attempt's turn ended at home");
+    assert_eq!(writer.order_turn(ask(&at_a)).await.unwrap().defer, None, "nothing yields to a turn that ended");
+
+    let follower = client(&endpoint, CallerRole::Follower);
+    assert_eq!(follower.reserve(reserve(Err(rtdb_shard::reservation::Refusal::EmptyFootprint))).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    assert_eq!(writer.reserve(reserve(Err(rtdb_shard::reservation::Refusal::EmptyFootprint))).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_FOOTPRINT,
+        "a refusal home gives travels in-band with its code");
+}
+
+/// SHARD-v2 R40: the reserve and turn messages survive the codec: a footprint as its canonical bytes, a refusal as its number, a turn
+/// as its ticket and classes, and a check as its rivals. (Unrun.)
+#[test]
+fn a_reservation_and_a_turn_check_survive_the_wire() {
+    use rtdb_shard::{ReserveAsk, TurnCheckAsk, reservation::{AfterConflict, Check, ClassToken, Footprint, Refusal, Rival, Ticket, Turn}};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
+
+    let predicate = Predicate {
+        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    };
+    let held = ReserveAsk {
+        conflict: AfterConflict::new([1; 16], [2; 32], 3, Ok(vec![Footprint::Predicate(predicate.clone())])), class: ClassToken([4; 32]),
+        now: Timestamp(5), deadline: Timestamp(6),
+    };
+    let back = codec::reserve_ask(&codec::reserve_request(&held).unwrap()).unwrap();
+    assert_eq!((back.conflict.database(), back.conflict.principal(), back.conflict.incarnation()), ([1; 16], [2; 32], 3));
+    assert_eq!(back.conflict.footprint().unwrap()[0].predicate(), &predicate);
+    assert_eq!((back.class, back.now, back.deadline), (ClassToken([4; 32]), Timestamp(5), Timestamp(6)));
+    let refused = ReserveAsk { conflict: AfterConflict::new([1; 16], [2; 32], 3, Err(Refusal::EmptyFootprint)), ..held };
+    assert_eq!(codec::reserve_ask(&codec::reserve_request(&refused).unwrap()).unwrap().conflict.footprint().unwrap_err(), Refusal::EmptyFootprint);
+
+    let turn = Turn { attempt: Some(Ticket::new([1; 16], 9, Timestamp(77))), yields_to: [ClassToken([4; 32]), ClassToken([5; 32])].into() };
+    let ask = TurnCheckAsk { database: [1; 16], principal: [2; 32], turn: &turn, now: Timestamp(8) };
+    let (database, principal, decoded, now) = codec::check_ask_from(&codec::check_request(&ask)).unwrap();
+    assert_eq!((database, principal, decoded, now), ([1; 16], [2; 32], turn.clone(), Timestamp(8)));
+    let check = Check { turn: Some(9), lapse: Some(Timestamp(77)), rivals: vec![Rival { sequence: 3, lapse: Timestamp(50), footprint: vec![Footprint::Predicate(predicate)] }] };
+    let back = codec::check_from(&codec::check_reply(&check).unwrap()).unwrap();
+    assert_eq!((back.turn, back.lapse, back.rivals.len(), back.rivals[0].sequence), (Some(9), Some(Timestamp(77)), 1, 3));
+}

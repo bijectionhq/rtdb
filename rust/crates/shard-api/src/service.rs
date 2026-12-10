@@ -17,7 +17,7 @@ use std::{
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
 use rtdb_wire::{error_codec::encode_anomaly, shard::v1 as pb};
-use rtdb_shard::{CallKey, HomeEndpoint, HomeSide, Report, peer_lost};
+use rtdb_shard::{CallKey, HomeEndpoint, HomeSide, Report, TurnCheckAsk, peer_lost};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tonic::{
     Request, Response, Status,
@@ -217,6 +217,21 @@ async fn release_read_lease(endpoint: Arc<HomeEndpoint>, q: pb::ReadLeaseIdReque
     Ok(pb::Done::default())
 }
 
+
+async fn reserve(endpoint: Arc<HomeEndpoint>, q: pb::ReserveRequest) -> Result<pb::ReserveReply> {
+    Ok(codec::reserve_reply(&endpoint.reserve(codec::reserve_ask(&q)?).await?))
+}
+
+async fn check_turn(endpoint: Arc<HomeEndpoint>, q: pb::CheckTurnRequest) -> Result<pb::CheckTurnReply> {
+    let (database, principal, turn, now) = codec::check_ask_from(&q)?;
+    codec::check_reply(&endpoint.check_turn(TurnCheckAsk { database, principal, turn: &turn, now }).await?)
+}
+
+async fn end_turn(endpoint: Arc<HomeEndpoint>, q: pb::EndTurnRequest) -> Result<pb::Done> {
+    let ticket = codec::ticket_from(q.ticket.as_ref().ok_or_else(|| malformed("ticket"))?)?;
+    endpoint.finish_turn(&ticket).await?;
+    Ok(pb::Done::default())
+}
 
 async fn cut_time(endpoint: Arc<HomeEndpoint>, q: pb::CutTimeRequest) -> Result<pb::CutTimeReply> {
     let time = endpoint.cut_time(Version(q.at)).await?;
@@ -424,6 +439,9 @@ impl Service<http::Request<Body>> for ShardService {
             paths::READ_FLOOR => call!(read_floor, role),
             paths::CUT_TIME => call!(cut_time),
             paths::CERTIFY_CUT => unary(endpoint, request, move |endpoint, _: pb::Empty| certify_cut(endpoint)),
+            paths::RESERVE => call!(reserve),
+            paths::CHECK_TURN => call!(check_turn),
+            paths::END_TURN => call!(end_turn),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }
