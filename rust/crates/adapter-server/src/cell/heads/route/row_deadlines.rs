@@ -163,7 +163,7 @@ impl BoundHeads {
 
 impl BoundHeads {
     /// One page of fired deadlines in the selected table or typed table prefix.
-    /// A prefix requires Read across the pool before any index entries are read.
+    /// Both selections list only dues whose database feeds the caller can read.
     pub(super) async fn read_fired_deadlines(&self, request: proto::FiredDeadlinesRequest) -> Reply<proto::FiredDeadlinesPage> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
@@ -179,14 +179,7 @@ impl BoundHeads {
         };
         let table = TableRef::new(&table.schema, &table.name);
         let now = watch.wall.now();
-        let table = if prefix {
-            if !capability.rights_on(AccessTarget::Pool, now).map_err(|error| refusal(&error))?.contains(Right::Read) {
-                return Err(Reason::Forbidden(Empty {}));
-            }
-            FiredTables::Prefix(&table)
-        } else {
-            FiredTables::Exact(&table)
-        };
+        let table = if prefix { FiredTables::Prefix(&table) } else { FiredTables::Exact(&table) };
         let selection = FiredSelection { table, purpose: &request.purpose, row_key_prefix: &request.row_key_prefix };
         let binding = fired_binding(&request, self.heads.access.cell());
         let resume = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
@@ -200,6 +193,7 @@ impl BoundHeads {
         #[async_trait::async_trait]
         impl FiredDueGate for CapabilityGate<'_> {
             async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> {
+                // Read authority for the due's table is the same feed right as for an exact selection.
                 let db = due.db;
                 if let Some(&known) = self.readable.get(&db) { return Ok(known); }
                 let birth_key = self.access.birth_feed_key(db.0).await?;

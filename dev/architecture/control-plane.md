@@ -218,11 +218,13 @@ An ordered lineage-mask advance uses the same reservation for the slot rows whos
 The reservation binds the replacement roots to the mask append's position and commitment.
 The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
 Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
-Readers verify each entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
+Readers verify each admitted entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
 `rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.
 A typed table-name prefix seeks the family projection under purpose, schema and table-name prefix, and uses one cursor ordered by table name, row-key head, database and event.
-Prefix selection requires whole-pool Read, so a partially authorized caller cannot infer excluded table names or entry positions from a response or its continuation.
-An index page visits at most 1024 entries and returns at most 128 dues.
+Both forms apply the same feed authorization to each due before counting it, verifying it or using its position in a continuation.
+An unreadable match contributes no table name, page boundary or continuation position.
+Fired-deadline pages are a discovery surface over the caller's readable feeds.
+An index page counts at most 1024 authorized entries and returns at most 128 dues.
 The due runner populates the family projection from existing exact-table fired index entries in bounded pages before prefix reads open.
 New fires, settles and restores maintain the family projection alongside the exact-table index.
 The pool watch reads the fired index by database for each change that advanced a fired root.

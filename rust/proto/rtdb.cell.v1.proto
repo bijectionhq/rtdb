@@ -456,15 +456,16 @@ message ArmedDeadlinesCursor {
 // Every listed due is verified against its database's head as the page reads
 // it: its slot holds that event fired and pending. An index entry the head
 // shows claimed is forgotten, so a claimed deadline is never listed.
-// Exact selections require a capability of this cell and pool and list only
-// dues whose database feed it reads. Prefix selections require pool-wide Read
-// and are refused as a whole without it.
-// A page examines at most 1024 index entries and returns at most limit dues.
+// Every selection requires a capability of this cell and pool and lists only
+// dues whose database feed it reads. A prefix can be used without pool-wide
+// Read. Entries outside that authority are skipped before they can be counted,
+// verified or named by a continuation.
+// A page counts at most 1024 authorized index entries and returns at most limit dues.
 // Order is the row key's first 128 bytes, then database and event, with table
 // name first for a prefix selection. The single continuation resumes strictly
-// after the last entry examined. A page sequence is no snapshot: a deadline fired
-// and unclaimed for the whole sequence is listed exactly once; one that fires
-// or is claimed while it runs may be listed or not.
+// after the last entry counted. A page sequence is no snapshot: a readable
+// deadline fired and unclaimed for the whole sequence is listed exactly once;
+// one that fires or is claimed while it runs may be listed or not.
 
 message FiredDeadlinesRequest {
   string pool = 1;

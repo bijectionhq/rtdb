@@ -1050,7 +1050,7 @@ rule FiredIndexHoldsEveryPendingFire {
 }
 
 rule AReaderForgetsOnlyASpuriousEntry {
-    -- A reader verifies each entry against its database's head: it lists the entry only while the head is open and its slot holds that event fired and pending.
+    -- A reader verifies an admitted entry against its database's head: it lists the entry only while the head is open and its slot holds that event fired and pending.
     -- It keeps, unlisted, an entry whose slot holds that event armed or whose database has no head in the pool yet, since a fire or an adoption may still publish it.
     -- It forgets an entry whose head is ended, moved or sealed, or whose slot no longer holds that event; it then reads the head again and records the entry back if a head CAS made it pending meanwhile.
     -- So a reader never forgets a pending deadline, and a spurious entry costs one examination once.
@@ -1066,15 +1066,17 @@ entity FiredDeadlinePage {
     -- One page of rtdb.cell.v1 FiredDeadlines selects fired, unclaimed row deadlines by exact table or typed table-name prefix within a schema, a purpose, and a row-key prefix.
     -- It seeks the fired index by exact table and purpose, or by purpose, schema and table prefix; it reads no armed deadlines, due queue, or databases without a candidate fire.
     -- The family projection is filled from existing fired index entries before prefix reads admit; new fires write both projections before publication.
-    -- It examines at most 1024 entries and lists at most limit dues, each verified against the head that owns its slot (AReaderForgetsOnlyASpuriousEntry).
-    -- Exact requests list a database's due only when the capability of this cell and pool reads its feed.
-    -- Prefix requests require Read for the whole pool and fail before examining the index if that right is missing.
-    -- This prevents a continuation or partial page from revealing which matching tables or positions lie outside the caller's authority.
+    -- It counts at most 1024 authorized entries and lists at most limit dues, each verified against the head that owns its slot (AReaderForgetsOnlyASpuriousEntry).
+    -- Exact and prefix selections require a capability of this cell and pool and admit each matching table's due only when that capability reads its database feed.
+    -- A prefix selection needs only that per-entry authority.
+    -- Unreadable entries are skipped before counting, verification or choosing a resume position, so they contribute no table names, page boundaries or continuation positions.
+    -- FiredDeadlines is discovery of readable dues, so omitting unreadable matches preserves its contract.
+    -- R18 decision reads must refuse when an unreadable protected row could affect the decision (trust.allium).
     -- Pages follow index key order: the row key's first 128 bytes, database and event, with table name first for a prefix selection.
-    -- One continuation binds the full selection and resumes strictly after the last entry examined.
-    -- A page sequence is no snapshot: a deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.
+    -- One continuation binds the full selection and resumes strictly after the last entry counted.
+    -- A page sequence is no snapshot: a readable deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.
     -- The pool watch's row dues are read from the same index by database, for each database whose change on the page advanced its fired index.
-    examined: Integer
+    authorized_entries_counted: Integer
     listed: Integer
     limit: Integer
     reads_armed: Boolean
@@ -1083,7 +1085,7 @@ entity FiredDeadlinePage {
     lists_unreadable: Boolean
 
     invariant ABoundedPageOfTheFiredIndex {
-        examined <= 1024 and listed <= limit and limit <= 128
+        authorized_entries_counted <= 1024 and listed <= limit and limit <= 128
             and not reads_armed and not reads_per_database_without_a_fire
     }
 

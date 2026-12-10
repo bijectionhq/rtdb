@@ -2934,6 +2934,79 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     ).unwrap()
 }
 
+#[tokio::test]
+async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
+    use proto::fired_deadlines_page::Remainder;
+    use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots, records::ControlFamily};
+    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowAddress, RowDeadlineIndex, RowDeadlineTimer};
+    use rtdb_store::register::encode_envelope;
+    use rtdb_trust::capability::RootVersions;
+    use rtdb_value::{id::TableRef, row_deadline::{Edit, Slots}};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let pool = Pool::new("pool");
+    let purpose = "owner";
+    let memory = MemoryBudget::new(1 << 20);
+    let objects = fixture.registers.shared().objects();
+    let log = fixture.logs.of(&pool).unwrap();
+    for (name, feed, ordinal) in [
+        ("leases_a", b'b', 1_u128),
+        ("leases_b", b'a', 2),
+        ("leases_c", b'b', 3),
+        ("leases_d", b'a', 4),
+    ] {
+        let db = fixture.create(name, (u128::from(feed) << 120) | ordinal).await;
+        let table = TableRef::new("app", name);
+        let row_key = b"lease".to_vec();
+        let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
+        let event_id = Uuid::from_u128(ordinal);
+        let mut slots = Slots::default();
+        slots.edit(purpose, Edit::Set { at_micros: 10 }, || event_id).unwrap();
+        let index = RowDeadlineIndex::new(objects, &memory, &pool, db);
+        let armed = index.stage_rows(Default::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+        let (fired, _) = index.stage_fire(armed, row, purpose, event_id, 10).await.unwrap().unwrap();
+        fixture.registers.fired_dues().record(&pool, &FiredDue {
+            db, timer: RowDeadlineTimer {
+                table, row_key, role: purpose.into(), at_micros: 10, event_id, target: DueTarget::Unsharded,
+            },
+        }).await.unwrap();
+        let db_log = log.database(db.0);
+        db_log.publish_row_deadline_fire(db_log.head().await.unwrap(), fired).await.unwrap();
+    }
+    let ready = ControlFamily::FiredRowDues.key(pool.as_str(), &["family-ready"]).unwrap().into_string();
+    objects.create(&ready, encode_envelope(1, &()).unwrap()).await.unwrap();
+
+    GrantRoots::new(store.clone(), Cell::new("cell")).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
+    let principal = feed_range_reader(&fixture, store).await;
+    let roots = &fixture.heads.pool_watch.get().unwrap().roots;
+    roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
+    tokio::time::timeout(Q, async {
+        while roots.signer().is_none() {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+
+    let backend = Arc::clone(&fixture.heads).bind(principal, None);
+    let request = proto::FiredDeadlinesRequest {
+        pool: pool.to_string(), table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: "leases_".into() }),
+        purpose: purpose.into(), row_key_prefix: Bytes::new(), continuation: None, limit: 1, writer_epoch: None,
+    };
+    let first = backend.fired_deadlines(request.clone()).await.unwrap();
+    let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
+    assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");
+    let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
+    let cursor = proto::FiredDeadlinesCursor::decode(continuation.clone()).unwrap();
+    assert!(cursor.after.ends_with(&Uuid::from_u128(2).simple().to_string()));
+
+    let last = backend.fired_deadlines(proto::FiredDeadlinesRequest {
+        continuation: Some(continuation), limit: 2, ..request
+    }).await.unwrap();
+    let [due] = last.dues.as_slice() else { panic!("expected one readable due on the last page"); };
+    assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_d");
+    assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
+}
+
 /// The hot advance of `db` whose seal covers `at`.
 async fn hot_advance(
     fixture: &Fixture,
