@@ -294,11 +294,10 @@ rule ErasedUnitsStayClosed {
     -- Before deciding a write, every database whose chain holds another ledger reads that ledger's masking mark
     -- afresh, and the ledger itself where the mark moved, so a decision begun after the acknowledgement holds the
     -- closure.
-    -- A member also holds the closure for its own history: before deciding a write it resolves every family erase it
-    -- has not resolved yet (rule EveryMemberResolvesTheFamilyErase), so a write it decides after its resolution is
-    -- refused, and one decided before is ordered before the resolution in its log and erased by it.
-    -- Once the erase is masked across the family, no write carrying the unit commits in any member, and no read of any
-    -- member returns a version carrying it.
+    -- An unsharded member applies its ordered local resolution before deciding a write (MemberResolvesFamilyEraseInOrder).
+    -- In a scoped member, the R56 K9 fold-set check protects append and staged-part installation.
+    -- A row decided before the closure may land in a scoped member up to one append round after the issuer acknowledges.
+    -- The committed family mask hides that row and physical removal reaches it.
     when: WriteCarryingUnitDecided(write)
     requires: write.carries_closed_unit
     ensures:
@@ -306,72 +305,53 @@ rule ErasedUnitsStayClosed {
         write.landed = false
 }
 
-rule EveryMemberResolvesTheFamilyErase {
-    -- An erase by unit names only the versions it reached in the root's own history; every other live member of the
-    -- family, a fork taken before or after it, a later fork from any cut, a restore incarnation and a parked member
-    -- alike, owes the erase a resolution of its own history.
-    -- A member owes the resolution from the moment it reads the root's entry until its own erase ledger holds an entry
-    -- naming that erase (the root and the root's position) as resolved; an ancestor's resolution is no resolution of the
-    -- member's own history, while it masks the versions the member inherits from that ancestor.
-    -- The resolution is one decision in the member's own log, at its head: it seeks the member's own unit index by the
-    -- erased units' digests, erases exactly the versions carrying one of them, as an erase by unit does, and ends their
-    -- unit index entries.
+rule MemberResolvesFamilyEraseInOrder {
+    -- An unsharded member uses apply_resolution at its ordered head (R56 K12).
+    -- It seeks its own unit index by digest, erases exactly the versions carrying a closed unit, and ends their unit index entries.
+    -- A placed member that has switched to scoped erasure uses a write-free derived Xact with a scope naming the issuer and its erase position.
+    -- A placed member that has yet to switch applies the family mask at read admission and its versions leave through the storage purge.
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.
-    -- The embedded purge advances the member's cut and delivers its reached rows as erased, so live readers invalidate at that position.
-    -- Its entry names the versions it erased, the units, and the erase it resolves.
-    -- Its legal deadline runs from the resolution, and the member's erase job purges it as any
-    -- entry it owes, with its own progress and receipt.
-    -- Every write the member decided before the resolution, staged, pipelined or grouped, precedes it in the log and is
-    -- erased by it; every write decided after reads the closure and is refused.
-    -- The member resolves before deciding a write and before it freezes rows for a flush.
-    -- No read waits on a resolution: every owner of a placed database admits each read under the committed family mask (SHARD-v2 R52).
-    -- A shard owner read, fresh, pinned, ranked, witnessed, certified or followed, reads afresh at the family's publication boundary and applies that mask to the owner's state directly, with the owner's own folded erases.
-    -- Before the issuer publishes its masking mark, it arms a due keyed by its database and erase position.
-    -- The due is eligible immediately, routes each owed resolution to the member's current pool, and uses the erasure-only wake for a suspended member.
+    -- The member's ledger entry names the original erase, the digests and the exact versions reached on its own line.
+    -- Inherited ledger entries mask inherited data and only an entry in the member's own ledger evidences its local resolution.
+    -- Its legal deadline runs from the resolution, and its own erase job records the physical progress.
+    -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
+    -- The unsharded flush gate applies the resolution before freezing rows, including on park and on recovery of an open cut.
+    -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
+    -- The single-log publisher still arms a due for an originating unit erase to obtain member-resolution evidence for the hosted receipt.
+    -- The due routes to the member's current pool and uses the erasure-only wake for a suspended member.
     -- Stable due ownership rediscovers the invitation in one queue repair traversal at five seconds per page.
-    -- A failed attempt retries with delay bounded by the escalation ceiling (60 seconds by default); an outstanding claim is also recovered after that ceiling.
+    -- A failed attempt retries with delay bounded by the escalation ceiling, 60 seconds by default, which also bounds recovery of an outstanding claim.
     -- The bound is on scheduling and retry under RTDB.Env, with queue service, writer admission, and storage and keeper availability required for completion.
-    -- The writer also checks the family closure before admitting uploaded flush files.
-    -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
-    -- A member can read without a resolution, including at a parked, followed or terminal cut, unsharded or across shards.
-    -- Read admission takes the issuer's live marked prefix and applies its unit mask even if the member has never opened a writer since the erase.
-    -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
-    -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
-    -- Across shards that holds at every owner, a receiver's adopted base and a giver's retained cut before the Place included, through the one committed mask each owner read admits (SHARD-v2 R52, R63).
-    -- Physical purge removes those versions through the normal unit erase path.
-    -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
-    -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
-    -- A held answer is refused at delivery if it missed a family closure or the member's resolution.
-    -- The HTTP/2 carriage installs the accepted connection's answer-egress fence on each request.
-    -- Each Data, Native and Flight SQL RPC refuses a request without that fence before dispatch.
-    -- The fence guards the same connection that carries the reply.
-    -- A terminal member cannot append a resolution after sealing, so a later unresolved erase refuses its sealed reads while the member retains history.
-    -- A suspended member admits the resolution, which is an erasure.
-    -- A sharded member is one member whose own log is the single version line (SHARD-v2 R5c).
-    -- Home owns the resolution: it appends it as a global record of the visible class at a version vg of home's stream,
-    -- so no grant above vg goes to a shard other than home before that shard folded it, and no cross-shard transaction
-    -- spans it.
-    -- Its unit seek reads the unit index entries and the rows they name on every shard at vg - 1, and each shard folds
-    -- the erasures of the rows it owns at vg.
-    -- Every shard closes the resolved units in its erased-units ledger at vg: a write on any shard below vg is erased by
-    -- the resolution, and one above vg is refused Erased.
-    -- Home resolves before its own batch; a shard other than home refuses its batch, retryably, until it has folded
-    -- home's resolution.
-    -- The member's resolution is purged, and so its erase, only once every shard's database is covered by the erase job.
-    -- A shard named by the erase that left placement requires its final disposal receipt and a keeper witness past the receipt's key lease deadline.
-    -- So does every retired owner database not yet collected that the durable placement of the issuer or of any family member names (SHARD-v2 R53): the family window settles over that complete owner inventory, read from newest roots without waking any member or reading any resolution.
-    -- The retired log contributes its certified terminal position.
-    when: FamilyEraseRead(member)
+    when: FamilyEraseResolved(member)
     requires: member.unresolved_family_erase
     ensures:
         member.resolution_logged = true
         member.resolution_entry_written = true
 }
 
+rule FamilyReadAdmitsCommittedErase {
+    -- Shared ReadAdmission and FamilyClosure take the issuer's live marked prefix and apply its unit mask at every cut.
+    -- Every member and every shard owner applies the committed mask, including at parked, pinned, followed and terminal cuts.
+    -- Admission needs neither a writer seat nor a local resolution.
+    -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
+    -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
+    -- Across shards that holds at every owner, a receiver's adopted base and a giver's retained cut before the Place included, through the one committed mask each owner read admits (SHARD-v2 R52, R63).
+    -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
+    -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
+    -- A held answer is refused at delivery if it missed a family closure.
+    -- The HTTP/2 carriage installs the accepted connection's answer-egress fence on each request.
+    -- Each Data, Native and Flight SQL RPC refuses a request without that fence before dispatch.
+    -- The fence guards the same connection that carries the reply.
+    when: FamilyEraseRead(read)
+    requires: read.family_erase_committed
+    ensures:
+        read.committed_family_mask_applied = true
+}
+
 rule FamilyEraseCompletesInTwoPhases {
     -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
     -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
-    -- From then on no write carrying the unit commits anywhere in the family and no read returns it.
+    -- From then on no admitted read returns a version carrying the unit.
     -- It answers purged, with its receipt, only once its own purge and each member's purge of its resolution are
     -- complete: every member's erase job covered its resolution and the recovery region holds every puncture it made.
     -- Until then, or past the legal deadline, it stays pending, so an unresolved or unpurged member shows as an
@@ -441,6 +421,7 @@ rule PurgeLeavesTombstones {
 }
 
 -- At and after an embedded erase cut, the family ledger masks carrying versions from both row hydration and section statistics.
+-- The embedded purge advances the member's cut and delivers its reached rows as erased, so live readers invalidate at that position.
 
 -- A hosted exact erase derives its payload-free change boundary from the local erase ledger's recorded position.
 -- A member's change feed publishes its own resolution position for an inherited exact erase.

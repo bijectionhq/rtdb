@@ -175,8 +175,11 @@ The rule is one pure check, `rtdb_typed::erase::check_units`, over the narrow po
 The closure reaches the whole fork family through one record: the root's erase ledger entry names each closed unit by its `UnitDigest` (the marker's digest), an erase that reached no version owes one too, and every family member's `LineageErasures` (read from its chain's ledgers) closes those digests, which `Candidate` and the typed judge consult beside the markers and the shard ledger.
 So a fork taken before the erase, a fork created later from a cut before it, and a restore-chain incarnation rewound past the marker all refuse the unit.
 The entry is written and the root's masking mark raised before the erase is acknowledged, and every database whose chain holds another ledger reads those marks afresh before it decides a write (`ErasureWork::hold_family_closure`).
-A member's own versions carrying an erased unit are erased by its own resolution, `Request::Resolve(FamilyResolution)`, a writer-internal erasure decided at the member's speculative head: it seeks the member's unit index by digest, erases exactly the carrying versions and their unit index entries (`adapter_resolve::resolution_ops`), and records `Effect::FamilyErase`, which owes the member's ledger entry naming the resolved erase.
-`hold_family_closure` resolves every unresolved family erase before the decision, so writes decided earlier, pipelined or grouped, precede the resolution in the log and are erased by it, and writes decided after it are refused; fresh reads, writer opens and erase job passes resolve too (`ErasureWork::resolve_family_erasures`).
+`Request::Resolve(FamilyResolution)` is the kernel for applying the erase to versions in a member's own history.
+An unsharded member orders it before its next write decision and at the flush gate (`ErasureWork::hold_family_closure` and `resolve_flush_erasures`).
+It seeks the member's unit index by digest, erases the carrying versions and their unit index entries (`adapter_resolve::resolution_ops`), and records `Effect::FamilyErase` so its entry names the original erase.
+A scoped member uses the same kernel in a write-free derived Xact and publishes its origin from `ScopedErase.resolves` (R56 K12).
+Read admission applies the issuer's marked family mask without waiting for either form of local apply.
 Lowering emits a submit's `CloseUnits` before its rows, so a submit that both erases and puts a unit is refused whichever comes first.
 Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-lang::regex`.
 # Staged publication receipts

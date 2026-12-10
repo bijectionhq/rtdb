@@ -180,15 +180,14 @@ rule DestroyDisposedGenerationSeries {
         state.generation_series_destroyed = true
 }
 
-rule ErasureReclaimResolvesFamilyErasesFirst {
-    -- Before an erase job pass masks and purges the entries a database owes, the database resolves every erase by unit
-    -- its fork family issued that it has not resolved (erasure rule EveryMemberResolvesTheFamilyErase), so the pass
-    -- also purges the database's own versions carrying the erased units.
-    -- A parked member resolves when its writer next opens, before it decides or serves; its resolution's purge is then
-    -- driven by its own ledger entry, as any other erase it owes.
+rule FamilyErasureReclaimUsesDurableOwnerInventory {
+    -- The storage-side pass starts from the committed issuer entry and reads the newest durable roots of the issuer and every member.
+    -- It covers live owners and every retired owner database the roots name that has yet to be collected.
+    -- A retired log contributes its certified terminal position after its disposal receipt settles and keeper time passes its key lease deadline.
+    -- This pass neither reads member resolutions nor wakes a member's writer (R53).
     when: ErasureReclaimDue(state)
     ensures:
-        state.family_erases_resolved = true
+        state.family_owner_inventory_read = true
 }
 
 rule UpdateCensusAtCommitTime {

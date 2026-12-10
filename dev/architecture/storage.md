@@ -26,14 +26,16 @@ The positions distinguish whole-subject marks and version-exact marks without in
 An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the subjects and versions it masks, the units an erase by unit closed, each only by its domain-separated SHA-256 digest (`Entry.units`, the 32 bytes of `rtdb_value::unit_digest::UnitDigest`), so the store keeps no plaintext unit.
 The root's entries are the fork family's one record of the closure: every family member's `ErasureReader` reads its chain's ledgers into `LineageErasures`, whose closed digests refuse a later write of the unit (spec/erasure.allium, `ErasedUnitsStayClosed`).
 The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.
-Every other family member owes the root's erase by unit a resolution of its own history: `LineageErasures` records each erase another chain ledger issued (`family`) and each one the member's own ledger resolved (`resolved`), and `unresolved()` lists what is still owed.
-The writer resolves the family closure before freezing a flush cut, including on park and on recovery of an open cut.
+Every member and shard admits reads under the committed family mask through `admit_replica_read` and `FamilyClosure`, including before any local resolution (R52).
+`LineageErasures` records the originating erases from the chain and the local resolutions recorded by the member's own ledger.
+The unsharded writer retains its local resolution gate before freezing a flush cut, including on park and on recovery of an open cut (R56 K12).
 Before admitting the uploaded files, it checks the closure again and re-uploads under the new mask if a resolution tainted a table during the upload.
-A member's resolving entry names the erase it resolves (`Entry.resolves`, the issuer and its position) beside the versions it erased and the units' digests, so its own erase job purges them and its own progress records evidence them (spec/erasure.allium, `EveryMemberResolvesTheFamilyErase`).
+A scoped member records its local result in a derived erase.
+A resolving entry names the original erase (`Entry.resolves`, the issuer and its position) beside the versions reached and the unit digests (spec/erasure.allium, `MemberResolvesFamilyEraseInOrder`).
 `erase_ledger::family_resolutions` locates each live member's resolving entry.
 Hosted erase status reads the live masking mark before it opens the issuer's entry and before it counts any member's resolution.
 The root's erase status reports `ErasePending.family_masked` from the issuer's committed ledger entry.
-It reports `Purged` once each member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
+The current hosted receipt reports `Purged` once each live member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
 The storage planner and independent audit open the shard catalogs listed by the newest home root, the registered roots, and the fork-edge pins.
 They follow each immutable reference under the home catalog's successor scope, including references to a shard that lost its placement.
 The outside-reach pass reads those catalogs to protect original objects still shared with a database outside the erase scope.

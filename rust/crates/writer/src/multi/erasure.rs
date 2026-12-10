@@ -101,20 +101,15 @@ impl ErasureWork<'_> {
         self.resolve_family_erasures().await
     }
 
-    /// Resolves every erase by unit another database of this database's fork family issued that its own ledger has not
-    /// resolved yet (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): one resolution per family erase,
-    /// committed in this database's log, erasing exactly the versions of its own history that carry one of the erase's
-    /// units, then its own ledger entry written and its masking mark raised past it. A write this database decided
-    /// before the resolution is ordered before it in its log, so the resolution erases what it landed; one decided
-    /// after it is refused by the closure. Without a writer, nothing: the next writer resolves before it decides or
-    /// serves a fresh read.
+    /// Records a member's local resolution of each pending ancestor erase: ordered apply in an unsharded member,
+    /// or a scoped derived erase in a member that has switched to scoped erasure (SHARD-v2 §5.1 K12).
+    /// The local entry names the ancestor erase and the versions reached in the member's own history.
+    /// Read admission takes the committed family mask independently of this operation.
     pub async fn resolve_family_erasures(&mut self) -> Result<()> {
         if self.database.write_state.writer.is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
             return Ok(());
         }
-        // A database of shards resolves through home's writer, over every shard's rows, as a global record of home's
-        // stream (SHARD-v2 R5c). Until its shard runtime runs, its one stream's pipeline holds home's rows alone, so
-        // nothing resolves yet: the first pass after the shards start does, and a read is refused until it has.
+        // A placed member needs its shard runtime to run the derived erase.
         let sharded = self.database.is_sharded();
         if !sharded && self.database.options.shards.get() > 1 {
             return Ok(());
@@ -144,9 +139,8 @@ impl ErasureWork<'_> {
         resolved
     }
 
-    /// Refuses a flush of this database while its chain holds a family erase its own ledger has not resolved: the
-    /// versions of its own history carrying the erase's units are not purged by a resolution yet. No read consults it: a
-    /// read applies the committed family mask directly (SHARD-v2 R52). The refusal is retryable.
+    /// Checks the single-log flush gate retained by SHARD-v2 §5.1 K12.
+    /// A retryable refusal leaves the flush pending until the local resolution entry is committed.
     pub fn require_family_resolved(&self) -> Result<()> {
         if self.database.erasure_reader.current().unresolved().is_empty() { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,

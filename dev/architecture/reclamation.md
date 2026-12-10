@@ -80,8 +80,8 @@ When a rewrite claim finds no matching content and no lost pages, the pass recor
 The pass publishes the counts for a landed swap before auditing or checking recovery-region settlement.
 Coverage and regional settlement still require their own evidence.
 The erase pass records the retired log's terminal position once keeper time establishes that the receipt's key lease deadline has elapsed.
-The member's ordered resolution publishes a ledger entry for its own versions carrying the unit, which its ordinary erase due purges.
-Before advancing an issuer's masking mark, its writer durably arms a `resolve_family` due for the issuer and its erase position.
+The current hosted receipt also requires each live member's separate ordered resolution and purge evidence.
+Before advancing its masking mark, the single-log publisher durably arms a `resolve_family` due for an originating unit erase.
 The due reads the published mark and drives the ordinary ordered resolution at each live member's current pool.
 It wakes a parked member and uses the transient erasure-only seat for a suspended member; the residency driver parks the suspended member after releasing the request's hold.
 Pool adoption re-arms unfinished issuer resolutions in the destination.

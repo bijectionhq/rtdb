@@ -398,9 +398,11 @@ A disposed database's cell-scope registers are deleted by the control process fo
 
 ### Fork-family resolution due
 
-A `resolve_family` item names an issuer and a committed erase position.
+A `resolve_family` item names an issuer and a committed erase position for the single-log publisher's member-resolution obligations.
 A node receiving an internal `ResolveFamily` request checks the durable erase and lineage before taking a member's writer seat.
 The request carries the order already committed by the issuer, without granting the peer write authority on the member.
+The hosted purge receipt still uses the local entry as evidence, while read admission uses the issuer's marked family prefix directly.
+The scoped publisher arms storage purge and owner follow-ups without arming a family resolution due.
 
 ## Deployment roots
 

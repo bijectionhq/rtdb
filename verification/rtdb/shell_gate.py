@@ -4581,11 +4581,11 @@ class ShellTests(unittest.TestCase):
             ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
-            ("a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)",
+            ("local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)",
              "for erase in self.database.erasure_reader.current().unresolved() {", "for erase in [] {"),
-            ("a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)",
+            ("local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)",
              "self.database.plane().resolve_family(self.database, &resolution).await?", "Box::pin(self.database.writes().apply_resolution(&resolution)).await?"),
-            ("a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)",
+            ("local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)",
              "                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
             ("a serial write decision holds the family closure before it reads (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
@@ -4729,6 +4729,12 @@ class ShellTests(unittest.TestCase):
              "ledger.publish_and_mark(position).await? != position", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "scoped publication never arms a family resolution wake (R52, R56 K12)",
+            "self.arm_scoped_purge().await?;", (
+                "self.arm_family_resolution(position).await?;\n            self.arm_scoped_purge().await?;",
+                "reporter.report(database, mark, &DueSet::from_iter([DuePurpose::ResolveFamily { position }])).await?;",
+            ))
 
     def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
         shell = "erase-shards"

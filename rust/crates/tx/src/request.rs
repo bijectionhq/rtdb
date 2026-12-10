@@ -51,7 +51,7 @@ pub enum Request {
     Anchors(crate::anchors::AnchorCommit),
 }
 
-/// A fork family member's resolution of `erase` (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): an erase of
+/// A fork family member's resolution of `erase` (`spec/erasure.allium` `MemberResolvesFamilyEraseInOrder`): an erase of
 /// the versions of the member's own history that carry one of the erase's units, which owes the member's own ledger
 /// entry recording the resolution. Its receipt key names the erase, so a member resolves each erase once.
 #[derive(Clone, Debug, PartialEq, Eq)]

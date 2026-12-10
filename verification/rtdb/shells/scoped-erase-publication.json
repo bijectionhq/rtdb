@@ -12,6 +12,9 @@
         "a participant confirms carries only for its database at the granted cut": "let owner = erase\\.grant\\.shards\\.get\\(&participant\\)\\.copied\\(\\)\\.unwrap_or\\(self\\.database\\);\\s*if evidence\\.kept_totals\\.iter\\(\\)\\.any\\(\\|total\\| total\\.database != \\*owner\\.as_bytes\\(\\)\\)",
         "a commit or a report agrees with the full durable scope and its origin": "fn decide\\(&mut self, outcome: ScopedEraseOutcome\\) -> Result<\\(\\)> \\{\\s*if matches!\\(&outcome, ScopedEraseOutcome::Commit\\(scope\\) if \\*scope != self\\.grant\\.durable\\.scope\\(\\)\\)",
         "the ledger carries the scoped erase's recorded closure and inherited origin": "ledger\\.write_with_confirmed_kept_totals\\([\\s\\S]*?units: \\&ready\\.scope\\.units,\\s*resolves: ready\\.scope\\.resolves\\.as_slice\\(\\),"
+      },
+      "forbid": {
+        "scoped publication never arms a family resolution wake (R52, R56 K12)": "\\b(?:arm_family_resolution|ResolveFamily)\\b"
       }
     },
     {

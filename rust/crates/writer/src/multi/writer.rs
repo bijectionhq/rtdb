@@ -2841,7 +2841,7 @@ impl Writes<'_> {
     }
 
     /// Decides and commits this database's resolution of a family erase (`spec/erasure.allium`
-    /// `EveryMemberResolvesTheFamilyErase`), answering the receipt of the one it committed before where it did. It holds
+    /// `MemberResolvesFamilyEraseInOrder`), answering the receipt of the one it committed before where it did. It holds
     /// no family closure first: holding the closure is what resolves.
     pub(super) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         let result = Box::pin(self.apply_resolution_once(resolution)).await;

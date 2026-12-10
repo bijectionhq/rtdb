@@ -1,5 +1,5 @@
 //! A fork family member's resolution of an erase by unit another database of its family issued
-//! (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): its writer's own decision, which erases exactly the
+//! (`spec/erasure.allium` `MemberResolvesFamilyEraseInOrder`): its writer's own decision, which erases exactly the
 //! versions of the member's own history carrying one of the erase's units and owes the member's own ledger entry.
 
 use prost::Message as _;

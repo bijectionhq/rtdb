@@ -452,8 +452,8 @@ pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: U
 
 /// Every live member of `issuer`'s fork family other than itself, its forks at any depth and its restore-chain
 /// incarnations (a loss's successor is a fork of the lost id) alike, each with the position of its own entry resolving
-/// `issuer`'s erase at `position`, where it resolved it. A disposed member holds nothing to mask or purge. The erase is
-/// masked across the family once every member resolved it, and purged once every resolution is purged in turn.
+/// `issuer`'s erase at `position`, where it resolved it. A disposed member holds nothing to mask or purge.
+/// The hosted receipt uses these entries for physical evidence. The issuer's marked entry commits the family mask.
 pub async fn family_resolutions(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Vec<(Uuid, Option<u64>)>> {
     let mut members = Vec::new();
     for member in rtdb_unit_store::crypt::lineage::descendants(store, issuer).await? {

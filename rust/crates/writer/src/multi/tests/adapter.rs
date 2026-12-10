@@ -3046,10 +3046,8 @@ async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
     assert!(!adapter_rows(&woken).await.iter().any(|(id, _)| id == b"own"));
 }
 
-/// R5c: the root's erase by unit is masked across its family only once every live member resolved it, a parked one
-/// included: until then the family's resolutions name the member unresolved, and the erase answers pending.
 #[tokio::test]
-async fn the_roots_erase_is_masked_across_the_family_only_once_every_member_resolved_it() {
+async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3064,10 +3062,19 @@ async fn the_roots_erase_is_masked_across_the_family_only_once_every_member_reso
     let unresolved = family().await.unwrap();
     assert_eq!(unresolved.len(), 2);
     assert!(unresolved.iter().all(|(_, resolved)| resolved.is_none()));
+    let unit = rtdb_value::unit_digest::UnitDigest::of(UNIT).0;
+    for member in [&first, &second] {
+        let before = member.state().head;
+        assert!(member.erasure().read_masks().await.unwrap().closes(&unit));
+        assert_eq!(member.state().head, before);
+    }
+    assert_eq!(family().await.unwrap(), unresolved);
+
     first.erasure_work().hold_family_closure().await.unwrap();
     let partial = family().await.unwrap();
     assert!(partial.iter().any(|(member, resolved)| *member == CHILD && resolved.is_some()));
-    assert!(partial.iter().any(|(member, resolved)| *member == OTHER && resolved.is_none()), "one member unresolved keeps the family unmasked");
+    assert!(partial.iter().any(|(member, resolved)| *member == OTHER && resolved.is_none()));
+    assert!(second.erasure().read_masks().await.unwrap().closes(&unit));
     second.erasure_work().hold_family_closure().await.unwrap();
     assert!(family().await.unwrap().iter().all(|(_, resolved)| resolved.is_some()));
 }

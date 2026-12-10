@@ -131,8 +131,6 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     })]).await;
     assert!(matches!(erased.adapter, Some(Evidence::Applied { ref erasures, .. }) if erasures.len() == 1));
     let runner = node.agent().due_runner();
-    let resolution = DuePurpose::ResolveFamily { position: erased.basis.position() };
-    assert_eq!(runner.fire_purpose(source, &resolution).await.unwrap(), FireOutcome::Done);
     drop(source_seat);
     assert!(matches!(node.drop_db(source, "duty-source").await.unwrap(), LifecycleOutcome::Dropped { .. }));
     assert!(matches!(head(&node, source).await, Head::End { .. }));
