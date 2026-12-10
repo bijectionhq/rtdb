@@ -1214,6 +1214,110 @@ async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard
     assert!(next.basis.position() > written, "shard 1 resumes above its stream's last version");
 }
 
+/// Written unrun (VERIFY-DEBT, SHARD-v1 stage 2c): a wake whose own-log shard has no listed root. Shard 1 wrote above its
+/// `Stream` and no flush ever listed a root, so the wake opens it from an empty image and replays its whole own log.
+/// GUESSED fixture: `two_shards_written` leaves shard 1 with one write and no root of roots entry.
+#[tokio::test]
+async fn a_wake_whose_own_log_shard_has_no_listed_root_replays_its_whole_own_log() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, mut first, placed, _homed, _handoff) = two_shards_written(&cell, &log).await;
+    assert!(first.sharded().unwrap().roots().is_empty(), "no flush ran, so home lists no root for shard 1");
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    let sharded = second.sharded().expect("the placement names shard 1, so the wake starts the runtime");
+    let one = sharded.writer(ShardId(1)).expect("shard 1 opens with no listed root");
+    assert_eq!(one.applied_through().0, placed, "its own log replays from the empty image through its last write");
+    let next = second.shard_transact(&placed_put(3, 3, "after the wake", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    assert!(next.basis.position() > placed, "shard 1 resumes above its replayed log");
+}
+
+/// Written unrun (VERIFY-DEBT, SHARD-v1 stage 2c): a wake whose own-log shard's listed root lies above its `Stream` still
+/// replays the frames after the root from the shard's own log, so a write made after the root survives the wake.
+/// GUESSED fixture: a flush between two writes lists the root; the second write lies above it.
+#[tokio::test]
+async fn a_wake_replays_the_own_log_frames_above_the_listed_root() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, mut first, _placed, _homed, _handoff) = two_shards_written(&cell, &log).await;
+    first.shard_flush().await.unwrap();
+    let rooted = first.sharded().unwrap().roots();
+    assert_eq!(rooted.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
+    let above = first.shard_transact(&placed_put(4, 4, "above the root", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
+    assert!(above > rooted[0].frontier.0);
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    let one = second.sharded().unwrap().writer(ShardId(1)).expect("shard 1 opens from its listed root");
+    assert_eq!(one.applied_through().0, above, "the frame above the listed root replays from the shard's own log");
+}
+
+/// Written unrun (VERIFY-DEBT, SHARD-v1 §8 shard root): the masking and the sketch drop of
+/// `a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_the_erased_table_s_sketches` on a non-home
+/// shard's file. GUESSED fixture: shard 1 over its own database through `own_shard_port`, as
+/// `a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete` opens it; the erased table is `docs`, whose
+/// rows the placement anchors by `Place::At`.
+#[tokio::test]
+async fn a_non_home_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_the_erased_table_s_sketches() {
+    use crate::{CatalogFlush, ShardWriter};
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::{coord::Version, id::{EntityId, Place, TableRef}, timestamp::Timestamp};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let databases: Arc<dyn crate::ShardDatabases> = writer.shard_databases().unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
+    let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
+    let mut one = ShardWriter::open(crate::ShardWriterParts { port: port as Arc<dyn crate::ShardPort>, ..parts }).await.unwrap();
+    let place = Place::At([0x50, 0, 0, 0]);
+    let written = one.transact(&[shard_delete(b"erased", place)]).await.remove(0).unwrap().basis.position();
+    one.transact(&[shard_delete(b"kept", place)]).await.remove(0).unwrap();
+
+    let docs = TableRef::new("public", "docs");
+    let (erased_id, kept_id) = (EntityId::Binary(b"erased".to_vec()), EntityId::Binary(b"kept".to_vec()));
+    let head = one.head().clone();
+    let rows = RowIids::new(head.snapshot().lineage_keys().table(&docs), head.snapshot().placement(&docs).clone());
+    let iid = rows.of(&erased_id, None).unwrap();
+    let mut inherited = LineageErasures::default();
+    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, ordinal: u64::MAX });
+    let mut erased = LineageErasures::default();
+    erased.extend_inherited(&inherited);
+
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    flush.erasures(Arc::new(erased), None);
+    let root = flush.flush(&mut one, Version(written)).await.unwrap();
+    assert_eq!(root.shard, ShardId(1));
+    assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its file");
+
+    let memory = Arc::clone(&writer.options.memory);
+    let masked = one.read_point(&docs, &erased_id, None, &memory).await.unwrap();
+    assert!(!masked.is_empty() && masked.iter().all(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Erase)),
+        "the erased row is masked out of the shard's file: {masked:?}");
+    let kept = one.read_point(&docs, &kept_id, None, &memory).await.unwrap();
+    assert!(matches!(kept.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)),
+        "a row no erase names stays: {kept:?}");
+    assert!(!flush.drops_sketches(one.head().catalog()), "the shard's root dropped the erased table's sketches");
+}
+
 #[tokio::test]
 async fn a_wake_with_no_configured_shards_starts_exactly_what_home_s_placement_names_and_n_equals_one_starts_nothing() {
     use rtdb_format::log_record::shard::ShardId;

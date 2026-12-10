@@ -102,6 +102,46 @@ async fn a_grant_past_the_lease_waits_for_its_renewal() {
     assert!(database.log.frames().iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0)).count() >= 2);
 }
 
+/// Home's log that loses the answer of its first append holding a version lease (a `Mark` with `lease_v` set), which does
+/// not land, and appends every other frame through.
+struct FailsRenewal {
+    inner: Arc<MemoryHomeLog>,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl HomeLog for FailsRenewal {
+    fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let leasing = frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if *lease_v > 0));
+        if leasing && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(Anomaly::from_code(super::TEST_LOST_APPEND, "The renewal's append failed"));
+        }
+        self.inner.append(frames).await
+    }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> { self.inner.stream_end(shard, after).await }
+}
+
+/// V7: a lease renewal that fails leaves the lease where it was (none yet), and the waiting caller starts another, which
+/// lands. Written unrun (VERIFY-DEBT, SHARD-v1 stage 2 own logs); GUESSED fixture: `Home::new` over a wrapped
+/// `MemoryHomeLog`, as `lost_global.rs` builds its database.
+#[tokio::test]
+async fn a_lease_renewal_that_fails_is_retried_and_lands() {
+    let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
+    let log = Arc::new(FailsRenewal { inner: Arc::clone(&inner), armed: std::sync::atomic::AtomicBool::new(true) });
+    let home = Home::new(log.clone() as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    let database = Database::over(home, inner);
+    assert!(database.home.version_lease().is_none(), "no lease before the first renewal");
+    let (through, until) = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.ensure_lease())
+        .await.expect("a failed renewal does not strand its waiter").unwrap();
+    assert!(!log.armed.load(std::sync::atomic::Ordering::SeqCst), "the first renewal was the one that failed");
+    assert_eq!(database.home.version_lease(), Some((through, until)), "the retried renewal's lease is the one home holds");
+    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0)),
+        "the lease is durable in home's log");
+}
+
 /// V7 on home failover: the new home resumes above the old lease, so it grants no version or time twice; it does not
 /// take the shard as complete through the old lease until the shard's beacon lands in its own log, above every
 /// version the old home could have granted it.
