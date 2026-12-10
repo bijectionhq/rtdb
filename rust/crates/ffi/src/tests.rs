@@ -1310,7 +1310,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
         let catalog = native.catalog();
         session.region.run(move || async move {
             let mut connection = session_handle.session().await?;
-            connection.prepare_context_for(&catalog, &token).await
+            connection.prepare_statement_read_for(&catalog, &token).await
         })
     }.unwrap();
     let context_bytes = native.memory_used() - baseline;

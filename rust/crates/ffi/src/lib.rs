@@ -1072,6 +1072,8 @@ unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, erro
                 .server
                 .addresses()
                 .flight_sql
+                .as_ref()
+                .and_then(|address| address.as_tcp())
                 .map_or(-1, |address| i32::from(address.port()));
             *output(out)? = port;
             Ok(())

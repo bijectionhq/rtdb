@@ -332,7 +332,8 @@ impl Cell {
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership });
-        let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no pgwire listener"))?.address();
+        let pgwire = server.primary_pgwire().and_then(|listener| listener.address().as_tcp())
+            .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
             network,
@@ -788,10 +789,10 @@ impl Node {
     pub async fn adapter_read_at_head(&self, db: Db, writer_epoch: u64) -> Result<u64> {
         let name = catalog_name(DatabaseId::from(db.0));
         let database = self.server.node().catalog().database(&name)?;
-        let adapter = database.serving();
-        adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
+        let adapter = database.serving().placed();
+        adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
         let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &self.cancellation, false).await?;
-        adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
+        adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;
         Ok(read.cut.basis.position())
     }
 

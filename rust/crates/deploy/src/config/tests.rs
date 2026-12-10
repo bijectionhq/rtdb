@@ -259,7 +259,8 @@ fn a_control_config_without_a_legal_erasure_bound_refuses_to_start() {
     assert_eq!(missing.code, crate::errors::INVALID_CONFIG);
     for refused in ["P", "PT", "30 days", "PT0S"] {
         let config = Config::decode(&local(&format!("  control: {{listen: '127.0.0.1:3005', legalErasureBound: '{refused}'}}\n"))).unwrap();
-        assert_eq!(config.spec(UNIX_EPOCH).unwrap_err().code, crate::errors::INVALID_CONFIG, "{refused}");
+        let Err(error) = config.spec(UNIX_EPOCH) else { panic!("accepted {refused}") };
+        assert_eq!(error.code, crate::errors::INVALID_CONFIG, "{refused}");
     }
 }
 
