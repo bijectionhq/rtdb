@@ -510,6 +510,9 @@ pub async fn answer<S: SectionSource>(
             if !ordered_queries.contains_key(&number) && !is_section_query(query) { continue; }
             let members = indexed[number].as_ref().map_or(&members, |(places, _)| places);
             let mut telemetry = work.get_mut(number);
+            if let Some(report) = telemetry.as_deref_mut() && indexed[number].is_some() {
+                report.member_roots = members.len() as u64;
+            }
             let started = clock.map(|now| now());
             let result = if let Some(plan) = ordered_queries.get(&number) {
                 let places = section_places(&query.predicate, members);

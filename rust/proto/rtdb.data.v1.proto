@@ -1326,6 +1326,8 @@ message QueryWork {
   uint64 serve_ns = 9;
   // Whether the ranking is exact. True for unranked queries.
   bool exact = 10;
+  // Distinct admitted PlaceSet member roots, including roots without matching rows.
+  uint64 member_roots = 11;
 }
 
 message Group {

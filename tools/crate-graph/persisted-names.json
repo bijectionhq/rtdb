@@ -3493,6 +3493,7 @@
    "rtdb.data.v1.QueryWork.exact=10",
    "rtdb.data.v1.QueryWork.index=2",
    "rtdb.data.v1.QueryWork.index_entries=4",
+   "rtdb.data.v1.QueryWork.member_roots=11",
    "rtdb.data.v1.QueryWork.ranked_candidates=7",
    "rtdb.data.v1.QueryWork.rows_examined=5",
    "rtdb.data.v1.QueryWork.rows_returned=6",

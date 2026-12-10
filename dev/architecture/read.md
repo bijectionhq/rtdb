@@ -300,6 +300,8 @@ A cached index block may contribute as a whole only when all its versions are ad
 An invisible winning version still shadows the versions it supersedes.
 Live, replica and sealed typed reads return one `QueryWork` per query in request order when `report_work` is set.
 The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.
+`member_roots` counts distinct destinations of the admitted indexed place set before data predicates or pagination, including those without matching data.
+Reads without a place set or without access to the data table report zero member roots.
 A summary reports live inputs, and `rows_returned` counts row payloads rather than the contents of scalar or grouped results.
 `sections_read` counts contributing logical index views and is independent of files and compaction.
 The query's server time covers serving at the admitted cut and includes the shared seek for queries served from the same seek.

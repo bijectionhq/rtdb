@@ -49,6 +49,22 @@
       "require": {
         "typed delivery requires and applies the read admission before it holds the capture": "(?s)pub fn protected_answer<.*?admission: &ReadAdmission,.*?let head = Arc::new\\(admission\\.mask\\(&head\\)\\);.*?HeldView::new\\(head\\.clone\\(\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let members = indexed\\[number\\]\\.as_ref\\(\\)\\.map_or\\(&members, \\|\\(places, _\\)\\| places\\);\\s*let mut telemetry = work\\.get_mut\\(number\\);\\s*if let Some\\(report\\) = telemetry\\.as_deref_mut\\(\\) && indexed\\[number\\]\\.is_some\\(\\) \\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?let result ="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/pages.rs"
+      ],
+      "require": {
+        "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_typed::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
+      }
     }
   ]
 }

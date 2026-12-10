@@ -331,6 +331,9 @@ entity SealedSnapshotRead {
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
+-- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
+-- A destination with no matching data still contributes one, and duplicate grants to the same destination contribute one together.
+-- A query without an indexed place set or without access to the data table reports zero member roots.
 -- Expired, obsolete and fork-capped versions and payload-free carries contribute no count.
 -- Work reporting changes neither the answer, cut, cursor, evidence, admission, charges nor cache keys.
 -- An unprofiled read collects no work, creates no report and reads no reporting clock.

@@ -32,6 +32,8 @@ pub struct QueryWork {
     pub sections_read: u64,
     pub serve_ns: u64,
     pub exact: bool,
+    /// Distinct admitted PlaceSet roots, including roots without matching data.
+    pub member_roots: u64,
 }
 
 /// A caller-supplied monotonic clock, consulted only when reporting work.
@@ -42,6 +44,7 @@ impl QueryWork {
         Self {
             access: AccessPath::NoAccess, index: None, secondary_index: None, index_entries: 0,
             rows_examined: 0, rows_returned: 0, ranked_candidates: 0, sections_read: 0, serve_ns: 0, exact: true,
+            member_roots: 0,
         }
     }
 

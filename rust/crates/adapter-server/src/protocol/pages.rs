@@ -355,6 +355,7 @@ fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
         sections_read: work.sections_read,
         serve_ns: work.serve_ns,
         exact: work.exact,
+        member_roots: work.member_roots,
     }
 }
 

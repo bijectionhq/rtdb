@@ -1272,8 +1272,83 @@ mod tests {
         let [text, count] = profiled.result.work.as_slice() else { panic!("expected reports in request order") };
         assert_eq!((text.access, text.index.as_deref()), (read::AccessPath::Text, Some("body")));
         assert_eq!((text.rows_examined, text.rows_returned), (2, 1));
+        assert_eq!(text.member_roots, 0);
         assert_eq!((count.access, count.index.as_deref()), (read::AccessPath::PlaceSeek, None));
         assert_eq!((count.rows_examined, count.rows_returned), (2, 0));
+        assert_eq!(count.member_roots, 0);
+    }
+
+    #[test]
+    fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() {
+        use crate::filter::{Filter, IndexedMembership, MembershipSelector};
+        use crate::submit::Instant;
+        use rtdb_value::labels::{LabelScope, Visibility};
+
+        let mut root = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut data) = definition() else { unreachable!() };
+        data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
+        let registry = TableName::new("app", "registry").unwrap();
+        let def = TableDef {
+            table: registry.clone(),
+            columns: vec![
+                ColumnDef { name: "rank".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+            ],
+            indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] } }],
+            valid_time: true, expires: false, place_by: None,
+        };
+        apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
+        let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
+            table: registry.clone(),
+            row: PutRow {
+                id: member.to_vec(), place: b"registry".to_vec(), units: BTreeSet::from([unit.to_vec()]),
+                valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
+                columns: BTreeMap::from([
+                    ("rank".into(), Term::Value(Value::Int64(rank))),
+                    ("label".into(), Term::Value(Value::Binary(label.to_vec()))),
+                ]),
+            },
+        };
+        let Mutation::Put { table: data_table, mut row } = put(1, "fox", b"data") else { unreachable!() };
+        row.place = b"tenant\0data".to_vec();
+        apply(&mut root, 2, vec![
+            Mutation::Put { table: data_table, row },
+            grant(b"tenant\0data", b"clear", b"one", 1, 0),
+            grant(b"tenant\0empty", b"clear", b"two", 2, 0),
+            grant(b"tenant\0hidden", b"private", b"three", 3, 0),
+            grant(b"tenant\0erased", b"clear", b"erase", 4, 0),
+        ]);
+        apply(&mut root, 3, vec![grant(b"tenant\0empty", b"clear", b"two", 5, 10)]);
+        let query = Query {
+            predicate: Predicate {
+                table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]),
+                valid: ValidSelect::All,
+                filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+                    table: registry, index: "ordered".into(), place: b"registry".to_vec(),
+                    selector: MembershipSelector::Range { lower: None, upper: None },
+                    valid: Some(ValidSelect::All),
+                }, residual: None }),
+            },
+            shape: Shape::Count, staged: Default::default(), section_after: None,
+        };
+        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"clear".to_vec()]), write: BTreeSet::new() });
+        let fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
+        let at = Some(fork.cut().basis.position());
+        let tick = std::time::Instant::now();
+        let clock = || tick;
+        let read = |scope: &ReaderScope| {
+            complete(fork.read(std::slice::from_ref(&query), at, scope, 1 << 20, Timestamp(4), Some(&clock)))
+                .unwrap().result
+        };
+        assert_eq!(read(&ReaderScope::Unrestricted).work[0].member_roots, 4);
+        assert_eq!(read(&scope).work[0].member_roots, 3);
+
+        apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
+            units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
+        })]);
+        let masked = read(&scope);
+        assert_eq!(masked.answers[0].answer, Answer::Count(1));
+        assert_eq!(masked.work[0].member_roots, 2);
     }
 
     #[test]

@@ -14623,6 +14623,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_query_work_reports_the_distinct_admitted_place_set_roots(self):
+        shell = "read-consistency"
+        count = "query work counts distinct admitted place set roots before matching data"
+        wire = "the per-query wire report carries the admitted member root count"
+        for law, original, replacements in (
+            (count, "report.member_roots = members.len() as u64;", ("report.member_roots = report.rows_examined;",)),
+            (count, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
+            (count, "&& indexed[number].is_some() {", ("{",)),
+            (wire, "member_roots: work.member_roots,", ("member_roots: work.rows_returned,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_a_replica_serves_only_a_bounded_read_and_the_writer_every_linearizable_one(self):
         shell = "read-consistency"
         for law, original, replacements in (
