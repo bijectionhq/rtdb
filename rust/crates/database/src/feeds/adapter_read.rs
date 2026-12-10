@@ -32,8 +32,9 @@ use rtdb_value::{
     time::Interval,
     value::Value,
 };
+use sha2::Digest as _;
 use tokio_util::sync::CancellationToken;
-use rtdb_writer::shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads, cross_shard};
+use rtdb_writer::shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads};
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 
@@ -105,6 +106,8 @@ pub(crate) async fn read_typed_at(
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let mut admission = storage.read_budget()?;
     let definitions = registered(&captured, &mut admission).await?;
+    let mut erasures = head.erasure_fingerprint();
+    let mut cut = cut;
     let mut source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { definitions: definitions.clone() },
@@ -115,11 +118,15 @@ pub(crate) async fn read_typed_at(
     let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
         .filter(|table| !head.row_iids(table).class().is_home()).collect();
     if !placed_tables.is_empty() && !head.shard_placement().is_absent() {
-        source.open_placed(&placed_tables).await?;
+        source.open_placed(&placed_tables, &admission).await?;
+        // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
+        // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
+        cut = source.cut;
+        erasures = source.bound_erasures(erasures);
     }
     let result = read::answer(
         &mut source, &mut admission, &definitions, queries, cut, scope,
-        head.erasure_fingerprint(), head.incarnation_at(head.cut().basis.position()),
+        erasures, head.incarnation_at(head.cut().basis.position()),
     ).await?;
     Ok(AdapterRows {
         cut, incarnation: head.incarnation_at(cut.basis.position()), local_sections: head.shard_placement().is_absent(),
@@ -163,11 +170,14 @@ impl DurableSections<'_> {
         Ok(reads.owner_at(place, self.cut.basis.version())?.shard)
     }
 
-    /// Pins every shard at this read's cut and holds each owner's head, for the reads of `tables`.
-    async fn open_placed(&mut self, tables: &[TableRef]) -> Result<()> {
+    /// Pins every shard at this read's cut and holds each owner's head, for the reads of `tables`. The cut's system time
+    /// becomes the pinned cut's own ([`PinnedCut::time`]), home's time of the version line at the cut.
+    async fn open_placed(&mut self, tables: &[TableRef], budget: &ReadBudget) -> Result<()> {
         let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
         admission.require_cut(self.cut.basis.position())?;
         let cut = reads.pin_cut(&reads.every_shard(), self.cut.basis.version()).await?;
+        let source = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
+        self.cut.system_time = cut.time(&source).await?;
         let mut heads = BTreeMap::new();
         for part in cut.parts() {
             let head = CapturedHead::from(part.head().clone());
@@ -178,6 +188,50 @@ impl DurableSections<'_> {
         }
         self.placed = Some(PlacedCut { _cut: Arc::new(cut), heads });
         Ok(())
+    }
+
+    /// `home`'s erasure fingerprint bound with every owner's, in shard order, so a cursor names the state of each owner.
+    fn bound_erasures(&self, home: [u8; 32]) -> [u8; 32] {
+        let Some(placed) = &self.placed else { return home };
+        let mut digest = sha2::Sha256::new_with_prefix(b"rtdb.typed-placed.cursor.owners\0");
+        digest.update(home);
+        for (owner, head) in &placed.heads {
+            digest.update(owner.0.to_be_bytes());
+            digest.update(head.erasure_fingerprint());
+        }
+        digest.finalize().into()
+    }
+
+    /// The sections of `key` within `range` of every owner of the placed table, each holding only the entries of the places
+    /// that owner owned at the cut (authority is filtered here, before any merge, as in R30): an entry of a place that
+    /// moved away stays in the giver's head and is never read from it.
+    async fn placed_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<Vec<IndexSections>> {
+        let placed = self.placed.as_ref().ok_or_else(missing_rank_owner)?;
+        let tables = BTreeSet::from([key.table.clone()]);
+        let mut parts = Vec::with_capacity(placed.heads.len());
+        for (owner, head) in &placed.heads {
+            let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
+            let sections = captured.index_sections(key, range, &self.derivation, budget).await?;
+            let failure = std::cell::RefCell::new(None);
+            let owned = std::cell::RefCell::new(BTreeMap::<Vec<u8>, bool>::new());
+            let kept = sections.retaining(|entry| {
+                let Some((place, _)) = split_ordered_place(&entry.key) else {
+                    failure.borrow_mut().get_or_insert_with(|| Anomaly::from_code(
+                        rtdb_typed::errors::CORRUPT_SECTION, "A section entry of a placed table names no place",
+                    ));
+                    return false;
+                };
+                let mut owned = owned.borrow_mut();
+                if let Some(held) = owned.get(&place) { return *held; }
+                match self.owner_of(&key.table, &place) {
+                    Ok(shard) => { owned.insert(place, shard == *owner); shard == *owner }
+                    Err(error) => { failure.borrow_mut().get_or_insert(error); false }
+                }
+            });
+            if let Some(error) = failure.into_inner() { return Err(error); }
+            parts.push(kept);
+        }
+        Ok(parts)
     }
 }
 
@@ -259,11 +313,25 @@ impl SectionSource for DurableSections<'_> {
     }
 
     fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: rtdb_value::timestamp::Timestamp) -> Result<u64> {
+        if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
+            // The residue of a place lies in the head of the owner it had at the cut.
+            let owner = self.owner_of(&key.table, place)?;
+            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
+            return head.fold().meta.kept_erased_count(key, place, self.cut.system_time, valid_until);
+        }
         self.range.kept_erased_count(key, place, valid_until)
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
-        self.range.kept_erased_places(key)
+        if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
+            let time = self.cut.system_time;
+            let places = placed.heads.iter().flat_map(move |(owner, head)| {
+                head.fold().meta.kept_erased_places(key, time)
+                    .filter(move |place| self.owner_of(&key.table, place).is_ok_and(|shard| shard == *owner))
+            });
+            return Box::new(places) as Box<dyn Iterator<Item = &'a [u8]> + 'a>;
+        }
+        Box::new(self.range.kept_erased_places(key)) as Box<dyn Iterator<Item = &'a [u8]> + 'a>
     }
 
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
@@ -375,10 +443,12 @@ impl SectionSource for DurableSections<'_> {
     async fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
-        // The sections of a placed table lie at its owners. A read that is not ranked has no pinned owner to read them from
-        // and would answer from home's head alone, a partial answer: it is refused until the reads that merge them land.
+        // The sections of a placed table lie at its owners. A read that is not ranked reads each owner's, kept to the places it
+        // owned at the cut, as one set: the typed read merges their runs in the index's own order, and the shard layer
+        // orders nothing.
         if self.ranked.is_none() && self.placed_read(&key.table) {
-            return Err(cross_shard("A read over the index sections of a table placed across shards reads every owner, which only a ranked read does"));
+            let parts = self.placed_sections(key, range, budget).await?;
+            return IndexSections::union(parts).ok_or_else(missing_rank_owner);
         }
         if routers.is_empty() {
             self.range.index_sections(key, range, &self.derivation, budget).await
@@ -388,6 +458,15 @@ impl SectionSource for DurableSections<'_> {
             let derivation = RoutedDerivation { base: TypedDerivation { definitions }, routers: routers.to_vec() };
             self.range.index_sections(key, range, &derivation, budget).await
         }
+    }
+
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
+        -> Result<Vec<IndexSections>>
+    {
+        if self.ranked.is_none() && self.placed_read(&key.table) {
+            return self.placed_sections(key, range, budget).await;
+        }
+        self.sections(key, range, routers, budget).await.map(|sections| vec![sections])
     }
 
     async fn routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {

@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "forbid": {
+        "the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)": "\\.sort|sort_by|BinaryHeap|\\.cmp\\(|fn merge"
+      },
+      "require": {
+        "an owner's sections are kept to the places it owned at the cut before any merge (SHARD-v2 typed reads, R30)": "parts\\.push\\(kept\\);",
+        "an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)": "Ok\\(shard\\)\\s+=>\\s+\\{\\s+owned\\.insert\\(place,\\s+shard\\s+==\\s+\\*owner\\);\\s+shard\\s+==\\s+\\*owner\\s+\\}",
+        "a placed read judges expiry and visibility at the pinned cut's own time, the same for every owner (SHARD-v2 typed reads, R36)": "self\\.cut\\.system_time\\s+=\\s+cut\\.time\\(\\&source\\)\\.await\\?;",
+        "a placed read's cursor binds the state of every owner it read (SHARD-v2 typed reads)": "erasures\\s+=\\s+source\\.bound_erasures\\(erasures\\);",
+        "the kept residue of a placed place lies in the head of its owner at the cut (SHARD-v2 typed reads)": "let\\s+owner\\s+=\\s+self\\.owner_of\\(\\&key\\.table,\\s+place\\)\\?;\\s+let\\s+head\\s+=\\s+placed\\.heads\\.get\\(\\&owner\\)\\.ok_or_else\\(missing_rank_owner\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.iter\\(\\)\\.map\\(\\|read\\|\\s+crate::total::partial\\(",
+        "a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)": "let\\s+mut\\s+answer\\s+=\\s+crate::total::finish\\(crate::total::combine\\(\\&partials,\\s+sums\\.len\\(\\)\\),\\s+\\*overflow\\)\\?;"
+      },
+      "forbid": {
+        "a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)": "crate::total::answer\\(|partials\\.iter\\(\\)\\.map\\(\\|[a-z_]+\\| crate::total::finish"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)": "touches\\.sort_by_key\\(\\|touch\\|\\s+touch\\.at\\);\\s+let\\s+mut\\s+unique",
+        "a stream's touch is kept only where that stream owned its key's place at the touch's version (SHARD-v2 typed reads)": "if\\s+owns\\(owner\\.shard,\\s+\\&touch\\)\\?\\s+\\{\\s+touches\\.push\\(touch\\);\\s+\\}",
+        "each version's touch is emitted once, whichever streams hold it (SHARD-v2 typed reads)": "\\.any\\(\\|held\\|\\s+\\*held\\s+==\\s+touch\\)",
+        "the window's ends and every touch's time are the version line's, not a stream's (SHARD-v2 typed reads, R36)": "let\\s+through_time\\s+=\\s+line_time\\(\\&source,\\s+owners,\\s+through\\)\\.await\\?;",
+        "the placement changes of the window come with the page (SHARD-v2 typed reads)": "placements:\\s+placements\\(after,\\s+through\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a touch belongs to the owner of its place at the touch's version (SHARD-v2 typed reads)": "Ok\\(reads\\.owner_at\\(place,\\s+rtdb_value::coord::Version\\(touch\\.at\\)\\)\\?\\.shard\\s+==\\s+shard\\)",
+        "the feed passes no version above the one every shard is complete through, home's Mark (V5', SHARD-v2 typed reads)": "\\&owners,\\s+\\&self\\.storage,\\s+request,\\s+through_all\\.version\\.0,\\s+owns,"
+      }
+    }
+  ]
+}

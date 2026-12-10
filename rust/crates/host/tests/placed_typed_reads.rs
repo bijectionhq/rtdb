@@ -1,0 +1,144 @@
+//! The typed reads of a table placed across two owners that used to refuse `rtdb.shard/cross-shard` (SHARD-v2, unrun: the
+//! fixtures follow `placed_typed.rs` and are guessed, see VERIFY-DEBT): a total combines each owner's wide partial and
+//! applies its policy once, an ordered read pages across both owners in the index's own order under a cursor, and the typed
+//! change feed merges both owners' touches by version, each once, across a split.
+#![cfg(feature = "hosted")]
+#![recursion_limit = "256"]
+
+mod fixtures;
+
+use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
+
+use rtdb_database::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterReadEvidence::None as NoEvidence}, serving::PlacedDatabase};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_typed::{
+    filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
+    query::{Answer, Projection, Query, Shape},
+    submit::{self as adapter, Mutation, PutRow, Term},
+};
+use rtdb_value::{labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use fixtures::placed_cell::PlacedCell;
+
+const ROWS: u8 = 48;
+
+fn placed() -> TableName { TableName::new("app", "placed_reads").unwrap() }
+
+fn definition() -> Mutation {
+    let column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
+    Mutation::Define(TableDef {
+        table: placed(),
+        columns: vec![column("text"), column("tag")],
+        indexes: vec![
+            IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } },
+            IndexDef {
+                name: "by_tag".into(),
+                kind: IndexKind::Total { group_by: vec!["tag".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
+            },
+        ],
+        valid_time: false,
+        expires: false,
+        place_by: Some(PlaceBy::place()),
+    })
+}
+
+fn put(index: u8) -> Mutation {
+    let text = |value: String| Term::Value(Value::Utf8(value));
+    Mutation::Put {
+        table: placed(),
+        row: PutRow {
+            id: format!("n-{index:02}").into_bytes(), place: format!("place-{index}").into_bytes(), units: BTreeSet::new(),
+            valid_from: None, valid_to: None, expires: None,
+            columns: [("text".to_owned(), text(format!("v-{index:02}"))), ("tag".to_owned(), text("fox".to_owned()))].into(),
+        },
+    }
+}
+
+fn query(shape: Shape) -> Query {
+    Query {
+        predicate: Predicate {
+            table: placed(), places: (0..ROWS).map(|index| format!("place-{index}").into_bytes()).collect(),
+            families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+        },
+        shape, staged: Default::default(), section_after: None,
+    }
+}
+
+/// 48 places each hold one row: the first half is written at home, then the quarter `[0x40, 0x80)` splits off to shard 1,
+/// and the second half is written after, so some places' histories span both owners.
+async fn two_owners() -> (PlacedDatabase, PlacedCell) {
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(0x504c_4143_4544_0002);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let send = |retry: u8, ops| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    clock.store(105, Ordering::SeqCst);
+    send(1, vec![definition()]).await.unwrap();
+    for index in 0..ROWS {
+        if index == ROWS / 2 {
+            writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+        }
+        clock.fetch_add(10, Ordering::SeqCst);
+        send(2 + index, vec![put(index)]).await.unwrap_or_else(|error| panic!("the row {index} is decided by its owner: {error:?}"));
+    }
+    writer.flush().await.unwrap();
+    (PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory)), cell)
+}
+
+/// A total over both owners is the unsharded total: each owner's partial combines exactly and the policy acts once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_total_over_two_owners_counts_the_rows_of_both() {
+    let (driver, _cell) = two_owners().await;
+    let total = query(Shape::Total { index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
+    let (read, _) = driver.adapter_read(vec![total], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+    assert_eq!(read.answers[0].answer, Answer::Total { count: u64::from(ROWS), sums: Vec::new() });
+}
+
+/// An ordered read pages across both owners by the index's own order, each page a cursor away from the next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ordered_read_pages_across_two_owners_under_a_cursor() {
+    let (driver, _cell) = two_owners().await;
+    let order = [Column::Field("text".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending: false }).collect();
+    let mut paged = query(Shape::Rows { project: Projection::All, order, limit: 5, after: None });
+    paged.predicate.filter = Some(Filter::Compare { column: Column::Field("text".into()), op: Compare::Ge, value: Value::Utf8("v".into()) });
+    let mut seen = Vec::new();
+    loop {
+        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+        let Answer::Rows { rows, resume } = &read.answers[0].answer else { panic!("expected a rows page: {:?}", read.answers[0].answer) };
+        seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
+        let Shape::Rows { after, .. } = &mut paged.shape else { unreachable!() };
+        *after = resume.clone();
+        if resume.is_none() { break; }
+    }
+    let expected: Vec<Vec<u8>> = (0..ROWS).map(|index| format!("n-{index:02}").into_bytes()).collect();
+    assert_eq!(seen, expected, "the pages partition both owners' rows in index order, each once");
+}
+
+/// The typed feed merges both owners' touches by version: ascending, each version's touch once, across the split.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_typed_feed_merges_two_owners_by_version_each_once_across_a_split() {
+    let (driver, _cell) = two_owners().await;
+    let request = AdapterChangesRequest { table: placed().table_ref(), ranges: Vec::new(), after: 0, through: None, scope: ReaderScope::Unrestricted };
+    let AdapterChanges::Touches { touches, placements, .. } = driver.adapter_changes(request, &CancellationToken::new()).await.unwrap() else {
+        panic!("expected the touches of the feed");
+    };
+    assert!(touches.windows(2).all(|pair| pair[0].at <= pair[1].at), "one version line, ascending");
+    let puts: Vec<_> = touches.iter().filter(|touch| matches!(touch.change, AdapterChange::Put { .. })).collect();
+    assert_eq!(puts.len(), usize::from(ROWS), "each row's put is emitted once, whichever owner held it");
+    assert_eq!(puts.iter().map(|touch| touch.key.clone()).collect::<BTreeSet<_>>().len(), usize::from(ROWS));
+    assert_eq!(placements.len(), 1, "the split is one placement-change event at its version");
+}

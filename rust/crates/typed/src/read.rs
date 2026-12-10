@@ -122,6 +122,16 @@ pub trait SectionSource: Sync {
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
 
+    /// The sections of `key` within `range` as each owner of the pinned cut holds them, in shard order, each holding
+    /// only the entries of the places that owner owned at the cut. A source with one owner has one set: `sections`.
+    /// A total reads each owner's set apart, so that each contributes a wide partial and the overflow policy acts once, on
+    /// their combination (SHARD-v2 R35).
+    fn owner_sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Vec<Self::Sections>>> + Send
+    {
+        async move { Ok(vec![self.sections(key, range, routers, budget).await?]) }
+    }
+
     /// Hold the owners of the selected places through every projection and row seek of this rank.
     fn open_ranked(
         &mut self, _key: &SectionKey, _places: &BTreeSet<Vec<u8>>, _budget: &mut Self::Budget,
@@ -1235,17 +1245,22 @@ async fn total_answer<S: SectionSource>(
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, range_footprint(predicate, key, ranges)));
     };
-    let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
-    let read = sections.read();
+    let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
+    let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
     let admitted = if matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
-        let rows = crate::total::group_rows(&read, &ranges, predicate.valid, cut.system_time.0, group.len())?;
+        let mut rows = BTreeSet::new();
+        for read in &reads {
+            rows.extend(crate::total::group_rows(read, &ranges, predicate.valid, cut.system_time.0, group.len())?);
+        }
         Some(admitted_versions(captured, defined, rows, budget).await?)
     } else {
         None
     };
-    let mut answer = crate::total::answer(
-        &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow,
-    )?;
+    // Each owner's wide partial, combined exactly; the overflow policy acts once, on the combination (SHARD-v2 R35).
+    let partials: Vec<_> = reads.iter().map(|read| crate::total::partial(
+        &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(),
+    )).collect();
+    let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;
     let Answer::Total { count, .. } = &mut answer else { unreachable!("the signed total answers a total") };
     *count = count.checked_add(kept).ok_or_else(|| invalid_predicate("A kept total exceeds the count domain"))?;
     Ok((answer, range_footprint(predicate, key, ranges)))

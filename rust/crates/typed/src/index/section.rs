@@ -161,6 +161,11 @@ impl EraseMask {
     pub fn extend(&mut self, erased: impl IntoIterator<Item = VersionId>) { self.erased.extend(erased); }
 
     pub fn is_empty(&self) -> bool { self.erased.is_empty() }
+
+    /// The union of `masks`: every version any of them hides, as one read over the union of their sections hides it.
+    pub fn union<'a>(masks: impl IntoIterator<Item = &'a EraseMask>) -> Self {
+        Self::new(masks.into_iter().flat_map(|mask| mask.erased.iter().copied()))
+    }
 }
 
 fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }

@@ -544,14 +544,45 @@ impl PlacedDatabase {
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
-            // The changes of a table placed across shards lie at its owners; home's head holds only its own, so the feed would
-            // answer a partial history: it is refused until a feed merges the owners' (SHARD-v2).
+            // The changes of a table placed across shards lie at its owners: the feed merges every owner's by version.
             if !head.shard_placement().is_absent() && !head.row_iids(&request.table).class().is_home() {
-                return Err(rtdb_writer::shard::cross_shard("The change feed of a table placed across shards reads every owner, which no feed does yet"));
+                return self.merged_adapter_changes(&request, &head).await;
             }
             let head = self.handle.admit_replica_read(None).await?.mask(&head);
             crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
         }).await
+    }
+
+    /// The typed change feed of a table placed across shards (SHARD-v2): every shard's stream read complete through one
+    /// version (home's Mark, V5'), each owner's touches kept where it owned the key's place at the touch's version, merged by
+    /// version into one line with each version emitted once, and the placement changes of the window beside them.
+    async fn merged_adapter_changes(&self, request: &crate::feeds::AdapterChangesRequest, home: &CapturedHead) -> Result<crate::feeds::AdapterChanges> {
+        use rtdb_format::log_record::shard::ShardId;
+        let reads = self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
+            rtdb_writer::errors::INCOMPLETE, "No reader of every shard runs on this node for the feed of a placed table",
+        ))?;
+        // SHARD-v2 section 3: home writes its backstop Mark while a feed is registered, as the SQL feed asks.
+        let _registered = reads.attach().await.ok();
+        let admission = self.handle.admit_replica_read(None).await?;
+        let through_all = reads.fresh(&reads.every_shard(), None).await?;
+        let mut heads = Vec::with_capacity(through_all.heads.len());
+        for part in through_all.heads {
+            let head = CapturedHead::from(part.head);
+            admission.require_resolved_at(head.shard_placement())?;
+            let head = if part.shard == ShardId::HOME { admission.mask(&head) } else { admission.mask_ranked_owner(&head) };
+            heads.push((part.shard, head));
+        }
+        let owners: Vec<_> = heads.iter().map(|(shard, head)| crate::feeds::OwnerFeed { shard: *shard, head }).collect();
+        let row_iids = home.row_iids(&request.table);
+        let owns = |shard: ShardId, touch: &crate::feeds::AdapterTouch| -> Result<bool> {
+            // A touch of no place (a range erase named by no key) is home's alone.
+            let Some((name, _)) = rtdb_value::place::split_key(&touch.key) else { return Ok(shard == ShardId::HOME) };
+            let place = row_iids.place(&rtdb_value::id::EntityId::Binary(name.to_vec()));
+            Ok(reads.owner_at(place, rtdb_value::coord::Version(touch.at))?.shard == shard)
+        };
+        crate::feeds::read_adapter_changes_merged(
+            &owners, &self.storage, request, through_all.version.0, owns, |after, through| reads.placement.changes(after, through),
+        ).await
     }
 
     pub async fn adapter_witness_head(&self) -> Result<CapturedHead> {

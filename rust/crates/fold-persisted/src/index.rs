@@ -90,7 +90,7 @@ pub struct IndexSections {
     sections: Arc<[Section]>,
     mask: Arc<EraseMask>,
     cut: u64,
-    _memory: Arc<Admission>,
+    _memory: Vec<Arc<Admission>>,
 }
 
 impl IndexSections {
@@ -98,6 +98,25 @@ impl IndexSections {
     pub fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.cut, &self.mask) }
 
     pub fn cut(&self) -> u64 { self.cut }
+
+    /// These sections without the entries `keep` refuses: the authority filter of a read across owners, which keeps only
+    /// the entries of the places the owner held at the cut (SHARD-v2, R30: filtered before any merge).
+    pub fn retaining(&self, keep: impl Fn(&SignedEntry) -> bool) -> Self {
+        let sections: Vec<Section> = self.sections.iter().map(|section| section.retaining(&keep)).collect();
+        Self { sections: sections.into(), mask: Arc::clone(&self.mask), cut: self.cut, _memory: self._memory.clone() }
+    }
+
+    /// The sections of several owners at one cut as one set. Nothing is ordered here: the read over the union merges the
+    /// sections' runs in the index's own order, exactly as it merges one database's head section and its segments'.
+    pub fn union(parts: impl IntoIterator<Item = IndexSections>) -> Option<Self> {
+        let parts: Vec<IndexSections> = parts.into_iter().collect();
+        let cut = parts.first()?.cut;
+        debug_assert!(parts.iter().all(|part| part.cut == cut), "the owners' sections are read at one cut");
+        let mask = EraseMask::union(parts.iter().map(|part| part.mask.as_ref()));
+        let sections: Vec<Section> = parts.iter().flat_map(|part| part.sections.iter().cloned()).collect();
+        let memory = parts.iter().flat_map(|part| part._memory.iter().cloned()).collect();
+        Some(Self { sections: sections.into(), mask: Arc::new(mask), cut, _memory: memory })
+    }
 }
 
 impl rtdb_typed::read::ReadSections for IndexSections {
@@ -288,7 +307,7 @@ pub async fn repaired_sections_at(
         sections.push(selected);
     }
     let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, version));
-    Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: Arc::new(memory) })
+    Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)] })
 }
 
 /// The section of `key` `trie` holds in `snapshot`, `None` for a file whose rows all predate the key's generation: the
@@ -381,5 +400,59 @@ mod tests {
         let read = IndexRead::new(&sections, 4, &mask);
         assert_eq!(read.scan(&prefix_range(b"b".to_vec())).len(), 1, "the retracted version nets out at its retraction");
         assert_eq!(IndexRead::new(&sections, 3, &mask).scan(&prefix_range(b"b".to_vec())).len(), 1);
+    }
+
+    fn place_key(place: &[u8], suffix: &[u8]) -> Vec<u8> { [rtdb_value::index_key::ordered_place(place), suffix.to_vec()].concat() }
+
+    fn held(entries: Vec<SignedEntry>) -> IndexSections {
+        let node = MemoryBudget::new(1 << 20);
+        IndexSections {
+            sections: vec![Section::new(entries)].into(), mask: Arc::new(EraseMask::default()), cut: 9,
+            _memory: vec![Arc::new(Admission::read(&node).unwrap())],
+        }
+    }
+
+    fn keys_of(sections: &IndexSections) -> Vec<Vec<u8>> {
+        sections.read().scan(&(Vec::new(), Vec::new())).iter().map(|entry| entry.key.clone()).collect()
+    }
+
+    fn place_of(entry: &SignedEntry) -> Vec<u8> { rtdb_value::index_key::split_ordered_place(&entry.key).unwrap().0 }
+
+    /// The giver kept the entries of place `b`, which moved to the receiver: only the owner at the cut is read, and the union
+    /// of the owners' sections is read in the index's own key order. (Unrun; fixtures guessed.)
+    #[test]
+    fn owner_sections_keep_only_the_places_their_owner_held_and_merge_in_key_order() {
+        let giver = held(vec![entry(&place_key(b"a", b"1"), 1, 3, Sign::Plus), entry(&place_key(b"b", b"1"), 2, 3, Sign::Plus)]);
+        let receiver = held(vec![entry(&place_key(b"b", b"0"), 3, 4, Sign::Plus), entry(&place_key(b"c", b"1"), 4, 4, Sign::Plus)]);
+        let stale = IndexSections::union([giver.clone(), receiver.clone()]).unwrap();
+        assert_eq!(keys_of(&stale).len(), 4, "unfiltered, the giver's entry of the moved place b is read twice");
+        let authoritative = IndexSections::union([
+            giver.retaining(|entry| place_of(entry) == b"a"),
+            receiver.retaining(|entry| place_of(entry) != b"a"),
+        ]).unwrap();
+        assert_eq!(keys_of(&authoritative), [place_key(b"a", b"1"), place_key(b"b", b"0"), place_key(b"c", b"1")]);
+        assert_eq!(authoritative.cut(), 9);
+    }
+
+    /// Two owners each hold an `i128::MAX` sum: each partial fits, their exact combination does not, and the policy acts once.
+    /// The union read's summary equals the combination (R35). (Unrun.)
+    #[test]
+    fn owner_totals_combine_exactly_and_overflow_only_in_the_total() {
+        use rtdb_typed::{query::Answer, submit::Overflow, total};
+        let summed = |key: Vec<u8>, iid: u8| SignedEntry {
+            summary: Summary { rows: 1, length: 0, sums: vec![i128::MAX] }, ..entry(&key, iid, 3, Sign::Plus)
+        };
+        let giver = held(vec![summed(place_key(b"a", b"1"), 1)]);
+        let receiver = held(vec![summed(place_key(b"b", b"1"), 2)]);
+        let whole = (Vec::new(), Vec::new());
+        let partials = [giver.read().summary(&whole, 1), receiver.read().summary(&whole, 1)];
+        for partial in &partials {
+            assert_eq!(total::finish::<()>(partial.clone(), Overflow::Refuse).unwrap(), Answer::Total { count: 1, sums: vec![i128::MAX] });
+        }
+        let combined = total::combine(&partials, 1);
+        assert!(total::finish::<()>(combined.clone(), Overflow::Refuse).is_err(), "refused once, in the total");
+        assert_eq!(total::finish::<()>(combined.clone(), Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MAX] });
+        let union = IndexSections::union([giver, receiver]).unwrap().read().summary(&whole, 1);
+        assert_eq!((union.rows, union.sums), (combined.rows, combined.sums));
     }
 }

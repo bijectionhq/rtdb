@@ -80,7 +80,9 @@ pub async fn project_typed_changes<A>(
                     let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
                     return Err(cursor_expired(floor, last_restore));
                 }
-                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times, memory } => {
+                // A place that moved owners changes where its touches were read, never which touches the page holds: interests
+                // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
+                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times, memory, .. } => {
                     seen = seen.min(table_seen);
                     through = through.min(table_through);
                     times.extend(table_times);
@@ -280,7 +282,7 @@ mod tests {
             self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
             Ok(AdapterChanges::Touches {
                 seen: 0, through: 0, touches: Vec::new(), times: BTreeMap::from([(0, Timestamp(0))]),
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
     }
@@ -353,7 +355,7 @@ mod tests {
             };
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, touches: vec![touch], times: BTreeMap::from([(1, Timestamp(7))]),
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
     }

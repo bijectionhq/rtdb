@@ -14,7 +14,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
+use rtdb_writer::shard::{PlacementChange, SectionSource as ShardSections};
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
@@ -78,7 +79,12 @@ pub enum AdapterChanges {
     Expired { floor: u64, floor_time: Option<Timestamp>, last_restore: Option<ExpiredRestore> },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
-    Touches { seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget> },
+    Touches {
+        seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget>,
+        /// The placement changes of the `Place` records at versions in `(after, through]` (SHARD-v2 ix-interface 3): a place that
+        /// moved owners, ordered at its version, each emitted once across pages. Empty at one shard.
+        placements: Vec<PlacementChange>,
+    },
 }
 
 /// The touches the request selects, read at the head.
@@ -90,8 +96,7 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
 pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
-    let AdapterChangesRequest { table, ranges, after, through, scope } = request;
-    let (after, through) = (*after, *through);
+    let (after, through) = (request.after, request.through);
     let (after_time, through, through_time) = match change_window(head, storage, after, through, min_floor).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
@@ -99,13 +104,107 @@ pub async fn read_adapter_changes_from_floor(
     let current = head.cut();
     let seen = current.basis.position();
     let time = |position: u64| batch_time_at(head, storage, current, position);
+    let mut budget = storage.read_budget()?;
+    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time).await?;
+    let mut times = BTreeMap::from([(through, through_time)]);
+    for at in touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>() {
+        if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
+            entry.insert(time(at).await?);
+        }
+    }
+    Ok(AdapterChanges::Touches { seen, through, touches, times, memory: Arc::new(budget), placements: Vec::new() })
+}
+
+/// One stream of a feed across shards: a shard and the head it published once it was complete.
+pub struct OwnerFeed<'a> {
+    pub shard: ShardId,
+    pub head: &'a CapturedHead,
+}
+
+/// The system time of the version line at `version`: the greatest time any stream records at it (SHARD-v2 ix-cut, R36),
+/// the one answer every owner's part of a page agrees on, whichever streams hold a batch at the version itself.
+async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], version: u64) -> Result<Timestamp> {
+    if version == 0 { return Ok(Timestamp::MIN); }
+    let mut time = Timestamp::MIN;
+    for owner in owners {
+        time = time.max(source.cut_time(owner.head.fold(), rtdb_value::coord::Version(version)).await?);
+    }
+    Ok(time)
+}
+
+/// The touches of a table placed across shards in `(request.after, through]`, `owners` being every stream of the database,
+/// home first, each complete through `complete` (V5', the version home's Mark vouches for: the page passes no version a
+/// stream may still write at or below).
+///
+/// - One version line: each owner's touches are read in the one window (its ends' times are the line's, not a stream's), kept
+///   only where `owns` says the stream owned the key's place at the touch's version, and merged by version. A touch two streams
+///   both hold (a receiver's adopted tail, a copy home took back after a merge) is emitted once.
+/// - Restores, the floor and the window's end are home's (its head carries the global records), and the cursor is a version
+///   only: it carries nothing of the tables a scope filters.
+/// - The placement changes of the window come with the page, so a reader re-routes its places by them.
+///
+/// The shard layer orders nothing here: the order is each touch's own position.
+pub async fn read_adapter_changes_merged(
+    owners: &[OwnerFeed<'_>], storage: &DatabaseFiles, request: &AdapterChangesRequest, complete: u64,
+    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placements: impl Fn(u64, u64) -> Vec<PlacementChange>,
+) -> Result<AdapterChanges> {
+    let home = owners.first().ok_or_else(|| Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream"))?;
+    let after = request.after;
+    if after > complete {
+        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the version every shard is complete through"));
+    }
+    let mut budget = storage.read_budget()?;
+    let source = ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
+    let upper = request.through.unwrap_or(complete).min(complete).min(after.saturating_add(CHANGE_WINDOW));
+    let history = FeedHistory::from_head(home.head);
+    if let Some(mark) = history.restore(after, upper.max(after)) {
+        let cap_time = if mark.position == 0 { None } else { Some(line_time(&source, owners, mark.position).await?) };
+        return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
+    }
+    let floor_time = owners.iter().map(|owner| owner.head.history_floor()).max().unwrap_or(Timestamp::MIN);
+    let after_time = line_time(&source, owners, after).await?;
+    if after != 0 && after_time < floor_time {
+        let floor = storage.batch_at(home.head, floor_time).await?.saturating_add(1);
+        return expired_floor(home.head, storage, &history, home.head.cut(), floor).await;
+    }
+    let through = history.bound(after, upper.max(after))?.through;
+    let through_time = line_time(&source, owners, through).await?;
+    let mut touches = Vec::new();
+    for owner in owners {
+        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time).await? {
+            if owns(owner.shard, &touch)? { touches.push(touch); }
+        }
+    }
+    touches.sort_by_key(|touch| touch.at);
+    let mut unique: Vec<AdapterTouch> = Vec::with_capacity(touches.len());
+    for touch in touches {
+        if !unique.iter().rev().take_while(|held| held.at == touch.at).any(|held| *held == touch) { unique.push(touch); }
+    }
+    let mut times = BTreeMap::from([(through, through_time)]);
+    for at in unique.iter().map(|touch| touch.at).collect::<BTreeSet<_>>() {
+        if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
+            entry.insert(line_time(&source, owners, at).await?);
+        }
+    }
+    Ok(AdapterChanges::Touches {
+        seen: complete, through, touches: unique, times, memory: Arc::new(budget), placements: placements(after, through),
+    })
+}
+
+/// The touches of the request's ranges that `head` holds in `(after, through]`, ascending by position: one stream's
+/// share of a feed page, the window (`after_time`, `through_time` being the system time of the line at its ends) fixed by
+/// the caller.
+async fn collect_touches(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
+    after: u64, after_time: Timestamp, through: u64, through_time: Timestamp,
+) -> Result<Vec<AdapterTouch>> {
+    let AdapterChangesRequest { table, ranges, scope, .. } = request;
+    let current = head.cut();
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.check_erasure_pending(from, &[table.clone()]).await?;
-
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
-    let mut budget = storage.read_budget()?;
-    let set = storage.range_histories(head, current, table, ranges, &mut budget).await?;
+    let set = storage.range_histories(head, current, table, ranges, budget).await?;
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
@@ -222,13 +321,7 @@ pub async fn read_adapter_changes_from_floor(
         }
     }
     touches.sort_by_key(|touch| touch.at);
-    let mut times = BTreeMap::from([(through, through_time)]);
-    for at in touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>() {
-        if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
-            entry.insert(time(at).await?);
-        }
-    }
-    Ok(AdapterChanges::Touches { seen, through, touches, times, memory: Arc::new(budget) })
+    Ok(touches)
 }
 
 enum ChangeWindow {
@@ -283,6 +376,7 @@ pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &Databas
             touches: Vec::new(),
             times: BTreeMap::from([(through, through_time)]),
             memory: Arc::new(storage.read_budget()?),
+            placements: Vec::new(),
         }),
     }
 }

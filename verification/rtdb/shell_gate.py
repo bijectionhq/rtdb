@@ -7309,8 +7309,8 @@ class ShellTests(unittest.TestCase):
             (f"a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it ({v})",
              "if let Some(place) = place && self.owner_of(&table, &place)? != *owner { continue; }",
              ("if let Some(place) = place && false { continue; }",)),
-            (f"a read of a placed table's index sections that is not ranked is refused, never answered from home's head alone ({v})",
-             "if self.ranked.is_none() && self.placed_read(&key.table) {", ("if false {",)),
+            (f"a read of a placed table's index sections that is not ranked reads each owner's, never home's head alone (SHARD-v2 typed place_by, R30)",
+             "let parts = self.placed_sections(key, range, budget).await?;", ("let parts = Vec::new();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -7324,6 +7324,64 @@ class ShellTests(unittest.TestCase):
             ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(super) fn typed_cross_shard() -> Anomaly {",
              "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(super) fn typed_cross_shard() -> Anomaly {"),
         )
+
+    def test_a_placed_typed_read_orders_nothing_in_the_shard_layer_applies_a_total_s_policy_once_and_merges_the_feed_by_version(self):
+        shell = "placed-typed-reads"
+        for law, original, mutants in (
+            ("an owner's sections are kept to the places it owned at the cut before any merge (SHARD-v2 typed reads, R30)",
+             'parts.push(kept);',
+             ('parts.push(sections);', '')),
+            ("an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)",
+             'Ok(shard) => { owned.insert(place, shard == *owner); shard == *owner }',
+             ('Ok(shard) => { owned.insert(place, true); true }', 'Ok(shard) => { owned.insert(place, shard != *owner); shard != *owner }')),
+            ("a placed read judges expiry and visibility at the pinned cut's own time, the same for every owner (SHARD-v2 typed reads, R36)",
+             'self.cut.system_time = cut.time(&source).await?;',
+             ('', 'self.cut.system_time = self.head.cut().system_time;')),
+            ("a placed read's cursor binds the state of every owner it read (SHARD-v2 typed reads)",
+             'erasures = source.bound_erasures(erasures);',
+             ('', 'erasures = erasures;')),
+            ('the kept residue of a placed place lies in the head of its owner at the cut (SHARD-v2 typed reads)',
+             'let owner = self.owner_of(&key.table, place)?;\n            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;',
+             ('let head = placed.heads.values().next().ok_or_else(missing_rank_owner)?;',)),
+            ("a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)",
+             'let partials: Vec<_> = reads.iter().map(|read| crate::total::partial(',
+             ('let partials: Vec<_> = reads.iter().take(1).map(|read| crate::total::partial(',)),
+            ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
+             'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;',
+             ('let mut answer = crate::total::finish(partials[0].clone(), *overflow)?;', 'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), Overflow::Clamp)?;')),
+            ("the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)",
+             '    touches.sort_by_key(|touch| touch.at);\n    let mut unique',
+             ('    let mut unique', '    touches.sort_by_key(|touch| std::cmp::Reverse(touch.at));\n    let mut unique')),
+            ("a stream's touch is kept only where that stream owned its key's place at the touch's version (SHARD-v2 typed reads)",
+             'if owns(owner.shard, &touch)? { touches.push(touch); }',
+             ('touches.push(touch);', 'if !owns(owner.shard, &touch)? { touches.push(touch); }')),
+            ("each version's touch is emitted once, whichever streams hold it (SHARD-v2 typed reads)",
+             '.any(|held| *held == touch)',
+             ('.any(|held| false)',)),
+            ("the window's ends and every touch's time are the version line's, not a stream's (SHARD-v2 typed reads, R36)",
+             'let through_time = line_time(&source, owners, through).await?;',
+             ('let through_time = home.head.cut().system_time;',)),
+            ('the placement changes of the window come with the page (SHARD-v2 typed reads)',
+             'placements: placements(after, through),',
+             ('placements: Vec::new(),',)),
+            ("a touch belongs to the owner of its place at the touch's version (SHARD-v2 typed reads)",
+             'Ok(reads.owner_at(place, rtdb_value::coord::Version(touch.at))?.shard == shard)',
+             ('Ok(true)', 'Ok(reads.owner(place).shard == shard)')),
+            ("the feed passes no version above the one every shard is complete through, home's Mark (V5', SHARD-v2 typed reads)",
+             '&owners, &self.storage, request, through_all.version.0, owns,',
+             ('&owners, &self.storage, request, u64::MAX, owns,',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ('the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)',
+             'let tables = BTreeSet::from([key.table.clone()]);\n        let mut parts = Vec::with_capacity(placed.heads.len());',
+             ('let tables = BTreeSet::from([key.table.clone()]);\n        Vec::<u8>::new().sort();\n        let mut parts = Vec::with_capacity(placed.heads.len());', 'let tables = BTreeSet::from([key.table.clone()]);\n        let _ = std::collections::BinaryHeap::<u8>::new();\n        let mut parts = Vec::with_capacity(placed.heads.len());')),
+            ("a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)",
+             'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;',
+             ('let mut answer = crate::total::answer(&reads[0].with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow)?;',)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
 
     def test_a_shard_sweeps_only_the_places_it_owns_and_arms_its_own_next_expiry(self):
         shell = "shard-sweep"
