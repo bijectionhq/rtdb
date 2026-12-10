@@ -146,6 +146,8 @@ enum Sections<A> {
     /// The ranges and input projection are also the arithmetic domain of a summary answer.
     Summary(SectionKey, A),
     Membership(MembershipRange),
+    /// The caller checks admitted row histories for these places.
+    Rows { places: BTreeSet<Vec<u8>>, expiry: Option<Timestamp> },
 }
 
 /// An ordered interval in a membership section of another table.
@@ -260,16 +262,31 @@ impl<A: Clone> DerivedFootprint<A> {
 
     pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
 
+    pub fn rows(places: BTreeSet<Vec<u8>>, expiry: Option<Timestamp>) -> Self {
+        Self { projections: vec![ProjectionFootprint {
+            sections: Arc::new(Sections::Rows { places, expiry }),
+            keys: Arc::new(Footprint::keys(Vec::new())),
+            epochs: Arc::default(),
+        }], total_time: None }
+    }
+
+    pub fn row_scope(&self) -> Option<(&BTreeSet<Vec<u8>>, Option<Timestamp>)> {
+        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
+            Sections::Rows { places, expiry } => Some((places, *expiry)),
+            _ => None,
+        })
+    }
+
     pub fn merge_neighbours(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
-            if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_)) { return changed; }
+            if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_) | Sections::Rows { .. }) { return changed; }
             Arc::make_mut(&mut projection.keys).merge_neighbours() || changed
         })
     }
 
     pub fn cover_places(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
-            if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_)) { return changed; }
+            if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_) | Sections::Rows { .. }) { return changed; }
             Arc::make_mut(&mut projection.keys).cover_places() || changed
         })
     }
@@ -407,6 +424,7 @@ impl<A: Clone> DerivedFootprint<A> {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
                 Sections::Membership(membership) => visit(&membership.section, &membership.range),
+                Sections::Rows { .. } => {},
                 Sections::Partitioned(partitions) => {
                     for (section, places) in partitions {
                         for place in places {
@@ -430,6 +448,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 Sections::OrderedRanges(key) | Sections::Summary(key, _) => (Some(key), None),
                 Sections::Membership(membership) => (Some(&membership.section), None),
                 Sections::Partitioned(partitions) => (None, Some(partitions)),
+                Sections::Rows { .. } => (None, None),
             };
             single.into_iter().chain(partitioned.into_iter().flat_map(BTreeMap::keys))
         })
@@ -442,6 +461,7 @@ impl<A: Clone> DerivedFootprint<A> {
         self.projections.iter().all(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::Summary(..) => part.keys.ranges_in(&range).next().is_some(),
             Sections::Membership(_) => true,
+            Sections::Rows { places, .. } => places.contains(place),
             Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
         })
     }
@@ -596,6 +616,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                     let entries = writes.get(&membership.section).into_iter().flatten().filter(|entry| admitted(&membership.section, entry));
                     membership.changed(entries)
                 }
+                Sections::Rows { .. } => Effect::Stable,
                 Sections::Partitioned(places) => {
                     let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
                         .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {

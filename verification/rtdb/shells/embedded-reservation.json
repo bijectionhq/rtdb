@@ -12,7 +12,7 @@
       "paths": ["rust/crates/typed/src/reservation.rs"],
       "require": {
         "only a strictly earlier intersecting turn with a yielded token blocks a reserved attempt": "(?s)rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta\\)\\).*?own_turn\\.is_none_or\\(\\|own\\| sequence < own\\) && yields_to\\.contains\\(&other\\.class\\).*?self\\.check\\(own_turn, yields_to\\)\\.defer\\(changes, delta\\)",
-        "the reservation takes the earlier attempt's evidence and matches its signed dependency": "(?s)dependency\\.matcher\\(Use::Unchanged\\)\\.commit\\(delta, invalidated, \\|_, _\\| true, \\|_\\| true\\) == Effect::Recheck.*?let footprint = conflict\\.footprint\\?;.*?self\\.entries\\.insert\\(sequence, Reservation \\{ principal: conflict\\.principal, class, footprint, lapse \\}\\);",
+        "the reservation takes the earlier attempt's evidence and matches its signed dependency": "(?s)dependency\\.matcher\\(Use::Unchanged\\)\\.commit\\(delta, invalidated \\|\\| row_changed, \\|_, _\\| true, \\|_\\| true\\) == Effect::Recheck.*?let footprint = conflict\\.footprint\\?;.*?self\\.entries\\.insert\\(sequence, Reservation \\{ principal: conflict\\.principal, class, footprint, lapse \\}\\);",
         "lapse is the earlier of the deadline and attempt lease": "let lapse = deadline\\.min\\(Timestamp\\(now\\.0\\.saturating_add\\(lease\\)\\)\\);",
         "a lapsed ticket refuses before looking up an admitted turn": "if ticket\\.lapse <= now \\{ return Err\\(Refusal::Expired\\); \\}\\s*match self\\.entries\\.get"
       }

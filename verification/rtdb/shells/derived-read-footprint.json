@@ -162,7 +162,19 @@
       ],
       "require": {
         "an indexed family reads its membership section under the same read scope and binds it to the data footprint": "(?s)footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);.*?let access = scope\\.for_table\\(captured\\.visibility_column\\(&table\\)\\.is_some\\(\\)\\);.*?captured\\.sections\\(&dependency\\.section, &dependency\\.range, &\\[\\], budget\\)\\.await\\?;.*?for key in dependency\\.registry_keys_at\\(&read, cut\\.system_time\\).*?Some\\(admitted_versions\\(captured, defined, keys, None, budget\\)\\.await\\?\\)\\s*\\};\\s*let mut places = BTreeSet::new\\(\\);\\s*let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);\\s*for place in dependency\\.members_at\\(&visible, cut\\.system_time\\)",
-        "a typed read deduplicates all selector results before judging its one answer": "(?s)let mut indexed = Vec::with_capacity\\(queries\\.len\\(\\)\\);.*?let mut members: BTreeSet<_> = query\\.predicate\\.exact_destinations\\(\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*let mut dependencies = Vec::new\\(\\);\\s*for \\(family, membership\\) in query\\.predicate\\.memberships\\(\\) \\{.*?indexed_members\\(captured, defined, membership, family, scope, cut, admission\\)\\.await\\?;\\s*members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);\\s*\\}\\s*Some\\(\\(members, dependencies\\)\\).*?if let Some\\(\\(_, dependencies\\)\\) = membership \\{ answer\\.attach_memberships\\(dependencies\\)\\?; \\}"
+        "a typed read deduplicates all selector results before judging its one answer": "(?s)let mut indexed = Vec::with_capacity\\(queries\\.len\\(\\)\\);.*?let mut members: BTreeSet<_> = query\\.predicate\\.exact_destinations\\(\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*let mut dependencies = Vec::new\\(\\);\\s*for \\(family, membership\\) in query\\.predicate\\.memberships\\(\\) \\{.*?indexed_members\\(captured, defined, membership, family, scope, cut, admission\\)\\.await\\?;\\s*members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);\\s*\\}\\s*Some\\(\\(members, dependencies\\)\\).*?if let Some\\(\\(places, dependencies\\)\\) = membership \\{.*?answer\\.attach_memberships\\(&query\\.predicate, places, dependencies, expiry\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "row-backed membership answers retain admitted destinations alongside every registry interval": "(?s)let data = footprint\\.derived\\.take\\(\\)\\.unwrap_or_else\\(\\|\\| DerivedFootprint::rows\\(places, expiry\\)\\);\\s*footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);.*?if let Some\\(\\(members, _\\)\\) = &indexed\\[number\\] \\{\\s*places\\.extend\\(members\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*continue;\\s*\\}.*?membership\\.as_ref\\(\\)\\.is_none_or\\(\\|\\(places, _\\)\\| places\\.contains\\(&row\\.place\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "require": {
+        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)if request\\.interests\\.tables\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?adapter_changes_progress\\(head, request\\.after, request\\.after_event\\.is_some\\(\\)\\)\\.await.*?after_event: request\\.after_event\\.cloned\\(\\), through_event: None,.*?let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{.*?attachment\\.adapter_witness_head\\(\\)\\.await.*?self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await"
       }
     },
     {

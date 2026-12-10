@@ -9225,6 +9225,7 @@
    "Sections::Membership",
    "Sections::OrderedRanges",
    "Sections::Partitioned",
+   "Sections::Rows",
    "Sections::Summary",
    "SegmentModel::coordinate_linear",
    "SegmentModel::great_circle",

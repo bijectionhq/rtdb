@@ -1514,6 +1514,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
+    def test_unsigned_and_positioned_membership_witnesses_keep_the_same_selection(self):
+        for law, original, mutants in (
+            ("row-backed membership answers retain admitted destinations alongside every registry interval",
+             "DerivedFootprint::rows(places, expiry)", ("DerivedFootprint::place_selection()",)),
+            ("row-backed membership answers retain admitted destinations alongside every registry interval",
+             "places.extend(members.iter().cloned());", ("",)),
+            ("row-backed membership answers retain admitted destinations alongside every registry interval",
+             "membership.as_ref().is_none_or(|(places, _)| places.contains(&row.place))", ("true",)),
+            ("positioned pages judge a witnessed interest independently of its row receipt",
+             "request.after, request.after_event.is_some()", ("request.after, false",)),
+            ("positioned pages judge a witnessed interest independently of its row receipt",
+             "if request.interests.witnesses().next().is_some() {",
+             ("if request.after_event.is_none() && request.interests.witnesses().next().is_some() {",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
     def test_kept_counts_join_their_own_admitted_commit(self):
         selected = "a selected kept count joins its own commit once inside the valid window"
         ordered = "the live ordered judge combines retained kept counts under the same place authority"
@@ -17448,7 +17464,7 @@ class ShellTests(unittest.TestCase):
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
              "let footprint = conflict.footprint?;", "let footprint = Vec::new();"),
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
-             "dependency.matcher(Use::Unchanged).commit(delta, invalidated, |_, _| true, |_| true) == Effect::Recheck", "true"),
+             "dependency.matcher(Use::Unchanged).commit(delta, invalidated || row_changed, |_, _| true, |_| true) == Effect::Recheck", "true"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",

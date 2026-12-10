@@ -596,6 +596,7 @@ impl MemoryDatabase {
             Some((&index.section, table))
         }).collect();
         let time = witness.footprint().total_time();
+        let row_scope = witness.footprint().row_scope();
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope) } else { None };
         let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
@@ -606,9 +607,15 @@ impl MemoryDatabase {
             let table = entry.state.tables.get(&selection.table);
             let label = table.and_then(|table| table.visibility.as_ref());
             let access = scope.for_table(label.is_some());
-            let place_changed = witness.footprint().is_place_selection() && changed.is_some_and(|change| {
-                change.images.iter().any(|(_, row)| predicate.matches(row)
-                    && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
+            let place_changed = changed.is_some_and(|change| {
+                change.images.iter().any(|(_, row)| {
+                    let selected = row_scope.map_or_else(
+                        || witness.footprint().is_place_selection() && predicate.admits_place(&row.place),
+                        |(places, _)| places.contains(&row.place),
+                    );
+                    selected && predicate.valid.admits(&row.valid)
+                        && access.admits(label.and_then(|label| row.visibility_label(&label.column)))
+                })
             });
             let membership_replaced = membership_tables.values().filter_map(|table| entry.changes.get(table))
                 .any(|change| change.wholesale.is_some());
@@ -645,7 +652,8 @@ impl MemoryDatabase {
         if let Some(clock) = &mut clock {
             return Ok((clock.advance(now, &mut matcher) == Effect::Recheck).then_some(Version(self.head)));
         }
-        Ok(time.and_then(|time| time.recheck_at).filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
+        let boundary = time.and_then(|time| time.recheck_at).or_else(|| row_scope.and_then(|(_, expiry)| expiry));
+        Ok(boundary.filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
     }
 
     fn summary_clock(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {
@@ -2760,6 +2768,17 @@ mod tests {
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
         };
+        let unsigned = Query {
+            shape: Shape::Rows { project: crate::query::Projection::All, order: Vec::new(), limit: 10, after: None },
+            ..query.clone()
+        };
+        let observed = complete(db.read(&[unsigned, query.clone()], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
+        let Answer::Rows { rows, .. } = &observed.result.answers[0].answer else { panic!("expected decoded rows"); };
+        assert_eq!(rows.iter().map(|(row, _)| row.place.clone()).collect::<BTreeSet<_>>(),
+            BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
+        let unsigned_seal = observed.witnesses[0].as_ref().unwrap();
+        let unsigned_watch = db.register_witness(unsigned_seal, &scope).unwrap();
+        assert_eq!(unsigned_watch.0.footprint().row_scope().unwrap().0.len(), 3);
         let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         let initial = read(&db);
         assert_eq!(initial.result.answers[0].answer, Answer::Count(3));
@@ -2771,13 +2790,16 @@ mod tests {
 
         apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
+        assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(3)).unwrap(), None);
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(3));
         apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(4));
         for (retry, guard) in [
             (5, Guard::Witnessed { sealed: seal.clone() }),
             (6, Guard::Answer { sealed: recorded.clone() }),
+            (7, Guard::Witnessed { sealed: unsigned_seal.clone() }),
         ] {
             let database_id = LogId::of(DatabaseId(db.id)).bytes();
             assert_eq!(db.submit(&Submit {

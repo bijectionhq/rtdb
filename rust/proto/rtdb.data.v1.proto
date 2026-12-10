@@ -1560,7 +1560,7 @@ message Answer {
     Keyset resume = 2;
     // The last hit's position when more ranked matches follow.
     RankedCursor ranked_resume = 3;
-    // Present on ranked answers even when they contain zero rows.
+    // Present on ranked answers and witnessed typed rows, including empty answers.
     ReadFootprint footprint = 4;
   }
   message Groups { repeated Group groups = 1; }
@@ -1623,7 +1623,7 @@ message Answer {
     SectionPage section_page = 23;
     Described described = 25;
   }
-  // Present for a section-served count, group aggregate or total.
+  // Present for a section-served or witnessed count, group aggregate or total.
   ReadFootprint summary_footprint = 22;
   // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
   bytes recorded_answer = 24;
@@ -1688,6 +1688,7 @@ message Interest {
   oneof target {
     Selection selection = 2;
     // The opaque bytes in ReadFootprint.derived, redeemed under InterestAuthority.
+    // Witness advancement is independent of the row cursor, including partial commit positions.
     bytes witnessed = 3;
   }
 }

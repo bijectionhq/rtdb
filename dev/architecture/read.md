@@ -127,8 +127,12 @@ Live redemption holds the combined owner cut across the placement trail from obs
 The adapter advertises the union as `typed.place-set-union` and advertises `typed.place-set-exact-destination` and `typed.place-set-interval-set` for the additional selector arms.
 Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
 A committed placed answer can seal its membership dependency for a live interest.
+Rows, counts and groups without a signed data plan capture a row-history dependency over the exact admitted destination set.
+The registry dependencies retain their ordered intervals and fixed valid windows.
+This route is advertised as `typed.place-set-row-witness`.
 Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.
-The feed waits for a version after its last witness judgment independently of its row cursor, so a registry-only commit can wake an interest without a row page.
+The feed waits for a version after its last witness judgment independently of its row cursor, including an intra-commit event position.
+A registry-only commit can wake a positioned interest without a matching row event.
 The transaction collector takes the ownership predicate of one pinned part under each section's table.
 Each part reads a changed registry row's history only where it owns that row's cell at the judging cut.
 It filters the data line before joining any membership commits, so a membership owner can report a grant even if it owns none of the selected data places.

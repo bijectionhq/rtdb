@@ -204,6 +204,9 @@ entity TypedRead {
     -- A null, empty, oversized or out-of-family destination admits no member.
     -- The explicit place limit does not bound the number of admitted members.
     -- The derived dependency covers every selector's section generation, interval, member column and fixed valid window as well as the selected data.
+    -- When a row-backed shape uses no signed data section, its data dependency is the exact set of destinations admitted at the cut.
+    -- The row-backed evaluator and its dependency exclude a row from an unadmitted destination even when another query in the batch read that row.
+    -- A positioned Changes interest judges the same membership dependency at the witnessed owner cut independently of its row event position.
     -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.

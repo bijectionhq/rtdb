@@ -175,7 +175,10 @@ impl Footprint {
             change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)
                 && (dependency.is_place_selection() || !predicate.families.is_empty() && !dependency.covers_place(&row.place))))
         };
-        dependency.matcher(Use::Unchanged).commit(delta, invalidated, |_, _| true, |_| true) == Effect::Recheck
+        let row_changed = dependency.row_scope().is_some_and(|(places, _)| change.is_some_and(|change| {
+            change.images.iter().any(|(_, row)| places.contains(&row.place) && predicate.valid.admits(&row.valid))
+        }));
+        dependency.matcher(Use::Unchanged).commit(delta, invalidated || row_changed, |_, _| true, |_| true) == Effect::Recheck
     }
 }
 

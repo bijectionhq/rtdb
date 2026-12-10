@@ -1513,6 +1513,7 @@ mod tests {
                     }),
                     ..base.predicate.clone()
                 },
+                shape: Shape::Rows { project: rtdb_typed::query::Projection::All, order: Vec::new(), limit: 10, after: None },
                 ..base.clone()
             };
             let request = ReadRequest {
@@ -1526,7 +1527,10 @@ mod tests {
             let page = replies.next().await.unwrap().unwrap();
             let seal = |number: usize| {
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
-                    page.answers[number].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+                    page.answers[number].summary_footprint.as_ref().or_else(|| {
+                        let Some(proto::answer::Answer::Rows(rows)) = &page.answers[number].answer else { return None; };
+                        rows.footprint.as_ref()
+                    }).and_then(|footprint| footprint.dependency.clone())
                 else { panic!("expected an authenticated membership footprint"); };
                 sealed
             };
@@ -1550,11 +1554,20 @@ mod tests {
             let (grant, _) = send(2, vec![grant], Vec::new()).await.unwrap();
             assert!(grant.basis.position() > before);
             port.advanced(before, Some(before)).await.unwrap();
-            let open = typed_changes();
+            let open = crate::data::decode::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+                database_id: to_wire(DatabaseId(raw.database_id())), after: before,
+                event_pages: Some(proto::ChangePageOptions {
+                    after: Some(proto::ChangeEventPosition { event_key: vec![7; 32].into(), interest: 8 }),
+                    limit_events: 1, limit_bytes: 4096,
+                }),
+                ..Default::default()
+            }).unwrap();
             let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(
-                FeedRead { interests: &interests, after: before, after_event: None, open: &open },
+                FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open },
             ).await.unwrap() else { panic!("expected witnessed progress"); };
             assert!(progress.groups.is_empty());
+            assert_eq!(progress.after_event, open.starting.event);
+            assert!(progress.through_event.is_none());
             assert_eq!(advances.invalidated.len(), 1);
             assert_eq!(advances.invalidated[0].id, 10);
             assert!(advances.invalidated[0].observed.as_ref().unwrap().position >= grant.basis.position());

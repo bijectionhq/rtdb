@@ -788,15 +788,20 @@ fn witness_part_at(
     if erasures.inherited_t_e(&table).is_some_and(|erased| erased > at.system_time) {
         return stale(conflict);
     }
-    let selected = indexed.then(|| {
-        let mut places = BTreeSet::new();
-        witness.footprint().visit_ranges(|section, (lo, _)| {
-            if section.table == table && let Some((place, _)) = split_ordered_place(lo) {
-                places.insert(place);
-            }
-        });
-        Predicate { places, families: BTreeSet::new(), ..predicate.clone() }
-    });
+    let row_scope = witness.footprint().row_scope();
+    let selected = if let Some((places, _)) = row_scope {
+        Some(Predicate { places: places.clone(), families: BTreeSet::new(), ..predicate.clone() })
+    } else {
+        indexed.then(|| {
+            let mut places = BTreeSet::new();
+            witness.footprint().visit_ranges(|section, (lo, _)| {
+                if section.table == table && let Some((place, _)) = split_ordered_place(lo) {
+                    places.insert(place);
+                }
+            });
+            Predicate { places, families: BTreeSet::new(), ..predicate.clone() }
+        })
+    };
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
@@ -805,7 +810,7 @@ fn witness_part_at(
     if history_erased_since(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
         return stale(conflict);
     }
-    let place_selection = witness.footprint().is_place_selection();
+    let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
     if place_selection && histories.iter().any(|(key, events)| {
         rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place))
             && events.iter().any(|event| matches!(&event.operation, StoredOperation::Put(stored)
