@@ -83,6 +83,7 @@ impl DbHead {
             },
             admitted, // (1)
             text_epochs: _, // (2): a fork can cap or filter the corpus
+            row_addresses: _, // (2): positions are receipts of the parent's feed
             staging: _, // (2): pending publications belong to the parent
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             catalog: _, // (2): the child's catalog folds its own records

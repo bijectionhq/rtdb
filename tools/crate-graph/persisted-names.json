@@ -176,6 +176,13 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.RootPublish"
   },
+  "rtdb.fold.RowAddressHistory": {
+   "crate": "rtdb-fold-persisted",
+   "type": "RowAddressHistory",
+   "schema_id": "proto:624d68dfc0afaf0e81aa466bee36cd6c93909c2604e71ae1619ace8aafab4656",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.RowAddressHistory"
+  },
   "rtdb.fold.RowAddresses": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddresses",
@@ -4177,6 +4184,7 @@
    "rtdb.fold.RowAddress.owner=5",
    "rtdb.fold.RowAddress.table_name=2",
    "rtdb.fold.RowAddress.table_schema=1",
+   "rtdb.fold.RowAddressHistory.commits=1",
    "rtdb.fold.RowAddresses.database=1",
    "rtdb.fold.RowAddresses.rows=3",
    "rtdb.fold.RowAddresses.version=2",
@@ -6130,6 +6138,7 @@
    "rtdb.fold.RetiredStreamEntry",
    "rtdb.fold.RootPublish",
    "rtdb.fold.RowAddress",
+   "rtdb.fold.RowAddressHistory",
    "rtdb.fold.RowAddresses",
    "rtdb.fold.RunEndEncodedType",
    "rtdb.fold.ScalarTypeEntry",

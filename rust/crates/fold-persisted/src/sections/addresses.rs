@@ -1,4 +1,4 @@
-//! The payload-free address of each row event a commit of a database of shards wrote (SHARD-v2 R61).
+//! Payload-free row event addresses (SHARD-v2 R61).
 
 use prost::Message;
 use rtdb_value::{
@@ -103,16 +103,7 @@ impl RowAddresses {
         })).collect::<Result<Vec<_>>>()?;
         Self::new(database, version, rows)
     }
-}
-
-impl Schema for RowAddresses {
-    const NAME: &'static str = ROW_ADDRESSES_NAME;
-    const ID: SchemaId = ROW_ADDRESSES_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing },
-    ];
-
-    fn encode(&self) -> Result<Vec<u8>> {
+    pub(crate) fn to_proto(&self) -> Result<proto::RowAddresses> {
         let writer_receipts = self.writer_receipts.as_ref().ok_or_else(invalid)?;
         Ok(proto::RowAddresses {
             database: Some(self.database.to_vec()),
@@ -125,14 +116,29 @@ impl Schema for RowAddresses {
                 governed: Some(row.governed),
             }).collect(),
             writer_receipts: writer_receipts.iter().map(|receipt| receipt.to_vec()).collect(),
-        }.encode_to_vec())
+        })
     }
 
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let mut frame = proto::RowAddresses::decode(bytes).map_err(|_| invalid())?;
+    pub(crate) fn from_proto(mut frame: proto::RowAddresses) -> Result<Self> {
         let receipts = std::mem::take(&mut frame.writer_receipts).into_iter()
             .map(|receipt| receipt.try_into().map_err(|_| invalid())).collect::<Result<Vec<_>>>()?;
         Self::from_routing_frame(frame)?.bind_receipts(receipts)
+    }
+}
+
+impl Schema for RowAddresses {
+    const NAME: &'static str = ROW_ADDRESSES_NAME;
+    const ID: SchemaId = ROW_ADDRESSES_ID;
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing },
+    ];
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(self.to_proto()?.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?)
     }
 }
 

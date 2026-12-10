@@ -6319,6 +6319,9 @@ class ShellTests(unittest.TestCase):
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
+            ("accepted addresses go into the head register", "self.row_addresses.record(record);", ("drop(record);",)),
+            ("the checkpoint carries the signed addresses", "sections.push(Framed::encode(&self.row_addresses)?.into_untyped());", ("",)),
+            ("the floor releases addresses strictly below its cut", "self.row_addresses.trim_below(record.position);", ("",)),
             ("an address section holds at least one row and a commit's own version",
              "if version.0 == 0 || rows.is_empty() {",
              ("if false {", "if version.0 == 0 {")),
@@ -6966,6 +6969,7 @@ class ShellTests(unittest.TestCase):
              'let definitions = self.tables.clone();'),
             (law5, 'index.definitions.restore_replica(restore.cap, changed);\n',
              'let _ = changed;\n'),
+            (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law6, '.filter(|defined| defined.set_by(cap))',
              ''),
             (law7, '|| cap >= head.system_time {',
@@ -11539,6 +11543,11 @@ class ShellTests(unittest.TestCase):
             ("        self.edge = None;\n" + capped,
              capped.replace("self.caps.push(ForkCap { at, position, system_time: cap });",
                             "self.caps = vec![ForkCap { at, position, system_time: cap }];")),
+        )
+        self.check_rejected_replacements(
+            "inherited-restore", law,
+            "        index.row_addresses.rewind(rtdb_value::coord::Version(position));\n",
+            ("",),
         )
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):

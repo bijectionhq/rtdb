@@ -3,6 +3,7 @@
 //! The registers the head folds live beside it: the index registers (lineage, definitions, schema, erasure) and the
 //! host registers (source, shard placement).
 
+mod address_history;
 mod addresses;
 mod definitions;
 mod edits;
@@ -29,6 +30,7 @@ pub use source::Source;
 pub use staging::{StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
 pub use text_epochs::InheritedTextErase;
 pub(crate) use text_epochs::TextEpochs;
+pub(crate) use address_history::RowAddressHistory;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use fork_child::fork_depth_overflow;
@@ -87,6 +89,7 @@ pub struct IndexHead {
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
     pub(crate) text_epochs: TextEpochs,
+    pub(crate) row_addresses: RowAddressHistory,
     pub(crate) staging: StagingRoot,
     pub(crate) catalog: CatalogHead,
     pub(crate) live: LiveRows,
@@ -204,6 +207,7 @@ impl IndexHead {
         Retention::NAME,
         Erasure::NAME,
         TextEpochs::NAME,
+        RowAddressHistory::NAME,
         CatalogHead::NAME,
         LiveRows::NAME,
         StagingRoot::NAME,
@@ -212,7 +216,7 @@ impl IndexHead {
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
     /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
     /// every other snapshot on its top page.
-    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME];
+    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME, RowAddressHistory::NAME];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
     pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
@@ -228,6 +232,7 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             text_epochs: TextEpochs::default(),
+            row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
             catalog: CatalogHead::default(),
             live: LiveRows::default(),
@@ -236,6 +241,20 @@ impl IndexHead {
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+
+    pub fn row_addresses(&self, versions: std::ops::RangeInclusive<rtdb_value::coord::Version>)
+        -> impl Iterator<Item = &RowAddresses>
+    {
+        self.row_addresses.range(versions)
+    }
+
+    fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
+        if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {
+            return Err(invalid("A row addresses section names another commit than its own"));
+        }
+        self.row_addresses.record(record);
+        Ok(())
+    }
 
     /// The live rows this head's census counts, as its fold driver last installed them.
     pub fn live(&self) -> &LiveRows { &self.live }
@@ -391,23 +410,19 @@ impl IndexHead {
             }
             IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
-            IndexFamily::HistoryFloorRaised(record) => self.retention.raise_floor(retention::RaisedFloor {
-                position: record.position.0, time: Timestamp(record.time),
-            })?,
+            IndexFamily::HistoryFloorRaised(record) => {
+                self.retention.raise_floor(retention::RaisedFloor {
+                    position: record.position.0, time: Timestamp(record.time),
+                })?;
+                self.row_addresses.trim_below(record.position);
+            }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
                 self.erasure.record_lineage_masks(&erases);
                 self.text_epochs = TextEpochs::default();
             }
-            // SHARD-v2 R61: the payload-free addresses of the commit's row events live in its entry, outside the images a purge
-            // masks, and are read from it (`RowAddresses`). The fold keeps no register of them: it refuses a section that
-            // names another commit than the one it rides in.
-            IndexFamily::RowAddresses(record) => {
-                if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {
-                    return Err(invalid("A row addresses section names another commit than its own"));
-                }
-            }
+            IndexFamily::RowAddresses(record) => self.record_row_addresses(record)?,
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
             | IndexFamily::TxBatch(_) => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
@@ -446,6 +461,7 @@ impl IndexHead {
         self.lineage.restore(restore)?;
         self.definitions.restore(cap, previous.basis);
         self.text_epochs.rewind(position);
+        self.row_addresses.rewind(position);
         self.staging = StagingRoot::EMPTY;
         Ok(())
     }
@@ -470,6 +486,9 @@ impl IndexHead {
         if self.staging != StagingRoot::EMPTY {
             sections.push(Framed::encode(&self.staging)?.into_untyped());
         }
+        if !self.row_addresses.is_empty() {
+            sections.push(Framed::encode(&self.row_addresses)?.into_untyped());
+        }
         Ok(sections)
     }
 
@@ -491,15 +510,25 @@ impl IndexHead {
             Some(root) => root,
             None => StagingRoot::EMPTY,
         };
+        let retention: Retention = snapshot(snapshots)?;
+        let row_addresses = match snapshots.decode_section::<RowAddressHistory>()? {
+            Some(addresses) => {
+                let floor = retention.raised.map_or(0, |raised| raised.position);
+                addresses.validate(cut.basis, rtdb_value::coord::Version(floor))?;
+                addresses
+            }
+            None => RowAddressHistory::default(),
+        };
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
             lineage: snapshot(snapshots)?,
             definitions: snapshot(snapshots)?,
-            retention: snapshot(snapshots)?,
+            retention,
             admitted,
             erasure: snapshot(snapshots)?,
             text_epochs,
+            row_addresses,
             staging,
             catalog: snapshot(snapshots)?,
             live: snapshot(snapshots)?,
@@ -527,6 +556,11 @@ pub type HostRegisters = (Source, CensusHostRegister, ShardPlacement);
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
+    /// Applies the same signed address section to the transaction's staged or replayed head.
+    pub fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
+        Arc::make_mut(&mut self.index).record_row_addresses(record)
+    }
+
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
 
     pub fn source(&self) -> &Source { &self.rest.0 }
@@ -1138,6 +1172,35 @@ mod tests {
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
+    }
+
+    #[test]
+    fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {
+        use crate::sections::RowAddress;
+        use rtdb_value::{cell::Cell, coord::Version};
+
+        let inventory = crate::catalog::roots::host_inventory();
+        let address = RowAddress {
+            table: TableRef::new("public", "notes"), cell: Cell::At(9), owner: 2, governed: true,
+        };
+        let record = |at, key| RowAddresses::from_writer([1; 16], Version(at), vec![(address.clone(), [key; 32])]).unwrap();
+        let fold = |head: &Head<()>, at, record: &RowAddresses| {
+            let entry = Entry::single(record).unwrap();
+            head.fold(Cut::new([1; 16], at), Some(Timestamp(20)), None, &entry, &inventory)
+        };
+        let head = initial(());
+        assert!(fold(&head, 4, &record(3, 5)).is_err());
+        let head = fold(&head, 3, &record(3, 5)).unwrap();
+        let head = fold(&head, 4, &record(4, 9)).unwrap();
+        let snapshots = head.snapshots().unwrap();
+        let checkpoint = Head::<()>::restore(&snapshots, &inventory).unwrap();
+        assert_eq!(checkpoint.index().row_addresses(Version(1)..=Version(4)).cloned().collect::<Vec<_>>(),
+            vec![record(3, 5), record(4, 9)]);
+
+        let raise = Entry::single(&HistoryFloorRaised { position: Version(4), time: 20 }).unwrap();
+        let head = checkpoint.fold(Cut::new([1; 16], 5), None, None, &raise, &inventory).unwrap();
+        let checkpoint = Head::<()>::restore(&head.snapshots().unwrap(), &inventory).unwrap();
+        assert_eq!(checkpoint.index().row_addresses(Version(1)..=Version(5)).cloned().collect::<Vec<_>>(), vec![record(4, 9)]);
     }
 
     #[test]

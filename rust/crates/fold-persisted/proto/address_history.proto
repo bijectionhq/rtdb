@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+import "addresses.proto";
+
+message RowAddressHistory {
+  repeated RowAddresses commits = 1;
+}

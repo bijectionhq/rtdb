@@ -21,7 +21,10 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the fold refuses an address section that names another commit than the one it rides in": "if record\\.version\\(\\)\\.0 != self\\.cut\\.basis\\.position\\(\\) \\|\\| record\\.database\\(\\) != self\\.cut\\.basis\\.database_id\\(\\) \\{"
+        "the fold refuses an address section that names another commit than the one it rides in": "if record\\.version\\(\\)\\.0 != self\\.cut\\.basis\\.position\\(\\) \\|\\| record\\.database\\(\\) != self\\.cut\\.basis\\.database_id\\(\\) \\{",
+        "accepted addresses go into the head register": "self\\.row_addresses\\.record\\(record\\);",
+        "the checkpoint carries the signed addresses": "sections\\.push\\(Framed::encode\\(&self\\.row_addresses\\)\\?\\.into_untyped\\(\\)\\);",
+        "the floor releases addresses strictly below its cut": "self\\.row_addresses\\.trim_below\\(record\\.position\\);"
       }
     },
     {

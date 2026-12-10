@@ -10,7 +10,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use super::db_writer::{
-    Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, RecordTextWrites, Staged,
+    Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_source_state::register::SourceSection;
@@ -235,6 +235,7 @@ impl TransactState {
         let record = RecordBody {
             metadata: &share.metadata, effects: &share.effects, text_erase: None,
             text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines, kept_owner: owner,
+            row_addresses: RecordRowAddresses::Author,
         };
         let predecessor = self.head.cut();
         let mut held = ReadSet::empty(predecessor);
@@ -670,6 +671,7 @@ impl TransactState {
         let record = RecordBody {
             metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
+            row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
@@ -831,6 +833,7 @@ pub(crate) fn prepare(
             let record = RecordBody {
                 metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
+                row_addresses: RecordRowAddresses::Author,
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.

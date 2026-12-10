@@ -26,6 +26,10 @@ The history route binds a seal anchor to the authorized log and its feed key.
 RestoreChain receives the typed database and an optional positive starting marker, and verifies the returned links and chain end from that start.
 
 Recovery selects the newest complete published root image at or above `restorable_floor` and at or below `head`, installs that image, and replays the remaining suffix through a chain-verifying cursor so `fold(prefix) = install(image) ⊕ replay(suffix)`.
+For R61, the head folds signed `RowAddresses` from the transaction's entry into a version-ordered owner register.
+The name-bearing checkpoint section `RowAddressHistory` keeps those records after their log entries are collected.
+The register keeps the floor commit for within-commit resume, removes earlier commits at a floor raise, and drops the undone suffix on restore.
+A fork starts a fresh register on its own change line.
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
 Each in-place restore opens a writer incarnation at its marker and retires the one before it; `RestorableFloors` (`rtdb.data.v1`, `rtdb_cell::head_access::IncarnationFloors`) answers one floor per incarnation, live and retired, in one head observation, so a reader keys its records by incarnation and never pairs restore records itself.
 The live incarnation takes the database's restorable floor `F`; a retired one takes `F` where `F` lies at or below the cap of the restore that retired it, otherwise that cap; an incarnation the chain does not list lies wholly below `F`.

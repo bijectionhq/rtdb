@@ -367,6 +367,11 @@ rule RestoreEntryRewindsSource {
         fold.source_rewound_at = marker
 }
 
+-- The owner head folds each signed RowAddresses section at its own commit.
+-- Its checkpoint keeps those positions independently of the row images and of log entry collection.
+-- A raised floor discards positions strictly below it, and restore discards the suffix beyond its cap.
+-- A fork starts its own change line.
+
 rule RaiseFloor {
     -- A raise folds at the head as a control entry: the head's cut stays, the raised floor rises in the retention register, and the head catalog's read floor rises to its time in the same fold (FoldImage fold_raise), on the writer and in replay alike.
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.

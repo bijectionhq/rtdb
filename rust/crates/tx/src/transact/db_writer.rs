@@ -541,6 +541,7 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) effects: &'a [Effect],
     pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
+    pub(crate) row_addresses: RecordRowAddresses<'a>,
     /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
     /// share that another shard owns (SHARD-v2 R12).
     pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
@@ -554,6 +555,12 @@ pub(crate) enum RecordTextWrites<'a> {
     Author,
     AuthorOwner(ShardId),
     Carried(Option<&'a TextWriteUpdates>),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RecordRowAddresses<'a> {
+    Author,
+    Replay(Option<&'a RowAddresses>),
 }
 
 pub(super) fn admits_text_erase(head: &DbHead) -> bool {
@@ -601,13 +608,13 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, text_erase, text_writes, foreign_deadlines, kept_owner } = record;
+    let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner } = record;
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
-    let address_admitted = before.admitted_schemas().schemas()
-        .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
+    let address_admitted = matches!(address_source, RecordRowAddresses::Author)
+        && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
     let mut row_addresses = Vec::new();
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
@@ -793,6 +800,12 @@ fn stage_over(
         sections.row_addresses = Some(RowAddresses::from_writer(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_addresses,
         )?);
+    }
+    if let RecordRowAddresses::Replay(carried) = address_source {
+        sections.row_addresses = carried.cloned();
+    }
+    if let Some(addresses) = &sections.row_addresses {
+        meta.record_row_addresses(addresses.clone())?;
     }
     let authored_erase = (!retiring.is_empty()).then(|| before.prepare_text_erase(cut, retiring)).transpose()?;
     let evidence = text_erase.or(authored_erase.as_ref());
