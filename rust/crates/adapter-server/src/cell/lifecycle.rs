@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedBindSource, DecodedDrop, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedBindSource, DecodedCreate, DecodedDrop, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -18,43 +18,6 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, anomaly_refusal};
-
-pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Result<rtdb_format::census::CensusRegister> {
-    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
-    use rtdb_value::id::TableRef;
-
-    match declaration {
-        Some(declaration) => {
-            let groups = declaration
-                .groups
-                .iter()
-                .map(|group| {
-                    let invalid = |message: &str| Anomaly::from_code(rtdb_format::errors::REGISTER, message.to_owned());
-                    let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
-                    let selector = selector(group.selector.as_ref()).map_err(invalid)?;
-                    Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
-                })
-                .collect::<Result<_>>()?;
-            let counters = declaration
-                .counters
-                .iter()
-                .map(|counter| {
-                    let table = counter.table.as_ref().ok_or_else(|| {
-                        Anomaly::from_code(rtdb_format::errors::REGISTER, "A census counter must name a table")
-                    })?;
-                    Ok(CensusCounter {
-                        name: counter.name.clone(),
-                        table: TableRef::new(&table.schema, &table.name),
-                        key: counter.key.to_vec(),
-                        field: counter.field.clone(),
-                    })
-                })
-                .collect::<Result<_>>()?;
-            CensusRegister::with_counters(declaration.version, groups, counters)
-        }
-        None => Ok(CensusRegister::ungrouped()),
-    }
-}
 
 /// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
 pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::fork_filter::ForkFilter> {
@@ -124,7 +87,7 @@ enum Verb {
 /// A lifecycle request mapped onto `LifecycleRequest` or `LifecycleRead` by [`LifecycleApi`].
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
-    Create(proto::CreateRequest),
+    Create(DecodedCreate),
     Drop(DecodedDrop),
     Fork(proto::ForkRequest),
     DiscardFork(proto::ForkRequest),
@@ -228,10 +191,17 @@ impl BoundLifecycle {
 
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
 impl BoundLifecycle {
-    pub async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
+    pub(crate) async fn create(&self, request: DecodedCreate) -> Reply<proto::Created> {
         match self.run(Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
+        }
+    }
+
+    pub(crate) fn refuse_create(&self, error: &Anomaly) -> Reason {
+        match self.authority.admit(Verb::Create) {
+            Ok(()) => refusal(error),
+            Err(reason) => reason,
         }
     }
 

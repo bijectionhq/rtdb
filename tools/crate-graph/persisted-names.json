@@ -931,7 +931,6 @@
    "rtdb.multi/create-scope",
    "rtdb.multi/created-database-id",
    "rtdb.multi/custody-seal",
-   "rtdb.multi/database-class",
    "rtdb.multi/database-id",
    "rtdb.multi/database_id",
    "rtdb.multi/deployment-forbidden",
@@ -12203,6 +12202,12 @@
     "proto.message rtdb.tx.SubmitFrame.Staged"
    ],
    "reason": "b77f05765e retires rtdb.tx.SubmitFrame.Staged, its writes and implicit Define mutation ordinal under spec/index.allium StageIndex and RefuseDefineWhileBuilding. Explicit Stage moves its writes to the ordinary SubmitFrame.Writes outcome; the stage target columns move from TypedIndexDef.staged_columns to Lineage.Evolves.StagedIndex.added_columns. Reserve the retired SubmitFrame.staged and TypedIndexDef.staged_columns names beside their reserved tags. 6e31eae9ac retires rtdb.maintenance/rewrite-staging by attaching an immutable index sidecar without copying row files through a temporary staging file, as described in dev/architecture/index.md."
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/database-class"
+   ],
+   "reason": "Pass N \u00a73.3: Cell.Create decodes the wire database class once before dispatch; the duplicate domain decoder and its unreachable error code are retired."
   }
  ]
 }

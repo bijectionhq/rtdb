@@ -27,7 +27,6 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, Request, custody_seal, fork_evidence, refusal, unavailable};
-use crate::cell::decode::decode_source_declaration;
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
@@ -175,26 +174,8 @@ impl LifecycleApi {
     pub(super) async fn dispatch(&self, caller: &CallerScope, request: Request) -> Reply<Done> {
         match request {
             Request::Create(req) => {
-                let name = DatabaseName::parse(&req.name).map_err(|e| refusal(&e))?;
-                let planned = chosen_id(&req.database_id).map_err(|e| refusal(&e))?;
-                let census = super::census_register(req.census_register.as_ref()).map_err(|e| refusal(&e))?;
-                let class = database_class(req.class).map_err(|e| refusal(&e))?;
-                let pool_class = rtdb_cell::pool_envelope::PoolClass::parse(&req.pool_class).map_err(|e| refusal(&e))?;
-                let source = req.source.as_ref().map(decode_source_declaration).transpose().map_err(|e| refusal(&e))?;
-                let history_window = req.window_micros.map(Duration::from_micros);
                 let (_, key) = self.receipt_key(caller, &req.retry_key);
-                let cell_req = rtdb_cell::control::PlacedCreate {
-                    name,
-                    pool_class,
-                    history_window,
-                    database: planned,
-                    class,
-                    census,
-                    source,
-                    principals: req.grants.into_iter().collect(),
-                    feed_key: req.feed_key.to_vec(),
-                };
-                match self.placement.create(&key, cell_req).await {
+                match self.placement.create(&key, req.placement).await {
                     Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
@@ -769,14 +750,6 @@ fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retr
         .finalize()
         .into();
     ForkDiscard { reservation, decision }
-}
-
-pub(super) fn database_class(class: i32) -> Result<DatabaseClass> {
-    match proto::DatabaseClass::try_from(class) {
-        Ok(proto::DatabaseClass::Data) => Ok(DatabaseClass::Data),
-        Ok(proto::DatabaseClass::Ledger) => Ok(DatabaseClass::Ledger),
-        Err(_) => Err(Anomaly::from_code(crate::errors::DATABASE_CLASS, "A create names a known database class")),
-    }
 }
 
 fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_history::fork_filter::ForkFilter>> {

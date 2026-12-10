@@ -3,6 +3,7 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use bytes::Bytes;
+use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::DatabaseClass};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{lifecycle::source_declaration::SourceDeclaration, records::{Db, Pool, RoutePosition, ScopeRef}};
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
@@ -145,6 +146,98 @@ fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
 fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
     require_limit(limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, message)?;
     Ok(if limit == 0 { 256 } else { limit as usize })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedCreate {
+    pub(crate) placement: PlacedCreate,
+    pub(super) retry_key: Bytes,
+}
+
+#[derive(Debug)]
+pub(crate) enum CreateDecodeError {
+    Malformed(Status),
+    Invalid { database: Db, error: Anomaly },
+}
+
+impl TryFrom<proto::CreateRequest> for DecodedCreate {
+    type Error = CreateDecodeError;
+
+    fn try_from(request: proto::CreateRequest) -> Result<Self, Self::Error> {
+        use CreateDecodeError::{Invalid, Malformed};
+        let database = crate::protocol::verbs::lifecycle::reserved_uuid(&request.database_id).map_err(Malformed)?;
+        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
+        require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
+            bound as u64, "adapter feed key is too long").map_err(Malformed)?;
+        let census = census_register(request.census_register.as_ref())
+            .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
+        let class = match proto::DatabaseClass::try_from(request.class) {
+            Ok(proto::DatabaseClass::Data) => DatabaseClass::Data,
+            Ok(proto::DatabaseClass::Ledger) => DatabaseClass::Ledger,
+            Err(_) => return Err(Malformed(invalid_request_status("adapter create names a known database class"))),
+        };
+        require(!request.name.is_empty(), "adapter create requires a name").map_err(Malformed)?;
+        let pool_class = PoolClass::parse(&request.pool_class)
+            .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
+        require(
+            request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),
+            "adapter create's source names a kind and its credential",
+        ).map_err(Malformed)?;
+        retry_key(&request.retry_key).map_err(Malformed)?;
+
+        let invalid = |error| Invalid { database, error };
+        let name = DatabaseName::parse(&request.name).map_err(invalid)?;
+        let source = request.source.as_ref().map(decode_source_declaration).transpose().map_err(invalid)?;
+        let placement = PlacedCreate {
+            name,
+            pool_class,
+            history_window: request.window_micros.map(Duration::from_micros),
+            database,
+            class,
+            census,
+            source,
+            principals: request.grants.into_iter().collect(),
+            feed_key: request.feed_key.to_vec(),
+        };
+        Ok(Self { placement, retry_key: request.retry_key })
+    }
+}
+
+fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::error::Result<rtdb_format::census::CensusRegister> {
+    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
+    use rtdb_value::id::TableRef;
+
+    match declaration {
+        Some(declaration) => {
+            let groups = declaration
+                .groups
+                .iter()
+                .map(|group| {
+                    let invalid = |message: &str| Anomaly::from_code(rtdb_format::errors::REGISTER, message.to_owned());
+                    let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
+                    let selector = selector(group.selector.as_ref()).map_err(invalid)?;
+                    Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
+                })
+                .collect::<rtdb_value::error::Result<_>>()?;
+            let counters = declaration
+                .counters
+                .iter()
+                .map(|counter| {
+                    let table = counter.table.as_ref().ok_or_else(|| {
+                        Anomaly::from_code(rtdb_format::errors::REGISTER, "A census counter must name a table")
+                    })?;
+                    Ok(CensusCounter {
+                        name: counter.name.clone(),
+                        table: TableRef::new(&table.schema, &table.name),
+                        key: counter.key.to_vec(),
+                        field: counter.field.clone(),
+                    })
+                })
+                .collect::<rtdb_value::error::Result<_>>()?;
+            CensusRegister::with_counters(declaration.version, groups, counters)
+        }
+        None => Ok(CensusRegister::ungrouped()),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,6 +427,46 @@ fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef
 mod tests {
     use super::*;
     use rtdb_adapter_api::data::v1::HeadQuery;
+
+    #[test]
+    fn create_decodes_placement_and_preserves_wire_and_verb_refusals() {
+        let database_id = Bytes::from_static(&[1; 16]);
+        let retry_key = Bytes::from_static(&[2; 16]);
+        let mut request = proto::CreateRequest {
+            database_id: database_id.clone(),
+            retry_key: retry_key.clone(),
+            name: "orders".into(),
+            pool_class: "tenant".into(),
+            class: proto::DatabaseClass::Ledger.into(),
+            window_micros: Some(23),
+            grants: vec!["alice".into(), "bob".into(), "alice".into()],
+            feed_key: Bytes::from_static(b"orders-and-returns"),
+            source: Some(proto::SourceSpec {
+                kind: "postgres".into(), credential: "inventory".into(), ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let decoded = DecodedCreate::try_from(request.clone()).unwrap();
+        let database = Db(uuid::Uuid::from_bytes([1; 16]));
+        assert_eq!(decoded.placement.database, database);
+        assert_eq!(decoded.retry_key, retry_key);
+        assert_eq!(decoded.placement.name.as_str(), "orders");
+        assert_eq!(decoded.placement.pool_class, PoolClass::parse("tenant").unwrap());
+        assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
+        assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
+        assert_eq!(decoded.placement.principals, BTreeSet::from(["alice".into(), "bob".into()]));
+        assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
+        assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());
+        assert_eq!(decoded.placement.source.unwrap().credential.key_home_name(), "inventory");
+
+        request.source.as_mut().unwrap().mapper = Bytes::from_static(b"{");
+        assert!(matches!(DecodedCreate::try_from(request.clone()),
+            Err(CreateDecodeError::Invalid { database: id, error })
+                if id == database && error.code == crate::errors::SOURCE_SPEC));
+        request.class = -1;
+        assert!(matches!(DecodedCreate::try_from(request), Err(CreateDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
+    }
 
     #[test]
     fn legacy_drop_without_a_scope_is_refused() {

@@ -952,6 +952,19 @@ async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal
     .await;
     let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
     let create = proto::CreateRequest { name: "ledger".into(), pool_class: "tenant".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
+    let mut invalid = create.clone();
+    invalid.source = Some(proto::SourceSpec {
+        kind: "postgres".into(), credential: "inventory".into(), mapper: Bytes::from_static(b"{"), ..Default::default()
+    });
+    let reply = client.client.create(client.request(invalid.clone())).await.unwrap().into_inner();
+    assert_eq!(reply.database_id, create.database_id);
+    assert!(matches!(reply.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_)))));
+    invalid.class = -1;
+    let status = client.client.create(client.request(invalid)).await.unwrap_err();
+    assert_eq!(status.code(), Code::InvalidArgument);
+    assert!(pool.acts.lock().unwrap().is_empty());
+
     let request = client.request(create.clone());
     let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
     let proto::create_reply::Outcome::Created(created) = outcome.clone() else { panic!("expected Created: {outcome:?}") };

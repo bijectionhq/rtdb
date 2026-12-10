@@ -132,6 +132,9 @@ Its member record is withdrawn when its membership agent stops, after the drain.
 
 ## Where a database lives
 
+Cell.Create decodes the typed birth placement and retry key after service admission.
+The lifecycle desk receives that placement with its caller-scoped retry key, and the adapter verifies the returned birth against the admitted database and feed key.
+
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
 A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.
 A client stamps its hint with the generation and replaces it only with a higher one, so a lazy correction never regresses.

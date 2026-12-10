@@ -683,6 +683,10 @@ rule AttachPublishesAReservedFork {
 }
 
 rule CreateChoosesOnePoolInTheRequestedClass {
+    -- Cell.Create decodes the birth placement and retry key once after service admission.
+    -- Malformed frames fail before dispatch.
+    -- An invalid name or source declaration is a Create refusal subject to lifecycle authority.
+    -- The signed birth in a successful reply must bind the admitted database and feed key.
     -- Hosted Create supplies a pool class and chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
     -- The birth reservation records the chosen pool and the exact request before dispatching the birth.

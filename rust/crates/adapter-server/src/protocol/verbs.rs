@@ -18,7 +18,7 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::cell::decode::{
-    BindSourceDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedDirectoryDatabase, DecodedDrop,
+    BindSourceDecodeError, CreateDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
     DecodedReadSuspension, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource,
 };
@@ -1338,16 +1338,24 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
     use proto::create_reply::Outcome;
     let verb = Verb::Create;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::create(&request)?;
-    let database = request.database_id.clone();
-    let outcome = match backend.create(request.clone()).await {
-        Ok(created) => {
-            lifecycle::created(&created, &request).map_err(post)?;
-            Outcome::Created(created)
+    let (database, result) = match DecodedCreate::try_from(request) {
+        Ok(decoded) => {
+            let database = decoded.placement.database.0;
+            let feed_key = rtdb_log::feed_key::at_birth(&decoded.placement.feed_key, database);
+            let result = backend.create(decoded).await;
+            if let Ok(created) = &result {
+                lifecycle::created(created, database.as_bytes(), &feed_key).map_err(post)?;
+            }
+            (database, result)
         }
+        Err(CreateDecodeError::Malformed(status)) => return Err(status),
+        Err(CreateDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_create(&error))),
+    };
+    let outcome = match result {
+        Ok(created) => Outcome::Created(created),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
-    Ok(proto::CreateReply { database_id: database, outcome: Some(outcome) })
+    Ok(proto::CreateReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
 }
 
 pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest) -> Result<proto::DropReply, Status> {

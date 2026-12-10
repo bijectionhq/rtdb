@@ -16,6 +16,7 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use super::*;
+use crate::cell::decode::{DecodedCreate, DecodedDrop};
 use crate::protocol::proto;
 
 #[derive(Default)]
@@ -132,6 +133,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         retry_key: Bytes::from(vec![7; 16]),
         ..Default::default()
     };
+    let req = DecodedCreate::try_from(req).unwrap();
     let first = api.dispatch(&caller, Request::Create(req.clone())).await.unwrap();
     let second = api.dispatch(&caller, Request::Create(req)).await.unwrap();
     assert_eq!(first, second);
@@ -150,7 +152,7 @@ async fn drop_returns_the_recorded_erasure_deadline_and_caller_label() {
         retry_key: Bytes::from(vec![8; 16]),
         caller_label: Bytes::from_static(b"tenant-request"),
     };
-    let Done::Dropped(dropped) = api.dispatch(&caller, Request::Drop(req)).await.unwrap() else {
+    let Done::Dropped(dropped) = api.dispatch(&caller, Request::Drop(DecodedDrop::try_from(req).unwrap())).await.unwrap() else {
         panic!("expected Dropped");
     };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();

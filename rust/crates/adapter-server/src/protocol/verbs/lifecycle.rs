@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
+use rtdb_cell::records::Db;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
@@ -15,45 +16,23 @@ use crate::protocol::{
 };
 use super::fields::*;
 
-pub(crate) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
-    reserved_uuid(&request.database_id)?;
-    require_limit(
-        request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY,
-        proto::refusal::LimitKind::FeedKeyBytes,
-        rtdb_log::feed_key::MAX_FEED_KEY as u64,
-        "adapter feed key is too long",
-    )?;
-    crate::cell::lifecycle::census_register(request.census_register.as_ref())
-        .map_err(|error| invalid_request_status(error.to_string()))?;
-    require(proto::DatabaseClass::try_from(request.class).is_ok(), "adapter create names a known database class")?;
-    require(!request.name.is_empty(), "adapter create requires a name")?;
-    rtdb_cell::pool_envelope::PoolClass::parse(&request.pool_class)
-        .map_err(|error| invalid_request_status(error.to_string()))?;
-    require(
-        request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),
-        "adapter create's source names a kind and its credential",
-    )?;
-    retry_key(&request.retry_key)
-}
-
-pub(crate) fn created(created: &proto::Created, request: &proto::CreateRequest) -> Result<(), Status> {
-    if created.database_id != request.database_id {
+pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8]) -> Result<(), Status> {
+    if created.database_id.as_ref() != database_id {
         return Err(internal("adapter create answered another database"));
     }
-    let scope_ref = serving_scope_reply(created.scope.as_ref(), &request.database_id)?;
+    let scope_ref = serving_scope_reply(created.scope.as_ref(), database_id)?;
     let scope = created.scope.as_ref().expect("validated scope");
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(evidence)) }) = &created.birth else {
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
     let ((database, writer_epoch), genesis) = seal_evidence::verify_created_birth(evidence)
         .map_err(|_| internal("adapter create has invalid birth evidence"))?;
-    let expected_feed_key = rtdb_log::feed_key::at_birth(&request.feed_key, database.into());
-    if database.0.as_slice() != request.database_id.as_ref()
+    if database.0.as_slice() != database_id
         || writer_epoch.0 == 0
         || writer_epoch.0 > scope_ref.writer_epoch
         || genesis.db.cell.as_str() != scope.cell.as_str()
         || genesis.db.pool.as_str() != scope.pool.as_str()
-        || genesis.feed_key.as_bytes() != expected_feed_key.as_slice()
+        || genesis.feed_key.as_bytes() != expected_feed_key
     {
         return Err(internal("adapter create birth evidence names another decision"));
     }
@@ -142,9 +121,11 @@ pub(crate) fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Res
     Ok(())
 }
 
-pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<(), Status> {
-    database(bytes)?;
-    require(bytes.iter().any(|byte| *byte != 0), "adapter provisioning requires nonzero UUIDs")
+pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
+    let id = uuid::Uuid::from_slice(bytes)
+        .map_err(|_| invalid_request_status("adapter database id must be 16 bytes"))?;
+    require(!id.is_nil(), "adapter provisioning requires nonzero UUIDs")?;
+    Ok(Db(id))
 }
 
 pub(crate) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
