@@ -174,6 +174,7 @@ The angular separation of the remaining learned cells supplies a conservative co
 It uses the same fixed candidate selection for a continuation and refuses if it cannot certify that page.
 When the required hit of the page is known, the refusal carries its distance as the threshold the omitted-cell bound must exceed.
 The read witness retains each selected place's flat vector range, so an affected derived entry can invalidate the result regardless of the cells scored.
+Witnessed guards also inspect lifecycle history for that projection and the admitted places, so activation or taint can conflict without a row write.
 The explicit exact route and flat reads share the same candidate selection and ranker, and inspect at most 65,536 visible section candidates.
 `VectorCandidates::statistics` counts inspected and covered entries per place under the same mask and covered filters as `VectorCandidates::score`.
 The ranking pass point-reads those candidates on their owning partition before residual filters and cosine scoring.

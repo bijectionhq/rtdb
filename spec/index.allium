@@ -199,6 +199,8 @@ rule RankFlatVectorsAtCut {
     -- An approximate request beyond the flat population bound requires committed calibration and cannot return a heuristic approximation in its absence.
     -- A calibration refusal reports VectorUncalibrated and carries the required hit's distance when diagnosed.
     -- The omitted-cell certificate must strictly exceed that distance to certify the requested prefix.
+    -- For a vector read witness, activation and taint change the ranking basis at the affected place.
+    -- This dependency is checked even when those transitions write no row in the indexed table.
     when: FlatVectorsRanked(state, eligible_versions, hit_versions, examined, exact)
 
     ensures:

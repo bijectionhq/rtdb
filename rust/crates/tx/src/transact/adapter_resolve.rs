@@ -436,8 +436,9 @@ fn witnessed_changes(
     let Some(defined) = definitions.get(&predicate.table) else { return Ok(conflict()); };
     let current = meta.table(&table);
     let generation = current.map_or(0, |current| current.generation);
-    let sections: BTreeSet<_> = crate::typed::derive::section_keys(&defined.def, generation).map(|(.., key)| key).collect();
-    if witness.footprint().sections().any(|key| !sections.contains(key))
+    let sections: BTreeMap<_, _> = crate::typed::derive::section_keys(&defined.def, generation)
+        .map(|(_, projection, key)| (key, projection.kind)).collect();
+    if witness.footprint().sections().any(|key| !sections.contains_key(key))
         || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
         || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
     {
@@ -472,6 +473,17 @@ fn witnessed_changes(
         });
         (matcher.commit(&writes, new_member, |_| true, |_| true) == Effect::Recheck).then_some(Version(position))
     });
+    let learned: BTreeSet<_> = witness.footprint().sections()
+        .filter(|key| matches!(sections.get(*key), Some(rtdb_fold_core::index::projection::Kind::Vector { .. })))
+        .collect();
+    let lifecycle = crate::typed::routers::router_generations_table();
+    let changed_router = if !learned.is_empty() && snapshot.contains_table(&lifecycle) {
+        let rows = view.reads.range(&lifecycle, &[], &[])?;
+        first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, &predicate, at)?
+    } else {
+        None
+    };
+    let first = first.into_iter().chain(changed_router).min();
     let expiry = if first.is_none() && defined.def.expires {
         expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter_map(|row| {
             let label = label.and_then(|column| match row.columns.get(column) {
@@ -488,6 +500,35 @@ fn witnessed_changes(
         None
     };
     Ok(WitnessCheck::Checked { first, expiry })
+}
+
+/// An activation or taint can change the ranking without writing a signed row in the selected table.
+fn first_router_change<'a>(
+    events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
+) -> Result<Option<Version>> {
+    use rtdb_fold_core::index::generation::RouterGenerationState;
+    use crate::typed::routers::decode_generation;
+
+    let mut first = None;
+    for event in events.filter(|event| event.system_from > at.system_time) {
+        let StoredOperation::Put(cells) = &event.operation else { continue };
+        let generation = decode_generation(cells)?;
+        let scope = &generation.id().scope;
+        if !predicate.admits_place(&scope.place) || !learned.iter().any(|section| {
+            section.table == scope.table && section.identity == scope.projection && section.generation == scope.table_generation
+        }) {
+            continue;
+        }
+        let version = match generation.state() {
+            RouterGenerationState::Active { activated_at } => activated_at,
+            RouterGenerationState::Tainted { tainted_at } => tainted_at,
+            RouterGenerationState::Staged | RouterGenerationState::Retired { .. } => continue,
+        };
+        if version > at.basis.version() {
+            first = Some(first.map_or(version, |before: Version| before.min(version)));
+        }
+    }
+    Ok(first)
 }
 
 /// The folded deadline table's key ranges that hold the deadlines of the row at storage key `key` of `table`, with the
@@ -1236,6 +1277,45 @@ mod tests {
     use super::*;
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+    #[test]
+    fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() {
+        use rtdb_fold_core::index::generation::{Coverage, RouterGeneration, RouterScope};
+        use crate::typed::{filter::ValidSelect, routers::generation_cells};
+
+        let predicate = Predicate {
+            table: table(), places: BTreeSet::from([b"here".to_vec()]), families: BTreeSet::new(),
+            valid: ValidSelect::At(10), filter: None,
+        };
+        let key = SectionKey { table: table().table_ref(), identity: [2; 32], generation: 1 };
+        let projected = BTreeSet::from([&key]);
+        let at = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 10), system_time: Timestamp(10) };
+        let staged = |place: &[u8], projection| RouterGeneration::staged(RouterScope {
+            table: key.table.clone(), projection, table_generation: key.generation, place: place.to_vec(),
+        }, Version(9));
+        let coverage = Coverage { segments: 1, built: 1 };
+        let event = |time, generation: RouterGeneration| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+            system_from: Timestamp(time), commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
+            operation: StoredOperation::Put(generation_cells(&generation).unwrap()), recency: None,
+        };
+        let active = staged(b"here", key.identity).activate(Version(10), coverage).unwrap();
+        let tainted = active.clone().taint(Version(14)).unwrap();
+        let retired = tainted.clone().retire(Version(15)).unwrap();
+        let old_or_unrelated = [
+            event(10, active),
+            event(11, staged(b"away", key.identity).activate(Version(11), coverage).unwrap()),
+            event(12, staged(b"here", [3; 32]).activate(Version(12), coverage).unwrap()),
+            event(15, retired),
+        ];
+        assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at).unwrap(), None);
+        let changes = [
+            event(14, tainted),
+            event(13, staged(b"here", key.identity).activate(Version(13), coverage).unwrap()),
+        ];
+        assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at).unwrap(), Some(Version(14)));
+        assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at).unwrap(), Some(Version(13)));
+    }
 
     #[test]
     fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
