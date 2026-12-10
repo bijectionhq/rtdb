@@ -49,9 +49,9 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
         IndexKind::Total { group_by, sums } => (Kind::Ordered(Ordered::Total { group_by: group_by.clone() }), Vec::new(), sums.clone()),
         IndexKind::Text { column, analyzer, filter_fields } =>
             (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new()),
-        IndexKind::Vector { column, filter_fields, .. } => {
+        IndexKind::Vector { column, filter_fields, model, .. } => {
             let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
-            (Kind::Vector { column: column.clone(), dimensions: *dims }, filter_fields.clone(), Vec::new())
+            (Kind::Vector { column: column.clone(), dimensions: *dims, model: model.clone() }, filter_fields.clone(), Vec::new())
         }
         IndexKind::Spatial { .. } => return None,
     };
@@ -907,7 +907,7 @@ mod tests {
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: vec!["part".into()], recall: None };
+        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: vec!["part".into()], recall: None, model: None };
         let row_with_vector = |id, part| {
             let mut row = row(id, part);
             row.columns.insert("v".into(), Value::Vector(vec![F32(1.0), F32(0.0)]));
@@ -951,7 +951,7 @@ mod tests {
         staged.def.indexes.clear();
         let index = IndexDef {
             name: "by_embedding".into(),
-            kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None },
+            kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None },
         };
         let column = ColumnDef {
             name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false,
@@ -972,6 +972,9 @@ mod tests {
         let mut recall_changed = index.clone();
         if let IndexKind::Vector { recall, .. } = &mut recall_changed.kind { *recall = Some(F64(0.8)); }
         assert_eq!(projection(&active.def, &recall_changed, &[]).unwrap().identity(), identity);
+        let mut model_changed = index.clone();
+        if let IndexKind::Vector { model, .. } = &mut model_changed.kind { *model = Some("embedding/v2".into()); }
+        assert_ne!(projection(&active.def, &model_changed, &[]).unwrap().identity(), identity);
         let embedding = active.def.columns.last_mut().unwrap();
         embedding.ty = ColumnType::Vector { dims: 3 };
         assert_ne!(projection(&active.def, &index, &[]).unwrap().identity(), identity);

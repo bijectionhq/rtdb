@@ -1498,7 +1498,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
     definition.indexes.push(IndexDef {
         name: "by_v".into(),
-        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)) },
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None },
     });
     let vector = |id, label, components: [f32; 2]| {
         let mut mutation = note_write(id, Some(label));
@@ -1567,7 +1567,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
         },
         IndexDef {
             name: "by_v".into(),
-            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None },
+            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None },
         },
     ]);
     let vector = |id, components: [f32; 2]| {

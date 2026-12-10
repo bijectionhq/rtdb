@@ -275,6 +275,8 @@ pub enum IndexKind {
         #[serde(default)]
         filter_fields: Vec<String>,
         recall: Option<F64>,
+        #[serde(default)]
+        model: Option<String>,
     },
     /// Distance and containment over one `Point` column.
     Spatial { column: String },
@@ -429,10 +431,11 @@ impl TableDef {
                 IndexKind::Text { column, filter_fields, .. } => fits(column, &|ty| *ty == ColumnType::Utf8)
                     && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
                     && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
-                IndexKind::Vector { column, filter_fields, recall } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. }))
+                IndexKind::Vector { column, filter_fields, recall, model } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. }))
                     && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
                     && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered))
-                    && recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0),
+                    && recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0)
+                    && model.as_ref().is_none_or(|model| !model.is_empty()),
                 IndexKind::Spatial { column } => fits(column, &|ty| *ty == ColumnType::Point),
             };
             if !valid {
@@ -595,7 +598,7 @@ mod tests {
     #[test]
     fn a_vector_declaration_in_the_existing_registry_defaults_its_new_options() {
         let kind: IndexKind = serde_json::from_str(r#"{"Vector":{"column":"embedding"}}"#).unwrap();
-        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None });
+        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None });
     }
 
     #[test]

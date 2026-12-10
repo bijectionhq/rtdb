@@ -576,6 +576,7 @@ message TypedIndexDef {
   repeated string vector_filter_fields = 8;
   optional double vector_recall = 9;
   repeated TypedColumnDef staged_columns = 10;
+  optional string vector_model = 11;
 }
 
 // A typed table's whole definition.

@@ -76,7 +76,7 @@ pub enum Kind {
     Spatial { column: String },
     /// One entry per version holding a finite nonzero vector, keyed by its router generation and cell path.
     /// The declared column width and the cell and code recipe are part of the projection's identity.
-    Vector { column: String, dimensions: u16 },
+    Vector { column: String, dimensions: u16, model: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,7 +157,7 @@ impl Projection {
                 text(&mut digest, column);
                 text(&mut digest, rtdb_geometry::cells::RECIPE);
             }
-            Kind::Vector { column, dimensions } => {
+            Kind::Vector { column, dimensions, .. } => {
                 digest.update([4]);
                 text(&mut digest, column);
                 digest.update(dimensions.to_be_bytes());
@@ -171,7 +171,14 @@ impl Projection {
         if let Some(backfills) = self.backfills {
             digest.update(backfills);
         }
-        digest.finalize().into()
+        let declared = digest.finalize();
+        if let Kind::Vector { model: Some(model), .. } = &self.kind {
+            let mut named = Sha256::new_with_prefix(b"rtdb.index.v1/embedding-model\0").chain_update(declared);
+            text(&mut named, model);
+            named.finalize().into()
+        } else {
+            declared.into()
+        }
     }
 
     /// The key prefix of a place's entries: the ordered place, then each partition field's ordered value. `None` where
@@ -241,7 +248,7 @@ impl Projection {
                 let payload = [filters.as_slice(), &lon.to_bits().to_be_bytes(), &lat.to_bits().to_be_bytes()].concat();
                 entries.push((keyed(&leaf.raw().to_be_bytes()), payload, self.contribution(row, 0)));
             }
-            Kind::Vector { column, dimensions } => {
+            Kind::Vector { column, dimensions, .. } => {
                 let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
                 if vector.len() != usize::from(*dimensions) || vector.iter().any(|component| !component.is_finite())
                     || vector.iter().all(|component| *component == 0.0)
@@ -282,7 +289,8 @@ impl Projection {
             Kind::Ordered(Ordered::Rows { columns }) => columns.is_empty() || columns.iter().any(String::is_empty),
             Kind::Ordered(Ordered::Total { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
-            Kind::Vector { column, dimensions } => column.is_empty() || *dimensions == 0,
+            Kind::Vector { column, dimensions, model } => column.is_empty() || *dimensions == 0
+                || model.as_ref().is_some_and(String::is_empty),
         };
         let mut sums = self.sums.clone();
         sums.sort();
@@ -402,7 +410,7 @@ mod tests {
         let spatial = projection(Kind::Spatial { column: "at".to_owned() });
         assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
         assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
-        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2 });
+        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None });
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.0, -0.0]))]), &FlatRouting).entries.is_empty());

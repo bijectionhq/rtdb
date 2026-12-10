@@ -181,6 +181,10 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             _ => None,
         },
         staged_columns: Vec::new(),
+        vector_model: match &index.kind {
+            IndexKind::Vector { model, .. } => model.clone(),
+            _ => None,
+        },
     }
 }
 
@@ -191,7 +195,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     if !matches!(&kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
         return Err(invalid("text filter fields require a text index"));
     }
-    if !matches!(&kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some()) {
+    if !matches!(&kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some() || index.vector_model.is_some()) {
         return Err(invalid("vector options require a vector index"));
     }
     Ok(IndexDef {
@@ -207,6 +211,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             },
             Kind::Vector(column) => IndexKind::Vector {
                 column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
+                model: index.vector_model,
             },
             Kind::Spatial(column) => IndexKind::Spatial { column },
         },

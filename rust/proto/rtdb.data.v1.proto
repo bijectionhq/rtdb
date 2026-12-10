@@ -203,6 +203,8 @@ message IndexDef {
   repeated string vector_filter_fields = 8;
   // Default vector recall target in (0, 1]. Omitted selects 0.95.
   optional double vector_recall = 9;
+  // Embedding model identity for the vector projection.
+  optional string vector_model = 10;
 }
 
 // A typed table's whole definition. Defining an identical definition again

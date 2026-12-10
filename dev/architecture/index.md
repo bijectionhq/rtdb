@@ -109,7 +109,7 @@ Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy 
 They can declare ordered scalar filter fields (`IndexDef.text_filter_fields`), which enter the projection identity and the posting payload.
 The scorer tests covered predicate terms from those fields after computing corpus statistics.
 The analyzer name and version are part of the projection identity, so changing the declaration stages a generation with the ordinary section backfill.
-Vector projection identity includes the declared column width and the cell and one-bit code recipe.
+Vector projection identity includes the declared column width, the optional named embedding model and the cell and one-bit code recipe.
 Spatial identity includes the cell recipe.
 Referenced non-null backfills enter the typed projection identity.
 An index staged for a column introduced by the same definition retains that column's declared type and backfill without adding the column to the committed definition.

@@ -6,7 +6,7 @@
 use "./catalog.allium" as catalog
 
 value Projection {
-    -- Identity includes kind, columns, analyzer and stop-word policy, vector dimensions, cell and code recipes, declared filter and partition fields, summed fields and derivation-relevant backfills.
+    -- Identity includes kind, columns, analyzer and stop-word policy, vector dimensions and embedding model, cell and code recipes, declared filter and partition fields, summed fields and derivation-relevant backfills.
     -- Recall is a read default outside identity.
     identity: Bytes
     kind: String

@@ -236,7 +236,7 @@ impl Query {
         &'q self, def: &'q TableDef, cut: TimedCut, generation: [u8; 32],
     ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
         let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { unreachable!() };
-        let Some(IndexKind::Vector { column, filter_fields, recall }) = def.index(index).map(|index| &index.kind) else {
+        let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
             return Err("The vector query has no declared index".into());
         };
         let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
@@ -449,7 +449,7 @@ mod tests {
     fn vector_def() -> TableDef {
         let mut def = def();
         def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None } });
+        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None } });
         def
     }
 

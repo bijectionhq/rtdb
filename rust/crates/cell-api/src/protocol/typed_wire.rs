@@ -108,7 +108,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             if !matches!(kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
                 return Err(invalid("text filter fields require a text index"));
             }
-            if !matches!(kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some()) {
+            if !matches!(kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some() || index.vector_model.is_some()) {
                 return Err(invalid("vector options require a vector index"));
             }
             let kind = match kind {
@@ -122,6 +122,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
                 },
                 Kind::Vector(column) => IndexKind::Vector {
                     column: column.clone(), filter_fields: index.vector_filter_fields.clone(), recall: index.vector_recall.map(F64),
+                    model: index.vector_model.clone(),
                 },
                 Kind::Spatial(column) => IndexKind::Spatial { column: column.clone() },
             };
@@ -167,6 +168,10 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             },
             vector_recall: match &index.kind {
                 IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
+                _ => None,
+            },
+            vector_model: match &index.kind {
+                IndexKind::Vector { model, .. } => model.clone(),
                 _ => None,
             },
         }).collect(),
@@ -495,6 +500,26 @@ pub fn pin_ranked_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_vector_model_round_trips_in_a_public_definition() {
+        let table = TableName::new("app", "vectors").unwrap();
+        let wire = proto::TableDef {
+            table: Some(table_to_wire(&table)),
+            columns: vec![proto::ColumnDef {
+                name: "v".into(), r#type: Some(column_type_to_wire(&ColumnType::Vector { dims: 2 })),
+                ..Default::default()
+            }],
+            indexes: vec![proto::IndexDef {
+                name: "by_v".into(), kind: Some(proto::index_def::Kind::Vector("v".into())),
+                vector_model: Some("embed/v2".into()), ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let def = definition(&wire).unwrap();
+        assert!(matches!(&def.indexes[0].kind, IndexKind::Vector { model: Some(model), .. } if model == "embed/v2"));
+        assert_eq!(definition_to_wire(&def), wire);
+    }
 
     #[test]
     fn vector_read_preserves_an_omitted_nearness_and_explicit_exact_mode() {
