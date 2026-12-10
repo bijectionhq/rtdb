@@ -1814,11 +1814,15 @@ impl Home {
     /// each predicted participant is held until it acknowledges, and anything it is granted above `v` waits for its
     /// copy. `own` as for [`Home::grant_for`].
     pub(crate) async fn grant_xact_for(&self, ask: XactAsk, own: bool) -> Result<Option<Granted>> {
-        let (witnessed_lo, witnessed) = self.log.commit_window(ask.ask.floor).await?;
-        let request = [GrantRequest {
-            floor: if ask.ask.floor == Timestamp::MIN { witnessed } else { ask.ask.floor },
-            time: ask.ask.time, window: ask.ask.window, slots: Slots::Framed,
-        }];
+        let fallback = ask.joined.iter().map(|joined| joined.floor).chain([ask.ask.floor]).max().unwrap_or(ask.ask.floor);
+        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
+        let floored = |floor: Timestamp| if floor == Timestamp::MIN { witnessed } else { floor };
+        // SHARD-v2 R56: the writes queued ahead of the transaction at its coordinator share its append, so home grants them
+        // first and the framed `(v, v + 1)` after in one grant: their versions are contiguous with `v`, which no other
+        // shard's grant interleaves, so no wait of a lower version ever depends on a higher one.
+        let request: Vec<GrantRequest> = ask.joined.iter().map(|joined| GrantRequest {
+            floor: floored(joined.floor), time: joined.time, window: joined.window, slots: Slots::One,
+        }).chain([GrantRequest { floor: floored(ask.ask.floor), time: ask.ask.time, window: ask.ask.window, slots: Slots::Framed }]).collect();
         let mut committed = self.globals_committed.subscribe();
         loop {
             let (granted, kick) = 'step: {
@@ -1852,12 +1856,13 @@ impl Home {
                 let held = state.xacts.holds(ask.shard);
                 if !held && !state.armed.gates(ask.shard) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
-                    let grant = match self.take(&mut state, seat, gate, &request, true) {
-                        Ok(grants) => grants[0],
+                    let taken = match self.take(&mut state, seat, gate, &request, true) {
+                        Ok(grants) => grants,
                         // V7: the lease is being renewed; its landing wakes the wait below.
                         Err(error) if own::is_lease_due(&error) => break 'step (None, false),
                         Err(error) => return Err(error),
                     };
+                    let grant = *taken.last().expect("a grant answers every ask");
                     // `v` is a version of the coordinator's stream alone: a participant takes a fresh version for its
                     // copy (X4), within the lease then, so the participants' streams hold nothing at `v`.
                     //
@@ -1868,9 +1873,11 @@ impl Home {
                     let opened = state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked);
                     if let Err(error) = opened {
                         if let Some(outstanding) = state.outstanding.get_mut(&ask.shard) {
-                            outstanding.remove(&grant.version);
-                            if let Some(terminal) = grant.terminal {
-                                outstanding.remove(&terminal);
+                            for taken in &taken {
+                                outstanding.remove(&taken.version);
+                                if let Some(terminal) = taken.terminal {
+                                    outstanding.remove(&terminal);
+                                }
                             }
                         }
                         return Err(error);
@@ -1881,10 +1888,10 @@ impl Home {
                     let commit_ts = witnessed.max(state.commit_ts);
                     state.commit_ts = commit_ts;
                     let granted = Granted {
-                        grants: vec![ShardGrant {
+                        grants: taken.iter().map(|grant| ShardGrant {
                             version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
                             commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
-                        }],
+                        }).collect(),
                         globals, stream,
                     };
                     (Some(granted), lead)

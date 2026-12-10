@@ -185,6 +185,11 @@ pub struct XactAsk {
     /// The transaction's own ask; a transaction is always framed `(v, v + 1)`, whatever the ask says: no batch grant is
     /// framed.
     pub ask: Ask,
+    /// The asks of the plain writes queued ahead of the transaction at the coordinator, which share its append (SHARD-v2
+    /// §4 X4, R56): home grants them first, then `(v, v + 1)`, in one grant, so the versions are contiguous and nothing
+    /// of another shard lies between them and `v`. The grants come back in order, the transaction's last. None may gate
+    /// (`Ask::global` unset): a global record opens its own window.
+    pub joined: Vec<Ask>,
     pub transaction: [u8; 32],
     /// The predicted participants, the coordinator's included.
     pub participants: BTreeSet<ShardId>,

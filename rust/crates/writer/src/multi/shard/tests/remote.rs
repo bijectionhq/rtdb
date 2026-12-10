@@ -63,8 +63,8 @@ fn own_records(databases: &MemoryShardDatabases, shard: u32) -> Vec<(Version, Re
         .map(|(lsn, frame)| (frame.version(lsn).unwrap(), frame.record)).collect()
 }
 
-fn xact_ask(coordinator: ShardId, participants: BTreeSet<ShardId>) -> XactAsk {
-    XactAsk {
+fn xact_ask(coordinator: ShardId, participants: BTreeSet<ShardId>) -> XactAsk { joined: Vec::new(),
+    XactAsk { joined: Vec::new(),
         shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants,

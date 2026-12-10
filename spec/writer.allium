@@ -118,6 +118,14 @@ entity WriterState {
         shard_count >= 0
     }
 
+    invariant CrossShardTransactionSharesItsAppend {
+        -- SHARD-v2 §4 X4, X5, R56: the single-shard writes queued ahead of a cross-shard transaction at its coordinator are granted with it,
+        -- at versions contiguous with v, decided below it, and appended in the one batch that holds its Xact at v + 1.
+        -- No frame of the coordinator's stream lies above v before the Xact, and a client acknowledgement of the writes waits for that append.
+        -- A write that may gate (a global record opens its own window) or a failure before the append leaves them to run as the batch they were.
+        shard_count >= 0
+    }
+
     invariant RefusedResolutionPublishesNoWrites {
         -- Resolution = Accepted { writes } | Refused(Refusal): a refused resolution owns and publishes no writes.
         staged_bytes >= 0

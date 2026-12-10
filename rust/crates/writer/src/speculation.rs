@@ -557,6 +557,33 @@ impl SpeculativeHead {
         self.in_flight.drain(..).map(|entry| entry.key).collect()
     }
 
+    /// Drops the unacknowledged decisions at `position` and above, and keeps those below it: a cross-shard coordinator
+    /// withdraws its own decision, which its `Xact` replaces, and keeps the decisions of the writes that share its append
+    /// (SHARD-v2 §4 X4, R56). Returns the dropped keys.
+    pub(crate) fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
+        self.next_generation();
+        let mut dropped = Vec::new();
+        while self.in_flight.back().is_some_and(|entry| entry.position >= position) {
+            let entry = self.in_flight.pop_back().expect("checked back");
+            self.deciding.remove(&entry.key);
+            dropped.push(entry.key);
+        }
+        while self.staged.back().is_some_and(|(staged, _)| *staged >= position) {
+            self.staged.pop_back();
+        }
+        match self.in_flight.back() {
+            Some(kept) => {
+                self.meta = Arc::clone(&kept.meta);
+                self.cut = kept.cut;
+            }
+            None => {
+                self.meta = Arc::clone(&self.durable.head().meta);
+                self.cut = self.durable.cut();
+            }
+        }
+        dropped
+    }
+
     /// After [`Self::withdraw`]: folds one record committed beyond the acknowledged prefix.
     pub(crate) fn recover_decoded(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
         if !self.in_flight.is_empty() {

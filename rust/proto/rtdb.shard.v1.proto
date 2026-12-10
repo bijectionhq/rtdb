@@ -62,6 +62,9 @@ message XactAsk {
   Ask ask = 6;
   bytes transaction = 7;
   repeated uint32 participants = 8;
+  // SHARD-v2 R56, additive: the asks of the plain writes queued ahead of the transaction at its coordinator, which share its
+  // append. Home grants them first and the framed grant (v, v + 1) after, in one grant; the replies come back in order.
+  repeated Ask joined = 9;
 }
 
 message TimeRefusal {

@@ -2674,3 +2674,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: restate V7' and V5' so a participant with an empty share of a committed transaction owes no copy and is complete through `v` once the decision is durable (its stream has no frame at `v`), and X4/X5 bind only participants with a non-empty share; a `Refuse` and a `Void` stay copied by every participant. Add the read-only case to the model's commit step and to `XactAtomic.tla` (a reader's later writes take versions above `v`; atomicity is unchanged because the reader's rows are untouched).
 - maps-to: SHARD-v2 §4 X2, X4, X5, X9, V5', V7'; `verification/rtdb/shells/read-only-participant.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_read_only_participant_takes_no_hold_no_copy_and_owes_no_version`.
+
+## SHARD-v2 R56: a cross-shard transaction shares its grant and append with the writes queued ahead
+
+- status: todo
+- cause: `Home::grant_xact_for` grants `joined` single-shard writes and the framed `(v, v + 1)` in one sequencer round, so the writes' versions are contiguous with `v`; the coordinator appends their frames and its `Xact` as one `FrameBatch`. The waits-for argument that keeps X2/X4 deadlock free (every wait goes to a strictly lower version) relies on that contiguity: a separate grant for the writes would let another coordinator's transaction take a version between theirs and `v`.
+- files: `rust/crates/writer/src/multi/shard/home.rs` (`grant_xact_for`), `rust/crates/writer/src/multi/shard/writer/cross.rs` (`transact_cross_after`, `cross_attempt`), `rust/crates/writer/src/speculation.rs` (`withdraw_from`), `rust/crates/writer/src/multi/shard/model/protocol.rs`.
+- obligation: extend V7' and the TLA+ model `XactAtomic.tla` with a coordinator whose one append holds its single-shard frames below `v` and the `Xact` at `v + 1`: the atomicity of the `Xact` is unchanged (the writes below `v` are independent of its outcome, and land on a `Refuse` too), X4 holds (no frame above `v` before the `Xact`), and the waits-for relation over versions stays acyclic. Add the grouped step to the model's coordinator and a mutation control that grants the writes in a separate round.
+- maps-to: SHARD-v2 §4 X1, X2, X4, X5, V1, V7'; `verification/rtdb/shells/xact-grouped.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_cross_shard_transaction_shares_its_append_with_the_writes_queued_ahead_of_it`.

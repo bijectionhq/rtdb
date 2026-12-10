@@ -14,6 +14,8 @@ use super::*;
 struct Tally {
     grants: Mutex<Vec<usize>>,
     appends: Mutex<Vec<usize>>,
+    /// The writes each cross-shard transaction's grant asked with it (R56).
+    joined: Mutex<Vec<usize>>,
 }
 
 /// A port counting what its writer sends home, and passing everything through.
@@ -35,6 +37,15 @@ impl ShardPort for Counting {
         }
         self.port.submit(batch).await
     }
+
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        self.tally.joined.lock().unwrap().push(ask.joined.len());
+        self.port.grant_xact(ask).await
+    }
+
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.port.xact_ready(v).await }
+
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.port.xact_end(v).await }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
         self.port.forwarded(shard, after, globals_after).await
@@ -124,7 +135,7 @@ async fn a_refused_write_does_not_fail_the_writes_batched_beside_it() {
 async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above_it() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let ask = XactAsk {
+    let ask = XactAsk { joined: Vec::new(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [8; 32],
@@ -158,4 +169,52 @@ async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above
         "both writes commit above the transaction: {replies:?}");
     assert_eq!(*tally.grants.lock().unwrap(), vec![2], "the batch's one grant, with an ask per write");
     assert_eq!(*tally.appends.lock().unwrap(), vec![2], "and one append");
+}
+
+/// SHARD-v2 §4 X4, R56: the writes queued ahead of a cross-shard transaction at its coordinator share its grant and its
+/// append. Two writes and a transaction are one grant of the transaction with the writes' asks beside it, and one append
+/// of three frames to the coordinator's own log (the two writes, then the `Xact` at `v + 1`), in arrival order, and each is
+/// answered. UNRUN, guessed fixture: a two-shard database whose shard 1 owns the second quarter, shard 1 coordinating.
+#[tokio::test]
+async fn a_cross_shard_transaction_shares_one_append_with_the_writes_queued_ahead_of_it() {
+    use super::executor::{id_on, placed, put};
+
+    let tally = Arc::new(Tally::default());
+    let counting = {
+        let tally = Arc::clone(&tally);
+        move |_: &Database, port: Arc<dyn ShardPort>, shard: ShardId| -> Arc<dyn ShardPort> {
+            if shard == ShardId(1) { Arc::new(Counting { port, tally: Arc::clone(&tally) }) } else { port }
+        }
+    };
+    let (database, mut writers) = placed(2, counting, Arc::new(NoClaims)).await;
+    let coordinator = 1;
+    let ids: Vec<i64> = (0..2).map(|shard| id_on(&writers[coordinator], ShardId(shard))).collect();
+    let anchor = {
+        let head = writers[coordinator].head();
+        let class = PlacementClass::PlaceBy { column: "_id".into() };
+        match head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(ids[coordinator])) {
+            Place::At(prefix) => Place::At(prefix),
+            Place::Home => panic!("a placed row lies at a place"),
+        }
+    };
+    tally.grants.lock().unwrap().clear();
+    tally.appends.lock().unwrap().clear();
+
+    let mut requests = plain_requests(&[b"a", b"b"], ONE);
+    requests.push(ShardRequest::Plain(put(b"across", anchor, &ids)));
+    let replies = writers[coordinator].run(&requests).await;
+    assert!(replies.iter().all(Result::is_ok), "the writes and the transaction commit: {replies:?}");
+    let versions: Vec<u64> = replies.iter().map(version).collect();
+    assert!(versions.windows(2).all(|pair| pair[0] < pair[1]), "answered in arrival order at ascending versions: {versions:?}");
+    assert_eq!(*tally.joined.lock().unwrap(), vec![2], "the transaction's grant carries the two writes' asks");
+    assert!(tally.grants.lock().unwrap().is_empty(), "no grant of their own for the writes");
+    assert_eq!(*tally.appends.lock().unwrap(), vec![3], "the two writes and the Xact are one append");
+    assert_eq!(versions[2], versions[1] + 1, "the transaction takes the next version after the writes: nothing interleaves");
+    let own: Vec<(Version, bool)> = database.own_frames(ShardId(1)).iter()
+        .map(|(lsn, frame)| (frame.version(*lsn).unwrap(), matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))))
+        .filter(|(at, _)| at.0 >= versions[0]).collect();
+    assert_eq!(own.iter().map(|(at, _)| at.0).collect::<Vec<_>>(), vec![versions[0], versions[1], versions[2] + 1],
+        "the coordinator's stream rises through the writes to the Xact, and nothing lies above v before it (X4)");
+    assert_eq!(own.iter().filter(|(_, xact)| *xact).map(|(at, _)| at.0).collect::<Vec<_>>(), vec![versions[2] + 1], "the Xact is the last");
+    assert!(database.home.completeness(ShardId(1), Version(versions[2])).await.unwrap(), "no version is left unwritten");
 }

@@ -1,0 +1,53 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were": "let\\s+gates\\s+=\\s+neighbours\\.iter\\(\\)\\.any\\(\\|neighbour\\|\\s+self\\.shard\\s+==\\s+ShardId::HOME\\s+\\&\\&\\s+may_gate\\(\\&neighbour\\.transact\\)\\);\\s+let\\s+shared\\s+=\\s+!neighbours\\.is_empty\\(\\)\\s+\\&\\&\\s+!gates\\s+\\&\\&\\s+!self\\.uncertain\\s+\\&\\&\\s+self\\.hold_family\\(\\)\\.await\\.is_ok\\(\\)\\s+\\&\\&\\s+self\\.admit_cross\\(\\&ready\\.transact\\)\\.is_ok\\(\\);",
+        "the writes queued ahead of a transaction ask their grants with it, in order, so their versions are contiguous with v": "joined:\\s+admitted\\.iter\\(\\)\\.map\\(\\|admitted\\|\\s+Ask::of\\(\\&joined\\.writes\\[admitted\\.index\\]\\.transact,\\s+admitted\\.floor,\\s+false\\)\\)\\.collect\\(\\),",
+        "the transaction's grant is the last of the grant, and a failure after it releases the versions of the writes ahead": "let\\s+grant\\s+=\\s+match\\s+granted\\.grants\\.last\\(\\)\\.copied\\(\\)\\s+\\{",
+        "the writes ahead decide at their own versions below v before the transaction decides, and a failure of theirs ends the transaction with a Refuse": "let\\s+\\(frames,\\s+released\\)\\s+=\\s+if\\s+admitted\\.is_empty\\(\\)\\s+\\{\\s+\\(Vec::new\\(\\),\\s+Vec::new\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+let\\s+ahead\\s+=\\s+Granted\\s+\\{\\s+grants:\\s+granted\\.grants\\[\\.\\.granted\\.grants\\.len\\(\\)\\s+\\-\\s+1\\]\\.to_vec\\(\\),\\s+globals:\\s+Vec::new\\(\\),\\s+stream:\\s+Vec::new\\(\\)\\s+\\};\\s+match\\s+self\\.decide_granted\\(joined\\.writes,\\s+admitted,\\s+ahead,\\s+\\&\\*opened,\\s+\\&mut\\s+planned\\)\\.await\\s+\\{\\s+Ok\\(decided\\)\\s+=>\\s+decided,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(self\\.refuse_granted\\(\\&granted,\\s+transaction,\\s+participants,\\s+error\\)\\.await\\),\\s+\\}\\s+\\};",
+        "the transaction's own decision is withdrawn and the writes below v stay staged": "self\\.pipeline\\.withdraw_from\\(v\\.0\\);",
+        "the writes ahead and the Xact are one append: no frame of the stream lies above v before the Xact": "let\\s+mut\\s+frames\\s+=\\s+frames;\\s+frames\\.push\\(ShardFrame::record\\(xact_at,\\s+record\\)\\);\\s+let\\s+batch\\s+=\\s+FrameBatch\\s+\\{\\s+terms,\\s+shard:\\s+self\\.shard,\\s+epoch:\\s+self\\.epoch,\\s+home_epoch:\\s+self\\.home_epoch,\\s+frames,\\s+released\\s+\\};",
+        "the writes that landed with the Xact are acknowledged before its own share folds above them": "Ok\\(Some\\(bound\\)\\)\\s+=>\\s+\\{\\s+if\\s+!joined\\.writes\\.is_empty\\(\\)\\s+\\{\\s+match\\s+self\\.pipeline\\.acknowledge\\(bound\\.through\\.0\\)\\s+\\{",
+        "a refusal of the append releases the versions of the writes ahead, which run again as a batch": "frames:\\s+Vec::new\\(\\),\\s+released:\\s+ahead,",
+        "an abandoned transaction releases the versions of the writes that were to share its append": "let\\s+released\\s+=\\s+granted\\.grants\\[\\.\\.granted\\.grants\\.len\\(\\)\\s+\\-\\s+1\\]\\.iter\\(\\)\\s+\\.flat_map\\(\\|ahead\\|\\s+std::iter::once\\(ahead\\.version\\)\\.chain\\(ahead\\.terminal\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home grants the writes ahead of a transaction first and its framed grant after, in one grant": "let\\s+request:\\s+Vec<GrantRequest>\\s+=\\s+ask\\.joined\\.iter\\(\\)\\.map\\(\\|joined\\|\\s+GrantRequest\\s+\\{\\s+floor:\\s+floored\\(joined\\.floor\\),\\s+time:\\s+joined\\.time,\\s+window:\\s+joined\\.window,\\s+slots:\\s+Slots::One,\\s+\\}\\)\\.chain\\(\\[GrantRequest\\s+\\{\\s+floor:\\s+floored\\(ask\\.ask\\.floor\\),\\s+time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed\\s+\\}\\]\\)\\.collect\\(\\);",
+        "the transaction opens at the last grant, and every grant is returned in order": "let\\s+grant\\s+=\\s+\\*taken\\.last\\(\\)\\.expect\\(\"a\\s+grant\\s+answers\\s+every\\s+ask\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "a partial withdraw drops the decisions at a position and above and keeps those below": "while\\s+self\\.in_flight\\.back\\(\\)\\.is_some_and\\(\\|entry\\|\\s+entry\\.position\\s+>=\\s+position\\)\\s+\\{\\s+let\\s+entry\\s+=\\s+self\\.in_flight\\.pop_back\\(\\)\\.expect\\(\"checked\\s+back\"\\);\\s+self\\.deciding\\.remove\\(\\&entry\\.key\\);\\s+dropped\\.push\\(entry\\.key\\);\\s+\\}\\s+while\\s+self\\.staged\\.back\\(\\)\\.is_some_and\\(\\|\\(staged,\\s+_\\)\\|\\s+\\*staged\\s+>=\\s+position\\)\\s+\\{\\s+self\\.staged\\.pop_back\\(\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/port.rs"
+      ],
+      "require": {
+        "a transaction's ask carries the asks of the writes ahead of it": "pub\\s+joined:\\s+Vec<Ask>,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "the asks of the writes ahead cross the wire with the transaction's": "joined:\\s+ask_\\.joined\\.iter\\(\\)\\.map\\(ask\\)\\.collect\\(\\),\\s+transaction:\\s+ask_\\.transaction\\.to_vec\\(\\),"
+      }
+    }
+  ]
+}

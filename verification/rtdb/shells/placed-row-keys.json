@@ -179,7 +179,7 @@
       ],
       "require": {
         "home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+grants\\s*=\\s*match\\s+self\\.take\\(\\&mut\\s+state,\\s*seat,\\s*gate,\\s*\\&requests,\\s*true\\)\\s*\\{",
-        "home grants a coordinator no slot while it holds an open cross-shard transaction": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+grant\\s*=\\s*match\\s+self\\.take\\(\\&mut\\s+state,\\s*seat,\\s*gate,\\s*\\&request,\\s*true\\)\\s*\\{"
+        "home grants a coordinator no slot while it holds an open cross-shard transaction": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+taken\\s*=\\s*match\\s+self\\.take\\(\\&mut\\s+state,\\s*seat,\\s*gate,\\s*\\&request,\\s*true\\)\\s*\\{"
       }
     },
     {

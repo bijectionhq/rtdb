@@ -70,7 +70,7 @@ pub(super) fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
 }
 
 /// A put of `ids` into `orders`, anchored at `anchor`.
-fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
+pub(super) fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
     GuardedWrite {
         then: vec![RowEffect::Put {
             table: orders(), if_absent: false,

@@ -161,6 +161,23 @@ pub struct ShardWriter {
     calibration_due: bool,
 }
 
+/// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
+/// without its receipt fails alone: its timed write's single record failed, or its submission's outcome was lost
+/// (`terminal_error`) and the reopen found it not appended.
+fn replies_of(
+    planned: Vec<Option<Planned>>, requests: &[Ready<'_>], mut receipts: Vec<Receipt>, terminal_error: Option<Anomaly>,
+) -> Result<Vec<Result<Receipt>>> {
+    planned.into_iter().zip(requests).map(|(planned, ready)| match planned {
+        Some(Planned::Reply(reply)) => Ok(reply),
+        Some(Planned::Frame { version, .. }) => Ok(receipts.iter()
+            .position(|receipt| receipt.basis.position() == version.0 && receipt.key == ready.transact.key)
+            .map(|found| receipts.swap_remove(found))
+            .ok_or_else(|| terminal_error.clone()
+                .unwrap_or_else(|| Anomaly::from_code(crate::errors::MISSING_RECEIPT, "The committed transaction did not produce a receipt")))),
+        None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Every request of a batch is planned")),
+    }).collect()
+}
+
 /// One request of a batch, admitted and granted.
 struct Admitted {
     index: usize,
@@ -328,20 +345,19 @@ impl ShardWriter {
     /// Runs `requests` and answers each, in order. The writer group-commits them as the main writer does
     /// (`GroupCommitQueuedWrites`): every request that reaches no other shard, an adapter submission included, joins
     /// the batch in arrival order, is decided at its granted version on the speculative head after those before it,
-    /// and the batch is one grant and one append. A cross-shard transaction runs alone, after the batch before it.
+    /// and the batch is one grant and one append. A cross-shard transaction shares its append with the writes queued ahead
+    /// of it (SHARD-v2 §4 X4, R56): they are granted with it, decided before it, and land in the same append as its `Xact`.
     pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
         let mut replies = Vec::with_capacity(requests.len());
         let mut batch = Vec::new();
         for request in requests {
             let ready = self.ready(request);
             match self.cross_participants(&ready) {
-                // A write on several shards is a cross-shard transaction (SHARD-v1 §6), which runs alone. The batch
-                // before it decides at the head it reads.
+                // A write on several shards is a cross-shard transaction (SHARD-v1 §6). The writes before it decide at the
+                // head it reads and share its append.
                 Some(participants) => {
-                    if !batch.is_empty() {
-                        replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
-                    }
-                    replies.push(self.transact_cross(&ready, participants).await);
+                    let neighbours = std::mem::take(&mut batch);
+                    replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await);
                 }
                 None => batch.push(ready),
             }
@@ -478,16 +494,7 @@ impl ShardWriter {
                 }
             }
         }
-        planned.into_iter().zip(requests).map(|(planned, ready)| match planned {
-            Some(Planned::Reply(reply)) => Ok(reply),
-            // A request committed without its receipt fails alone: its timed write's single record failed.
-            Some(Planned::Frame { version, .. }) => Ok(receipts.iter()
-                .position(|receipt| receipt.basis.position() == version.0 && receipt.key == ready.transact.key)
-                .map(|found| receipts.swap_remove(found))
-                .ok_or_else(|| terminal_error.clone()
-                    .unwrap_or_else(|| Anomaly::from_code(crate::errors::MISSING_RECEIPT, "The committed transaction did not produce a receipt")))),
-            None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Every request of a batch is planned")),
-        }).collect()
+        replies_of(planned, requests, receipts, terminal_error)
     }
 
     /// Settles what the last batch left: a submission whose outcome is unknown. The writer takes what home holds of its

@@ -91,7 +91,7 @@
       ],
       "require": {
         "home's grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts": "pub\\(crate\\)\\s*async\\s*fn\\s*grant_for\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*\\(witnessed_lo,\\s*witnessed\\)\\s*=\\s*self\\.log\\.commit_window\\(fallback\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*commit_ts\\s*=\\s*witnessed\\.max\\(state\\.commit_ts\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?commit_ts,\\s*witnessed_lo,\\s*shard:\\s*grant\\.shard,\\s*epoch:\\s*grant\\.epoch,\\s*home_epoch:\\s*grant\\.home_epoch,",
-        "home's cross-shard grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts": "pub\\(crate\\)\\s*async\\s*fn\\s*grant_xact_for\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*\\(witnessed_lo,\\s*witnessed\\)\\s*=\\s*self\\.log\\.commit_window\\(ask\\.ask\\.floor\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*commit_ts\\s*=\\s*witnessed\\.max\\(state\\.commit_ts\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?commit_ts,\\s*witnessed_lo,\\s*shard:\\s*grant\\.shard,\\s*epoch:\\s*grant\\.epoch,\\s*home_epoch,"
+        "home's cross-shard grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts": "pub\\(crate\\)\\s*async\\s*fn\\s*grant_xact_for\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*\\(witnessed_lo,\\s*witnessed\\)\\s*=\\s*self\\.log\\.commit_window\\(fallback\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*commit_ts\\s*=\\s*witnessed\\.max\\(state\\.commit_ts\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?commit_ts,\\s*witnessed_lo,\\s*shard:\\s*grant\\.shard,\\s*epoch:\\s*grant\\.epoch,\\s*home_epoch,"
       }
     },
     {

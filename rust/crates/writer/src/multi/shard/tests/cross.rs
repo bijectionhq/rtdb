@@ -20,7 +20,7 @@ async fn opened() -> (Database, ShardGrant) {
 
 /// The transaction shard 1 coordinates over itself and home, granted through its own port.
 async fn granted(database: Database) -> (Database, ShardGrant) {
-    let ask = XactAsk {
+    let ask = XactAsk { joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
@@ -366,7 +366,7 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], READER, 1).await.unwrap();
-    let ask_of = XactAsk {
+    let ask_of = XactAsk { joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT, READER]),
@@ -398,4 +398,43 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let copies: Vec<u32> = cross_frames(&database).into_iter()
         .filter(|(_, _, record)| matches!(record, ShardRecord::Copy { v: named, .. } if *named == v.0)).map(|(stream, ..)| stream).collect();
     assert_eq!(copies, vec![0], "only the writing participant, home, copies the transaction");
+}
+
+/// SHARD-v2 §4 X4, R56: home grants the writes ahead of a transaction first and its framed `(v, v + 1)` after, in one
+/// grant, so their versions are contiguous with `v`; their frames and the `Xact` are one append, and the participant is
+/// still held above `v` until its copy lands (X4, X5). UNRUN, guessed fixture: Record::Beacon frames stand for the writes.
+#[tokio::test]
+async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    let open = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
+    let asked = XactAsk {
+        joined: vec![open, open],
+        shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: open, transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
+    };
+    let port = database.port(PARTICIPANT).await;
+    let granted = port.grant_xact(asked).await.unwrap();
+    let [first, second, grant] = granted.grants.as_slice() else { panic!("two writes and the transaction: {:?}", granted.grants) };
+    assert_eq!((first.terminal, second.terminal), (None, None), "a write takes one version");
+    assert_eq!((second.version.0, grant.version.0), (first.version.0 + 1, first.version.0 + 2), "contiguous with v: nothing interleaves");
+    assert_eq!(grant.terminal, Some(Version(grant.version.0 + 1)), "the transaction takes (v, v + 1)");
+    assert!(first.time.unwrap() < second.time.unwrap() && second.time.unwrap() < grant.time.unwrap(), "instants rise with the versions");
+    database.home.xact_ready(grant.version).await.unwrap();
+
+    let held = tokio::time::timeout(Duration::from_millis(50), database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH))).await;
+    assert!(held.is_err(), "the participant takes nothing above v before its copy, whatever shares the coordinator's append");
+
+    let frames = vec![
+        ShardFrame::record(first.version, Record::Beacon),
+        ShardFrame::record(second.version, Record::Beacon),
+        ShardFrame::record(grant.terminal.unwrap(), xact_of(*grant, TRANSACTION, XactOutcome::Commit, vec![1, 2], Vec::new())),
+    ];
+    let bound = port.submit(FrameBatch {
+        terms: Default::default(), shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(), frames,
+    }).await.unwrap().unwrap();
+    assert_eq!(bound.through, Version(grant.version.0 + 1), "one append, through the Xact");
+    assert_eq!(database.home.xact_end(grant.version).await.unwrap(), XactEnd::Commit);
+    let reply = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
+    assert!(reply.grants[0].version > Version(grant.version.0 + 1), "the participant is granted above the transaction once its copy landed");
 }

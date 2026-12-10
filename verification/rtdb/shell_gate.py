@@ -3232,7 +3232,7 @@ class ShellTests(unittest.TestCase):
         shell = "group-commit"
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
         run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
-               "a cross-shard request closes the batch before it")
+               "a cross-shard request shares its append with the batch before it")
         head = "            let ready = self.ready(request);\n            match self.cross_participants(&ready) {"
         for law, original, replacement in (
             (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
@@ -3518,9 +3518,9 @@ class ShellTests(unittest.TestCase):
              "Ok(Decision::NotYet { retry_after }) => {"),
             ("a shard admits a request only at its anchor's owner, and one doing anything but row work only on home",
              "if self.shard != ShardId::HOME && home_only(request) {", "if false && home_only(request) {"),
-            ("a cross-shard write runs alone, after the batch before it",
-             "                    if !batch.is_empty() {\n                        replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n                    }\n                    replies.push(self.transact_cross(",
-             "                    replies.push(self.transact_cross("),
+            ("a cross-shard write is decided after the batch before it, which shares its append",
+             "                    let neighbours = std::mem::take(&mut batch);\n                    replies.extend(self.transact_cross_after(",
+             "                    replies.push(self.transact_cross_after("),
             ("a granted serving write's grant must outlive its admission", "if now >= *expiry", "if now > *expiry"),
             ("a cross-shard decision reads every other shard at the version below its own",
              "before: Version(version.0.saturating_sub(1))", "before: version"),
@@ -5828,7 +5828,7 @@ class ShellTests(unittest.TestCase):
             (outcome, "Ok(Decided::Missed(wrote)) => (XactOutcome::Refuse,", "Ok(Decided::Missed(wrote)) => (XactOutcome::Commit,"),
             (unknown, "(XactEnd::Refuse | XactEnd::Void, Ok(Attempted::Committed(_))) => {",
              "(XactEnd::Refuse | XactEnd::Void, Ok(Attempted::Committed(_))) if false => {"),
-            (unknown, "if self.reopen_lost(before).await.is_err() {", "if false {"),
+            (unknown, "let Ok(landed) = self.reopen_lost(before).await else { return Err(error) };", "let landed = Vec::new();"),
             ("a committing coordinator folds its own share from its Xact before it answers",
              "if committing {\n            self.fold_own_share().await;\n        }\n", ""),
             ("a coordinator waits for its participants at most slot_window_max, then refuses",
@@ -5853,8 +5853,8 @@ class ShellTests(unittest.TestCase):
             ("a single-shard decision with peers reads every other shard at v − 1 too",
              "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,",
              "cross::resolve_across(&mut self.pipeline, &buffers, None, self.shard, request, &mut admission,"),
-            ("a write on several shards runs alone as a cross-shard transaction",
-             "replies.push(self.transact_cross(&ready, participants).await);", "batch.push(ready);"),
+            ("a write on several shards is a cross-shard transaction that the writes queued before it share the append of",
+             "replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await);", "batch.push(ready);"),
             ("a coordinator reads each peer through that shard's running writer's read side",
              "fn peer(&self, shard: ShardId) -> Option<ShardReader> {\n        self.readers.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).cloned()",
              "fn peer(&self, shard: ShardId) -> Option<ShardReader> {\n        self.readers.lock().unwrap_or_else(|error| error.into_inner()).values().next().cloned()"),
@@ -5917,6 +5917,54 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_cross_shard_transaction_shares_its_append_with_the_writes_queued_ahead_of_it(self):
+        """SHARD-v2 §4 X4, X5, R56: the writes ahead are granted with it, decided below it, and appended with its Xact."""
+        shell = "xact-grouped"
+        for law, original, replacement in (
+            ("a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were",
+             "&& !gates && !self.uncertain", "&& !self.uncertain"),
+            ("a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were",
+             "!self.uncertain\n            && self.hold_family()", "!self.uncertain\n            && true || self.hold_family()"),
+            ("a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were",
+             "&& self.admit_cross(&ready.transact).is_ok();", ";"),
+            ("the writes queued ahead of a transaction ask their grants with it, in order, so their versions are contiguous with v",
+             "admitted.floor, false)).collect(),", "admitted.floor, false)).take(0).collect(),"),
+            ("the transaction's grant is the last of the grant, and a failure after it releases the versions of the writes ahead",
+             "let grant = match granted.grants.last().copied() {", "let grant = match granted.grants.first().copied() {"),
+            ("the writes ahead decide at their own versions below v before the transaction decides, and a failure of theirs ends the transaction with a Refuse",
+             "granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new()", "granted.grants.clone(), globals: Vec::new()"),
+            ("the writes ahead decide at their own versions below v before the transaction decides, and a failure of theirs ends the transaction with a Refuse",
+             "Err(error) => return Err(self.refuse_granted(&granted, transaction, participants, error).await),\n            }\n        };\n        let ahead",
+             "Err(error) => return Err(error),\n            }\n        };\n        let ahead"),
+            ("the transaction's own decision is withdrawn and the writes below v stay staged",
+             "self.pipeline.withdraw_from(v.0);", "self.pipeline.withdraw();"),
+            ("the writes ahead and the Xact are one append: no frame of the stream lies above v before the Xact",
+             "frames.push(ShardFrame::record(xact_at, record));", "frames.insert(0, ShardFrame::record(xact_at, record));"),
+            ("the writes ahead and the Xact are one append: no frame of the stream lies above v before the Xact",
+             "home_epoch: self.home_epoch, frames, released };", "home_epoch: self.home_epoch, frames, released: Vec::new() };"),
+            ("the writes that landed with the Xact are acknowledged before its own share folds above them",
+             "match self.pipeline.acknowledge(bound.through.0) {", "match self.pipeline.acknowledge(0) {"),
+            ("a refusal of the append releases the versions of the writes ahead, which run again as a batch",
+             "frames: Vec::new(), released: ahead,", "frames: Vec::new(), released: Vec::new(),"),
+            ("an abandoned transaction releases the versions of the writes that were to share its append",
+             "granted.grants[..granted.grants.len() - 1].iter()", "granted.grants[..0].iter()"),
+            ("home grants the writes ahead of a transaction first and its framed grant after, in one grant",
+             "slots: Slots::One,\n        }).chain([GrantRequest { floor: floored(ask.ask.floor)",
+             "slots: Slots::One,\n        }).take(0).chain([GrantRequest { floor: floored(ask.ask.floor)"),
+            ("home grants the writes ahead of a transaction first and its framed grant after, in one grant",
+             "window: ask.ask.window, slots: Slots::Framed }]).collect();", "window: ask.ask.window, slots: Slots::One }]).collect();"),
+            ("the transaction opens at the last grant, and every grant is returned in order",
+             "*taken.last().expect", "*taken.first().expect"),
+            ("a partial withdraw drops the decisions at a position and above and keeps those below",
+             "entry.position >= position) {\n            let entry = self.in_flight.pop_back()", "entry.position > position) {\n            let entry = self.in_flight.pop_back()"),
+            ("a partial withdraw drops the decisions at a position and above and keeps those below",
+             "*staged >= position) {", "*staged > position) {"),
+            ("a transaction's ask carries the asks of the writes ahead of it", "pub joined: Vec<Ask>,", "pub joined: Option<Ask>,"),
+            ("the asks of the writes ahead cross the wire with the transaction's",
+             "joined: ask_.joined.iter().map(ask).collect(),", "joined: Vec::new(),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
         shell = "xact-ledger"
         held = "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
@@ -5938,7 +5986,7 @@ class ShellTests(unittest.TestCase):
             ("the installed end folds the Xacts read back from the coordinator's stream before it voids the rest",
              "state.xacts.landed(coordinator, &frame.record);", "drop(frame);"),
             ("a held shard is granted no batch", held_batch + "let grants = match", held_batch.replace("state.xacts.holds(ask.shard)", "false") + "let grants = match"),
-            ("a held coordinator is granted no transaction", held + "let grant = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let grant = match"),
+            ("a held coordinator is granted no transaction", held + "let taken = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let taken = match"),
             ("a participant's copy may land only once its transaction is decided and every lower open transaction it holds has been copied on it",
              "\n            && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))", ""),
             ("a transaction is decided once, and its decision owes every participant that has not copied it its copy",
@@ -6019,8 +6067,8 @@ class ShellTests(unittest.TestCase):
              "let held = state.xacts.holds(ask.shard);\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
              "let held = false;\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
             ("home grants a coordinator no slot while it holds an open cross-shard transaction",
-             "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match",
-             "let held = false;\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match"),
+             "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let taken = match",
+             "let held = false;\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let taken = match"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6745,12 +6793,12 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (grant, "commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,",
              "commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,"),
-            (grant, "let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
-             "let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
+            (grant, "unwrap_or(Timestamp::MIN);\n        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
+             "unwrap_or(Timestamp::MIN);\n        let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
             (slot, "commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,",
              "commit_ts, witnessed_lo: commit_ts, shard: grant.shard, epoch: grant.epoch, home_epoch,"),
-            (slot, "let (witnessed_lo, witnessed) = self.log.commit_window(ask.ask.floor).await?;",
-             "let (witnessed, witnessed_lo) = self.log.commit_window(ask.ask.floor).await?;"),
+            (slot, "unwrap_or(ask.ask.floor);\n        let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;",
+             "unwrap_or(ask.ask.floor);\n        let (witnessed, witnessed_lo) = self.log.commit_window(fallback).await?;"),
             (fallback, "Ok((self.witnessed_lower().min(upper), upper))", "Ok((upper, upper))"),
             (seated, "Ok((fresh.lower().max(self.witnessed_lower()), fresh.upper().max(fence)))",
              "Ok((self.witnessed_lower(), fresh.upper().max(fence)))"),

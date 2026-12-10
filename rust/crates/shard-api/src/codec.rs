@@ -109,7 +109,8 @@ pub fn grant_ask_from(wire: &pb::GrantAsk) -> Result<GrantAsk> {
 pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
     pb::XactAsk {
         shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
-        applied_through: ask_.applied_through.0, ask: Some(ask(&ask_.ask)), transaction: ask_.transaction.to_vec(),
+        applied_through: ask_.applied_through.0, ask: Some(ask(&ask_.ask)), joined: ask_.joined.iter().map(ask).collect(),
+        transaction: ask_.transaction.to_vec(),
         participants: ask_.participants.iter().map(|shard| shard.0).collect(),
     }
 }
@@ -119,7 +120,8 @@ pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
     Ok(XactAsk {
         shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
         globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through),
-        ask: ask_from(wire.ask.as_ref().ok_or_else(|| malformed("ask"))?)?, transaction,
+        ask: ask_from(wire.ask.as_ref().ok_or_else(|| malformed("ask"))?)?,
+        joined: wire.joined.iter().map(ask_from).collect::<Result<_>>()?, transaction,
         participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
     })
 }
