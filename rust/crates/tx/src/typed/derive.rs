@@ -759,7 +759,7 @@ mod tests {
         defined.def.valid_time = true;
         defined.def.expires = true;
         defined.def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
-        defined.def.indexes[0].kind = IndexKind::Total { group_by: vec!["part".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default() };
+        defined.def.indexes[0].kind = IndexKind::Total { group_by: vec!["part".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), };
         let mut original = row(b"a", b"one");
         original.columns.insert("amount".into(), Value::Int64(7));
         let mut overwrite = original.clone();

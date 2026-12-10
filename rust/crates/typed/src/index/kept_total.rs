@@ -35,7 +35,7 @@ pub struct KeptTotal<'a> {
 
 impl<'a> KeptTotal<'a> {
     pub fn admit(projection: &'a Projection, erased: ErasedColumns<'_>) -> Result<Self> {
-        let ProjectionKind::Ordered(Ordered::KeptTotal { group_by }) = &projection.kind else {
+        let ProjectionKind::Ordered(Ordered::KeptTotal { group_by } | Ordered::ExpiryFoldedTotal { group_by, .. }) = &projection.kind else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Only a total can keep erased contributions"));
         };
         let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)

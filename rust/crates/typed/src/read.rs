@@ -1227,7 +1227,7 @@ async fn total_answer<S: SectionSource>(
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     access: RowAccess<'_>, label_column: Option<&str>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow }) = defined.def.index(name).map(|index| &index.kind) else {
+    let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
     let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
@@ -1244,7 +1244,8 @@ async fn total_answer<S: SectionSource>(
     let mut recheck_at = None;
     let admits_carry = |place: &[u8]| access == RowAccess::All
         || label_column == Some(crate::model::PLACE) && access.admits(Some(place));
-    if *keeps_erased {
+    let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
+    if *keeps_erased || folds_expiry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
             if !places.contains(place) {
                 budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
@@ -1262,7 +1263,7 @@ async fn total_answer<S: SectionSource>(
     }
     let mut ranges = Vec::new();
     if grouped_label.is_none_or(|label| access.admits(label)) {
-        for place in places {
+        for place in places.into_iter().filter(|place| !folds_expiry || admits_carry(place)) {
             let range = index::ordered_prefix(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
             budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
             ranges.push(range);
@@ -1280,7 +1281,7 @@ async fn total_answer<S: SectionSource>(
     };
     let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), budget).await?;
     let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
-    let admitted = if matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
+    let admitted = if !folds_expiry && matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
         let mut rows = BTreeSet::new();
         for read in &reads {
             let valid = if frame.moving_valid_time { ValidSelect::All } else { predicate.valid };

@@ -527,7 +527,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                 let kept = self.slices(table, key)?.iter().filter(|row| !row.in_units(units)).cloned().collect();
                 self.rows.insert((table.clone(), key.clone()), kept);
             }
-            Write::EndExpiries { .. } => {}
+            Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
         }
         Ok(())
     }
@@ -649,7 +649,8 @@ impl Cancellations {
                     .collect();
                 self.cancel(held, mutation, table);
             }
-            Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. } | Write::EndExpiries { .. } => {}
+            Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. }
+            | Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
         }
         Ok(())
     }
@@ -708,7 +709,9 @@ fn materialize<'v, V: Predecessor>(
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
                 if let Some(column) = label && column != crate::model::PLACE
-                    && !def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary)
+                    && (!def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary)
+                        || def.indexes.iter().any(|index| matches!(index.kind,
+                            crate::model::IndexKind::Total { on_expire: crate::model::OnExpire::Fold, .. })))
                 {
                     return Err(Refusal::InvalidMutation { mutation });
                 }
@@ -872,7 +875,42 @@ fn materialize<'v, V: Predecessor>(
         };
         if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
+    let folded = folded_expiry(judged, &overlay, &writes)?;
+    writes.extend(folded);
     Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
+}
+
+/// One carry for every original expired event ended in the batch, aggregated by place and projection.
+fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
+    use crate::index::projection::{Kind, Ordered};
+    let mut ended = BTreeSet::new();
+    for write in writes {
+        let (table, key) = match write {
+            Write::Put { table, row } => (table, row.key()),
+            Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } => (table, key.clone()),
+            _ => continue,
+        };
+        if !overlay.fresh.contains(table) {
+            ended.insert((table, key));
+        }
+    }
+    let mut counts = BTreeMap::new();
+    for (table, key) in ended {
+        let Some(defined) = view.definition(table)? else { continue; };
+        if !defined.def.expires { continue; }
+        let targets = crate::derive::maintained_keys(defined, 0).filter_map(|(_, projection, _, section)| {
+            match projection.kind {
+                Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }) => Some(section.identity),
+                _ => None,
+            }
+        }).collect::<Vec<_>>();
+        if targets.is_empty() { continue; }
+        let Some(row) = view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time)) else { continue; };
+        for projection in targets {
+            *counts.entry((table.clone(), row.place.clone(), projection)).or_insert(0) += 1;
+        }
+    }
+    Ok(counts.into_iter().map(|((table, place, projection), count)| Write::FoldExpired { table, place, projection, count }).collect())
 }
 
 /// Decides the writer's page of candidates at its assigned time over the stored versions.

@@ -632,9 +632,13 @@ impl State {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
-                        if *ends_visible && let Some((place, _)) = rtdb_value::place::split_key(key) {
+                        let before_live = table_state.visible(events, |event| event.erased(erased)).into_iter()
+                            .any(|(row, _)| row.valid.contains(time) && row.live_at(time));
+                        if *ends_visible && before_live && let Some((place, _)) = rtdb_value::place::split_key(key) {
                             for (index, projection, section) in crate::derive::section_keys(&table_state.def.def, table_state.generation) {
-                                if matches!(projection.kind, crate::index::projection::Kind::Ordered(crate::index::projection::Ordered::KeptTotal { .. })) {
+                                use crate::index::projection::{Kind, Ordered};
+                                if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. }
+                                    | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })) {
                                     kept_totals.insert(KeptTotalIdentity {
                                         database, table: section.table.clone(), index: index.into(),
                                         generation: section.generation, projection: section.identity,
@@ -650,6 +654,13 @@ impl State {
                     for &expires in expiries {
                         self.expiries.remove(&(expires, table.clone(), key.clone()));
                     }
+                }
+                Write::FoldExpired { table, place, projection, count } => {
+                    use crate::index::section::SectionKey;
+                    let generation = self.tables.get(table).ok_or(Refusal::UnknownTable)?.generation;
+                    let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
+                    let held = self.kept_counts.entry((key, place.clone(), Timestamp(time))).or_default();
+                    *held = held.checked_add(*count).ok_or(Refusal::EvidenceUnavailable)?;
                 }
             }
         }
@@ -1377,6 +1388,7 @@ mod tests {
             def.valid_time = moving;
             def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
                 group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+                on_expire: Default::default(),
             } }];
             apply(&mut db, 1, vec![Mutation::Define(def)]);
             let Mutation::Put { table, mut row } = put(1, "fox", b"subject") else { unreachable!() };
@@ -1420,6 +1432,7 @@ mod tests {
         def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
         def.indexes.push(IndexDef { name: "total".into(), kind: IndexKind::Total {
             group_by: Vec::new(), sums: vec!["n".into()], keeps_erased: false, overflow: Default::default(),
+            on_expire: Default::default(),
         } });
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let put_n = |id, n| {
@@ -1450,6 +1463,47 @@ mod tests {
 
         apply(&mut db, 5, vec![put_n(4, 7)]);
         assert_eq!(db.witness_changes(&count, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
+    fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
+        use crate::{model::OnExpire, query::TotalFrame};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold,
+        } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let Mutation::Put { table, mut row } = put(1, "event", b"subject") else { unreachable!() };
+        row.expires = Some(crate::submit::Instant::At(10));
+        apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+        let basis = db.cut().basis.position();
+        let total = |db: &MemoryDatabase, position, now| {
+            let query = Query {
+                shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: Some(TotalFrame {
+                    live_at: Timestamp(now), moving_valid_time: false,
+                }) },
+                ..text()
+            };
+            let read = complete(db.read(&[query], position, &ReaderScope::Unrestricted, 1 << 20, Timestamp(now))).unwrap();
+            read.result.answers.into_iter().next().unwrap().answer
+        };
+        let expected = Answer::Total { count: 1, sums: Vec::new() };
+        assert_eq!(total(&db, Some(basis), 9), expected);
+        assert_eq!(total(&db, Some(basis), 10), expected);
+        let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
+        let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, entries);
+        let visibility = DecisionVisibility::unrestricted();
+        db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(10)).unwrap();
+        assert_eq!(total(&db, None, 10), expected);
+        db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(11)).unwrap();
+        assert_eq!(total(&db, None, 11), expected);
+        assert_eq!(total(&db, Some(basis), 9), expected);
+        let rows = Query { shape: Shape::Count, ..text() };
+        let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11))).unwrap();
+        assert_eq!(read.result.answers[0].answer, Answer::Count(0));
     }
 
     #[test]

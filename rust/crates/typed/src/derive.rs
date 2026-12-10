@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, SumColumn, VectorRouting, VersionId}, router::CommittedRouter, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice}},
-    model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, TableDef, Value},
+    model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, TableDef, Value},
 };
 
 /// The projection the typed store maintains for a declared or staged index.
@@ -19,9 +19,13 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
             let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
             (Kind::Ordered(ordered), Vec::new(), Vec::new(), Vec::new())
         }
-        IndexKind::Total { group_by, sums, keeps_erased, .. } => {
+        IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } => {
             let group_by = group_by.clone();
-            let ordered = if *keeps_erased { Ordered::KeptTotal { group_by } } else { Ordered::Total { group_by } };
+            let ordered = match (on_expire, keeps_erased) {
+                (OnExpire::Fold, keeps_erased) => Ordered::ExpiryFoldedTotal { group_by, keeps_erased: *keeps_erased },
+                (OnExpire::Drop, true) => Ordered::KeptTotal { group_by },
+                (OnExpire::Drop, false) => Ordered::Total { group_by },
+            };
             let sums = sums.iter().map(|column| match field(column)?.ty {
                 ColumnType::Int64 => Some(SumColumn::Int64(column.clone())),
                 ColumnType::Decimal { precision, scale } => Some(SumColumn::Decimal { column: column.clone(), precision, scale }),
@@ -57,7 +61,7 @@ pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
 pub fn admit_kept_totals(def: &TableDef) -> rtdb_value::error::Result<()> {
     use crate::index::kept_total::{ErasedColumns, KeptTotal};
     for (_, projection, _) in section_keys(def, 0) {
-        if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. })) {
+        if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. })) {
             KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;
         }
     }
@@ -296,6 +300,10 @@ pub fn signed(
     if carries_valid_slices(projection) {
         let derived = projection.derive(&projected, routing);
         let version = projected.version();
+        let folded = matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
+        let all_time = [(i64::MIN, i64::MAX)];
+        let slices = if folded { &all_time[..] } else { slices };
+        let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
         for &(from, to) in slices {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
@@ -303,7 +311,7 @@ pub fn signed(
                 version.encode(&mut key);
                 ValidSlice { from, to }.append(&mut key);
                 let mut payload = payload.clone();
-                payload.extend_from_slice(&image.expires().unwrap_or(i64::MAX).to_be_bytes());
+                payload.extend_from_slice(&expiry.to_be_bytes());
                 SignedEntry {
                     key, version, at: stamp.0, time: stamp.1, sign, payload, summary: summary.clone(),
                 }
@@ -323,7 +331,8 @@ pub fn carries_valid_slices(projection: &Projection) -> bool {
 }
 
 pub fn whole_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. }))
+    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. }
+        | Ordered::ExpiryFoldedTotal { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. }))
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.
@@ -342,7 +351,11 @@ pub fn derive_event<I: ProjectableImage>(
                     let entries = delta.entry(target.key.clone()).or_default();
                     // Every slice-keyed kind retracts the exact slices it asserted and reasserts what survives, so each
                     // minus cancels its plus by `(key, version)` in `Section::merge`: a retraction of a sub-slice never would.
-                    if carries_valid_slices(&target.projection) {
+                    if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
+                        if ended.iter().any(|&(from, to)| from <= stamp.1 && stamp.1 < to) {
+                            signed(target, stamp, &version.image, Sign::Minus, &ended, true, entries);
+                        }
+                    } else if carries_valid_slices(&target.projection) {
                         let replaced_slices: Vec<_> = previous.iter().copied()
                             .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
                         let fragments = outside(&replaced_slices, replaced);

@@ -160,9 +160,13 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
         name: Some(index.name.clone()),
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-            IndexKind::Total { group_by, sums, keeps_erased, overflow } => Kind::Total(Total {
+            IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire } => Kind::Total(Total {
                 group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
                 overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
+                on_expire: match on_expire {
+                    rtdb_typed::model::OnExpire::Drop => proto::typed_index_def::total::OnExpire::Drop,
+                    rtdb_typed::model::OnExpire::Fold => proto::typed_index_def::total::OnExpire::Fold,
+                } as i32,
             }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
@@ -215,6 +219,11 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
             Kind::Total(total) => IndexKind::Total {
                 group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased,
+                on_expire: match proto::typed_index_def::total::OnExpire::try_from(total.on_expire) {
+                    Ok(proto::typed_index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
+                    Ok(proto::typed_index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
+                    Err(_) => return Err(invalid("A total requires a recognized expiry policy")),
+                },
                 overflow: match total.overflow.map(proto::Overflow::try_from) {
                     None | Some(Ok(proto::Overflow::Refuse)) => Overflow::Refuse,
                     Some(Ok(proto::Overflow::Clamp)) => Overflow::Clamp,
@@ -960,6 +969,21 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
     })
 }
 
+pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32], count: u64) -> proto::FoldedExpiry {
+    proto::FoldedExpiry {
+        table: Some(table(name)), place: Some(place.to_vec()), projection: Some(projection.to_vec()), count: Some(count),
+    }
+}
+
+pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], u64)> {
+    let place = required(fold.place, "an expired count's place")?;
+    let count = required(fold.count, "an expired count")?;
+    if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES || count == 0 {
+        return Err(invalid("An expired count needs a place and a positive contribution"));
+    }
+    Ok((table_name_of(fold.table)?, place, array(required(fold.projection, "an expired count's projection")?, "projection")?, count))
+}
+
 /// `write` as a submit frame carries it.
 pub(crate) fn write(write: &Write) -> proto::Write {
     use proto::write::{Define, Delete, EndExpiries, Erase, Kind, Put};
@@ -987,6 +1011,7 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::EndExpiries { table: ended, key, expiries } => Kind::EndExpiries(EndExpiries {
             table: Some(table(ended)), key: Some(key.clone()), expiries: expiries.iter().copied().collect(),
         }),
+        Write::FoldExpired { table, place, projection, count } => Kind::FoldedExpiry(folded_expiry(table, place, projection, *count)),
     };
     proto::Write { kind: Some(kind) }
 }
@@ -1032,6 +1057,10 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
                 key: required(ended.key, "an ended expiry's key")?,
                 expiries: ended.expiries.into_iter().collect(),
             }
+        }
+        Kind::FoldedExpiry(fold) => {
+            let (table, place, projection, count) = folded_expiry_of(fold)?;
+            Write::FoldExpired { table, place, projection, count }
         }
     })
 }
@@ -1197,6 +1226,17 @@ mod tests {
             assert_eq!(write_of(refused).unwrap_err().code.name, super::super::INVALID);
         }
     }
+
+    #[test]
+    fn folded_expiry_round_trips_as_a_positive_grouped_count() {
+        let folded = Write::FoldExpired { table: notes(), place: b"one".to_vec(), projection: [11; 32], count: 3 };
+        assert_eq!(write_of(write(&folded)).unwrap(), folded);
+        let mut invalid = folded_expiry(&notes(), b"one", &[11; 32], 0);
+        assert!(folded_expiry_of(invalid.clone()).is_err());
+        invalid.count = Some(3);
+        invalid.place = Some(Vec::new());
+        assert!(folded_expiry_of(invalid).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -1211,7 +1251,7 @@ mod definition_round_trip {
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
             name: "by_note_total".to_owned(),
-            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true, overflow: Default::default() },
+            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true, overflow: Default::default(), on_expire: Default::default(), },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
@@ -1227,7 +1267,7 @@ mod definition_round_trip {
         });
         def.indexes.push(IndexDef {
             name: "total".into(),
-            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp },
+            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();

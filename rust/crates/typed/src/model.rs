@@ -307,6 +307,14 @@ pub enum RouterScheme {
     LearnedPerPlace,
 }
 
+/// What happens to a total's contribution when an event expires.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OnExpire {
+    #[default]
+    Drop,
+    Fold,
+}
+
 /// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IndexKind {
@@ -345,6 +353,8 @@ pub enum IndexKind {
         keeps_erased: bool,
         #[serde(default)]
         overflow: Overflow,
+        #[serde(default)]
+        on_expire: OnExpire,
     },
 }
 
@@ -524,7 +534,10 @@ impl TableDef {
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
                         && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
                 }
-                IndexKind::Total { group_by, sums, .. } => {
+                IndexKind::Total { group_by, sums, on_expire, .. } => {
+                    if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time) {
+                        return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
+                    }
                     group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
                         && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
                         && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()

@@ -950,8 +950,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
-            "meta = meta.keep_erased_count(table, place, projection)?;",
-            ("", "meta = meta.keep_erased_count(table, key, projection)?;"),
+            "meta = meta.keep_total_count(table, place, projection, 1)?;",
+            ("", "meta = meta.keep_total_count(table, key, projection, 1)?;",
+             "meta = meta.keep_total_count(table, place, projection, 2)?;"),
         )
         kept_reads = (
             "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)\n"
@@ -12015,6 +12016,24 @@ class ShellTests(unittest.TestCase):
             "                    Err(relay_read_deadline())?;",
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
+
+    def test_expiry_fold_moves_an_ended_count_in_the_same_record(self):
+        shell = "expiry-folded-total"
+        for law, original, replacement in (
+            ("a folded total keeps its live signed count across elapsed expiry",
+             "let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };",
+             "let expiry = image.expires().unwrap_or(i64::MAX);"),
+            ("a fold carries only the original event expired at ordering",
+             "view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time))",
+             "view.stored_row(table, &key)?"),
+            ("a record publishes the folded count under its original logical place",
+             "meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count)?;",
+             "meta = meta.keep_total_count(&table.table_ref(), &[], *projection, *count)?;"),
+            ("a logged folded count exactly matches its submit frame",
+             "written != effected || folded != applied_folds",
+             "written != effected"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:

@@ -244,7 +244,7 @@ impl TransactState {
                 Effect::EraseVersions { iid, .. } if !class.is_home()
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } => None,
+                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });

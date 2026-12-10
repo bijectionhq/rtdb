@@ -199,6 +199,10 @@ enum VectorRouter {
 message IndexDef {
   message Ordered { repeated string columns = 1; }
   message Total {
+    enum OnExpire {
+      ON_EXPIRE_DROP = 0;
+      ON_EXPIRE_FOLD = 1;
+    }
     repeated string group_by = 1;
     // Int64 or Decimal columns, in answer order. A null contributes zero.
     // Each Decimal sum uses its declared column's scale.
@@ -208,6 +212,8 @@ message IndexDef {
     // Applied to each final sum outside the signed 128-bit coefficient range.
     // Refuse returns NumericValueOutOfRange. Clamp uses the nearest endpoint.
     Overflow overflow = 4;
+    // Fold retains the admitted contribution after an event's lifetime.
+    OnExpire on_expire = 5;
   }
   string name = 1;
   oneof kind {

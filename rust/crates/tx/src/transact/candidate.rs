@@ -286,6 +286,11 @@ impl<'a> Candidate<'a> {
                         self.close_unit(unit)?;
                     }
                 }
+                super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, count } => {
+                    self.effects.push(Effect::FoldExpired {
+                        table: table.clone(), place: place.clone(), projection: *projection, count: *count,
+                    });
+                }
             }
         }
         self.fold_tallies()
@@ -309,7 +314,8 @@ impl<'a> Candidate<'a> {
             }
         }
         derive::section_keys(&defined.def, 0).filter_map(|(name, projection, key)| {
-            matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. })).then(|| {
+            matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. }
+                | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })).then(|| {
                 KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;
                 Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: key.identity })
             })

@@ -265,7 +265,7 @@ fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
     });
     def.indexes.push(IndexDef {
         name: "total".into(),
-        kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp },
+        kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp, on_expire: Default::default(), },
     });
     let wire = protobuf(definition_to_wire(&def, None));
     assert_eq!(definition(&wire).unwrap().def, def);

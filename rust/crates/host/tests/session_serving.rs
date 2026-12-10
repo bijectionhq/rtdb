@@ -1835,7 +1835,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.indexes.push(IndexDef {
         name: "by_text".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.fetch_add(10, Ordering::SeqCst);
@@ -1882,7 +1882,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.valid_time = true;
     definition.indexes.push(IndexDef {
-        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
+        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), },
     });
     let put = |text, until| {
         let mut mutation = note_write(b"a", Some(text));
@@ -2455,7 +2455,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     for (name, keeps_erased) in [("kept", true), ("ordinary", false)] {
         def.indexes.push(IndexDef {
             name: name.into(),
-            kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased, overflow: Default::default() },
+            kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased, overflow: Default::default(), on_expire: Default::default(), },
         });
     }
     let mut row = note_write(b"erased", Some("sensitive"));
@@ -2506,7 +2506,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     for (name, overflow) in [("strict", Overflow::Refuse), ("clamped", Overflow::Clamp)] {
         definition.indexes.push(IndexDef {
             name: name.into(),
-            kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow },
+            kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow, on_expire: Default::default(), },
         });
     }
     let installed = submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
@@ -2581,11 +2581,11 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
     def.indexes.push(IndexDef {
         name: "total_by_text".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default() },
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), },
     });
     def.indexes.push(IndexDef {
         name: "total_by_text_label".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default() },
+        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), },
     });
     def.indexes.push(IndexDef {
         name: "search".into(),

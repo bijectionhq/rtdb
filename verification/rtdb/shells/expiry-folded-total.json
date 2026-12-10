@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/derive.rs"],
+      "require": {
+        "a folded total keeps its live signed count across elapsed expiry": "let expiry = if folded \\{ i64::MAX \\} else \\{ image\\.expires\\(\\)\\.unwrap_or\\(i64::MAX\\) \\};"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/judge.rs"],
+      "require": {
+        "a fold carries only the original event expired at ordering": "view\\.stored_row\\(table, &key\\)\\?\\.filter\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "a record publishes the folded count under its original logical place": "Effect::FoldExpired \\{ table, place, projection, count \\} => \\{\\s*meta = meta\\.keep_total_count\\(&table\\.table_ref\\(\\), place, \\*projection, \\*count\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds"
+      }
+    }
+  ]
+}

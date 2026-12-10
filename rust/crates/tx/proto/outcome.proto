@@ -285,6 +285,7 @@ message Effect {
     DeletePlaced delete_placed = 8;
     CensusIndex census_index = 9;
     FamilyErase family_erase = 10;
+    FoldedExpiry folded_expiry = 11;
   }
 }
 
@@ -575,11 +576,16 @@ message TypedIndexDef {
     repeated string columns = 1;
   }
   message Total {
+    enum OnExpire {
+      ON_EXPIRE_DROP = 0;
+      ON_EXPIRE_FOLD = 1;
+    }
     repeated string group_by = 1;
     repeated string sums = 2;
     bool keeps_erased = 3;
     // Omitted means Refuse, including for previously recorded definitions.
     optional Overflow overflow = 4;
+    OnExpire on_expire = 5;
   }
   optional string name = 1;
   oneof kind {
@@ -1140,6 +1146,13 @@ message Lineage {
   }
 }
 
+message FoldedExpiry {
+  optional TypedTable table = 1;
+  optional bytes place = 2;
+  optional bytes projection = 3;
+  optional uint64 count = 4;
+}
+
 // One typed write a decided batch makes.
 message Write {
   message Define {
@@ -1181,6 +1194,7 @@ message Write {
     Delete delete = 5;
     Erase erase = 6;
     EndExpiries end_expiries = 7;
+    FoldedExpiry folded_expiry = 8;
   }
 }
 

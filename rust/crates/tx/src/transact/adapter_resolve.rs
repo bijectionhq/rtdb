@@ -46,6 +46,7 @@ pub(super) enum LoweredOp {
     },
     /// The units the selected arm's erases close, each marked in [`erased_units::marker_table`].
     CloseUnits(BTreeSet<Vec<u8>>),
+    FoldExpired { table: TableName, place: Vec<u8>, projection: [u8; 32], count: u64 },
 }
 
 /// The units the operations of the selected arm erase, which its batch closes.
@@ -1405,6 +1406,9 @@ pub(super) fn lower(
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed);
             }
+            adapter::Write::FoldExpired { table, place, projection, count } => {
+                ops.push(LoweredOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, count: *count });
+            }
         }
     }
     Ok(ops)
@@ -1467,6 +1471,16 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             };
             for write in writes {
                 let allowed = match (page, write) {
+                    (_, adapter::Write::FoldExpired { table, place, count, .. }) => {
+                        let ended: BTreeSet<_> = writes.iter().filter_map(|write| match write {
+                            adapter::Write::Put { table: ended, row } if ended == table => Some(row.key()),
+                            adapter::Write::Delete { table: ended, key, .. }
+                            | adapter::Write::Erase { table: ended, key, ends_visible: true, .. } if ended == table => Some(key.clone()),
+                            _ => None,
+                        }).filter(|key| rtdb_value::place::split_key(key).is_some_and(|(name, _)| name == place))
+                            .collect();
+                        *count > 0 && *count <= ended.len() as u64
+                    }
                     (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
                         entries.iter().any(|entry| entry.table == *table && entry.key == *key)
                     }
@@ -1524,7 +1538,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     removed.table_ref() == *table && row.as_slice() == key,
                 adapter::Write::Drop(dropped) => dropped.table_ref() == *table,
                 adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. }
-                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } => false,
+                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } => false,
             });
             if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
                 return Err(invalid_record());
@@ -1567,6 +1581,14 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 }
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
+            let folded = writes.iter().filter_map(|write| match write {
+                adapter::Write::FoldExpired { table, place, projection, count } => Some((table, place, projection, count)),
+                _ => None,
+            }).collect::<Vec<_>>();
+            let applied_folds = tx.effects.iter().filter_map(|effect| match effect {
+                Effect::FoldExpired { table, place, projection, count } => Some((table, place, projection, count)),
+                _ => None,
+            }).collect::<Vec<_>>();
             // The placements a record declares are the frame's defines': a table placed by its key's place, and each of its
             // index tables, and no other.
             let declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = writes.iter().filter_map(|write| match write {
@@ -1576,7 +1598,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 std::iter::once(def.table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&def.table)))
                     .map(|table| (table, rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() })).collect::<Vec<_>>()
             }).collect();
-            if receipt.outcome != Outcome::Then || written != effected
+            if receipt.outcome != Outcome::Then || written != effected || folded != applied_folds
                 || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
             {
                 return Err(invalid_record());

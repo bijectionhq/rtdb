@@ -1,7 +1,7 @@
 //! Where a kept-total carry lies: the logical typed place of the row whose erase counted it (SHARD-v2 ix-guard, R28).
 //!
 //! An erase of a row under a total that keeps erased contributions counts one payload-free contribution at the row's
-//! logical place (`Effect::EraseVersions::kept_counts`, folded by `DbHead::keep_erased_count`). The place is stable
+//! logical place (`Effect::EraseVersions::kept_counts`, folded by `DbHead::keep_total_count`). The place is stable
 //! across ownership moves, so a split, a merge or a seat transfer that moves it moves the carry with it, whichever
 //! shard's iid prefix the row's key would otherwise lie at. It is located by the erased row's table
 //! ([`super::placer`]).
@@ -12,6 +12,9 @@ use crate::transact::Effect;
 
 /// The erased row's table and the logical place bytes of the carry `effect` counts, `None` for any effect that counts none.
 pub fn carry_place(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
+    if let Effect::FoldExpired { table, place, .. } = effect {
+        return Some((table.table_ref(), place.clone()));
+    }
     let Effect::EraseVersions { table, id: EntityId::Binary(key), kept_counts, .. } = effect else { return None };
     if kept_counts.is_empty() {
         return None;

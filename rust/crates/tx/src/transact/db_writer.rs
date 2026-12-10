@@ -405,6 +405,7 @@ pub enum Effect {
     /// record's [`Self::EraseVersions`] name the versions of the member's own history carrying one of them. It stages
     /// no event, and owes the member's own ledger entry, which records the resolution.
     FamilyErase { issuer: [u8; 16], position: u64, units: Vec<[u8; 32]> },
+    FoldExpired { table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32], count: u64 },
 }
 
 impl Effect {
@@ -414,7 +415,8 @@ impl Effect {
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
-            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } => None,
+            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
+            | Self::FoldExpired { .. } => None,
         }
     }
 
@@ -427,13 +429,13 @@ impl Effect {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
-            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } => None,
+            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. } => None,
         }
     }
 
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::CountGroup { .. } | Self::CensusIndex { .. })
+        matches!(self, Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FoldExpired { .. })
     }
 }
 
@@ -456,7 +458,7 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
                 valid.contains(cut.system_time).then_some((table, id)),
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
             Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
-            | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } => None,
+            | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } => None,
         };
         if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
             removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
@@ -577,11 +579,14 @@ fn stage_over(
                     let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
                     if !ends_visible { return Err(super::invalid_record()); }
                     for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
-                        meta = meta.keep_erased_count(table, place, projection)?;
+                        meta = meta.keep_total_count(table, place, projection, 1)?;
                     }
                 }
             }
             Effect::FamilyErase { .. } => meta = meta.record_erase()?,
+            Effect::FoldExpired { table, place, projection, count } => {
+                meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count)?;
+            }
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }

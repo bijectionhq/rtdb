@@ -29,7 +29,7 @@
         "rust/crates/typed/src/derive.rs"
       ],
       "require": {
-        "typed kept-total admission checks whole-row erasable coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef\\) -> rtdb_value::error::Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::WholeRow\\)\\?;"
+        "typed kept-total admission checks whole-row erasable coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef\\) -> rtdb_value::error::Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::WholeRow\\)\\?;"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, ends_visible, kept_counts, \\.\\. \\} => \\{\\s*meta = meta\\.record_erase\\(\\)\\?;.*?let \\(place, _\\) = rtdb_value::place::split_key\\(key\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(super::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_erased_count\\(table, place, projection\\)\\?;"
+        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, ends_visible, kept_counts, \\.\\. \\} => \\{\\s*meta = meta\\.record_erase\\(\\)\\?;.*?let \\(place, _\\) = rtdb_value::place::split_key\\(key\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(super::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_total_count\\(table, place, projection, 1\\)\\?;"
       }
     }
   ]

@@ -405,6 +405,7 @@ fn effect_masks(effect: &Effect) -> bool {
         Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
+        Effect::FoldExpired { .. } => false,
     }
 }
 
@@ -417,6 +418,7 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
         | Effect::CountGroup { .. } => false,
         Effect::Put { .. } | Effect::Delete { .. } => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
+        Effect::FoldExpired { .. } => false,
     }
 }
 

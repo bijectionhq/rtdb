@@ -113,13 +113,15 @@ pub enum Ordered {
     Total { group_by: Vec<String> },
     /// A total that retains the admitted summary of an erased contribution.
     KeptTotal { group_by: Vec<String> },
+    /// An expiring event contributes until its payload-free summary takes over.
+    ExpiryFoldedTotal { group_by: Vec<String>, keeps_erased: bool },
 }
 
 impl Ordered {
     fn columns(&self) -> &[String] {
         match self {
             Self::Rows { columns } | Self::SlicedRows { columns } | Self::SqlRows { columns } => columns,
-            Self::Total { group_by } | Self::KeptTotal { group_by } => group_by,
+            Self::Total { group_by } | Self::KeptTotal { group_by } | Self::ExpiryFoldedTotal { group_by, .. } => group_by,
         }
     }
 }
@@ -214,6 +216,8 @@ impl Projection {
                     Ordered::SlicedRows { .. } => 6,
                     Ordered::KeptTotal { .. } => 7,
                     Ordered::SqlRows { .. } => 8,
+                    Ordered::ExpiryFoldedTotal { keeps_erased: false, .. } => 9,
+                    Ordered::ExpiryFoldedTotal { keeps_erased: true, .. } => 10,
                 }]);
                 let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
@@ -384,7 +388,8 @@ impl Projection {
         let empty = match &self.kind {
             Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns } | Ordered::SqlRows { columns }) =>
                 columns.is_empty() || columns.iter().any(String::is_empty),
-            Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }) => group_by.iter().any(String::is_empty),
+            Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }
+                | Ordered::ExpiryFoldedTotal { group_by, .. }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
             Kind::Vector { column, dimensions, model, .. } => column.is_empty() || *dimensions == 0
                 || model.as_ref().is_some_and(String::is_empty),

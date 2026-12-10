@@ -857,6 +857,8 @@ pub enum Write {
     /// Ends the `expires` entries at `expiries` naming the row at storage key `key`, and touches no row: a sweep's
     /// ([`Mutation::SweepExpired`]), for a row it removes or a version no longer visible.
     EndExpiries { table: TableName, key: Vec<u8>, expiries: BTreeSet<i64> },
+    /// The count that takes over from expired signed entries removed by this batch.
+    FoldExpired { table: TableName, place: Vec<u8>, projection: Digest, count: u64 },
     /// Erases exactly `versions` of the row at storage key `key`, the stored versions that carry an erased unit: each
     /// reads as a tombstone over its own valid-time slice from then on, and every other version of the row stays as it
     /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is
@@ -889,7 +891,7 @@ impl Write {
         match self {
             Self::Put { table, row } => Some((table, row.key())),
             Self::Delete { table, key, .. } | Self::Erase { table, key, .. } => Some((table, key.clone())),
-            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } => None,
+            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } | Self::FoldExpired { .. } => None,
         }
     }
 }

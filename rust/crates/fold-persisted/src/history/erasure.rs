@@ -30,8 +30,8 @@ pub(crate) struct Erasure {
 }
 
 impl DbHead {
-    /// The record's erase mask and its payload-free summary take effect at one cut.
-    pub fn keep_erased_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32]) -> Result<Self> {
+    /// The record's removal and its payload-free summary take effect at one cut.
+    pub fn keep_total_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64) -> Result<Self> {
         let definition = self.table(table).ok_or_else(|| Anomaly::from_code(
             rtdb_fold_core::errors::CORRUPT_SECTION, "A kept count names no table generation",
         ))?;
@@ -39,7 +39,7 @@ impl DbHead {
         let key = (section, place.to_vec(), self.head().system_time);
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
-        let rows = kept.get(&key).copied().unwrap_or_default().checked_add(1).ok_or_else(kept_count_overflow)?;
+        let rows = kept.get(&key).copied().unwrap_or_default().checked_add(count).ok_or_else(kept_count_overflow)?;
         kept.insert(key, rows);
         Ok(next)
     }

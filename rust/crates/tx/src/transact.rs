@@ -608,6 +608,7 @@ impl ResolvedTransact {
                     Place::At(place)
                 }),
                 Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns(Place::Home),
+                Effect::FoldExpired { table, place, .. } => owns(crate::typed::placer::declared_place(head, &table.table_ref(), place)),
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
                         if owns(Place::Home) {
@@ -694,7 +695,7 @@ impl ResolvedTransact {
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
-            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } => None,
+            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,
         }).collect()
     }
 

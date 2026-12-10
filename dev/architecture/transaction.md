@@ -38,6 +38,11 @@ Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_ex
 A group of conditional adds judges each bound at the same predecessor and composes deltas to distinct columns of the same row.
 The members that create one row must agree on its erasure units.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
+An event total can declare `on_expire: Fold` to preserve its contribution through expiry.
+Whole-row unit membership covers every application column, so the admitted fold is an ungrouped count over explicitly selected places or families.
+Folded event tables have expiry without custom valid-time slices and may use their structural place for visibility.
+The signed section keeps the count until the first ordered removal, when replay applies a payload-free count under the same section generation and logical place, using the R28 carry register.
+An ordered expiry sweep, replacement or typed erase that ends the expired version applies that transition in the same cut.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.
 The judge deletes a row when every visible version has expired at the commit time, so a re-extended row survives.
