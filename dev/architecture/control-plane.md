@@ -411,6 +411,7 @@ No cell-wide bucket policy, role policy or resource policy enumerates pools, bec
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens member accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
 The cell shares its subnets and pool security groups to those accounts, and each member pool uses a cluster and execution roles in its own account.
+The cell root declares the RAM association with that OU as a dependency of `pool_contract`.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
 Control records account openings and closures through `rtdb.cell.v1.Cell/SetMemberAccount` on its same-cell mTLS operator listener.

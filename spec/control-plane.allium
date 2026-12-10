@@ -438,6 +438,7 @@ entity PoolFeedShardHorizon {
 
 -- Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool joins the home cell's network and storage domain while its tasks and compute quotas belong to its own account.
+-- The cell module's pool contract depends on the network share's association to the cell's OU.
 -- The home issuer derives a member's pool from the IAM task role in that account's namespace.
 -- A member issuance or renewal gets one current account view and may proceed only if the account is Open.
 -- Failed reads cannot authorize signing, and no earlier account observation authorizes a later invocation.

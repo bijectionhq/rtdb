@@ -1,7 +1,7 @@
 """Check the thin-shell rules in verification/rtdb/shells/<shell>.json.
 
 Each rule file has a checks array.
-Each check lists path globs and named require and forbid regular expressions or a Cargo HTTPS feature law.
+Each check lists path globs and regular expressions or a structural law.
 Every glob must match a file.
 A required expression must match at least one file in the check.
 """
@@ -16,6 +16,7 @@ import tomllib
 import unittest
 
 from gate import ERRORS, HERE, ROOT
+from terraform_outputs import terraform_output_failures
 
 RULES = HERE / "shells"
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
@@ -97,14 +98,16 @@ def check_shell(root, manifest):
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "require", "forbid", "cargo_aws_https", "note"}
+        allowed = {"paths", "require", "forbid", "cargo_aws_https", "terraform_outputs", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
-        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https")):
+        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
         sources = {path: path.read_text() for path in shell_paths(root, check["paths"])}
         if law := check.get("cargo_aws_https"):
             failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
+        if check.get("terraform_outputs"):
+            failures.extend(terraform_output_failures(root, sources, manifest.stem))
         for name, expression in check.get("forbid", {}).items():
             regex = re.compile(expression, re.MULTILINE)
             for path, source in sources.items():
@@ -414,6 +417,54 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_terraform_cell_output_cannot_name_a_deleted_ram_association(self):
+        manifest = RULES / "terraform-outputs.json"
+        sources = {
+            path.relative_to(ROOT): path.read_text()
+            for path in shell_paths(ROOT, ["aws/terraform/rtdb-cell/*.tf"])
+        }
+        outputs = Path("aws/terraform/rtdb-cell/outputs.tf")
+        members = Path("aws/terraform/rtdb-cell/members.tf")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / outputs.parent).mkdir(parents=True)
+            for path, source in sources.items():
+                (root / path).write_text(source)
+            self.assertEqual(check_shell(root, manifest), [])
+            for path, original, replacement, undeclared in (
+                (outputs, "aws_ram_principal_association.member_ou,",
+                 "aws_ram_principal_association.member,", "aws_ram_principal_association.member"),
+                (members, 'resource "aws_ram_principal_association" "member_ou"',
+                 'resource "aws_ram_principal_association" "renamed"', "aws_ram_principal_association.member_ou"),
+            ):
+                with self.subTest(path=path):
+                    self.assertIn(original, sources[path])
+                    (root / path).write_text(sources[path].replace(original, replacement))
+                    failures = check_shell(root, manifest)
+                    self.assertEqual(len(failures), 1)
+                    self.assertTrue(failures[0].endswith(f"output pool_contract references undeclared {undeclared}"))
+                    (root / path).write_text(sources[path])
+
+    def test_terraform_output_checks_interpolation_in_its_own_module(self):
+        manifest = RULES / "terraform-outputs.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "terraform"
+            sibling = module / "other"
+            sibling.mkdir(parents=True)
+            (module / "outputs.tf").write_text('''output "example" {
+  description = "Documentation example: stale_type.old"
+  value = "${sample_type.item.name}"
+}
+''')
+            declaration = 'resource "sample_type" "item" {}\n'
+            (sibling / "main.tf").write_text(declaration)
+            self.assertEqual(check_shell(root, manifest), [
+                "terraform/outputs.tf:3: terraform-outputs: output example references undeclared sample_type.item"
+            ])
+            (module / "main.tf").write_text(declaration)
+            self.assertEqual(check_shell(root, manifest), [])
+
     def test_scoped_erase_registration_anchors_and_carries(self):
         """SHARD-v2 §5.1 (R56) X12, K2, K3, K13: registration, the anchor path, routing and the Place carry."""
         shell = "scoped-erase"

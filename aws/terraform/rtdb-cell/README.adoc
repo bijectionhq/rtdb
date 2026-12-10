@@ -86,6 +86,7 @@ The member statements use the task role's `rtdb_pool` tag where the pool root wo
 Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
 Configure `membership.organization_path` with the exact path of the dedicated leaf OU and `membership.organization_management_account_id` with the Organizations management account.
 Enable AWS RAM sharing within the organization so the home cell can share its existing pool subnets and security groups with that OU.
+The `pool_contract` output depends on the OU's RAM association as well as the subnet and security-group associations.
 Keep the OU dedicated to accounts managed by this cell, since OU placement is the account-set test for direct S3 and KMS access.
 The direct resource grants also bind the pool tag to `m-<account>-*` and to its named process role.
 

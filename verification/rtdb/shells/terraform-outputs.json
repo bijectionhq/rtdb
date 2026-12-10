@@ -1,0 +1,8 @@
+{
+  "checks": [
+    {
+      "paths": ["**/terraform/**/*.tf"],
+      "terraform_outputs": true
+    }
+  ]
+}

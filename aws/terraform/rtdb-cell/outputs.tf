@@ -42,7 +42,7 @@ output "pool_contract" {
     client_hostname = var.ingress.dns.hostname
   }
   depends_on = [
-    aws_ram_principal_association.member,
+    aws_ram_principal_association.member_ou,
     aws_ram_resource_association.member_subnet,
     aws_ram_resource_association.member_security_group,
     aws_lambda_permission.member_url,
