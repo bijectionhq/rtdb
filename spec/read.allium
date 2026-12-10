@@ -41,6 +41,8 @@ value QueryClaim {
 }
 
 value CapturedRead {
+    -- SQL with private writes evaluates temporal bounds at the overlay's transaction time.
+    -- The durable basis still resolves declarations, and a supplied system-time cap still restricts visibility.
     basis: Basis
     statement_instant_micros: Integer
     census_register_version: Integer

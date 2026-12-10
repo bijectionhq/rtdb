@@ -151,12 +151,16 @@ pub fn temporal_basis_for(cut: Cut, seen: Cut) -> Result<TemporalBasis> {
 
 /// Derives the fold-core temporal [`TemporalBasis`] of an admitted [`Read`].
 ///
-/// When both the cut and head carry log positions, uses those positions directly; for bare-snapshot test
-/// fixtures whose head sits at genesis while the snapshot holds applied transactions, derives the cut and
-/// seen coordinates from `tx_basis` and any `system_time_cap`.
+/// A read with its own writes sees their temporal position over the admitted durable cut.
+/// A committed read uses the head and cut directly; a bare-snapshot fixture instead takes its times from
+/// the snapshot's transaction basis and cap.
 pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
     let cut = read.cut();
     let seen = read.head().cut();
+    if read.snapshot().has_overlays() && let Some(top) = read.snapshot().tx_basis() {
+        let time = top.system_time;
+        return TemporalBasis::new(time, time.max(seen.system_time), time.next()?);
+    }
     if cut.basis.position() > 0 || seen.basis.position() > 0 {
         return temporal_basis_for(cut, seen);
     }

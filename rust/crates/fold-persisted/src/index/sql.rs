@@ -294,6 +294,12 @@ mod tests {
             ("_id".into(), Value::I64(7)), ("score".into(), Value::I64(22)),
         ]), Interval::from_micros(10, 20).unwrap()).unwrap();
         let capture = read::with_own_writes(&committed, &private).unwrap();
+        let database_capture = |read| read::DatabaseCapture::from_read(read, Arc::clone(&storage)).unwrap();
+        assert_eq!(database_capture(committed).system_limit(None), Some(Timestamp(10)));
+        assert_eq!(database_capture(capture.clone()).system_limit(None), Some(Timestamp(20)));
+        let capped = capture.clone().with_system_time_cap(Some(Timestamp(15))).unwrap();
+        assert_eq!(database_capture(capped).system_limit(None), Some(Timestamp(15)));
+        assert_eq!(capture.cut(), cut);
         let range = prefix_range(ordered_place(b""));
         let held = captured_sections(&capture, &storage, &memory, &declaration, 0, &range).await.unwrap();
         assert_eq!(held.cut(), 2);
