@@ -793,9 +793,8 @@ impl Authority {
         self.db_log.ready().await;
     }
 
-    /// Encodes `writes`, the next batch after every one this authority prepared, and checks it against the clock, the
-    /// log budget, the census read fence and its row deadlines, without claiming any position: the batch is then sent
-    /// as is, however often its send is refused before any claim.
+    /// Encodes the next group without claiming positions and checks its clock, byte budget and census fence.
+    /// Deadline transitions remain ordered alongside the sealed frames until the exact keeper group is sent.
     pub(super) async fn prepare(
         &mut self,
         writes: Vec<Append>,
@@ -875,37 +874,46 @@ impl Authority {
                 }
             }
         }
-        let row_deadlines = self.reserve_row_deadlines(&writes, &records).await?;
+        let row_deadlines = row_deadlines::DeadlineBatch::from_writes(&writes, self.row_deadline_store.as_ref())
+            .map_err(AttemptError::BeforeAppend)?;
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
         Ok(Prepared { records, row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
     }
 
-    /// Claims `batch`'s positions on the log and sends it without waiting for its outcome (Logkeeper API-v1 §5.4): the
-    /// [`Sent`] resolves after every batch sent before it. `Busy` and `Refused` claim nothing and hand the batch back;
-    /// `Refused` is `Gap` when an earlier batch failed with nothing sent and the claim position rewound below it.
+    /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
+    /// A group carrying deadline transitions holds the send queue while it reserves, appends and settles its packets.
     pub(super) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
+        if batch.row_deadlines.is_some() {
+            let Some(writer) = self.deadline_writer() else {
+                return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
+            };
+            let landed = async move {
+                let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
+                match writer.append(deadlines, &batch.records, kind).await {
+                    Ok((head, upper)) => batch.acknowledge(head, upper),
+                    Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) =>
+                        Err(AppendFailed::Definite { error, batch: Box::new(batch) }),
+                    Err(row_deadlines::DeadlineAppendFailure::Unknown(error)) => Err(AppendFailed::Unknown(error)),
+                }
+            };
+            return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
+        }
         let pending = match self.db_log.send(batch.records.clone(), kind).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => return Sending::Busy(batch),
             Err(error) => return Sending::Refused(AttemptError::SegmentLog(error), batch),
         };
-        let holds = pending.holds() || batch.row_deadlines.is_some();
+        let holds = pending.holds();
         let landed = async move {
             let (head, witnessed) = match pending.await {
                 Ok(landed) => landed,
-                Err(AppendFailure::Definite(error)) => return Err(AppendFailed::Definite { error, batch: Box::new(batch) }),
+                Err(AppendFailure::Definite(error)) =>
+                    return Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) }),
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),
             };
-            let Prepared { row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening, .. } = batch;
             let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
-            if let Some(reserved) = row_deadlines {
-                reserved.settle().await.map_err(|error| AppendFailed::Unknown(AttemptError::Local(error)))?;
-            }
-            let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
-                AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
-            })?;
-            Ok(Appended { upper, accepted, frame_digests, restore_opening })
+            batch.acknowledge(head, upper)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
     }
@@ -914,14 +922,23 @@ impl Authority {
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(super) struct Prepared {
     records: Vec<(Lsn, logkeeper_contract::Record)>,
-    /// The row-deadline append this batch reserved on the head, settled once it lands.
-    row_deadlines: Option<row_deadlines::ReservedRowDeadlines>,
+    row_deadlines: Option<row_deadlines::DeadlineBatch>,
     cut: acknowledged::Cut,
     writes: Vec<Append>,
     charges: Vec<u64>,
     tail: [u8; 32],
     frame_digests: Vec<[u8; 32]>,
     restore_opening: Option<rtdb_log::frame_header::RestoredRecordOpening>,
+}
+
+impl Prepared {
+    fn acknowledge(self, head: Lsn, upper: Timestamp) -> std::result::Result<Appended, AppendFailed> {
+        let Self { cut, writes, charges, tail, frame_digests, restore_opening, .. } = self;
+        let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
+            AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
+        })?;
+        Ok(Appended { upper, accepted, frame_digests, restore_opening })
+    }
 }
 
 /// A prepared batch's claim on the log ([`Authority::send`]).
@@ -952,7 +969,7 @@ impl std::future::Future for Sent {
 /// How a sent batch failed (Logkeeper API-v1 §5.4).
 pub(super) enum AppendFailed {
     /// No member holds any of it: it may be sent again, as prepared, from its first position.
-    Definite { error: SegmentLogError, batch: Box<Prepared> },
+    Definite { error: AttemptError, batch: Box<Prepared> },
     /// It, or part of it, may be held, or it landed and what follows its append failed: only the writer's recovery
     /// settles it. Unknown on any member of a batch is unknown for the whole batch.
     Unknown(AttemptError),
@@ -961,7 +978,7 @@ pub(super) enum AppendFailed {
 impl AppendFailed {
     fn into_error(self) -> AttemptError {
         match self {
-            Self::Definite { error, .. } => AttemptError::SegmentLog(error),
+            Self::Definite { error, .. } => error,
             Self::Unknown(error) => error,
         }
     }
@@ -1440,8 +1457,8 @@ struct InFlight {
 ///
 /// - The seat bounds the batches in flight (`LogConfig::pipeline_depth`): a send it refuses `Busy` claims nothing, and
 ///   the burst sends it again once the oldest batch in flight returned, or, with none in flight, once the seat is ready.
-/// - A batch that reserves row deadlines on the head goes alone, with nothing in flight, and nothing is sent behind it
-///   until it lands; so does a batch the seat sends the rest of only after a roll in place.
+/// - A group carrying row-deadline transitions can reserve a head once older appends have returned, and holds later
+///   sends through settlement. A group the seat sends the rest of only after a roll in place also holds later sends.
 /// - When a batch fails, every later batch in flight fails behind it. If no member holds any of them, they are sent
 ///   again, once per burst, as prepared, from the first one's position, where the log rewound its claims; a batch
 ///   refused `Gap` meanwhile is sent after them. Otherwise each later batch's writes are withdrawn (definite) or unknown,
@@ -1491,28 +1508,19 @@ async fn burst(
                 Some(unclaimed) => unclaimed,
                 None => {
                     let Some(front) = staged.front() else { break };
-                    if row_deadlines::reserves(&front.write) && !flight.is_empty() {
-                        break;
-                    }
                     let mut writes: Vec<Append> = Vec::new();
                     let mut waiters: Vec<Work> = Vec::new();
                     let mut position = front.write.at;
                     while writes.len() < CAPACITY
-                        && staged.front().is_some_and(|next| {
-                            next.write.at == position && (writes.is_empty() || !row_deadlines::reserves(&next.write))
-                        })
+                        && staged.front().is_some_and(|next| next.write.at == position)
                     {
                         let Staged {
                             work,
                             write,
                         } = staged.pop_front().expect("checked queue");
                         position = Lsn(write.at.0.saturating_add(1));
-                        let alone = row_deadlines::reserves(&write);
                         writes.push(write);
                         waiters.push(work);
-                        if alone {
-                            break;
-                        }
                     }
                     match authority.prepare(writes, 0).await {
                         Ok(batch) => (waiters, batch),
@@ -1523,6 +1531,10 @@ async fn burst(
                     }
                 }
             };
+            if batch.row_deadlines.is_some() && !flight.is_empty() {
+                unclaimed.push_front((waiters, batch));
+                break;
+            }
             match authority.send(batch, AppendKind::Submits).await {
                 Sending::Sent(sent) => flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent }),
                 Sending::Busy(batch) => {

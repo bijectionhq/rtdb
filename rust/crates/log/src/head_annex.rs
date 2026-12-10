@@ -36,11 +36,11 @@ impl HeadAnnex {
             0 => None,
             1 => {
                 let (at, rest) = remaining.split_first_chunk::<8>()?;
-                let (plain_commit, rest) = rest.split_first_chunk::<32>()?;
+                let (commitment, rest) = rest.split_first_chunk::<32>()?;
                 remaining = rest;
                 let at = Lsn(u64::from_be_bytes(*at));
                 let next = read_roots(&mut remaining)?;
-                Some(RowDeadlineAppend::new(at, *plain_commit, next)?)
+                Some(RowDeadlineAppend::new(at, *commitment, next)?)
             }
             _ => return None,
         };
@@ -77,7 +77,7 @@ impl HeadAnnex {
         bytes.push(u8::from(self.row_deadline_append.is_some()));
         if let Some(append) = self.row_deadline_append {
             bytes.extend_from_slice(&append.at().0.to_be_bytes());
-            bytes.extend_from_slice(&append.plain_commit());
+            bytes.extend_from_slice(&append.commitment());
             put_roots(&mut bytes, append.next());
         }
         bytes.extend_from_slice(&control_len.to_be_bytes());

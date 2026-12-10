@@ -642,17 +642,14 @@ impl SegmentLog {
     /// [`Seat::append`]: crate::seat::Seat::append
     pub async fn send(&self, records: Vec<(Lsn, KeeperRecord)>, kind: AppendKind) -> SegmentLogResult<Claim> {
         let seat = self.seated_on()?;
-        let first = records.first().ok_or(SegmentLogError::Unavailable)?.0;
-        for (index, (lsn, record)) in records.iter().enumerate() {
-            if first.0.checked_add(index as u64) != Some(lsn.0) {
-                return Err(SegmentLogError::Unavailable);
-            }
-            if record.bytes.len() > APPEND_BYTES {
-                return Err(SegmentLogError::TooLarge { max: APPEND_BYTES });
-            }
-        }
-        let last = Lsn(first.0 + records.len() as u64 - 1);
-        let mut groups = groups(records).into_iter();
+        let bounds = append_group_ranges(&records)?;
+        let last = records.last().ok_or(SegmentLogError::Unavailable)?.0;
+        let mut records = records.into_iter();
+        let mut groups = bounds.into_iter().map(|range| {
+            let (at, first) = records.next().expect("group is nonempty");
+            let group = std::iter::once(first).chain(records.by_ref().take(range.len() - 1)).collect::<Vec<_>>();
+            (at, group)
+        });
         let mut sent = Vec::new();
         let mut deferred = Vec::new();
         let mut refused = None;
@@ -753,7 +750,7 @@ pub enum AppendFailure {
 }
 
 impl AppendFailure {
-    fn of(error: WriteError) -> Self {
+    pub fn of(error: WriteError) -> Self {
         match error {
             WriteError::Definite(Refusal::Equivocated { held, sent }) => {
                 Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })
@@ -812,23 +809,29 @@ impl Landed {
     }
 }
 
-/// `records`, consecutive from the first, split at the log's record and byte limits.
-fn groups(records: Vec<(Lsn, KeeperRecord)>) -> Vec<(Lsn, Vec<KeeperRecord>)> {
-    let mut groups: Vec<(Lsn, Vec<KeeperRecord>)> = Vec::new();
+/// The exact atomic keeper appends of an ordered set of prepared records, split at the keeper limits.
+pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<Vec<std::ops::Range<usize>>> {
+    let first = records.first().ok_or(SegmentLogError::Unavailable)?.0;
+    let mut groups = Vec::new();
+    let mut start = 0;
     let mut bytes = 0;
-    for (lsn, record) in records {
-        match groups.last_mut() {
-            Some((_, group)) if group.len() < APPEND_RECORDS && bytes + record.bytes.len() <= APPEND_BYTES => {
-                bytes += record.bytes.len();
-                group.push(record);
-            }
-            _ => {
-                bytes = record.bytes.len();
-                groups.push((lsn, vec![record]));
-            }
+    for (index, (position, record)) in records.iter().enumerate() {
+        if first.0.checked_add(index as u64) != Some(position.0) {
+            return Err(SegmentLogError::Unavailable);
         }
+        let size = record.bytes.len();
+        if size > APPEND_BYTES {
+            return Err(SegmentLogError::TooLarge { max: APPEND_BYTES });
+        }
+        if index - start == APPEND_RECORDS || bytes + size > APPEND_BYTES {
+            groups.push(start..index);
+            start = index;
+            bytes = 0;
+        }
+        bytes += size;
     }
-    groups
+    groups.push(start..records.len());
+    Ok(groups)
 }
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.

@@ -1649,6 +1649,78 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
 }
 
 #[tokio::test]
+async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
+    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
+    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Invitations(Mutex<Vec<RowDeadlineDue>>);
+
+    impl DueReporter for Invitations {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async move {
+                self.0.lock().unwrap().push(timer.clone());
+                Ok(())
+            })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let objects = RegisterStore::in_memory();
+    let memory = Arc::clone(&writer.options.memory);
+    let invites = Arc::new(Invitations::default());
+    writer.options.row_deadline_store = Some(objects.clone());
+    writer.options.due_reporter = Some(invites.clone());
+
+    let arm = |key: &[u8], role: &str| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: deadline_key(key), role: role.to_owned() },
+        edit: Edit::Set { at_micros: 10_000 },
+    });
+    let requests = [
+        submission(&cell, &writer, 1, vec![], vec![put_value(b"gone", b"v"), arm(b"gone", "first")]),
+        submission(&cell, &writer, 2, vec![], vec![arm(b"gone", "second")]),
+        submission(&cell, &writer, 3, vec![], vec![delete(b"gone")]),
+        submission(&cell, &writer, 4, vec![], vec![put_value(b"kept", b"v"), arm(b"kept", "first")]),
+        submission(&cell, &writer, 5, vec![], vec![put_value(b"plain", b"v")]),
+    ];
+    let pipeline = crate::WriterHandle::new(writer);
+    let replies = futures::future::join_all(requests.into_iter().map(|request| {
+        pipeline.adapter_submit(epoch, PRINCIPAL, request, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted())
+    })).await.into_iter().collect::<Result<Vec<_>>>().unwrap();
+    let last = replies.last().unwrap().0.basis.position();
+    for (receipt, exact) in &replies {
+        assert_eq!(frame_sealed_exactly(exact.clone(), receipt.basis.position()).last.0, last);
+    }
+    let arming_events: std::collections::BTreeSet<_> = replies[..2].iter().map(|(receipt, _)| {
+        let Some(Evidence::Applied { row_deadlines, .. }) = &receipt.adapter else { panic!("{receipt:?}"); };
+        row_deadlines[0].armed.unwrap().event_id
+    }).collect();
+    let Some(Evidence::Applied { cancelled, .. }) = &replies[2].0.adapter else { panic!("expected a delete receipt"); };
+    assert_eq!(cancelled.iter().map(|entry| entry.armed.event_id).collect::<std::collections::BTreeSet<_>>(), arming_events);
+    let Some(Evidence::Applied { row_deadlines, .. }) = &replies[3].0.adapter else { panic!("expected a surviving arming"); };
+    let armed = row_deadlines[0].armed.unwrap();
+
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("expected a settled open head"); };
+    let address = |id: &[u8]| RowAddress { table: deadline_key(id).table, row_key: deadline_key(id).bytes.to_vec() };
+    assert!(index.slots(roots, &address(b"gone")).await.unwrap().is_empty());
+    assert_eq!(index.slots(roots, &address(b"kept")).await.unwrap().get("first").map(|slot| slot.schedule()), Some(armed));
+    assert_eq!(invites.0.lock().unwrap().iter().map(|due| due.event_id).collect::<Vec<_>>(), vec![armed.event_id]);
+}
+
+#[tokio::test]
 async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlines_in_the_receipt_and_end_its_fired_slots() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_log::deadline::{RowDeadlineHead, row::Edit};

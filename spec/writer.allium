@@ -131,7 +131,9 @@ rule GroupCommitQueuedWrites {
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
     -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
-    -- A batch that reserves row deadlines on the head goes alone, with nothing in flight, and nothing is sent behind it until it lands; so does a batch whose rest the seat sends only after a roll in place.
+    -- Deadline arms and cancellations join other decided writes in arrival order, with their own receipts at their own positions.
+    -- Each exact keeper append folds deadline changes in position order, including removals and any earlier staged arms or cancellations in the group.
+    -- It waits for older appends before reserving at the head and settles the authoritative roots before any later group sends; a group whose remainder needs a roll also holds subsequent sends.
     -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
     -- If every failed batch failed definitely (nothing of it was sent), they are sent again as prepared, once per burst, from the first one's position, where the log rewound its claims.
     -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.

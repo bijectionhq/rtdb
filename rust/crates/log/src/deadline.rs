@@ -1,4 +1,4 @@
-use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Refusal, SegmentReads, Versioned, WriteResult};
+use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SegmentReads, Versioned, WriteResult, plain_root};
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
@@ -18,18 +18,30 @@ pub struct RowDeadlineRoots {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowDeadlineAppend {
     at: Lsn,
-    plain_commit: Digest32,
+    commitment: Digest32,
     next: RowDeadlineRoots,
 }
 
 impl RowDeadlineAppend {
-    pub fn new(at: Lsn, plain_commit: Digest32, next: RowDeadlineRoots) -> Option<Self> {
-        (at != Lsn(0) && plain_commit != [0; 32]).then_some(Self { at, plain_commit, next })
+    pub fn new(at: Lsn, commitment: Digest32, next: RowDeadlineRoots) -> Option<Self> {
+        (at != Lsn(0) && commitment != [0; 32]).then_some(Self { at, commitment, next })
     }
 
     pub fn at(self) -> Lsn { self.at }
 
-    pub fn plain_commit(self) -> Digest32 { self.plain_commit }
+    /// Binds the resulting roots to the whole atomic keeper append.
+    pub fn for_group(records: &[(Lsn, Record)], next: RowDeadlineRoots) -> Option<Self> {
+        let &(last, _) = records.last()?;
+        let commitment = match records {
+            [(_, record)] => record.plain_commit,
+            _ => {
+                plain_root(records.first()?.0, records.iter().map(|(_, record)| record.plain_commit))?
+            }
+        };
+        Self::new(last, commitment, next)
+    }
+
+    pub fn commitment(self) -> Digest32 { self.commitment }
 
     pub fn next(self) -> RowDeadlineRoots { self.next }
 }
@@ -89,7 +101,7 @@ impl DatabaseLog {
         self.compare_row_deadline_roots(observed, next).await
     }
 
-    /// Reserves the exact frame that decides a row-deadline edit before sending it to the keepers.
+    /// Reserves the exact atomic group that decides the row-deadline transitions before sending it to the keepers.
     pub async fn reserve_row_deadline_append(
         &self, observed: Versioned<Head>, append: RowDeadlineAppend,
     ) -> WriteResult<Versioned<Head>> {
@@ -167,7 +179,8 @@ pub(crate) async fn decided_row_deadline_roots(
     if !batch.seal.verifies_plain_commitment(&segment.genesis.header(), append.at, commit, &path) {
         return Err(Refusal::Corrupted);
     }
-    Ok(if *commit == append.plain_commit { append.next } else { annex.row_deadlines })
+    let commitment = if batch.commits.len() == 1 { *commit } else { batch.seal.plain_root };
+    Ok(if batch.seal.last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
 }
 
 #[cfg(test)]

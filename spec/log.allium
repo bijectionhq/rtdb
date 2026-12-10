@@ -154,6 +154,15 @@ rule WriterSubmitGroupingEstimated {
             submits_per_batch == null
 }
 
+rule RowDeadlineRootsFollowExactAppend {
+    -- A reservation binds both resulting roots to the end and authenticated ordered commitments of one keeper append.
+    -- Settlement takes those roots only when that complete atomic append is in the recovered prefix.
+    -- A different append at the same end leaves the preceding roots in place.
+    when: RowDeadlineAppendSettled(log, through, reserved_last, exact_append, roots_published)
+    ensures:
+        roots_published == (through >= reserved_last and exact_append)
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     when: SegmentHandoff(log, new_genesis, old_seat)

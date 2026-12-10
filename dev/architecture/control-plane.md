@@ -161,7 +161,9 @@ The fired index is keyed by row (table, then row key) and then firing, so `pendi
 The pool's fired index (`rtdb_cell::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<row key head>.<db>.<event>` and `db/<db>/<event>`.
 It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.
-The writer reserves the slot and fired roots together, and the pool clears invitations and fired entries once that append settles.
+The writer folds deadline changes over preceding changes within a keeper append, reserves both roots against the append's exact authenticated commitments, and arms the surviving timers before sending.
+A write can cancel an arming made earlier in the same append, and the pool clears ended invitations and fired entries once the append settles.
+An append that confirms only a prefix of a writer group exposes the roots of the keeper packets actually committed.
 An ordered lineage-mask advance uses the same reservation for the slot rows whose census version the inherited mask removes.
 The reservation binds the replacement roots to the mask append's position and commitment.
 The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.

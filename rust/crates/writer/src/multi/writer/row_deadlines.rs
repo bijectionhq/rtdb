@@ -1,16 +1,20 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, WriteError};
+use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
 use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowAddress, RowDeadlineIndex, RowRemovals};
-use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::Refusal as SlotRefusal}};
-use rtdb_store::register::{Db, Pool};
-use crate::due::RowDeadlineDue;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_log::{DatabaseLog, append_capacity::AppendKind,
+    deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots, row::{Armed, Slot, Refusal as SlotRefusal}},
+    segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges},
+};
+use rtdb_store::register::{Db, Pool, RegisterStore};
+use crate::due::{DueReporter, RowDeadlineDue};
 use rtdb_tx::{
     adapter::{BatchOutcome, SubmitFrame},
     adapter_request::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited},
     transact::TransactionRecord,
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::{Append, AttemptError, Authority};
 
@@ -79,125 +83,268 @@ impl DeadlineEdits {
     }
 }
 
-/// Whether `write` edits row deadlines (or its frame cannot say), so its batch may reserve a row-deadline append on the
-/// head: such a write is a batch alone, sent with nothing in flight, and nothing is sent behind it until it lands and
-/// settles its reservation.
-pub(super) fn reserves(write: &Append) -> bool {
-    !matches!(DeadlineEdits::from_append(write), Ok(None))
-}
+/// The deadline transitions at their record offsets in a sealed writer group.
+pub(super) struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
 
-impl Authority {
-    /// Reserves the append of the row-deadline edits `writes` carry, arming their new deadlines first. Answers the log
-    /// to settle the append on, and the fired slots the edits end (claimed, re-armed or cleared with their row), which
-    /// the pool forgets once the append settled ([`ReservedRowDeadlines::settle`]).
-    pub(super) async fn reserve_row_deadlines(
-        &self, writes: &[Append], records: &[(Lsn, KeeperRecord)],
-    ) -> std::result::Result<Option<ReservedRowDeadlines>, AttemptError> {
-        let mut decisions = writes.iter().zip(records).filter_map(|(write, (at, record))| {
-            DeadlineEdits::from_append(write).transpose().map(|edits| edits.map(|edits| (edits, *at, record.plain_commit)))
-        });
-        let Some((edits, at, plain_commit)) = decisions.next().transpose().map_err(AttemptError::BeforeAppend)? else { return Ok(None); };
-        if writes.len() != 1 { return Err(AttemptError::BeforeAppend(invalid_frame())); }
-        let Some(objects) = &self.row_deadline_store else {
-            if edits.edits.is_empty() { return Ok(None); }
-            return Err(AttemptError::BeforeAppend(timer_unavailable()));
-        };
-        let seat = self.db_log.seat().ok_or_else(|| AttemptError::BeforeAppend(rtdb_log::no_writer()))?;
-        reserve_edits(seat, objects, &self.memory, self.due_reporter.as_ref(), Db(self.db_log.database), edits, at, plain_commit).await
+impl DeadlineBatch {
+    pub(super) fn from_writes(writes: &[Append], objects: Option<&RegisterStore>) -> Result<Option<Self>> {
+        let edits = writes.iter().map(DeadlineEdits::from_append).collect::<Result<Vec<_>>>()?;
+        if objects.is_none() {
+            if edits.iter().flatten().any(|edits| !edits.edits.is_empty()) {
+                return Err(timer_unavailable());
+            }
+            return Ok(None);
+        }
+        Ok(edits.iter().any(Option::is_some).then_some(Self(edits)))
     }
 }
 
-/// Reserves the append at `at` of the row-deadline edits `edits` on `seat`'s log head: the removals end every slot on
-/// their rows, then the edits arm their deadlines (R12). The append is the record's own, so the roots and the record
-/// commit together; the caller settles it once the record landed ([`ReservedRowDeadlines::settle`]).
+/// A passive append port for a group that may reserve deadline roots at the head.
+pub(super) struct DeadlineWriter {
+    seat: SeatedLog,
+    db: Db,
+    objects: RegisterStore,
+    memory: Arc<MemoryBudget>,
+    reporter: Option<Arc<dyn DueReporter>>,
+}
+
+impl Authority {
+    pub(super) fn deadline_writer(&self) -> Option<DeadlineWriter> {
+        Some(DeadlineWriter {
+            seat: self.db_log.seat()?.clone(),
+            db: Db(self.db_log.database),
+            objects: self.row_deadline_store.clone()?,
+            memory: Arc::clone(&self.memory),
+            reporter: self.due_reporter.clone(),
+        })
+    }
+}
+
+/// Reserves the exact single-record append used by a shard's home log.
 pub(in crate::multi) async fn reserve_edits(
-    seat: &rtdb_log::segment_log::SeatedLog, objects: &rtdb_store::register::RegisterStore,
-    memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    reporter: Option<&std::sync::Arc<dyn crate::due::DueReporter>>, db: Db, edits: DeadlineEdits, at: Lsn,
-    plain_commit: [u8; 32],
+    seat: &SeatedLog, objects: &RegisterStore, memory: &Arc<MemoryBudget>,
+    reporter: Option<&Arc<dyn DueReporter>>, db: Db, edits: DeadlineEdits, at: Lsn, plain_commit: [u8; 32],
 ) -> std::result::Result<Option<ReservedRowDeadlines>, AttemptError> {
-    let log = seat.log.clone();
-    let pool = Pool::new(log.db.pool.as_str());
-    let index = RowDeadlineIndex::new(objects, memory, &pool, db);
-    let mut observed = log.head().await.map_err(|error| AttemptError::BeforeAppend(rtdb_log::log_error(error)))?;
-    for _ in 0..8 {
-        if observed.value.segment().is_none_or(|segment| segment.id != seat.segment().id) {
-            return Err(AttemptError::BeforeAppend(rtdb_log::no_writer()));
+    let writer = DeadlineWriter {
+        seat: seat.clone(), db, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned(),
+    };
+    writer.reserve(std::iter::once(&edits), |roots| RowDeadlineAppend::new(at, plain_commit, roots), seat.segment().id)
+        .await.map_err(|error| match error {
+            DeadlineAppendFailure::Unsent(error) | DeadlineAppendFailure::Unknown(error) => error,
+        })
+}
+
+pub(super) enum DeadlineAppendFailure {
+    Unsent(AttemptError),
+    Unknown(AttemptError),
+}
+
+impl DeadlineAppendFailure {
+    fn from_write(error: WriteError) -> Self {
+        match AppendFailure::of(error) {
+            AppendFailure::Definite(error) => Self::Unsent(AttemptError::SegmentLog(error)),
+            AppendFailure::Unknown(error) => Self::Unknown(AttemptError::SegmentLog(error)),
         }
-        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed)
-            .map_err(|error| AttemptError::BeforeAppend(rtdb_log::log_error(error)))? else {
-            return Err(AttemptError::BeforeAppend(rtdb_log::no_writer()));
-        };
-        // The removals end every slot on their rows before the record's own edits, which arm only rows present
-        // at the commit.
-        let (mut rows, cancelled) = index.removed(roots, &edits.removals).await.map_err(AttemptError::BeforeAppend)?;
-        let mut timers = BTreeMap::new();
-        for (edit, receipt) in &edits.edits {
+    }
+
+    fn after_prefix(self) -> Self {
+        match self {
+            Self::Unknown(error) => Self::Unknown(error),
+            Self::Unsent(AttemptError::BeforeAppend(error) | AttemptError::Local(error)) =>
+                Self::Unknown(AttemptError::Local(error)),
+            Self::Unsent(AttemptError::SegmentLog(error)) =>
+                Self::Unknown(AttemptError::Local(super::super::segment_log_error(error))),
+        }
+    }
+}
+
+impl DeadlineWriter {
+    /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
+    /// leaves the deadlines of precisely the committed prefix.
+    pub(super) async fn append(
+        &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind,
+    ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
+        let groups = append_group_ranges(records)
+            .map_err(|error| DeadlineAppendFailure::Unsent(AttemptError::SegmentLog(error)))?;
+        let mut landed = None;
+        for group in groups {
+            let frame_edits = &edits.0[group.clone()];
+            let frames = &records[group];
+            let (at, upper) = self.append_group(frame_edits, frames, kind).await
+                .map_err(|error| if landed.is_some() { error.after_prefix() } else { error })?;
+            let upper = landed.map_or(upper, |(_, previous): (Lsn, Timestamp)| previous.max(upper));
+            landed = Some((at, upper));
+        }
+        landed.ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
+    }
+
+    async fn append_group(
+        &self, edits: &[Option<DeadlineEdits>], records: &[(Lsn, KeeperRecord)], kind: AppendKind,
+    ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
+        let at = records[0].0;
+        let expected = records[records.len() - 1].0;
+        let mut rolled = false;
+        loop {
+            self.seat.writer.ready().await;
+            let segment = self.seat.segment().id;
+            let reserved = self.reserve(
+                edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(records, roots), segment,
+            ).await?;
+            let packet = records.iter().map(|(_, record)| record.clone()).collect();
+            let outcome = match self.seat.writer.send(at, packet, kind) {
+                Ok(pending) => pending.await,
+                Err(error) => Err(error),
+            };
+            match outcome {
+                Ok(ack) => {
+                    self.seat.witnessed.committed(at, ack.end);
+                    let upper = Timestamp(ack.witnessed.hi);
+                    self.seat.witnessed.witnessed(ack.end, ack.witnessed);
+                    if ack.end != expected {
+                        return Err(DeadlineAppendFailure::Unknown(AttemptError::SegmentLog(SegmentLogError::Unavailable)));
+                    }
+                    if let Some(reserved) = reserved {
+                        reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
+                    }
+                    return Ok((ack.end, upper));
+                }
+                Err(error) => {
+                    let failure = DeadlineAppendFailure::from_write(error.clone());
+                    if matches!(failure, DeadlineAppendFailure::Unsent(_)) {
+                        if let Some(reserved) = reserved {
+                            reserved.cancel().await?;
+                        }
+                        match error {
+                            WriteError::Definite(Refusal::Busy) => continue,
+                            WriteError::Definite(Refusal::Expired) if !rolled => {
+                                self.seat.writer.roll(segment, None).await.map_err(DeadlineAppendFailure::from_write)?;
+                                rolled = true;
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
+                    return Err(failure);
+                }
+            }
+        }
+    }
+
+    async fn reserve<'a>(
+        &self, decisions: impl Iterator<Item = &'a DeadlineEdits> + Clone + Send,
+        bind: impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Send, segment: SegmentId,
+    ) -> std::result::Result<Option<ReservedRowDeadlines>, DeadlineAppendFailure> {
+        if decisions.clone().next().is_none() { return Ok(None); }
+        let log = &self.seat.log;
+        let db = self.db;
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, db);
+        let mut observed = log.head().await.map_err(read_failure)?;
+        for _ in 0..8 {
+            if observed.value.segment().is_none_or(|current| current.id != segment) {
+                return Err(before_append(rtdb_log::no_writer()));
+            }
+            let RowDeadlineHead::Open(before) = RowDeadlineHead::from_head(&observed).map_err(read_failure)? else {
+                return Err(before_append(rtdb_log::no_writer()));
+            };
+            let mut roots = before;
+            let mut timers = BTreeMap::new();
+            let mut ended = Vec::new();
+            for edits in decisions.clone() {
+                roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;
+            }
+            if roots == before { return Ok(None); }
+            if self.reporter.is_none() && !timers.is_empty() { return Err(before_append(timer_unavailable())); }
+            let append = bind(roots).ok_or_else(|| before_append(invalid_frame()))?;
+            match log.reserve_row_deadline_append(observed, append).await {
+                Ok(observed) => {
+                    let reserved = ReservedRowDeadlines {
+                        log: log.clone(), observed, append, db, ended, reporter: self.reporter.clone(),
+                    };
+                    if let Some(reporter) = &self.reporter {
+                        for timer in timers.values() {
+                            if let Err(error) = reporter.arm_row_deadline(db.0, timer).await {
+                                reserved.cancel().await?;
+                                return Err(before_append(error));
+                            }
+                        }
+                    }
+                    return Ok(Some(reserved));
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
+                Err(error) => return Err(reservation_failure(error)),
+            }
+        }
+        Err(read_failure(Refusal::Busy))
+    }
+}
+
+type Timers = BTreeMap<(RowAddress, String), RowDeadlineDue>;
+
+impl DeadlineEdits {
+    async fn stage(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
+    ) -> Result<RowDeadlineRoots> {
+        let (mut rows, cancelled) = index.removed(roots, &self.removals).await?;
+        for cancelled in &cancelled {
+            let row = RowAddress { table: cancelled.table.clone(), row_key: cancelled.row_key.clone() };
+            timers.remove(&(row, cancelled.role.clone()));
+        }
+        for (edit, receipt) in &self.edits {
             let key = &edit.address.key;
             let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
             let slots = match rows.entry(row.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) =>
-                    entry.insert(index.slots(roots, &row).await.map_err(AttemptError::BeforeAppend)?),
+                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, &row).await?),
             };
             let role = &edit.address.role;
+            let before = slots.get(role);
             let armed = slots.edit(role, edit.edit, || receipt.armed.expect("an arming edit has an arming receipt").event_id)
-                .map_err(|error| AttemptError::BeforeAppend(refused(receipt.mutation_ordinal, error)))?;
-            if armed != receipt.armed { return Err(AttemptError::BeforeAppend(invalid_frame())); }
-            let timer_key = (row, role);
+                .map_err(|error| refused(receipt.mutation_ordinal, error))?;
+            if armed != receipt.armed { return Err(invalid_frame()); }
+            let timer = |armed: Armed| RowDeadlineDue {
+                table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
+                at_micros: armed.at_micros, event_id: armed.event_id,
+            };
+            let timer_key = (row, role.clone());
+            if let Some(Slot::Armed(previous)) = before
+                && timers.remove(&timer_key).is_none()
+            {
+                ended.push(timer(previous));
+            }
             if let Some(armed) = armed {
-                let timer = RowDeadlineDue {
-                    table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
-                    at_micros: armed.at_micros, event_id: armed.event_id,
-                };
-                timers.insert(timer_key, timer);
-            } else {
-                timers.remove(&timer_key);
+                timers.insert(timer_key, timer(armed));
             }
         }
-        if reporter.is_none() && !timers.is_empty() { return Err(AttemptError::BeforeAppend(timer_unavailable())); }
-        let (next, ended) = index.stage_rows_ending(roots, rows, edits.transition).await.map_err(AttemptError::BeforeAppend)?;
-        if next == roots { return Ok(None); }
-        let append = RowDeadlineAppend::new(at, plain_commit, next).ok_or_else(|| AttemptError::BeforeAppend(invalid_frame()))?;
-        match log.reserve_row_deadline_append(observed, append).await {
-            Ok(reserved) => {
-                if let Some(reporter) = reporter {
-                    for timer in timers.values() {
-                        if let Err(error) = reporter.arm_row_deadline(db.0, timer).await {
-                            log.cancel_unwritten_row_deadline_append(reserved, append).await.map_err(log_failure)?;
-                            return Err(AttemptError::BeforeAppend(error));
-                        }
-                    }
-                }
-                let ended = ended.iter().map(|fired| RowDeadlineDue {
-                    table: fired.row.table.clone(), row_key: fired.row.row_key.clone(), role: fired.role.clone(),
-                    at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
-                }).chain(cancelled.iter().map(RowDeadlineDue::from)).collect();
-                return Ok(Some(ReservedRowDeadlines { log, db, ended, reporter: reporter.cloned() }));
-            }
-            Err(WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
-            Err(error) => return Err(log_failure(error)),
-        }
+        let (next, fired) = index.stage_rows_ending(roots, rows, self.transition).await?;
+        ended.extend(fired.into_iter().map(|fired| RowDeadlineDue {
+            table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
+            at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
+        }).chain(cancelled.iter().map(RowDeadlineDue::from)));
+        Ok(next)
     }
-    Err(AttemptError::BeforeAppend(rtdb_log::log_error(Refusal::Busy)))
 }
 
-/// A reserved row-deadline append, the fired slots it ends and the armed timers it cancels by removing their row.
+/// A head reservation and the slots the exact atomic keeper append ends.
 pub(in crate::multi) struct ReservedRowDeadlines {
     log: DatabaseLog,
+    observed: Versioned<Head>,
+    append: RowDeadlineAppend,
     db: Db,
     ended: Vec<RowDeadlineDue>,
-    reporter: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
+    reporter: Option<Arc<dyn DueReporter>>,
 }
 
 impl ReservedRowDeadlines {
-    /// The deadlines this append ends with its record: the fired slots and the armed timers its removals cancel.
+    async fn cancel(self) -> std::result::Result<(), DeadlineAppendFailure> {
+        self.log.cancel_unwritten_row_deadline_append(self.observed, self.append).await
+            .map(|_| ())
+            .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(rtdb_log::write_error(error))))
+    }
+
     pub(in crate::multi) fn ended(&self) -> &[RowDeadlineDue] { &self.ended }
 
-    /// Settles the written append, then tells the pool which deadlines it ended. The pool forgets them only after the
-    /// append settled, so a fired deadline never leaves the pool's fired-unclaimed index while it is still pending. A
-    /// failure to forget leaves a spurious entry that the index's readers verify and forget: it is logged, never the
-    /// write's error, since the write is durable.
+    /// The pool forgets a fired deadline only after the head confirms that the append ended its pending slot.
     pub(in crate::multi) async fn settle(self) -> Result<()> {
         settle(&self.log).await?;
         if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
@@ -231,10 +378,16 @@ fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
     Anomaly::from_code(code, format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
 }
 
-fn log_failure(error: WriteError) -> AttemptError {
+fn before_append(error: Anomaly) -> DeadlineAppendFailure {
+    DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(error))
+}
+
+fn read_failure(error: Refusal) -> DeadlineAppendFailure { before_append(rtdb_log::log_error(error)) }
+
+fn reservation_failure(error: WriteError) -> DeadlineAppendFailure {
     match error {
-        WriteError::Definite(_) => AttemptError::BeforeAppend(rtdb_log::write_error(error)),
-        WriteError::Unknown(_) => AttemptError::Local(rtdb_log::write_error(error)),
+        WriteError::Definite(_) => before_append(rtdb_log::write_error(error)),
+        WriteError::Unknown(_) => DeadlineAppendFailure::Unknown(AttemptError::Local(rtdb_log::write_error(error))),
     }
 }
 

@@ -24,5 +24,8 @@ The writer marks groups of staged submits explicitly, so the seat can count the 
 The same ring records submit-batch count and total submits, giving their arithmetic mean rounded down to thousandths of a submit per batch.
 The grouping observation is absent until one of those batches is sampled and expires when the newest sampled submit batch leaves the window, even while other append rounds keep the latency estimate fresh.
 A batch's failure is `AppendFailure::Definite` only when nothing of it was sent (an equivocation never is); unknown on any group, or a failure after a group committed, is unknown for the whole batch.
+Each row-deadline reservation binds the replacement roots to the end and all authenticated commitments of one atomic Logkeeper append.
+A singleton uses its frame commitment and a multi-frame append uses the signed root of its ordered commitments.
+Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.
 A ledger database's segment keepers must lie in a failure domain no data database's segment uses; Logkeeper's keeper placement does not yet take the class, so this is owed (`LedgerReplicasApartFromData`).
 Under SHARD-v1, every genesis frame (`Created`, `Forked`, `DeclaredLoss`) is sealed at aligned offset 0 so `version == position` at birth, and `logkeeper_contract` types remain confined to the Logkeeper adapter.

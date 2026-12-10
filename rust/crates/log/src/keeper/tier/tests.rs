@@ -276,12 +276,52 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
             expected_end: Lsn(1), memo: Bytes::new(),
         })).await.unwrap().into_head();
         assert_eq!(log.head().await.unwrap(), sealed);
-        let fired = if actual == append.plain_commit() { after.fired } else { before.fired };
+        let fired = if actual == append.commitment() { after.fired } else { before.fired };
         let annex = crate::head_annex::HeadAnnex::decode(&sealed.annex).unwrap();
         assert_eq!(annex.row_deadlines, RowDeadlineRoots { slots: None, fired });
         assert_eq!(annex.row_deadline_append, None);
         assert_eq!(log.read_row_deadline_head(&sealed).await, Ok(RowDeadlineHead::Frozen { through: Lsn(1), fired }));
     }
+    });
+}
+
+#[test]
+fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
+    deterministic(async {
+        use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}};
+        use logkeeper_contract::{Ending, Lsn, Record};
+
+        let cell = CellId::new("cell").unwrap();
+        let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+        let pool = PoolId::new("pool").unwrap();
+        let tier = tier(&keepers, &cell, &pool, &cell);
+        let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+            .with_scoped_heads(tier.scoped_heads());
+
+        for (database, cuts, first_commit, expected) in [(7, false, [1; 32], true), (8, false, [9; 32], false), (9, true, [1; 32], false)] {
+            let log = logs.database(uuid::Uuid::from_u128(database));
+            let born = log.create(Bytes::from_static(b"root")).await.unwrap();
+            let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None }).await.unwrap()
+                else { panic!("expected a writer"); };
+            let before = RowDeadlineRoots { slots: Some([10; 32]), fired: Some([11; 32]) };
+            let head = log.compare_row_deadline_roots(head, before).await.unwrap();
+            let after = RowDeadlineRoots { slots: Some([12; 32]), fired: Some([13; 32]) };
+            let records = [
+                (Lsn(1), Record::plain(Bytes::from_static(b"ordinary write"), [1; 32])),
+                (Lsn(2), Record::plain(Bytes::from_static(b"deadline edit"), [2; 32])),
+            ];
+            let reserved = log.reserve_row_deadline_append(head, RowDeadlineAppend::for_group(&records, after).unwrap()).await.unwrap();
+            let mut actual = vec![Record::plain(Bytes::from_static(b"ordinary write"), first_commit)];
+            if !cuts { actual.push(records[1].1.clone()); }
+            let acknowledged = writer.append(Lsn(1), actual).await.unwrap();
+            drop(writer);
+            let sealed = log.seal(reserved.version, Next::End(Ending::Terminal {
+                expected_end: acknowledged.end, memo: Bytes::new(),
+            })).await.unwrap().into_head();
+            let fired = if expected { after.fired } else { before.fired };
+            assert_eq!(log.read_row_deadline_head(&sealed).await,
+                Ok(RowDeadlineHead::Frozen { through: acknowledged.end, fired }));
+        }
     });
 }
 

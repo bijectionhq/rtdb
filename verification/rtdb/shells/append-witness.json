@@ -13,7 +13,16 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\s+Prepared\\s*\\{[^}]*\\}\\s*=\\s*batch;\\s*let\\s+upper\\s+=\\s+witnessed\\.map_or\\(Timestamp::MAX,\\s*\\|witness\\|\\s*Timestamp\\(witness\\.hi\\)\\);"
+        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\ upper\\ =\\ witnessed\\.map_or\\(Timestamp::MAX,\\ \\|witness\\|\\ Timestamp\\(witness\\.hi\\)\\);\\s*batch\\.acknowledge\\(head,\\ upper\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "a reserved keeper group updates its own acknowledged witness and checks the end": "Ok\\(ack\\)\\ =>\\ \\{\\s*self\\.seat\\.witnessed\\.committed\\(at,\\ ack\\.end\\);\\s*let\\ upper\\ =\\ Timestamp\\(ack\\.witnessed\\.hi\\);\\s*self\\.seat\\.witnessed\\.witnessed\\(ack\\.end,\\ ack\\.witnessed\\);\\s*if\\ ack\\.end\\ !=\\ expected\\ \\{\\s*return\\ Err\\(DeadlineAppendFailure::Unknown\\(AttemptError::SegmentLog\\(SegmentLogError::Unavailable\\)\\)\\);\\s*\\}",
+        "the upper bound of a reserved writer group covers every acknowledged keeper group": "let\\ upper\\ =\\ landed\\.map_or\\(upper,\\ \\|\\(_,\\ previous\\):\\ \\(Lsn,\\ Timestamp\\)\\|\\ previous\\.max\\(upper\\)\\);"
       }
     }
   ]

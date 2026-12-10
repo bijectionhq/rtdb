@@ -37,10 +37,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
       ],
       "require": {
-        "the settle that forgets ended fires follows the append": "let row_deadlines = self\\.reserve_row_deadlines\\(&writes, &records\\)\\.await\\?;(?s:.*?)let \\(head, witnessed\\) = match pending\\.await \\{(?s:.*?)if let Some\\(reserved\\) = row_deadlines \\{\\s+reserved\\.settle\\(\\)\\.await\\.map_err\\(\\|error\\| AppendFailed::Unknown\\(AttemptError::Local\\(error\\)\\)\\)\\?;"
+        "the settle that forgets ended fires follows the append": "let reserved = self\\.reserve\\((?s:.*?)\\)\\.await\\?;(?s:.*?)let\\ outcome\\ =\\ match\\ self\\.seat\\.writer\\.send\\(at,\\ packet,\\ kind\\)\\ \\{\\s*Ok\\(pending\\)\\ =>\\ pending\\.await,\\s*Err\\(error\\)\\ =>\\ Err\\(error\\),\\s*\\};\\s*match\\ outcome\\ \\{\\s*Ok\\(ack\\)\\ =>\\ \\{(?s:.*?)if\\ let\\ Some\\(reserved\\)\\ =\\ reserved\\ \\{\\s*reserved\\.settle\\(\\)\\.await\\.map_err\\(\\|error\\|\\ DeadlineAppendFailure::Unknown\\(AttemptError::Local\\(error\\)\\)\\)\\?;\\s*\\}"
       }
     },
     {

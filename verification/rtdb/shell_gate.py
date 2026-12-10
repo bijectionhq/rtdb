@@ -586,7 +586,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "the settle that forgets ended fires follows the append",
-            "reserved.settle().await.map_err(|error| AppendFailed::Unknown(AttemptError::Local(error)))?;", ("",),
+            "reserved.settle().await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;", ("",),
         )
 
     def test_the_fired_index_forgets_only_what_is_no_longer_pending(self):
@@ -2412,12 +2412,15 @@ class ShellTests(unittest.TestCase):
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "Sending::Busy(batch) => {\n                    unclaimed.push_front((waiters, batch));",
              "Sending::Busy(batch) => {\n                    unclaimed.push_back((waiters, batch));"),
-            ("nothing is sent behind a batch that holds, and a row-deadline batch goes alone with nothing in flight",
+            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
              "!flight.back().is_some_and(|batch| batch.sent.holds)", "!flight.back().is_some_and(|_| false)"),
-            ("nothing is sent behind a batch that holds, and a row-deadline batch goes alone with nothing in flight",
-             "if row_deadlines::reserves(&front.write) && !flight.is_empty() {", "if false {"),
-            ("a batch holds the pipeline while the seat rolls under it or it settles a row-deadline reservation",
-             "let holds = pending.holds() || batch.row_deadlines.is_some();", "let holds = pending.holds();"),
+            ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
+             "if batch.row_deadlines.is_some() && !flight.is_empty() {", "if false {"),
+            ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
+             "return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });",
+             "return Sending::Sent(Sent { holds: false, landed: Box::pin(landed) });"),
+            ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
+             "let holds = pending.holds();", "let holds = false;"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "matches!(failed, AppendFailed::Definite { .. })", "matches!(failed, _)"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
@@ -2450,6 +2453,41 @@ class ShellTests(unittest.TestCase):
             "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind)",
             ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records, kind)",),
         )
+
+    def test_row_deadlines_group_with_neighbours_and_settle_each_keeper_append(self):
+        for law, original, replacement in (
+            ("the contiguous order and size bound group queue records regardless of deadline transitions",
+             "&& staged.front().is_some_and(|next| next.write.at == position)",
+             "&& staged.front().is_some_and(|next| next.write.at == position && (writes.is_empty() || !row_deadlines::reserves(&next.write)))"),
+            ("deadline transitions fold in group order over the prior write's roots",
+             "edits.stage(&index, roots, &mut timers, &mut ended)", "edits.stage(&index, before, &mut timers, &mut ended)"),
+            ("each exact keeper group settles before the next, and a partial append reports Unknown",
+             "if landed.is_some() { error.after_prefix() } else { error }", "error"),
+            ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
+             "reporter.arm_row_deadline(db.0, timer).await", "Ok(())"),
+            ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
+             "settle(&self.log).await?;", ""),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
+        for original, replacement in (
+            ("batch.seal.last == append.at && commitment == append.commitment", "commitment == append.commitment"),
+            ("else { batch.seal.plain_root }", "else { *commit }"),
+        ):
+            self.check_rejected_replacements(
+                "row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",
+                original, (replacement,),
+            )
+
+    def test_reserved_keeper_groups_use_their_own_acknowledged_witness(self):
+        for law, original, replacement in (
+            ("a reserved keeper group updates its own acknowledged witness and checks the end",
+             "let upper = Timestamp(ack.witnessed.hi);", "let upper = Timestamp(ack.witnessed.lo);"),
+            ("a reserved keeper group updates its own acknowledged witness and checks the end",
+             "if ack.end != expected {", "if false {"),
+            ("the upper bound of a reserved writer group covers every acknowledged keeper group",
+             "previous.max(upper)", "previous.min(upper)"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"
@@ -5363,7 +5401,7 @@ class ShellTests(unittest.TestCase):
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
              "rtdb_tx::log_entry::share_transaction(share)?;", "rtdb_tx::log_entry::share_transaction(&[])?;"),
             ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
-             "index.removed(roots, &edits.removals)", "index.removed(roots, &Default::default())"),
+             "index.removed(roots, &self.removals)", "index.removed(roots, &Default::default())"),
             ("an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)",
              "let removed = edits.removals.removes(&RowAddress { table: table.clone(), row_key: row_key.clone() });",
              "let removed = false;"),

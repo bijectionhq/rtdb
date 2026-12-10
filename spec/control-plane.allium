@@ -1206,7 +1206,8 @@ rule CellRootGrantsNameNoPool {
 invariant NoDeadlineOutlivesItsRow {
     -- Removing a row cancels every armed deadline and ends every fired, unclaimed slot in the same head decision.
     -- The invariant applies to deletes, including SQL range deletes, erasure of a visible version, table drops, and collection or sweeps that remove a row.
-    -- The authoritative slot and fired roots advance together; the pool's indexes project the settled head.
+    -- The authoritative slot and fired roots advance together with the exact atomic keeper append, folding every record in order.
+    -- The pool's indexes project the settled head; any later packet that failed leaves the previously settled prefix intact.
     -- When a fork applies an ancestor mask, it reserves those roots with the mask advance for each deadline row whose visible version the mask removes.
     -- The slot root also records the original arming identities ended by that permanent mask, so a restore or pool move cannot revive them.
     for db in ControlDatabase:
