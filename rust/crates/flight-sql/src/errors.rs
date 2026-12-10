@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, IncorrectKind, Kind, UnavailableKind};
+use rtdb_value::error::{Code, IncorrectKind, Kind};
 
 pub const NOT_AN_UPDATE: Code = Code::new(
     "rtdb.ffi/not-an-update",
@@ -17,10 +17,6 @@ pub const CONFIGURATION: Code = Code::new(
 pub const DEVELOPMENT_TLS: Code = Code::new(
     "rtdb.flight-sql/development-tls",
     Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const TRANSPORT: Code = Code::new(
-    "rtdb.flight-sql/transport",
-    Kind::Unavailable(UnavailableKind::Unavailable),
 );
 pub const FLIGHT_SQL_TX_CONTROL_AS_SQL: Code = Code::new(
     "rtdb.flight-sql/tx-control-as-sql",

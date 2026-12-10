@@ -16,6 +16,7 @@ rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true
+rtdb-net.workspace = true
 rtdb-cell.workspace = true
 rtdb-observe.workspace = true
 rtdb-native-api.workspace = true
@@ -37,7 +38,6 @@ tokio-util.workspace = true
 tokio-rustls = "=0.26.6"
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
 tonic = "=0.14.5"
-tokio-stream = { version = "=0.1.19", features = ["net"] }
 async-stream.workspace = true
 hmac = "=0.12.1"
 

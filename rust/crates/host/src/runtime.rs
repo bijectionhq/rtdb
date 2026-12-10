@@ -94,20 +94,7 @@ impl ListenerAccept {
                     },
                 ).await
             }
-            Self::Flight { accept, handle } => {
-                accept.run(
-                    move |conn| {
-                        let handle = handle.clone();
-                        async move {
-                            if let Ok(proof) = conn.connection_proof() {
-                                let peer = conn.peer_addr().as_tcp();
-                                let _ = handle.serve_connection(Box::new(conn), peer, proof);
-                            }
-                        }
-                    },
-                    |_stream| async {},
-                ).await
-            }
+            Self::Flight { accept, handle } => handle.listen(accept).await,
         }
     }
 }

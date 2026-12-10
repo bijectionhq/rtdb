@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
+futures.workspace = true
+rtdb-net.workspace = true
+tokio-stream = "=0.1.19"
 http.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
@@ -21,7 +24,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 zeroize.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
-tonic = { version = "=0.14.5", default-features = false, features = ["codegen"] }
+tonic = "=0.14.5"
 
 [dev-dependencies]
 prost.workspace = true

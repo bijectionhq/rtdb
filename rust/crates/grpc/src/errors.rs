@@ -73,3 +73,8 @@ pub const SERVICE_ABSENT: Code = Code::new(
     "rtdb.native-api/service-absent",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+
+pub const TRANSPORT: Code = Code::new(
+    "rtdb.flight-sql/transport",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);

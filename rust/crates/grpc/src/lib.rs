@@ -7,4 +7,5 @@ mod errors;
 pub mod login;
 pub mod origin;
 pub mod router;
+pub mod server;
 pub mod status;
