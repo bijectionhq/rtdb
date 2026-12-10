@@ -157,6 +157,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             &storage_configuration, storage, &memory, server.disk_cache(), &effects,
             PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
             parent_roots,
+            crate::resources::reclaim_incidents(server.metrics())?,
         )?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);

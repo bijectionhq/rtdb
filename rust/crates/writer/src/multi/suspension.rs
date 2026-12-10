@@ -198,8 +198,12 @@ impl WriteView<'_> {
         ).await {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
-                self.database.options.incidents.record_suspension_non_erase_record();
-                tracing::error!(metric = rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
+                self.database.options.incidents.record(rtdb_observe::Incident::new(
+                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
+                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,
+                    format!("The record at {} commits more than erasure under a suspension", lsn.0),
+                ).with_database(self.database.options.database.to_string()));
+                tracing::error!(metric = crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
                     database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
                 Err(Anomaly::from_code(crate::errors::SUSPENSION_NON_ERASE_RECORD,
                     format!("The record at {} commits more than erasure under a suspension", lsn.0))

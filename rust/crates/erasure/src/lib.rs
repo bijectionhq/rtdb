@@ -1,3 +1,4 @@
+pub mod incidents;
 pub mod errors;
 pub mod footprint;
 mod passes;

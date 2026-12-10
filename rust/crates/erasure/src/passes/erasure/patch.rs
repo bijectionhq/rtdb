@@ -100,7 +100,7 @@ pub async fn put_metadata_patch(
 
 /// The metadata object and derived files of `file`, as their keys and seals. An object stored unsealed refuses and
 /// raises [`ErasureIncident::Unsealed`].
-pub fn derived_objects(file: &publication::File, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+pub fn derived_objects(file: &publication::File, incidents: &dyn rtdb_observe::IncidentSink) -> Result<Vec<(ObjectKey, UnitSeal)>> {
     let objects = file.metadata.iter().chain(file.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()));
     objects.map(|object| match sealed_object(Some(object))? {
         Some((key, seal, _)) => Ok((key, seal)),

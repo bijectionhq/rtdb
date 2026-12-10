@@ -117,6 +117,7 @@ pub struct Cell {
     pub time: Arc<AtomicI64>,
     pub keyrings: Arc<UnitKeyrings>,
     pub storage: DatabaseOpener,
+    pub incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     /// The domain's job planning and building, over the storage's units.
     pub jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     pub marks: Arc<Marks>,
@@ -268,7 +269,7 @@ impl Cell {
         let (marks, marks_space) = Marks::opened();
         let keys = Arc::new(LocalKeyService::default());
         let domain = StorageDomain::new("test").unwrap();
-        let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
+        let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let masking_marks = || rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
             rtdb_store::directory::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
@@ -279,7 +280,7 @@ impl Cell {
             keys: keys.clone(),
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
-            incidents: Arc::clone(&incidents),
+            incidents: incidents.clone(),
             reclaim: Arc::new(DomainCollection {
                 reach: ByReachability::without_retirement(), objects: objects.clone(), registers: registers.clone(),
             }),
@@ -292,7 +293,7 @@ impl Cell {
             keys: keys.clone(),
             settings,
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
-            incidents,
+            incidents: incidents.clone(),
             reclaim: Arc::new(FixtureCollection(passes.clone())),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
@@ -308,7 +309,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, jobs, marks, marks_space, lease, passes }
+        Self { logs, store, domain: domain_units, leaf, faults, reads, time, keyrings, storage, incidents, jobs, marks, marks_space, lease, passes }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.

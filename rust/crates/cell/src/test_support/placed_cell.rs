@@ -87,7 +87,7 @@ impl PlacedCell {
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
         let (keys, key_retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let domain = StorageDomain::new("test").unwrap();
-        let incidents = Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default());
+        let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let collection = Arc::new(crate::DomainCollection::new(
             ByReachability::new(key_retirement),
             crate::CollectionParts {

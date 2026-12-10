@@ -16,7 +16,7 @@ use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_head
 pub struct DomainRecordKeys {
     store: Arc<UnitStore>,
     keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
-    incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 impl DomainRecordKeys {
@@ -24,7 +24,7 @@ impl DomainRecordKeys {
     /// disagrees with its frame is counted in `incidents`.
     pub fn new(
         store: Arc<UnitStore>, keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
-        incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+        incidents: Arc<dyn rtdb_observe::IncidentSink>,
     ) -> Self {
         Self { store, keyrings, incidents }
     }
@@ -83,7 +83,7 @@ impl DomainRecordKeys {
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
-    pub(crate) incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    pub(crate) incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 impl LogRecordProtection {
@@ -178,7 +178,11 @@ impl RecordProtection for LogRecordProtection {
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, _seal: BatchSeal) {
         let db = rtdb_log::log_address::database(&segment.genesis.db);
-        self.incidents.record_writer_equivocated();
+        self.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::WRITER_EQUIVOCATED_TOTAL,
+            rtdb_log::errors::WRITER_EQUIVOCATED.name,
+            format!("The committed record at {} does not open its plaintext commitment", at.0),
+        ).with_database(db.to_string()));
         tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::errors::WRITER_EQUIVOCATED.name,
             "A committed log record does not open its writer's plaintext commitment");
     }
@@ -205,7 +209,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let protection = LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
-            incidents: Arc::default(),
+            incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         };
         let sections = rtdb_history::Entry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
@@ -269,10 +273,10 @@ mod tests {
         let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
-        let incidents = Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default());
+        let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
-            incidents: Arc::clone(&incidents),
+            incidents: incidents.clone(),
         });
 
         let encoded_record = Record::Beacon.encode().unwrap();
@@ -333,7 +337,10 @@ mod tests {
 
         let err = log.puncture_frame(Lsn(1), &keeper_record, &segment, &batch).await.unwrap_err();
         assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED);
-        assert_eq!(incidents.writer_equivocated(), 1);
+        let recorded = incidents.take();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].kind, "rtdb_writer_equivocated_total");
+        assert_eq!(recorded[0].code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
 
         let address = opening.header.address(Lsn(1)).unwrap();
         assert!(protection.keys.open(address, &opening.header, &commit, &sealed).await.unwrap().is_none());

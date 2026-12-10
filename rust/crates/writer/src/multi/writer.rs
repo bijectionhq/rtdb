@@ -2638,7 +2638,7 @@ impl Writes<'_> {
     async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
         if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
             let incident = WriterEquivocation { database: self.database.options.database, held, sent };
-            let error = incident.raise(&self.database.options.incidents);
+            let error = incident.raise(self.database.options.incidents.as_ref());
             self.database.quarantine_writer(held, sent).await;
             return error;
         }
@@ -3624,8 +3624,12 @@ pub(crate) struct WriterEquivocation {
 
 impl WriterEquivocation {
     /// Counts the incident in `incidents`, logs it with both seals, and answers the anomaly the write fails with.
-    pub(crate) fn raise(&self, incidents: &rtdb_observe::reclaim::ReclaimIncidents) -> Anomaly {
-        incidents.record_writer_equivocated();
+    pub(crate) fn raise(&self, incidents: &dyn rtdb_observe::IncidentSink) -> Anomaly {
+        incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::WRITER_EQUIVOCATED_TOTAL,
+            rtdb_log::errors::WRITER_EQUIVOCATED.name,
+            format!("A keeper answered the append as equivocation: {self:?}"),
+        ).with_database(self.database.to_string()));
         let seal = |seal: &logkeeper_contract::BatchSeal| {
             let mut bytes = Vec::new();
             seal.put(&mut bytes);

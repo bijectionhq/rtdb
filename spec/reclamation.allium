@@ -101,6 +101,9 @@ entity SegmentRetirement {
     }
 }
 
+-- Erasure and disposal publish deadline incidents through the host-supplied incident sink.
+-- Opening an erasure executor requires a sink.
+-- The host counts incidents under their stable metric names and anomaly codes.
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.
     when: CollectionPassRan(state, candidates)

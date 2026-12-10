@@ -1,6 +1,7 @@
 //! Runtime metrics and trace recordings.
 
 pub mod histogram;
+mod incidents;
 mod trace;
 pub mod step;
 mod processor;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReclaimObserver};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3] }
@@ -159,7 +160,6 @@ impl ExecutionObserver for Registry {
         }
     }
 }
-impl ReclaimObserver for Registry {}
 
 impl Registry {
     fn provider_snapshot(&self) -> Result<(Vec<(Arc<dyn CatalogMetrics>, MetricScope)>, Arc<MemoryReservation>)> {

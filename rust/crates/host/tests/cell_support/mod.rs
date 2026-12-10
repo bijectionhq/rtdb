@@ -328,7 +328,8 @@ impl Cell {
         let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
         let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(effects.wall()));
-        let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots)).await?;
+        let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, workers });
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
@@ -364,7 +365,7 @@ impl Cell {
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
-        Ok(Node { identity, me, pool: options.pool, databases, keyrings, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
+        Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
@@ -484,6 +485,7 @@ impl Cell {
     async fn domain(
         &self, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
         parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+        incidents: Arc<dyn rtdb_observe::IncidentSink>,
     ) -> Result<(DatabaseOpener, Arc<rtdb_cell::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_unit_store::crypt::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_unit_store::crypt::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
@@ -510,7 +512,6 @@ impl Cell {
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let (keys, retirement) = keys.with_retirement::<rtdb_reclaim::CondemnedSeries>();
-        let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
         let collection = Arc::new(rtdb_cell::DomainCollection::new(
             ByReachability::new(retirement),
             rtdb_cell::CollectionParts {
@@ -724,6 +725,7 @@ pub struct Node {
     databases: Arc<DomainDatabases>,
     /// The node's opening of the domain's keyrings: what unseals a stored unit.
     keyrings: Arc<UnitKeyrings>,
+    pub incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     agent: Arc<Agent>,
     heads: rtdb_cell::head_access::HeadAccess,
     server: ServerHandle,

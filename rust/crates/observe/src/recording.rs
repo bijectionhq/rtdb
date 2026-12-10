@@ -308,3 +308,24 @@ mod tests {
         assert!(poll_ready(spans.next()).is_none());
     }
 }
+
+/// An in-memory test sink for assertions on incidents emitted through the observation port.
+#[derive(Default)]
+pub struct IncidentRecorder(Mutex<Vec<crate::Incident>>);
+
+impl IncidentRecorder {
+    pub fn count(&self, kind: &str) -> usize {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter().filter(|incident| incident.kind == kind).count()
+    }
+
+    pub fn take(&self) -> Vec<crate::Incident> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+}
+
+impl crate::IncidentSink for IncidentRecorder {
+    fn record(&self, incident: crate::Incident) {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(incident);
+    }
+}

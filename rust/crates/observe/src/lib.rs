@@ -3,7 +3,6 @@
 mod catalog;
 mod observer;
 mod ports;
-pub mod reclaim;
 pub mod recording;
 mod trace;
 pub mod errors;
@@ -14,9 +13,5 @@ pub use ports::{
     CounterCell, CounterHandle, GaugeCell, GaugeHandle, Incident, IncidentSink, InstrumentDescriptor,
     MeterProvider, MetricName, Observe, ReplicaFamilyTimers, TimerCell, TimerHandle, TraceEvent,
     format_traceparent, parse_traceparent,
-};
-pub use reclaim::{
-    CollectionObserver, ErasureIncidentKind, NullReclaimObserver, ReclaimObserver,
-    WriterIncidentKind,
 };
 pub use trace::*;

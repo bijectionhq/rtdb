@@ -1,5 +1,9 @@
 # Reclamation subsystem
 
+Erasure reports deadline and custody incidents through the generic `IncidentSink`.
+The storage domain requires that sink at construction.
+The host registers the stable incident metric names and anomaly codes before opening the domain.
+
 Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RTDB.Reclamation` · Crates: `rtdb-reclaim`, `rtdb-erasure`.
 
 ## Scope and invariants

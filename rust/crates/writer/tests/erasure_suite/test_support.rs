@@ -219,6 +219,7 @@ pub struct Cell {
     pub time: Arc<AtomicI64>,
     pub keyrings: Arc<UnitKeyrings>,
     pub storage: DatabaseOpener,
+    pub incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     /// The domain's job planning and building, over the storage's units.
     pub jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     collection: Arc<TestCollection>,
@@ -376,13 +377,14 @@ impl Cell {
             rtdb_erasure::ByReachability::without_retirement(), objects, &units,
             rtdb_store::directory::Registers::new(spaces.registers),
         ));
+        let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let storage = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
             units: units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
-            incidents: Arc::default(),
+            incidents: incidents.clone(),
             reclaim: collection.clone(),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks),
@@ -397,7 +399,7 @@ impl Cell {
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
-        Self { logs, store, domain: units, leaf, reads, time, keyrings, storage, jobs, collection, marks, marks_space, lease }
+        Self { logs, store, domain: units, leaf, reads, time, keyrings, storage, incidents, jobs, collection, marks, marks_space, lease }
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.

@@ -282,8 +282,11 @@ impl<'a> EraseSwap<'a> {
             Err(error) if outcome.punctured > 0 => {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
                 progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
-                self.storage.incidents().record_puncture_unjudged();
-                tracing::error!(metric = rtdb_observe::reclaim::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
+                crate::incidents::record(
+                    self.storage.incidents(), crate::incidents::PUNCTURE_UNJUDGED_TOTAL, Some(issuer),
+                    format!("No keeper witness could judge punctures for erase {position}: {error}"),
+                );
+                tracing::error!(metric = crate::incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
                     code = %error.code.name, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
             }
             Err(_) => {}

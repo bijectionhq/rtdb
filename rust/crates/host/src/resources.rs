@@ -155,6 +155,11 @@ pub(crate) fn source_runtime_with(
     Arc::new(registry)
 }
 
+#[cfg(feature = "multi")]
+pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {
+    registry.register_incidents(rtdb_erasure::incidents::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS))
+}
+
 pub(crate) fn logged_incidents() -> Arc<dyn rtdb_observe::IncidentSink> {
     Arc::new(LoggedIncidents)
 }

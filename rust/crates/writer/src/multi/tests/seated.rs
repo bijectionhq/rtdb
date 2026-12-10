@@ -2347,14 +2347,14 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let held = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
     let sent = BatchSeal { previous_last: Lsn(held.previous_last.0 + 1), ..held };
-    let before = cell.storage.incidents().writer_equivocated();
+    let before = cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL);
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("held: Some") && message.contains("sent")),
         "the incident names both seals: {refused:?}");
-    assert!(cell.storage.incidents().writer_equivocated() > before, "the incident is counted");
+    assert!(cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL) > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn rather than recovered in place");
     assert!(!writer.db_log.seat().unwrap().writer.holds().await);
     let mut held_bytes = Vec::new();

@@ -139,11 +139,11 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
 async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_gets_one() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let deadline = puncture_deadline(&cell).await;
-    let unjudged = cell.storage.incidents().puncture_unjudged();
+    let unjudged = cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_UNJUDGED_TOTAL);
     let outcomes = Collector::over(&cell.erasure(), cell.unwitnessed_keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a pass with no witness raises nothing");
     let outcome = outcomes.values().next().expect("the erase has a ledger entry");
     assert!(outcome.punctured > 0 && outcome.late.is_none(), "{outcome:?}");
-    assert!(cell.storage.incidents().puncture_unjudged() > unjudged, "the unjudged landing is counted");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_UNJUDGED_TOTAL) > unjudged, "the unjudged landing is counted");
 
     cell.set_keeper_interval(deadline + 5, deadline + 10);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
@@ -803,12 +803,12 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
 #[tokio::test]
 async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let before = cell.storage.incidents().puncture_late();
+    let before = cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_LATE_TOTAL);
     let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.set_keeper_interval(3_000 + bound, 3_000 + bound + 5);
     let raised = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT, "the pass that found it fails with it");
-    assert!(cell.storage.incidents().puncture_late() > before, "the incident is counted for rtdb-metrics");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_LATE_TOTAL) > before, "the incident is counted for rtdb-metrics");
     let again = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
 }
@@ -828,7 +828,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
         rtdb_erasure::DisposalProgress::Gone(_) => panic!("the live child still reaches the inherited files"),
     }
 
-    let before = cell.storage.incidents().reached_past_deadline();
+    let before = cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL);
     cell.time.store(erase_by.0 + 1, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 - 10, erase_by.0 - 5);
     assert!(Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
@@ -837,7 +837,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap_err();
     assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
-    assert!(cell.storage.incidents().reached_past_deadline() > before, "and is counted");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::REACHED_PAST_DEADLINE_TOTAL) > before, "and is counted");
 }
 
 fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> GuardedWrite {
@@ -1559,7 +1559,7 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
         let refused = refused.unwrap_err();
         assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT, "{what}: {refused:?}");
     }
-    assert!(cell.storage.incidents().unsealed() >= 2, "each incident is counted");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::UNSEALED_TOTAL) >= 2, "each incident is counted");
 }
 
 #[tokio::test]
@@ -1918,10 +1918,10 @@ async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_rai
     let (cell, deadline) = a_starved_erase().await;
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     cell.set_keeper_interval(paging_from, paging_from + 1);
-    let before = cell.storage.incidents().pass_contended();
+    let before = cell.incidents.count(rtdb_erasure::incidents::PASS_CONTENDED_TOTAL);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
-    assert!(cell.storage.incidents().pass_contended() > before, "a starved pass within the margin pages");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::PASS_CONTENDED_TOTAL) > before, "a starved pass within the margin pages");
 }
 
 #[tokio::test]
@@ -1929,10 +1929,10 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     let (cell, deadline) = a_starved_erase().await;
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
     cell.set_keeper_interval(paging_from - 2, paging_from - 1);
-    let before = cell.storage.incidents().pass_contended();
+    let before = cell.incidents.count(rtdb_erasure::incidents::PASS_CONTENDED_TOTAL);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
-    assert_eq!(cell.storage.incidents().pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
+    assert_eq!(cell.incidents.count(rtdb_erasure::incidents::PASS_CONTENDED_TOTAL), before, "a starved pass clear of the margin waits for its timer's retry");
 }
 
 /// Counts the events logged on this thread under `metric`, so that a test sees only the incidents its own passes raise.
@@ -1971,7 +1971,7 @@ impl tracing::Subscriber for MetricEvents {
 
 #[tokio::test]
 async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_the_margin_of_the_deadline() {
-    use rtdb_observe::reclaim::erasure_incidents;
+    use rtdb_erasure::incidents as erasure_incidents;
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -1990,16 +1990,16 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     assert_eq!(raised(), 0, "a busy pass clear of the margin waits for its timer's retry");
 
     cell.set_keeper_interval(paging_from, paging_from + 1);
-    let before = spent.incidents().pass_failed_near_deadline();
+    let before = cell.incidents.count(rtdb_erasure::incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL);
     let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(unfinished.code.name, "rtdb.multi/erase-audit-unfinished", "the incident leaves the error as it was: {unfinished:?}");
     assert_eq!(raised(), 1, "a busy pass within the margin pages once for the erase it owes");
-    assert!(spent.incidents().pass_failed_near_deadline() > before, "and counts it");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL) > before, "and counts it");
 }
 
 #[tokio::test]
 async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_before_it_and_the_one_it_could_not_load() {
-    use rtdb_observe::reclaim::erasure_incidents;
+    use rtdb_erasure::incidents as erasure_incidents;
     let cell = Cell::new();
     let (mut writer, _) = erased_from_a_small_file(&cell).await;
     cell.at(3_000);
@@ -2029,7 +2029,7 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
 /// raises its margin incident and fails, so the timer keeps its marker armed, and the writer appends nothing for it.
 #[tokio::test]
 async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing() {
-    use rtdb_observe::reclaim::erasure_incidents;
+    use rtdb_erasure::incidents as erasure_incidents;
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -2141,10 +2141,10 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
         cell.lose(&object.key).await;
     }
 
-    let before = cell.storage.incidents().issuer_unresolved();
+    let before = cell.incidents.count(rtdb_erasure::incidents::ISSUER_UNRESOLVED_TOTAL);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT, "{refused:?}");
-    assert!(cell.storage.incidents().issuer_unresolved() > before, "the incident is counted");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::ISSUER_UNRESOLVED_TOTAL) > before, "the incident is counted");
 }
 
 #[tokio::test]

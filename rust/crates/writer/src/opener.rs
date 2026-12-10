@@ -113,7 +113,7 @@ pub struct OpenerParts {
     /// The domain's roots, which a node shares with the `RootFetch` it verifies history proofs with.
     pub parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     /// The node's reclaim incident counters.
-    pub incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// The domain's collection and erase passes, and the successors its erase jobs recorded.
     pub reclaim: Arc<dyn DomainReclaim>,
     pub ports: PoolPorts,
@@ -132,7 +132,7 @@ pub struct DatabaseOpener {
     buffers: Arc<BufferPool>,
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
-    incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
 }
@@ -161,7 +161,7 @@ impl DatabaseOpener {
         Self { ports, ..self.clone() }
     }
 
-    pub fn incidents(&self) -> &Arc<rtdb_observe::reclaim::ReclaimIncidents> {
+    pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {
         &self.incidents
     }
 

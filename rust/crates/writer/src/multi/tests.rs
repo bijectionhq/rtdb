@@ -3158,21 +3158,21 @@ async fn a_dropped_databases_unfinished_disposal_pages_only_within_the_margin_of
     let paging_from = unreadable_by.0 - margin;
 
     cell.set_keeper_interval(paging_from - 2, paging_from - 1);
-    let before = cell.storage.incidents().drop_unreadable_late();
+    let before = cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL);
     assert!(!Collector::over(&cell.passes, cell.keeper_time(DATABASE)).page_unfinished_drop(DATABASE, Some(unreadable_by)).await);
-    assert_eq!(cell.storage.incidents().drop_unreadable_late(), before, "an unfinished disposal clear of the margin waits without paging");
+    assert_eq!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL), before, "an unfinished disposal clear of the margin waits without paging");
     cell.set_keeper_interval(paging_from, paging_from + 1);
     assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).page_unfinished_drop(DATABASE, Some(unreadable_by)).await);
-    assert!(cell.storage.incidents().drop_unreadable_late() > before, "an unfinished disposal within the margin of the drop's deadline pages");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL) > before, "an unfinished disposal within the margin of the drop's deadline pages");
 }
 
 #[tokio::test]
 async fn a_dropped_databases_unfinished_disposal_whose_drop_register_is_unreadable_pages_whatever_the_time() {
     let cell = Cell::new();
     cell.set_keeper_interval(0, 1);
-    let before = cell.storage.incidents().drop_unreadable_late();
+    let before = cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL);
     assert!(Collector::over(&cell.passes, cell.keeper_time(DATABASE)).page_unfinished_drop(DATABASE, None).await);
-    assert!(cell.storage.incidents().drop_unreadable_late() > before, "an unread deadline cannot be judged clear of the margin");
+    assert!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL) > before, "an unread deadline cannot be judged clear of the margin");
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.

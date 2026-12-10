@@ -9,7 +9,7 @@ use rtdb_erasure::{ByReachability, Collected, DisposalStep, ErasureOptions, Eras
 use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
-use rtdb_observe::reclaim::ReclaimIncidents;
+use rtdb_observe::IncidentSink;
 use rtdb_store::{directory::{Registers, log_ended::LogEnded}, fork_upload::staging::ForkStaging, register::Db};
 use rtdb_unit_store::{
     crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
@@ -36,8 +36,8 @@ pub struct CollectionParts {
     pub options: ErasureOptions,
     /// The domain's reclaim registers and fork staging, in the provider's register space.
     pub registers: Registers,
-    /// The node's reclaim incident counters, the same its opener's databases count on.
-    pub incidents: Arc<ReclaimIncidents>,
+    /// The incident sink shared with the domain's writers.
+    pub incidents: Arc<dyn IncidentSink>,
     /// Whether a terminal decision retains a database's root; `None` retains none.
     pub terminals: Option<Arc<dyn TerminalRetentionReader>>,
     /// The provider's retirement handle, through which collection alone deletes the domain's objects (Pass L §3.1).
@@ -56,7 +56,7 @@ pub struct DomainCollection {
     /// Each database's fork family, through the birth records the units hold, for its custody group keys.
     families: KeyHomeLineageSecrets,
     registers: Registers,
-    incidents: Arc<ReclaimIncidents>,
+    incidents: Arc<dyn IncidentSink>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
 }

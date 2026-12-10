@@ -169,7 +169,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         families,
         units,
         rtdb_store::directory::Registers::new(spaces.registers),
-        Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default()),
+        Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
     );

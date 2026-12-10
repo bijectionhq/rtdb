@@ -22,6 +22,7 @@
 //! fixture the capture tool (`dev/differential/shard-n1/capture_n1.rs`) records on a checkout of [`BASELINE`].
 //! The fixtures live in [`fixture_dir`].
 
+use rtdb_observe::recording::IncidentRecorder;
 use rtdb_keys::names::LineageId;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeMap;
@@ -303,7 +304,7 @@ impl DifferentialCell {
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
-            incidents: Arc::default(),
+            incidents: Arc::new(IncidentRecorder::default()),
             reclaim: Arc::new(NoopCollection),
             ports: crate::PoolPorts { masking_marks: Some(masking_marks), ..crate::PoolPorts::default() },
         });

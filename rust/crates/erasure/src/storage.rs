@@ -10,7 +10,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
-use rtdb_observe::reclaim::ReclaimIncidents;
+use rtdb_observe::IncidentSink;
 use rtdb_store::{register::Db, directory::Registers, fork_upload::staging::ForkStaging};
 use rtdb_unit_store::{
     cache::BufferPool,
@@ -67,7 +67,7 @@ pub struct ErasureStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     reclaim_registers: Registers,
-    incidents: Arc<ReclaimIncidents>,
+    incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
 }
@@ -82,7 +82,7 @@ impl ErasureStorage {
         families: KeyHomeLineageSecrets,
         units: UnitStore,
         reclaim_registers: Registers,
-        incidents: Arc<ReclaimIncidents>,
+        incidents: Arc<dyn IncidentSink>,
         parked_floor: Arc<dyn ParkedFloorReader>,
         object_retirement: ObjectRetirement,
     ) -> Self {
@@ -132,8 +132,8 @@ impl ErasureStorage {
         &self.families
     }
 
-    pub fn incidents(&self) -> &Arc<ReclaimIncidents> {
-        &self.incidents
+    pub fn incidents(&self) -> &dyn IncidentSink {
+        self.incidents.as_ref()
     }
 
     pub fn unshared_buffers(&self, bytes: usize) -> Arc<BufferPool> {

@@ -52,6 +52,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-observe.workspace = true
 keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true

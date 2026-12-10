@@ -96,7 +96,7 @@ pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
 pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));
 pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Suspended));
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through
-/// `rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
+/// `crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
 pub const SUSPENSION_NON_ERASE_RECORD: Code =
     Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::NonEraseRecord));
 pub const TRANSACTION_PENDING: Code = Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy));

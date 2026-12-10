@@ -1926,7 +1926,7 @@ mod tests {
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
             settings,
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
-            incidents: Arc::default(),
+            incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
             reclaim: Arc::new(NoopCollection),
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..Default::default() },
         });

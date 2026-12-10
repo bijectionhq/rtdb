@@ -125,7 +125,7 @@ pub struct MultiOptions {
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
     /// The node's reclaim incident counters.
-    pub incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents>,
+    pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
     pub parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     /// The domain's objects across every fork family, unconfined: lineage birth records and the erase ledgers of the

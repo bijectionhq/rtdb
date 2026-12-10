@@ -82,6 +82,7 @@ pub fn node_domain(
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
     repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>, seat: PoolSeat<'_>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Retiring(retirement) = keys else {
@@ -94,7 +95,6 @@ pub fn node_domain(
     let keys = Arc::clone(retirement.service());
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let reach = ByReachability::new(retirement);
-    let incidents: Arc<rtdb_observe::reclaim::ReclaimIncidents> = Arc::default();
     let collection = Arc::new(DomainCollection::new(reach, CollectionParts {
         domain: domain.clone(),
         units: opened.units.clone(),
@@ -159,6 +159,7 @@ pub(crate) fn follower_opener(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects, seat: PoolSeat<'_>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
 ) -> Result<DatabaseOpener> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Shared(keys) = keys else {
@@ -176,7 +177,7 @@ pub(crate) fn follower_opener(
         keys,
         settings: opened.settings,
         parent_roots,
-        incidents: Arc::default(),
+        incidents,
         reclaim: Arc::new(rtdb_cell::ReadOnlyReclaim::new()),
         ports,
     }))
@@ -517,6 +518,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
             },
             parent_roots,
+            crate::resources::reclaim_incidents(server.metrics())?,
         )?;
         let opener = match &shard_front {
             Some(front) => opener.reattached(|ports| {
