@@ -399,6 +399,8 @@ rule StageIndex {
     -- From the stage the writer derives the index's sections at apply beside the declared ones, every follower and replay
     -- deriving the same (DeriveAtApply), and maintenance backfills every file written before it
     -- (MaterializeMissingSections).
+    -- A segment publishes a section only if it derived that index for every write of the table generation in the segment.
+    -- Maintained generations obtain the backfill of an incomplete live segment after it flushes.
     when: IndexStaged(state, identity)
 
     ensures:
@@ -406,8 +408,9 @@ rule StageIndex {
 }
 
 rule RefuseDefineWhileBuilding {
-    -- A define naming a staged index while a live file at its head still lacks the index's section is refused
-    -- IndexBuilding, unrecorded; resubmitted once the backfill has covered the table, it commits.
+    -- A define naming a staged index with incomplete coverage is refused IndexBuilding, unrecorded and retryable.
+    -- Coverage includes speculative writes, durable live segments and retained files at the decision basis.
+    -- Coverage is incomplete for a placed table until every owner can supply evidence at that basis.
     when: DefineWhileBuilding(state, identity)
     requires: state.staged_identity = identity and not state.staged_covered
 

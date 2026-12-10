@@ -16,13 +16,22 @@ use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_format::catalog::entry::TableEntry;
 use crate::catalog::TableCatalog;
 use rtdb_format::relation_types::absent_type;
+use rtdb_typed::index::section::SectionKey;
+
+#[derive(Clone, Debug)]
+struct LayeredTable {
+    rows: Arc<LiveTable>,
+    /// A decided write carries the signed deltas it derived at its decision basis.
+    /// A transaction's private overlay does not yet have a decision.
+    write: Option<Arc<StagedWrite>>,
+}
 
 #[derive(Debug)]
 struct VisibleState {
     trie_catalog: Arc<TrieCatalog>,
     table_catalog: Arc<TableCatalog>,
     durable: Arc<LiveIndex>,
-    layered: BTreeMap<TableRef, Vec<Arc<LiveTable>>>,
+    layered: BTreeMap<TableRef, Vec<LayeredTable>>,
     staged_times: BTreeMap<u64, Timestamp>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
@@ -73,6 +82,10 @@ impl Clone for VisibleState {
 impl VisibleState {
     fn applied_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
         self.durable.table_segments(table)
+    }
+
+    fn layers(&self, table: &TableRef) -> impl DoubleEndedIterator<Item = &LayeredTable> {
+        self.layered.get(table).into_iter().flatten()
     }
 
     fn contains_table(&self, table: &TableRef) -> bool {
@@ -267,13 +280,24 @@ impl Snapshot {
     }
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
+
+    /// Whether each overlay with rows of the generation derived that projection at its decision basis.
+    pub(crate) fn covers_overlay_sections(&self, key: &SectionKey) -> bool {
+        self.visible.layers(&key.table).all(|layer| {
+            layer.rows.row_count() == 0 || layer.write.as_ref().is_some_and(|write| {
+                u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation)
+                    || write.index().contains_key(key)
+            })
+        })
+    }
+
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }
     /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
         let overflow = || Anomaly::from_code(crate::errors::SNAPSHOT_SIZE, "Snapshot clone metadata exceeds addressable memory");
         self.visible.layered.iter().try_fold(std::mem::size_of::<Self>(), |bytes, (table, segments)| {
             bytes.checked_add(table.schema.len()).and_then(|bytes| bytes.checked_add(table.table.len()))
-                .and_then(|bytes| segments.len().checked_mul(std::mem::size_of::<Arc<LiveTable>>()).and_then(|segments| bytes.checked_add(segments)))
+                .and_then(|bytes| segments.len().checked_mul(std::mem::size_of::<LayeredTable>()).and_then(|segments| bytes.checked_add(segments)))
                 .and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)
         })
     }
@@ -365,7 +389,7 @@ impl Snapshot {
         let applied = self.visible.durable.table_names()
             .flat_map(|table| self.visible.applied_segments(table).map(move |live| (table, live.column_types())));
         let overlays = self.visible.layered.iter().flat_map(|(table, segments)| {
-            segments.iter().map(move |segment| (table, segment.column_types()))
+            segments.iter().map(move |layer| (table, layer.rows.column_types()))
         });
         schema_sources_bound(database, catalog.chain(applied).chain(overlays))
     }
@@ -373,7 +397,7 @@ impl Snapshot {
     pub fn table_schema_allocation_bound(&self, database: &str, table: &TableRef) -> Result<usize> {
         let catalog = self.visible.table_catalog.metadata(table).map(|metadata| &metadata.column_types);
         let live = self.visible.applied_segments(table)
-            .chain(self.visible.layered.get(table).into_iter().flatten())
+            .chain(self.visible.layers(table).map(|layer| &layer.rows))
             .map(|segment| segment.column_types());
         schema_sources_bound(database, catalog.into_iter().chain(live).map(|types| (table, types)))
     }
@@ -381,13 +405,13 @@ impl Snapshot {
         let mut names = BTreeSet::new();
         if let Some(metadata) = self.visible.table_catalog.metadata(table) { names.extend(metadata.column_types.keys().cloned()); }
         for durable in self.visible.applied_segments(table) { names.extend(durable.column_types().keys().cloned()); }
-        for segment in self.visible.layered.get(table).into_iter().flatten() { names.extend(segment.column_types().keys().cloned()); }
+        for layer in self.visible.layers(table) { names.extend(layer.rows.column_types().keys().cloned()); }
         names
     }
 
     /// Borrows segments from newest to oldest; the live index holds only rows above the catalog's flushed cut.
     pub fn iter_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> {
-        let overlays = self.visible.layered.get(table).into_iter().flat_map(|layers| layers.iter().rev());
+        let overlays = self.visible.layers(table).rev().map(|layer| &layer.rows);
         overlays.chain(self.visible.applied_segments(table))
     }
 
@@ -429,7 +453,7 @@ impl Snapshot {
         self.column_types_for(table, self.column_names(table))
     }
     pub fn column_types_for(&self, table: &TableRef, columns: impl IntoIterator<Item = String>) -> StructFields<LogicalType> {
-        let sources: Vec<_> = self.visible.applied_segments(table).chain(self.visible.layered.get(table).into_iter().flatten())
+        let sources: Vec<_> = self.visible.applied_segments(table).chain(self.visible.layers(table).map(|layer| &layer.rows))
             .map(|segment| segment.column_types()).collect();
         let absent: Vec<_> = sources.iter().map(|types| absent_type(types)).collect();
         columns.into_iter().map(|name| {
@@ -443,7 +467,9 @@ impl Snapshot {
     pub fn with_transaction_segments(&self, tx_key: rtdb_value::position::TransactionKey, segments: &std::collections::BTreeMap<TableRef, Arc<LiveTable>>) -> Result<Self> {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
-            for (table, segment) in segments { visible.layered.entry(table.clone()).or_default().push(Arc::clone(segment)); }
+            for (table, segment) in segments {
+                visible.layered.entry(table.clone()).or_default().push(LayeredTable { rows: Arc::clone(segment), write: None });
+            }
             if segments.keys().any(|table| visible.table_catalog.entry(table).is_none()) {
                 visible.table_catalog = Arc::new(visible.table_catalog.with_entries_for(segments.keys().cloned())?);
             }
@@ -526,7 +552,9 @@ impl Snapshot {
                     return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
                 }
                 for (table, segment) in write.staged_segments()? {
-                    visible.layered.entry(table.clone()).or_default().push(Arc::clone(segment));
+                    visible.layered.entry(table.clone()).or_default().push(LayeredTable {
+                        rows: Arc::clone(segment), write: Some(Arc::clone(write)),
+                    });
                 }
                 if write.registers_tables(&visible.table_catalog) {
                     visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);

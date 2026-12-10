@@ -423,6 +423,9 @@ impl ShardPlacement {
     /// Every shard other than home that a `Place` named, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.epochs.keys().map(|&shard| ShardId(shard)) }
 
+    /// Whether a non-home shard currently owns any place prefix.
+    pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }
+
     /// The prefix ranges `shard` owns, in prefix order; home's are every prefix no other shard's range covers.
     pub fn ranges_of(&self, shard: ShardId) -> Vec<PlacedRange> {
         self.ranges.iter().filter(|(_, (_, owner))| *owner == shard.0)

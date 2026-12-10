@@ -155,6 +155,13 @@ pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a Cata
     snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(section_object(trie, key), Beside::Missing)).collect()
 }
 
+/// Whether a staged index can read every row of this resident snapshot from its signed sections.
+pub fn covered(snapshot: &Snapshot, key: &SectionKey) -> bool {
+    snapshot.live().covers_sections(key)
+        && snapshot.covers_overlay_sections(key)
+        && unsectioned(snapshot, key).is_empty()
+}
+
 /// Where a file stands for one index: its rows all predate the index's generation (it holds none of its entries), its
 /// section is written beside it, or it has none.
 #[derive(Clone, Copy, Debug)]

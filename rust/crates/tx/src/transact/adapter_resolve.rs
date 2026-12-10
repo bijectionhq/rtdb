@@ -200,7 +200,7 @@ struct ViewPredecessor {
     unit_versions: Vec<UnitVersion>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
-    /// Each staged index of a table the submission defines, by projection, with whether every live file at the head
+    /// Each staged index of a table the submission defines, by projection, with whether every segment at the head
     /// carries its section.
     covered: BTreeMap<(TableName, [u8; 32]), bool>,
     /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
@@ -750,8 +750,8 @@ pub(super) fn cancelled_deadlines(
     Ok(cancelled)
 }
 
-/// Whether every live file at the view's head carries the section of each index a table the submission defines stages,
-/// under the table's generation there ([`rtdb_fold_persisted::index::unsectioned`]).
+/// Whether every live and persisted segment at the view's head carries the section of each staged index of a table
+/// the submission defines, under the table's generation there.
 fn covered(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit,
 ) -> BTreeMap<(TableName, [u8; 32]), bool> {
@@ -762,9 +762,18 @@ fn covered(
             defined.staged.iter().filter_map(move |stage| {
                 let projection = rtdb_typed::derive::projection(&defined.def, &stage.index, &stage.added_columns)?;
                 let key = SectionKey { table: table.table_ref(), identity: projection.identity(), generation };
-                Some(((table.clone(), key.identity), rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty()))
+                let ready = locally_covered(view.head, &key);
+                Some(((table.clone(), key.identity), ready))
             }).collect::<Vec<_>>()
         }).collect()
+}
+
+fn locally_covered(head: &rtdb_fold_persisted::HeadState, key: &SectionKey) -> bool {
+    let snapshot = head.snapshot();
+    if !snapshot.placement(&key.table).is_home() && head.meta.shard_placement().has_placed_owners() {
+        return false;
+    }
+    head.unresident([&key.table]).is_empty() && rtdb_fold_persisted::index::covered(snapshot, key)
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
@@ -1092,8 +1101,12 @@ fn unerased_puts(events: Vec<StoredEvent>) -> impl Iterator<Item = StoredEvent> 
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
 fn answer(request: &GuardedWrite, cut: Cut, evidence: Evidence) -> Receipt {
+    let outcome = match &evidence {
+        Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Refused { error: index_building() },
+        _ => Outcome::Then,
+    };
     Receipt {
-        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then, replayed: false,
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: None, adapter: Some(evidence), cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
@@ -1457,6 +1470,32 @@ mod tests {
     use super::*;
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+    #[test]
+    fn a_placed_table_cannot_activate_from_a_single_owners_complete_coverage() {
+        use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_value::{coord::SpaceId, id::PlacementClass};
+
+        let record = ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
+            shard: ShardId(2), epoch: 1, seat: None,
+        };
+        let meta = DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap();
+        let head = HeadState::empty(
+            SpaceId([0; 32]), meta, &Arc::new(rtdb_unit_store::memory::units()),
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let table = table().table_ref();
+        let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 1 };
+        assert!(locally_covered(&head, &key));
+        let placed = head.with_declared_placements(&BTreeMap::from([
+            (table, PlacementClass::PlaceBy { column: "_id".into() }),
+        ])).unwrap();
+        assert!(rtdb_fold_persisted::index::covered(placed.snapshot(), &key));
+        assert!(!locally_covered(&placed, &key));
+    }
 
     /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
     /// either owner's place invalidates it, a commit above the cut or on a place outside the footprint does not, and a

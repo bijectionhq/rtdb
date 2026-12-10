@@ -140,6 +140,7 @@ async fn row_expiry_sweep_publishes_the_text_epoch_inside_the_drift_box() {
 
 #[tokio::test]
 async fn staged_text_projection_publishes_its_own_current_label_corpus() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
     use rtdb_value::labels::Visibility;
 
@@ -198,11 +199,24 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert_eq!(before.statistics.documents, 1);
     assert_eq!(before.statistics.frequencies, [0, 1]);
     cell.at(5_000);
-    let activate = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement)]);
+    let incomplete = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
+    assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Refusal::IndexBuilding { .. }))));
+
+    writer.flush_writer().flush().await.unwrap().expect("the pre-stage rows are due");
+    let root = writer.flush_read().job_root().unwrap();
+    let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap();
+    let [backfill] = requests.as_slice() else { panic!("expected one table's section backfill") };
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
+    let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
+    assert_eq!(applied, Some(rtdb_fold_persisted::catalog::Decision::Applied));
+
+    cell.at(6_000);
+    let activate = submission(&cell, &writer, 6, vec![], vec![adapter::Mutation::Define(replacement)]);
     assert!(matches!(submit(&mut writer, epoch, activate).await.adapter, Some(Evidence::Applied { .. })));
     let held = writer.head();
     let epochs = held.meta.text_epochs(&staged, ADAPTER_PLACE).unwrap();
-    let after = epochs.select(held.cut().basis.version(), 5_000, Some(allowed), &terms, 1).unwrap().unwrap();
+    let after = epochs.select(held.cut().basis.version(), 6_000, Some(allowed), &terms, 1).unwrap().unwrap();
     assert_eq!(after.statistics, before.statistics);
     assert_eq!(after.epochs, before.epochs);
 }

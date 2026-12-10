@@ -10,7 +10,7 @@ use rtdb_typed::index::{generation::{Coverage, RouterGenerationState, RouterScop
 use rtdb_fold_persisted::{
     HeadState,
     catalog::Admission,
-    index::{Repair, repaired_sections_at, unsectioned},
+    index::{Repair, covered, repaired_sections_at},
     persisted::{ReadKey, prefetch},
 };
 use rtdb_format::event::StoredOperation;
@@ -353,7 +353,7 @@ async fn activation(
         if current != scope.table_generation
             || !section_keys(&defined.def, current)
                 .any(|(.., key)| key.identity == scope.projection)
-            || !unsectioned(snapshot, &router.key).is_empty()
+            || !covered(snapshot, &router.key)
         {
             continue;
         }

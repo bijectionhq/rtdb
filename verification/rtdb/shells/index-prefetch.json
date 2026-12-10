@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "adapter activation uses guarded section coverage": "let ready = locally_covered\\(view\\.head, &key\\);\\s*Some\\(\\(\\(table\\.clone\\(\\), key\\.identity\\), ready\\)\\)",
+        "one owner's evidence cannot activate a placed table's staged index": "fn locally_covered\\([^}]+if !snapshot\\.placement\\(&key\\.table\\)\\.is_home\\(\\) && head\\.meta\\.shard_placement\\(\\)\\.has_placed_owners\\(\\) \\{\\s*return false;\\s*\\}\\s*head\\.unresident\\(\\[&key\\.table\\]\\)\\.is_empty\\(\\) && rtdb_fold_persisted::index::covered\\(snapshot, key\\)",
+        "unrecorded index building has a retryable decision kind": "Evidence::Unrecorded\\(Refusal::IndexBuilding \\{ \\.\\. \\}\\) => Outcome::Refused \\{ error: index_building\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "local coverage includes speculative rows": "snapshot\\.live\\(\\)\\.covers_sections\\(key\\)\\s*&& snapshot\\.covers_overlay_sections\\(key\\)\\s*&& unsectioned\\(snapshot, key\\)\\.is_empty\\(\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/shard/exact.rs"
       ],
       "require": {

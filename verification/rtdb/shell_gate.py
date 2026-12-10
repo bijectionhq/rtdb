@@ -4361,6 +4361,26 @@ class ShellTests(unittest.TestCase):
             shell, "each table's generation is resolved at the cut's system time", "let time = cut.system_time;",
             ("let time = head.cut().system_time;",))
 
+    def test_a_placed_index_cannot_activate_from_a_single_owner(self):
+        shell = "index-prefetch"
+        self.check_rejected_replacements(
+            shell, "adapter activation uses guarded section coverage",
+            "let ready = locally_covered(view.head, &key);",
+            ("let ready = rtdb_fold_persisted::index::covered(view.head.snapshot(), &key);",))
+        self.check_rejected_replacements(
+            shell, "one owner's evidence cannot activate a placed table's staged index",
+            "if !snapshot.placement(&key.table).is_home() && head.meta.shard_placement().has_placed_owners() {\n        return false;",
+            ("if false {\n        return false;",
+             "if !snapshot.placement(&key.table).is_home() && head.meta.shard_placement().has_placed_owners() {\n        return true;"))
+        self.check_rejected_replacements(
+            shell, "unrecorded index building has a retryable decision kind",
+            "Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Refused { error: index_building() }",
+            ("Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Then",))
+        self.check_rejected_replacements(
+            shell, "local coverage includes speculative rows",
+            "&& snapshot.covers_overlay_sections(key)",
+            ("&& true",))
+
     def test_a_decided_write_applies_only_after_its_index_reads_are_prefetched(self):
         shell = "index-prefetch"
         original = "state.apply_prefetched(buffers, frame.version.0, transaction).await?;"

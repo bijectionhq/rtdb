@@ -920,11 +920,23 @@ struct LiveSegment {
     span: Option<(TransactionKey, TransactionKey)>,
     rows: u64,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
-    /// The head section of each index whose table's rows this segment holds: the signed entries its writes derived.
-    sections: imbl::OrdMap<rtdb_typed::index::section::SectionKey, crate::index::HeadSection>,
+    last_rows_at: imbl::OrdMap<TableRef, u64>,
+    sections: imbl::OrdMap<rtdb_typed::index::section::SectionKey, LiveSection>,
+}
+
+#[derive(Clone, Debug)]
+struct LiveSection {
+    entries: crate::index::HeadSection,
+    /// Every write of this table in the generation was indexed in this segment.
+    complete: bool,
 }
 
 impl LiveSegment {
+    fn covers(&self, key: &rtdb_typed::index::section::SectionKey) -> bool {
+        self.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation)
+            || self.sections.get(key).is_some_and(|section| section.complete)
+    }
+
     fn retained_bytes(&self) -> u64 {
         self.tables.values().fold(0u64, |bytes, table| bytes.saturating_add(table.relation.retained_bytes()))
     }
@@ -1004,10 +1016,15 @@ impl LiveIndex {
     pub fn table_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
         std::iter::once(&self.active).chain(self.sealed.iter().rev()).filter_map(move |segment| segment.tables.get(table))
     }
-    /// The head section of `key`'s index in each live segment that holds one, oldest first. A segment with none holds
-    /// no row of the index's table written under its generation, so it holds none of its entries.
+    /// The head section of `key`'s index in each live segment that holds one, oldest first.
+    /// Entries remain available to historical reads after maintenance of their projection stops.
     pub fn head_sections<'a>(&'a self, key: &'a rtdb_typed::index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
-        self.segments().filter_map(move |segment| segment.sections.get(key))
+        self.segments().filter_map(move |segment| segment.sections.get(key).map(|section| &section.entries))
+    }
+
+    /// Whether every unflushed segment holding rows of this table has a complete section for the index.
+    pub(crate) fn covers_sections(&self, key: &rtdb_typed::index::section::SectionKey) -> bool {
+        self.segments().all(|segment| segment.covers(key))
     }
 
     /// Every table with live rows, once each.
@@ -1040,6 +1057,7 @@ impl LiveIndex {
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
         if staged.predecessor != self.latest_completed_tx { return Err(invalid("Staged transaction no longer follows this live index")); }
         let mut next = self.clone();
+        let at = position(staged.tx_key)?;
         let system_time = staged.tx_key.system_time;
         for (table, write) in &staged.tables {
             let updated = match self.active.tables.get(table) {
@@ -1048,14 +1066,25 @@ impl LiveIndex {
             };
             next.active.tables.insert(table.clone(), Arc::new(updated));
             next.last_writes.insert(table.clone(), staged.tx_key);
+            if write.row_count() > 0 {
+                next.active.last_rows_at.insert(table.clone(), at);
+            }
+        }
+        for (key, section) in self.active.sections.iter().filter(|(key, section)| {
+            section.complete
+                && at >= key.generation
+                && staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0)
+                && !staged.index.contains_key(*key)
+        }) {
+            next.active.sections.insert(key.clone(), LiveSection { entries: section.entries.clone(), complete: false });
         }
         for (key, delta) in &staged.index {
-            let head = next.active.sections.get(key).cloned().unwrap_or_default().applied(delta);
-            next.active.sections.insert(key.clone(), head);
+            let entries = self.active.sections.get(key).map(|section| section.entries.clone()).unwrap_or_default();
+            let complete = self.active.covers(key);
+            next.active.sections.insert(key.clone(), LiveSection { entries: entries.applied(delta), complete });
         }
         next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
         next.active.span = Some((self.active.span.map_or(staged.tx_key, |(first, _)| first), staged.tx_key));
-        let at = position(staged.tx_key)?;
         next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
         next.batch_times.insert(at, system_time);
         next.latest_completed_tx = Some(staged.tx_key);
@@ -1089,7 +1118,9 @@ impl LiveIndex {
         Ok(FrozenLive {
             flushed: self.flushed, hi,
             tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
-            sections: frozen.map(|segment| segment.sections.clone()).unwrap_or_default(),
+            sections: frozen.into_iter().flat_map(|segment| &segment.sections)
+                .filter(|(_, section)| section.complete)
+                .map(|(key, section)| (key.clone(), section.entries.clone())).collect(),
             batches,
         })
     }
@@ -1176,6 +1207,62 @@ mod tests {
     use arrow_array::RecordBatch;
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
+
+    #[test]
+    fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
+        use rtdb_typed::index::section::SectionKey;
+        use rtdb_value::position::TxId;
+
+        let memory = MemoryBudget::new(32 << 20);
+        let config = TrieConfig::default();
+        let table = TableRef::new("app", "rows");
+        let section = SectionKey { table: table.clone(), identity: [7; 32], generation: 1 };
+        let tx = |at| TransactionKey { tx_id: TxId(at), system_time: Timestamp(at) };
+        let write = |at, previous: Option<i64>, indexed| {
+            let event = StoredEvent {
+                position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+                origin: None,
+                entity_key: None,
+                iid: test_iid(&table, &EntityId::Integer(at)),
+                system_from: Timestamp(at),
+                commit_position: 0,
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(at))])),
+                recency: None,
+            };
+            let rows = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
+            let table_write = TableWrite::new(StructFields::new(), Some(rows));
+            let staged = StagedWrite::new(tx(at), previous.map(tx), BTreeMap::from([(table.clone(), table_write)])).unwrap();
+            if indexed { staged.with_index(BTreeMap::from([(section.clone(), Vec::new())])) } else { staged }
+        };
+        let empty = LiveIndex::new(None, config);
+        let snapshot = crate::snapshot::Snapshot::new(
+            Arc::default(), Arc::default(), Arc::new(empty.clone()), rtdb_keys::memory::lineage_keys(),
+        );
+        let uncovered = snapshot.with_staged(&[Arc::new(write(1, None, false)), Arc::new(write(2, Some(1), true))]).unwrap();
+        assert!(!crate::index::covered(&uncovered, &section));
+        let covered = snapshot.with_staged(&[Arc::new(write(1, None, true))]).unwrap();
+        assert!(crate::index::covered(&covered, &section));
+
+        let live = empty.apply(&write(1, None, false)).unwrap();
+        let renewed = SectionKey { generation: 2, ..section.clone() };
+        assert!(live.covers_sections(&renewed));
+        let live = live.apply(&write(2, Some(1), true)).unwrap().seal();
+        assert_eq!(live.freeze(tx(2)).unwrap().sections(&table).count(), 0);
+        assert!(!live.covers_sections(&section));
+        assert_eq!(live.head_sections(&section).count(), 1);
+
+        let live = live.apply(&write(3, Some(2), true)).unwrap();
+        assert!(!live.covers_sections(&section));
+        let live = live.absorb(tx(2)).unwrap();
+        assert!(live.covers_sections(&section));
+        assert_eq!(live.head_sections(&section).count(), 1);
+        let live = live.apply(&write(4, Some(3), false)).unwrap();
+        let live = live.apply(&write(5, Some(4), true)).unwrap();
+        assert!(!live.covers_sections(&section));
+        assert_eq!(live.head_sections(&section).count(), 1);
+        assert_eq!(live.freeze(tx(5)).unwrap().sections(&table).count(), 0);
+    }
 
     #[test]
     fn block_pages_preserve_order_and_layout_across_live_batches() {
