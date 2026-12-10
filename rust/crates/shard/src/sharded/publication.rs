@@ -233,7 +233,7 @@ impl Sharded {
             .map(|cell| placement.owner(cell).shard).chain(settling.iter().copied()).collect();
         let request = if involved.iter().all(|shard| *shard == ShardId::HOME) {
             for (shard, settlement) in request.owner_settlements().into_iter().flatten() {
-                crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement)?;
+                crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement, request.reader_scope_token())?;
             }
             request.settle_at_owner(ShardId::HOME)?
         } else {

@@ -943,7 +943,8 @@ impl ShardWriter {
         };
         // SHARD-v2 §5.1 K6: a scoped erase closes its units at every participant, in each one's share, at `v`.
         let decided = match (decided, work.scoped()) {
-            (Ok(Decided::Writes { shares, receipt }), Some(scoped)) => {
+            // A recorded refusal closes nothing: its share is the receipt alone (R65).
+            (Ok(Decided::Writes { shares, receipt }), Some(scoped)) if !rtdb_tx::transact::recorded_total_bound_refusal(&receipt) => {
                 self.close_shares(shares, participants, &scoped.scope.units).map(|shares| Decided::Writes { shares, receipt })
             }
             (decided, _) => decided,
@@ -1231,16 +1232,21 @@ impl ShardWriter {
         // receipt until a retry's coverage read activates.
         let refused = matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. });
         let stage = refused && tx.is_sql_stage(&head.meta)?;
-        if refused && !stage {
+        // SHARD-v2 R65: a recorded refusal of a total bound is the one other refusal that lands. It is a terminal typed receipt, shown
+        // only to a cleared caller, so the owner of its anchor appends the refusal-only share and no mutation effect lands anywhere;
+        // a retry, after a handoff too, reads that receipt with the admitted token it was decided under.
+        let recorded = refused && tx.is_recorded_total_bound_refusal();
+        if refused && !stage && !recorded {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
         // SHARD-v2 R37: a publication across owners installs each owner's staged parts at this one grant. Each owner's settlement
         // is judged at its own state at `v - 1`: its staging root is the one the settlement was prepared over, and no unit its
         // parts carry was closed since they were staged (R56 K9, K10). Any refusal refuses the whole decision.
-        let settlements = request.owner_settlements().cloned().unwrap_or_default();
+        // A denied Publish installs no owner's staging settlement (R65): its parts stay staged for the retry.
+        let settlements = if recorded { Default::default() } else { request.owner_settlements().cloned().unwrap_or_default() };
         if !settlements.is_empty() {
             let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory()), participants.clone());
-            if let Err(error) = self.judge_settlements(&settlements, owners.as_ref(), &buffers).await {
+            if let Err(error) = self.judge_settlements(&settlements, request, owners.as_ref(), &buffers).await {
                 return Ok(Decided::Answered(Err(error)));
             }
         }
@@ -1330,8 +1336,10 @@ impl ShardWriter {
     /// Judges each owner's settlement of a publication across owners at that owner's state at the granted predecessor
     /// ([`crate::staging::judge_owner_settlement`]): this coordinator's own at its head, every other's through the peers.
     async fn judge_settlements(
-        &self, settlements: &BTreeMap<ShardId, rtdb_tx::transact::OwnerSettlement>, peers: Option<&PeerContext<'_>>, buffers: &Arc<BufferPool>,
+        &self, settlements: &BTreeMap<ShardId, rtdb_tx::transact::OwnerSettlement>, request: &GuardedWrite, peers: Option<&PeerContext<'_>>,
+        buffers: &Arc<BufferPool>,
     ) -> Result<()> {
+        let clearance = request.reader_scope_token();
         for (shard, settlement) in settlements {
             let state = if *shard == self.shard {
                 TransactState::new(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
@@ -1339,7 +1347,7 @@ impl ShardWriter {
                 let Some(peers) = peers else { return Err(not_running(*shard)) };
                 peers.state_at(*shard, buffers).await?.0
             };
-            crate::staging::judge_owner_settlement(state.head(), settlement)?;
+            crate::staging::judge_owner_settlement(state.head(), settlement, clearance)?;
         }
         Ok(())
     }

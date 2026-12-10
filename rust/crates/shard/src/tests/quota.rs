@@ -7,7 +7,7 @@
 
 use rtdb_typed::{bound::RuntimeBound, submit::{self as adapter, Evidence, Refusal, SystemOrigin}};
 
-use super::{bounds::{bounded, defined, spend, xacts}, executor::Registry, expiring::{applied, judged, typed}, placed::{anchored, name_in, put}, *};
+use super::{bounds::{bounded, defined, denial, spend, xacts}, executor::Registry, expiring::{applied, judged, typed}, placed::{anchored, name_in, put}, *};
 
 const U: u64 = 16 << 20;
 
@@ -130,5 +130,5 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
         let id = format!("r{n}");
         assert!(applied(&spend(&mut one, retry, &far, id.as_bytes()).await), "the receiver's spend {n} succeeds: 1 + {} of 8 is under the bound", n + 1);
     }
-    assert!(matches!(spend(&mut one, 10, &far, b"over").await, Evidence::Unrecorded(Refusal::CapacityExceeded(_))), "the eighth row past the one at home holds the bound: refused");
+    assert!(denial(&spend(&mut one, 10, &far, b"over").await).is_some(), "the eighth row past the one at home holds the bound: refused");
 }

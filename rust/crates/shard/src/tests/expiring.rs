@@ -8,7 +8,7 @@ use rtdb_typed::{submit::{self as adapter, Evidence, Guard, Instant, Refusal}, f
 
 use super::*;
 
-const PRINCIPAL: [u8; 32] = [4; 32];
+pub(super) const PRINCIPAL: [u8; 32] = [4; 32];
 
 pub(super) fn lasting() -> TableName { TableName::new("app", "lasting").unwrap() }
 
@@ -63,6 +63,17 @@ pub(super) fn typed(writer: &ShardWriter, retry: u8, guards: Vec<Guard>, ops: Ve
         alternative: None,
         within: None,
     }))
+}
+
+/// `typed`, admitted under the reader-scope token `token` (SHARD-v2 R64): the token rides in the request, as the admitting writer puts
+/// it there, and its absence is the least clearance.
+pub(super) fn typed_under(
+    writer: &ShardWriter, retry: u8, token: Option<rtdb_value::labels::ReaderScopeToken>, guards: Vec<Guard>, ops: Vec<adapter::Mutation>,
+) -> ShardRequest {
+    let ShardRequest::Plain(unadmitted) = typed(writer, retry, guards, ops) else { unreachable!("typed builds a plain request") };
+    let (principal, submit) = unadmitted.adapter_submit().map(|(principal, submit)| (*principal, submit.clone())).expect("a typed submission");
+    let visibility = rtdb_value::labels::DecisionVisibility::unrestricted().with_reader_scope_token(token);
+    ShardRequest::Plain(GuardedWrite::adapter_admitted(principal, submit, visibility))
 }
 
 /// Decides `request` alone and answers what the judge said of it: `Applied`, or the refusal it answered unrecorded.

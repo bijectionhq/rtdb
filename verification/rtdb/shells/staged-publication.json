@@ -300,7 +300,7 @@
         "rust/crates/writer/src/publication/directory/across.rs"
       ],
       "require": {
-        "placed Publish keeps the unit and fold-set association of each part": "(?s)StagedUnitFoldSet \\{ units: part\\.units\\.clone\\(\\), decision_fold_set: part\\.decision_fold_set\\.clone\\(\\) \\}.*?OwnerSettlement \\{ edit, units, staged_units \\}"
+        "placed Publish keeps the unit and fold-set association of each part": "(?s)StagedUnitFoldSet \\{ units: part\\.units\\.clone\\(\\), decision_fold_set: part\\.decision_fold_set\\.clone\\(\\) \\}.*?OwnerSettlement \\{ edit, units, staged_units, staged_tokens \\}"
       }
     },
     {

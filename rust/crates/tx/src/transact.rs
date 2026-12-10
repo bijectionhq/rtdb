@@ -38,7 +38,8 @@ pub use entry::{Metadata, MetadataSections};
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 
-fn recorded_total_bound_refusal(receipt: &Receipt) -> bool {
+/// Whether `receipt` is a recorded refusal of a total bound (SHARD-v2 R65): terminal and typed, it has a receipt share and no effects.
+pub fn recorded_total_bound_refusal(receipt: &Receipt) -> bool {
     matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Refused(cause)) if cause.bound_denial().is_some())
 }
 use rtdb_fold_core::temporal::time_map::receipts_table;
@@ -126,6 +127,9 @@ pub struct OwnerSettlement {
     pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
     /// Keep each protected part's own evidence when the held parts have different decision predecessors.
     pub staged_units: Vec<StagedUnitFoldSet>,
+    /// The admitted reader-scope token of each part this owner holds (SHARD-v2 R64), `None` for a part staged without one. The
+    /// owner's grant judges them against the request's effective token: a token no held part carries is never accepted.
+    pub staged_tokens: std::collections::BTreeSet<Option<rtdb_value::labels::ReaderScopeToken>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,6 +222,11 @@ pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 impl GuardedWrite {
+    /// The reader-scope token the caller was admitted under (SHARD-v2 R64), `None` for the least clearance.
+    pub fn reader_scope_token(&self) -> Option<rtdb_value::labels::ReaderScopeToken> {
+        self.adapter.as_ref().and_then(|adapter| adapter.visibility.reader_scope_token())
+    }
+
     /// The principal and submission of an adapter transaction.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))

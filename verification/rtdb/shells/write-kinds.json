@@ -109,7 +109,7 @@
         "rust/crates/shard/src/writer/entry.rs"
       ],
       "require": {
-        "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 \u00a74)": "if\\s+visibility\\.is_unrestricted\\(\\)\\s*\\{\\s*Self::Plain\\(transact\\)\\s*\\}\\s*else\\s*\\{\\s*Self::Restricted\\s*\\{\\s*transact,\\s*visibility\\s*\\}\\s*\\}[\\s\\S]*?Self::Restricted\\s*\\{\\s*visibility,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(visibility\\)",
+        "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 \u00a74)": "if\\s+visibility\\.is_unrestricted\\(\\)\\s*&&\\s*visibility\\.reader_scope_token\\(\\)\\.is_none\\(\\)\\s*\\{\\s*Self::Plain\\(transact\\)\\s*\\}\\s*else\\s*\\{\\s*Self::Restricted\\s*\\{\\s*transact,\\s*visibility\\s*\\}\\s*\\}[\\s\\S]*?Self::Restricted\\s*\\{\\s*visibility,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(visibility\\)",
         "a request ready to decide carries its restricted visibility": "let\\s+visibility\\s*=\\s*request\\.visibility\\(\\);[\\s\\S]*?ShardRequest::Plain\\(transact\\)\\s*\\|\\s*ShardRequest::Restricted\\s*\\{\\s*transact,\\s*\\.\\.\\s*\\}\\s*=>\\s*Ready\\s*\\{\\s*transact:\\s*Cow::Borrowed\\(transact\\),\\s*kind:\\s*Kind::Plain,\\s*visibility\\s*\\}"
       }
     },

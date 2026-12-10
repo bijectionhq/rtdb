@@ -4,7 +4,7 @@
 //! kind of each is the category the code was raised under. `SHARD_STALE`, `SHARD_UNSUPPORTED` and `INCOMPLETE` are in
 //! [`crate::errors`]; the rest of what the runtime raises is declared by the crate that owns it.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
 /// A cut certificate that does not verify (SHARD-v2 R58): its Mark does not reach the cut, an owner's seal is missing, repeated, behind
 /// what the Mark says the owner owes, or does not authenticate.
@@ -30,6 +30,9 @@ pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Bu
 pub const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
 pub const INVALID_CLAIM: Code = Code::new("rtdb/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultKind::Internal));
+/// A Publish carried a reader-scope token (SHARD-v2 R64) that a part held by one of its owners was not staged under: forged or
+/// unadmitted at that owner, never accepted. Its absence is the least clearance and is never refused.
+pub const READER_SCOPE_NOT_ADMITTED: Code = Code::new("rtdb.shard/reader-scope-not-admitted", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));
 /// A system `Xact` (SHARD-v2 R59) answered what the escrow's judge never answers a movement of bounds: neither applied, validated
 /// nor refused for capacity.

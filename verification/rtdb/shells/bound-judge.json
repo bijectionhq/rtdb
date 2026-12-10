@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/typed/spread.rs"],
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
       "require": {
         "a unique condition reaches the owners of the whole place even if its writes reach one cell": "(?s)let other = \\|place: &Place\\| placement\\.owner_shards\\(\\*place\\)\\.iter\\(\\)\\.any\\(\\|shard\\| \\*shard != own\\);.*?self\\.reads\\.iter\\(\\)\\.any\\(other\\).*?Mutation::RequireUnique\\(condition\\) => place_of\\(&mut reach\\.reads, &condition\\.table, &condition\\.place\\)",
         "a selectable unique condition reaches the whole place before the arm is chosen": "if let Some\\(condition\\) = submit\\.unique_condition\\(\\) \\{\\s*place_of\\(&mut reach\\.reads, &condition\\.table, &condition\\.place\\);"
@@ -126,6 +128,34 @@
         "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)": "block\\.lapse\\(now\\);\\s+others\\.values_mut\\(\\)\\.for_each\\(\\|other\\|\\s+other\\.lapse\\(now\\)\\);\\s+Judged::Owed\\s+\\{",
         "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)": "self\\.fold\\(owner,\\s+block\\);\\s+let\\s+taken\\s+=\\s+add\\.min\\(self\\.free\\);\\s+self\\.free\\s+-=\\s+taken;\\s+self\\.debt\\s+=\\s+self\\.debt\\.saturating_add\\(add\\s+-\\s+taken\\);\\s+self\\.credit\\(owner,\\s+add\\);\\s+block\\.spent\\s+=\\s+block\\.spent\\.saturating_add\\(add\\);",
         "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)": "pub\\s+const\\s+fn\\s+full\\(&self\\)\\s+->\\s+bool\\s+\\{\\s+self\\.spent\\s+>=\\s+self\\.max\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a recorded refusal of a total bound installs no owner's staging settlement, so a denied Publish leaves its parts staged (SHARD-v2 R65)": "let\\s+settlements\\s+=\\s+if\\s+recorded\\s+\\{\\s+Default::default\\(\\)\\s+\\}\\s+else\\s+\\{\\s+request\\.owner_settlements\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\s+\\};",
+        "a recorded refusal of a total bound closes no share: a refused scoped erase closes nothing (SHARD-v2 R65)": "if\\s+!rtdb_tx::transact::recorded_total_bound_refusal\\(\\&receipt\\)\\s+=>\\s+\\{",
+        "each owner's settlement is judged against the clearance the request was admitted under, absent meaning the least (SHARD-v2 R64)": "let\\s+clearance\\s+=\\s+request\\.reader_scope_token\\(\\);\\s+for\\s+\\(shard,\\s+settlement\\)\\s+in\\s+settlements\\s+\\{",
+        "an owner's grant judges its settlement under the request's admitted clearance (SHARD-v2 R64)": "crate::staging::judge_owner_settlement\\(state\\.head\\(\\),\\s+settlement,\\s+clearance\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/staging.rs"
+      ],
+      "require": {
+        "an owner refuses a token no part it holds was staged under, and the absence of a token is the least clearance and never refused (SHARD-v2 R64)": "Some\\(token\\)\\s+if\\s+staged\\.iter\\(\\)\\.any\\(\\|held\\|\\s+\\*held\\s+!=\\s+Some\\(token\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::READER_SCOPE_NOT_ADMITTED,",
+        "an owner's grant judges clearance before anything it installs (SHARD-v2 R64)": "require_clearance\\(\\&settlement\\.staged_tokens,\\s+clearance\\)\\?;\\s+if\\s+head\\.meta\\.staging_root\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "require": {
+        "an owner's settlement carries the token of each part it holds, read from the authenticated parts (SHARD-v2 R64)": "let\\s+staged_tokens\\s+=\\s+holding\\.parts\\.keys\\(\\)\\.filter_map\\(\\|address\\|\\s+tokens\\.get\\(address\\)\\.copied\\(\\)\\)\\.collect\\(\\);"
       }
     }
   ]

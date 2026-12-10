@@ -21,9 +21,11 @@ pub enum ShardRequest {
 }
 
 impl ShardRequest {
-    /// `transact` admitted under `visibility`: an unrestricted visibility is an ordinary transaction.
+    /// `transact` admitted under `visibility`: an unrestricted visibility that asserts no reader scope is an ordinary
+    /// transaction. An admitted reader-scope token (SHARD-v2 R64) is never dropped with the row restriction: it stays with the
+    /// request through every owner retry and handoff, and its absence is the least clearance.
     pub fn admitted(transact: GuardedWrite, visibility: DecisionVisibility) -> Self {
-        if visibility.is_unrestricted() { Self::Plain(transact) } else { Self::Restricted { transact, visibility } }
+        if visibility.is_unrestricted() && visibility.reader_scope_token().is_none() { Self::Plain(transact) } else { Self::Restricted { transact, visibility } }
     }
 
     /// The transaction the request runs.
@@ -86,5 +88,29 @@ impl ShardWriter {
             ShardRequest::Plain(transact) | ShardRequest::Restricted { transact, .. } => Ready { transact: Cow::Borrowed(transact), kind: Kind::Plain, visibility },
             ShardRequest::Granted { transact, expiry } => Ready { transact: Cow::Borrowed(transact), kind: Kind::Granted { expiry: *expiry }, visibility },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::labels::ReaderScopeToken;
+
+    use super::*;
+
+    fn write() -> GuardedWrite {
+        GuardedWrite::adapter([4; 32], rtdb_typed::submit::Submit {
+            database_id: [1; 32], retry_key: vec![1; 16], guards: Vec::new(), ops: Vec::new(), alternative: None, within: None,
+        })
+    }
+
+    /// SHARD-v2 R64: the admitted token is never dropped with the row restriction. A request admitted under one stays a restricted one, so
+    /// it keeps the token through every owner retry; one admitted under none, with nothing restricted, is an ordinary transaction.
+    /// Written unrun; the `Submit` fields are guesses.
+    #[test]
+    fn an_admitted_reader_scope_token_keeps_the_request_restricted() {
+        let token = Some(ReaderScopeToken([3; 32]));
+        let cleared = ShardRequest::admitted(write(), DecisionVisibility::unrestricted().with_reader_scope_token(token));
+        assert!(matches!(&cleared, ShardRequest::Restricted { visibility, .. } if visibility.reader_scope_token() == token));
+        assert!(matches!(ShardRequest::admitted(write(), DecisionVisibility::unrestricted()), ShardRequest::Plain(_)));
     }
 }

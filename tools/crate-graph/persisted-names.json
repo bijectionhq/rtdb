@@ -1585,6 +1585,7 @@
    "rtdb.shard/placement-trimmed",
    "rtdb.shard/publish-scoped-erase",
    "rtdb.shard/read-empty",
+   "rtdb.shard/reader-scope-not-admitted",
    "rtdb.shard/readmit",
    "rtdb.shard/root-unlisted",
    "rtdb.shard/runtime-running",
