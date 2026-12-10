@@ -18,6 +18,8 @@ pub enum FieldValue<'a> {
     Bool(bool),
     Int64(i64),
     Float64(f64),
+    /// The unscaled coefficient of a declared fixed-scale measure.
+    Decimal(i128),
     Utf8(&'a str),
     Binary(&'a [u8]),
     /// Microseconds since the Unix epoch, UTC.
@@ -106,7 +108,7 @@ pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
         FieldValue::Binary(bytes) => { out.push(6); ordered_bytes(bytes, out); }
         FieldValue::Timestamp(micros) => { out.push(7); out.extend_from_slice(&ordered_instant(*micros)); }
         FieldValue::Id(bytes) => { out.push(8); ordered_bytes(bytes, out); }
-        FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Composite => return false,
+        FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Composite => return false,
     }
     true
 }

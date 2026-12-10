@@ -252,6 +252,41 @@ fn codec_round_trips_governed_definition_and_all_guards() {
 }
 
 #[test]
+fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
+    let mut def = schema();
+    let amount = Value::Decimal { scale: 4, unscaled: -10i128.pow(37) };
+    def.columns.push(ColumnDef {
+        name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: true,
+        backfill: Some(amount.clone()),
+    });
+    def.indexes.push(IndexDef {
+        name: "total".into(),
+        kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp },
+    });
+    let wire = protobuf(definition_to_wire(&def, None));
+    assert_eq!(definition(&wire).unwrap().def, def);
+    let mut invalid_policy = wire.clone();
+    let Some(proto::index_def::Kind::Total(total)) = &mut invalid_policy.indexes[0].kind else { unreachable!() };
+    total.overflow = 77;
+    assert!(definition(&invalid_policy).is_err());
+
+    assert!(!def.columns[2].ty.admits(&Value::Decimal { scale: 3, unscaled: 12 }));
+    assert!(!def.columns[2].ty.admits(&Value::Decimal { scale: 4, unscaled: 10i128.pow(38) }));
+
+    let mut row = row();
+    row.columns.insert("amount".into(), amount);
+    let ipc = rows::encode(&def, std::slice::from_ref(&row), None).unwrap();
+    assert_eq!(rows::decode(&def, &ipc).unwrap(), [row.clone()]);
+    assert_eq!(rows::decode_untyped(&ipc).unwrap(), [row]);
+
+    let reply = DecodedAnswer { answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None };
+    let wire = protobuf(answer_to_wire(&def, &reply).unwrap());
+    let Some(proto::answer::Answer::Total(total)) = &wire.answer else { panic!("expected a total") };
+    assert_eq!(total.sums[0].as_ref(), i128::MIN.to_be_bytes().as_slice());
+    assert_eq!(answer(&def, &wire).unwrap(), reply);
+}
+
+#[test]
 fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
     let def = schema();
     let row = (

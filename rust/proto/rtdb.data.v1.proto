@@ -26,6 +26,7 @@ package rtdb.data.v1;
 //   Timestamp(Microsecond, "UTC") (nullable)
 // then one nullable column per declared column it carries:
 //   Bool -> Boolean, Int64 -> Int64, Float64 -> Float64, Utf8 -> Utf8,
+//   Decimal(precision, scale) -> Decimal128(precision, scale),
 //   Binary -> Binary, Timestamp -> Timestamp(Microsecond, "UTC"),
 //   Id -> Binary with field metadata rtdb.typed = "id",
 //   Vector{dims} -> FixedSizeList<Float32>(dims),
@@ -123,6 +124,12 @@ message TypedValue {
   }
   message Fields { repeated Field fields = 1; }
   message Vector { repeated float values = 1; }
+  message Decimal {
+    // Exactly 16 bytes, signed two's-complement, most significant byte first.
+    bytes unscaled = 1;
+    // Must match the declared column's scale when used as a column value.
+    uint32 scale = 2;
+  }
   oneof value {
     Empty null = 1;
     bool bool = 2;
@@ -136,12 +143,19 @@ message TypedValue {
     Point point = 10;
     Values list = 11;
     Fields struct = 12;
+    Decimal decimal = 13;
   }
 }
 
 message ColumnType {
   message Vector { uint32 dims = 1; }
   message Fields { repeated FieldType fields = 1; }
+  message Decimal {
+    // From 1 to 38 digits inclusive.
+    uint32 precision = 1;
+    // From 0 to precision inclusive.
+    uint32 scale = 2;
+  }
   oneof type {
     Empty bool = 1;
     Empty int64 = 2;
@@ -154,6 +168,7 @@ message ColumnType {
     Empty point = 9;
     ColumnType list = 10;
     Fields struct = 11;
+    Decimal decimal = 12;
   }
 }
 
@@ -185,10 +200,14 @@ message IndexDef {
   message Ordered { repeated string columns = 1; }
   message Total {
     repeated string group_by = 1;
-    // Int64 columns, in answer order. A null contributes zero.
+    // Int64 or Decimal columns, in answer order. A null contributes zero.
+    // Each Decimal sum uses its declared column's scale.
     repeated string sums = 2;
     // Keep only aggregate contributions outside erasable unit coverage.
     bool keeps_erased = 3;
+    // Applied to each final sum outside the signed 128-bit coefficient range.
+    // Refuse returns NumericValueOutOfRange. Clamp uses the nearest endpoint.
+    Overflow overflow = 4;
   }
   string name = 1;
   oneof kind {
@@ -389,9 +408,9 @@ message RowId {
 }
 
 enum Overflow {
-  // Refuse the batch CounterBound.
+  // Refuse a bounded add with CounterBound or an overflowing total with NumericValueOutOfRange.
   OVERFLOW_REFUSE = 0;
-  // Apply the largest part of the delta inside the bounds.
+  // Limit a bounded add or total sum to its nearest allowed endpoint.
   OVERFLOW_CLAMP = 1;
 }
 
@@ -1207,6 +1226,8 @@ message Answer {
     uint64 count = 1;
     // Exactly 16 bytes per sum, signed two's-complement, most significant
     // byte first. Sums are in the order declared by IndexDef.Total.
+    // Decimal coefficients have the scale of the corresponding column in the
+    // definition at this cut. Int64 sums use scale zero.
     repeated bytes sums = 2;
   }
   message Nearest {

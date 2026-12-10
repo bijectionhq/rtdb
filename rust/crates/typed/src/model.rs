@@ -12,6 +12,8 @@ use rtdb_value::index_key::FieldValue;
 use rtdb_value::place::row_key;
 use serde::{Deserialize, Serialize};
 
+use crate::submit::Overflow;
+
 /// The longest table, column or index name, in bytes.
 pub const MAX_NAME_BYTES: usize = 63;
 /// The most declared columns one table holds.
@@ -20,6 +22,8 @@ pub const MAX_COLUMNS: usize = 1024;
 pub const MAX_INDEXES: usize = 64;
 /// The longest vector a vector column holds.
 pub const MAX_VECTOR_DIMS: u16 = 4096;
+/// A Decimal128 coefficient can hold every signed coefficient of this precision.
+pub const MAX_DECIMAL_PRECISION: u8 = 38;
 /// The longest `_id`, place or unit, in bytes.
 pub const MAX_KEY_BYTES: usize = 1024;
 /// The most units one row version carries; a wider set is carried by a derived unit whose parts `sys.unit_parts` names.
@@ -118,10 +122,17 @@ pub enum Value {
     Point { lon: F64, lat: F64 },
     List(Vec<Value>),
     Struct(BTreeMap<String, Value>),
+    Decimal { scale: u8, unscaled: i128 },
 }
 
 impl Value {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
+
+    pub fn decimal(unscaled: i128, scale: u32) -> Option<Self> {
+        let scale = u8::try_from(scale).ok()?;
+        ColumnType::Decimal { precision: MAX_DECIMAL_PRECISION, scale }.admits_decimal(unscaled, scale)
+            .then_some(Self::Decimal { scale, unscaled })
+    }
 
     /// The value as an index reads it ([`rtdb_value::index_key::FieldValue`]).
     pub fn field(&self) -> FieldValue<'_> {
@@ -130,6 +141,7 @@ impl Value {
             Self::Bool(flag) => FieldValue::Bool(*flag),
             Self::Int64(number) => FieldValue::Int64(*number),
             Self::Float64(float) => FieldValue::Float64(float.0),
+            Self::Decimal { unscaled, .. } => FieldValue::Decimal(*unscaled),
             Self::Utf8(text) => FieldValue::Utf8(text),
             Self::Binary(bytes) => FieldValue::Binary(bytes),
             Self::Timestamp(micros) => FieldValue::Timestamp(*micros),
@@ -151,6 +163,7 @@ impl Value {
             Self::Binary(bytes) | Self::Id(bytes) => bytes.len(),
             Self::Vector(items) => items.len().saturating_mul(4),
             Self::Point { .. } => 16,
+            Self::Decimal { .. } => 17,
             Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.charged_bytes())),
             Self::Struct(fields) => fields.iter()
                 .fold(0, |bytes, (name, value)| bytes.saturating_add(name.len()).saturating_add(value.charged_bytes())),
@@ -172,6 +185,7 @@ pub enum ColumnType {
     Point,
     List(Box<ColumnType>),
     Struct(Vec<FieldType>),
+    Decimal { precision: u8, scale: u8 },
 }
 
 /// One field of a struct column.
@@ -183,6 +197,16 @@ pub struct FieldType {
 }
 
 impl ColumnType {
+    pub fn decimal(precision: u32, scale: u32) -> Option<Self> {
+        let ty = Self::Decimal { precision: u8::try_from(precision).ok()?, scale: u8::try_from(scale).ok()? };
+        ty.valid().then_some(ty)
+    }
+
+    fn admits_decimal(&self, unscaled: i128, scale: u8) -> bool {
+        let Self::Decimal { precision, scale: declared } = *self else { return false };
+        scale == declared && self.valid() && unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
+    }
+
     /// Whether a non-null `value` has this type.
     pub fn admits(&self, value: &Value) -> bool {
         match (self, value) {
@@ -194,6 +218,7 @@ impl ColumnType {
             | (Self::Timestamp, Value::Timestamp(_))
             | (Self::Id, Value::Id(_))
             | (Self::Point, Value::Point { .. }) => true,
+            (Self::Decimal { .. }, Value::Decimal { scale, unscaled }) => self.admits_decimal(*unscaled, *scale),
             (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims),
             (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.admits(value)),
             (Self::Struct(fields), Value::Struct(values)) => {
@@ -215,6 +240,7 @@ impl ColumnType {
     fn valid(&self) -> bool {
         match self {
             Self::Vector { dims } => (1..=MAX_VECTOR_DIMS).contains(dims),
+            Self::Decimal { precision, scale } => (1..=MAX_DECIMAL_PRECISION).contains(precision) && scale <= precision,
             Self::List(item) => item.valid(),
             Self::Struct(fields) => {
                 !fields.is_empty()
@@ -301,12 +327,14 @@ pub enum IndexKind {
         #[serde(default)]
         partition_fields: Vec<String>,
     },
-    /// An ordered projection over group fields with a count and integer sums.
+    /// An ordered projection over group fields with a count and exact fixed-scale sums.
     Total {
         group_by: Vec<String>,
         sums: Vec<String>,
         #[serde(default)]
         keeps_erased: bool,
+        #[serde(default)]
+        overflow: Overflow,
     },
 }
 
@@ -453,7 +481,7 @@ impl TableDef {
                     group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
                         && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
                         && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()
-                        && sums.iter().all(|column| fits(column, &|ty| *ty == ColumnType::Int64))
+                        && sums.iter().all(|column| fits(column, &|ty| matches!(ty, ColumnType::Int64 | ColumnType::Decimal { .. })))
                 }
                 IndexKind::Text { column, filter_fields, .. } => fits(column, &|ty| *ty == ColumnType::Utf8)
                     && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()

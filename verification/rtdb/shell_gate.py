@@ -668,12 +668,16 @@ class ShellTests(unittest.TestCase):
             "meta = meta.keep_erased_count(table, place, projection)?;",
             ("", "meta = meta.keep_erased_count(table, key, projection)?;"),
         )
+        kept_reads = (
+            "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)\n"
+            "            .chain(projection.sums.iter().map(SumColumn::name));"
+        )
         self.check_rejected_replacements(
             "kept-total-erasure", "kept totals exclude every field covered by erasable units, including keys",
-            "let reads = projection.partitions.iter().chain(group_by).chain(&projection.sums).chain(&projection.filters);",
+            kept_reads,
             (
-                "let reads = projection.partitions.iter().chain(&projection.sums).chain(&projection.filters);",
-                "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters);",
+                kept_reads.replace(".chain(group_by)", ""),
+                kept_reads.replace("\n            .chain(projection.sums.iter().map(SumColumn::name))", ""),
             ),
         )
         self.check_rejected_replacements(

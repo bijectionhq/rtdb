@@ -31,6 +31,7 @@ pub fn held_image(row: &Row) -> Vec<u8> {
             Value::Bool(value) => ("bool", json!(value)),
             Value::Int64(value) => ("int64", json!(value)),
             Value::Float64(value) => ("float64", json!(value.0)),
+            Value::Decimal { scale, unscaled } => ("decimal", json!({ "scale": scale, "unscaled": unscaled.to_string() })),
             Value::Utf8(value) => ("utf8", json!(value)),
             Value::Binary(value) => ("binary", bytes(value)),
             Value::Timestamp(value) => ("timestamp", json!(value)),

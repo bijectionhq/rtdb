@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array,
+    Array, ArrayRef, BinaryArray, BooleanArray, Decimal128Array, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array,
     Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UInt64Array,
     builder::{BinaryBuilder, ListBuilder},
 };
@@ -56,6 +56,7 @@ fn data_type(ty: &ColumnType) -> DataType {
         ColumnType::Bool => DataType::Boolean,
         ColumnType::Int64 => DataType::Int64,
         ColumnType::Float64 => DataType::Float64,
+        ColumnType::Decimal { precision, scale } => DataType::Decimal128(*precision, *scale as i8),
         ColumnType::Utf8 => DataType::Utf8,
         ColumnType::Binary | ColumnType::Id => DataType::Binary,
         ColumnType::Timestamp => timestamp_type(),
@@ -117,6 +118,14 @@ fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
             Value::Null => Ok(None),
             _ => Err(mismatch()),
         }).collect::<Result<Float64Array, _>>()?),
+        ColumnType::Decimal { precision, scale } => {
+            let coefficients = values.iter().map(|value| match value {
+                Value::Null => Ok(None),
+                Value::Decimal { unscaled, .. } if ty.admits(value) => Ok(Some(*unscaled)),
+                _ => Err(mismatch()),
+            }).collect::<Result<Decimal128Array, _>>()?;
+            Arc::new(coefficients.with_precision_and_scale(*precision, *scale as i8).map_err(|_| mismatch())?)
+        }
         ColumnType::Utf8 => Arc::new(values.iter().map(|value| match value {
             Value::Utf8(value) => Ok(Some(value.as_str())),
             Value::Null => Ok(None),
@@ -288,6 +297,12 @@ fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, S
         ColumnType::Bool => Value::Bool(downcast!(BooleanArray).value(index)),
         ColumnType::Int64 => Value::Int64(downcast!(Int64Array).value(index)),
         ColumnType::Float64 => Value::Float64(F64(downcast!(Float64Array).value(index))),
+        ColumnType::Decimal { scale, .. } => {
+            if array.data_type() != &data_type(ty) { return Err(mismatch()); }
+            let value = Value::Decimal { scale: *scale, unscaled: downcast!(Decimal128Array).value(index) };
+            if !ty.admits(&value) { return Err(mismatch()); }
+            value
+        }
         ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
         ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
@@ -471,6 +486,9 @@ fn column_type(field: &Field) -> Result<ColumnType, Status> {
         (DataType::Boolean, _) => ColumnType::Bool,
         (DataType::Int64, _) => ColumnType::Int64,
         (DataType::Float64, _) => ColumnType::Float64,
+        (DataType::Decimal128(precision, scale), _) => ColumnType::decimal(u32::from(*precision),
+            u32::try_from(*scale).map_err(|_| invalid("a decimal scale cannot be negative"))?,
+        ).ok_or_else(|| invalid("a decimal column requires 1 to 38 digits and scale at most precision"))?,
         (DataType::Utf8, _) => ColumnType::Utf8,
         (DataType::Binary, Some("id")) => ColumnType::Id,
         (DataType::Binary, _) => ColumnType::Binary,

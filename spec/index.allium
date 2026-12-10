@@ -6,7 +6,7 @@
 use "./catalog.allium" as catalog
 
 value Projection {
-    -- Identity includes kind, columns, analyzer and stop-word policy, vector dimensions and embedding model, cell and code recipes, declared filter and partition fields, summed fields and derivation-relevant backfills.
+    -- Identity includes kind, columns, analyzer and stop-word policy, vector dimensions and embedding model, cell and code recipes, declared filter and partition fields, summed fields with decimal precision and scale, and derivation-relevant backfills.
     -- Recall is a read default outside identity.
     identity: Bytes
     kind: String
@@ -28,6 +28,7 @@ value SignedEntry {
     plus: Boolean
     rows: Integer
     length: Integer
+    unscaled_sums: List<Integer>
 }
 
 entity IndexState {
@@ -117,7 +118,13 @@ rule ReadTotal {
     -- Floating sums require the ordered row fold defined by the read subsystem.
     -- A bounded aggregate continuation partitions these prefixes at one retained cut.
     -- A replacement retracts each affected valid slice in full and asserts any fragments that remain.
-    -- The queried group's count and integer sums add the signed contributions of live slices intersecting the requested valid window.
+    -- The queried group's count and unscaled sums add the signed contributions of live slices intersecting the requested valid window.
+    -- Definition admission permits Int64 and Decimal measures and refuses other types, including floating point.
+    -- A Decimal measure declares precision from 1 to 38 digits and scale from zero through precision.
+    -- Each coefficient uses its declaration's scale, and null contributes zero.
+    -- Signed sums remain exact through the prefix, section and place folds, including intermediate totals outside the answer domain.
+    -- On final overflow of the signed 128-bit coefficient domain, Refuse returns NumericValueOutOfRange and Clamp bounds the coefficient to its nearest endpoint.
+    -- The result carries each signed coefficient as 16 bytes, with scale taken from the named total's column definition at the cut.
     -- A grouped stored visibility label can admit or exclude the whole range for a scoped total.
     -- Erase masks remove both signs of an erased version, so no counter increment or decrement enters the log.
     -- Complete key blocks contribute signed prefixes through the requested commit, grouped by valid slice and expiry.
@@ -157,6 +164,7 @@ rule ReadTotal {
 -- The retained checkpoint contains private lineage-keyed term identities.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
+-- That coverage rule applies to Int64 and Decimal measures alike.
 -- A total opts in with keeps_erased; the option is part of the projection identity.
 -- Definition admission refuses ErasedAggregateField before staging a kept total that reads any field covered by a unit.
 -- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.

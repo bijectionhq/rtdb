@@ -160,12 +160,13 @@ pub struct PutRow {
     pub columns: BTreeMap<String, Term>,
 }
 
-/// What a bounded add does when the sum leaves `[min, max]`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+/// The policy for a bounded add or total whose sum is outside its result domain.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Overflow {
-    /// Refuse the batch `CounterBound`.
+    /// Refuse the operation.
+    #[default]
     Refuse,
-    /// Apply the largest part of the delta that stays inside the bounds.
+    /// Return or apply the nearest allowed value.
     Clamp,
 }
 

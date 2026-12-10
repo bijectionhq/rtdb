@@ -506,6 +506,10 @@ message TypedValue {
   message Struct {
     repeated Field fields = 1;
   }
+  message Decimal {
+    bytes unscaled = 1;
+    uint32 scale = 2;
+  }
   oneof kind {
     Empty null = 1;
     bool bool = 2;
@@ -519,6 +523,7 @@ message TypedValue {
     Point point = 10;
     List list = 11;
     Struct struct = 12;
+    Decimal decimal = 13;
   }
 }
 
@@ -532,6 +537,10 @@ message TypedColumnType {
   message Fields {
     repeated TypedFieldType fields = 1;
   }
+  message Decimal {
+    uint32 precision = 1;
+    uint32 scale = 2;
+  }
   oneof kind {
     Empty bool = 1;
     Empty int64 = 2;
@@ -544,6 +553,7 @@ message TypedColumnType {
     Empty point = 9;
     TypedColumnType list = 10;
     Fields struct = 11;
+    Decimal decimal = 12;
   }
 }
 
@@ -568,6 +578,8 @@ message TypedIndexDef {
     repeated string group_by = 1;
     repeated string sums = 2;
     bool keeps_erased = 3;
+    // Omitted means Refuse, including for previously recorded definitions.
+    optional Overflow overflow = 4;
   }
   optional string name = 1;
   oneof kind {

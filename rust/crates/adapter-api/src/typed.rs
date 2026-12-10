@@ -2,6 +2,7 @@
 
 use rtdb_typed::interest::Selection;
 use rtdb_typed::RouterScheme;
+use rtdb_typed::submit::Overflow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -38,6 +39,10 @@ pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
         Wire::Bool(value) => Value::Bool(*value),
         Wire::Int64(value) => Value::Int64(*value),
         Wire::Float64(value) => Value::Float64(F64(*value)),
+        Wire::Decimal(decimal) => {
+            let unscaled = i128::from_be_bytes(decimal.unscaled.as_ref().try_into().map_err(|_| invalid("a decimal coefficient must hold 16 bytes"))?);
+            Value::decimal(unscaled, decimal.scale).ok_or_else(|| invalid("a decimal coefficient or scale exceeds Decimal128 precision"))?
+        }
         Wire::Utf8(value) => Value::Utf8(value.clone()),
         Wire::Binary(value) => Value::Binary(value.to_vec()),
         Wire::TimestampMicros(value) => Value::Timestamp(*value),
@@ -58,6 +63,9 @@ pub fn value_to_wire(value: &Value) -> proto::TypedValue {
         Value::Bool(value) => Wire::Bool(*value),
         Value::Int64(value) => Wire::Int64(*value),
         Value::Float64(F64(value)) => Wire::Float64(*value),
+        Value::Decimal { scale, unscaled } => Wire::Decimal(wire::Decimal {
+            unscaled: Bytes::copy_from_slice(&unscaled.to_be_bytes()), scale: u32::from(*scale),
+        }),
         Value::Utf8(value) => Wire::Utf8(value.clone()),
         Value::Binary(value) => Wire::Binary(Bytes::copy_from_slice(value)),
         Value::Timestamp(value) => Wire::TimestampMicros(*value),
@@ -78,6 +86,8 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
         Type::Bool(_) => ColumnType::Bool,
         Type::Int64(_) => ColumnType::Int64,
         Type::Float64(_) => ColumnType::Float64,
+        Type::Decimal(decimal) => ColumnType::decimal(decimal.precision, decimal.scale)
+            .ok_or_else(|| invalid("a decimal column requires 1 to 38 digits and scale at most precision"))?,
         Type::Utf8(_) => ColumnType::Utf8,
         Type::Binary(_) => ColumnType::Binary,
         Type::Timestamp(_) => ColumnType::Timestamp,
@@ -128,7 +138,14 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             }
             let kind = match kind {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
-                Kind::Total(total) => IndexKind::Total { group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased },
+                Kind::Total(total) => IndexKind::Total {
+                    group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased,
+                    overflow: match proto::Overflow::try_from(total.overflow) {
+                        Ok(proto::Overflow::Refuse) => Overflow::Refuse,
+                        Ok(proto::Overflow::Clamp) => Overflow::Clamp,
+                        Err(_) => return Err(invalid("a total requires a recognized overflow policy")),
+                    },
+                },
                 Kind::Text(column) => IndexKind::Text {
                     column: column.clone(),
                     analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
@@ -170,7 +187,13 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
             name: index.name.clone(),
             kind: Some(match &index.kind {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-                IndexKind::Total { group_by, sums, keeps_erased } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased }),
+                IndexKind::Total { group_by, sums, keeps_erased, overflow } => Kind::Total(Total {
+                    group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
+                    overflow: match overflow {
+                        Overflow::Refuse => proto::Overflow::Refuse,
+                        Overflow::Clamp => proto::Overflow::Clamp,
+                    } as i32,
+                }),
                 IndexKind::Text { column, .. } => Kind::Text(column.clone()),
                 IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
                 IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
@@ -211,11 +234,12 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
 }
 
 fn column_type_to_wire(ty: &ColumnType) -> proto::ColumnType {
-    use proto::column_type::{Fields, Type, Vector};
+    use proto::column_type::{Decimal, Fields, Type, Vector};
     let ty = match ty {
         ColumnType::Bool => Type::Bool(proto::Empty {}),
         ColumnType::Int64 => Type::Int64(proto::Empty {}),
         ColumnType::Float64 => Type::Float64(proto::Empty {}),
+        ColumnType::Decimal { precision, scale } => Type::Decimal(Decimal { precision: u32::from(*precision), scale: u32::from(*scale) }),
         ColumnType::Utf8 => Type::Utf8(proto::Empty {}),
         ColumnType::Binary => Type::Binary(proto::Empty {}),
         ColumnType::Timestamp => Type::Timestamp(proto::Empty {}),

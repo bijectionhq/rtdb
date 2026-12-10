@@ -68,7 +68,10 @@ A subsequent file repair uses the same retained history and derives the same con
 - A staged write carries the signed entries it derives (`StagedWrite::with_index`), a key for every index of every typed table it writes.
   The typed store derives them in `rtdb-tx::typed::derive` from the versions the write starts from, read from each written row's history at the write's basis (`RowHistories`): the leader reads them in its decision's read set (a history it did not read is a miss, prefetched before it decides again), and a follower or replay prefetches them at its head before the synchronous apply (`TransactState::index_reads`, `Committed::make_resident`).
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
-- A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared integer sums.
+- A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
+  A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
+  A non-null value contributes its signed coefficient at the declared scale, and null contributes zero.
+  Definition admission refuses unsupported measure types, including Float64.
   Its entries name exact valid slices.
   An overwrite retracts the previous slices it touches and asserts their surviving fragments, so a valid window counts only the live slices that intersect it.
   An expiry excludes both signs at the expiry time and an erase masks both signs by version.
@@ -76,6 +79,11 @@ A subsequent file repair uses the same retained history and derives the same con
   The section reader excludes keys without eligible slices before the read resolves the row points.
   The committed-write witness projection uses the same sliced admission before it passes either sign to the shared matcher.
   The read adds these signed section contributions at the selected cut.
+  It keeps cached prefixes and merged place totals exact even when intermediate coefficients exceed 128 bits.
+  `IndexDef.Total.overflow` applies once to each final coefficient, over the signed 128-bit range.
+  Refuse returns `NumericValueOutOfRange`, and Clamp returns the nearest endpoint.
+  The existing 16-byte, big-endian `Answer.Total.sums` carries the coefficient, including for clamped sums.
+  Each sum takes its scale from the column that `IndexDef.Total.sums` names in the definition at the selected cut.
   Complete key blocks use signed commit prefixes grouped by exact valid slice and expiry.
   The section derives each block summary from its entries on first use.
   Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
@@ -86,7 +94,7 @@ A subsequent file repair uses the same retained history and derives the same con
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
   The ordered definition judge admits it only when its group, partition, filter and measure fields lie outside erasable unit coverage.
-  It refuses covered fields as `ErasedAggregateField` before staging or declaring the projection.
+  It refuses covered fields, including Decimal measures, as `ErasedAggregateField` before staging or declaring the projection.
   Whole-row unit coverage permits an ungrouped count per logical place.
   A carry contains its admitted group key and additive summary, with no row id or payload.
   An exact typed erase that removes a current, unexpired contribution carries the admitted projection identities in its signed record.

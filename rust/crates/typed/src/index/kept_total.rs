@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place};
+use rtdb_value::index_key::{ordered_field, ordered_place};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
-use super::{projection::{Kind as ProjectionKind, Ordered, Projection, RowImage}, section::Summary};
+use super::{projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn}, section::Summary};
 
 /// What data the table's erasable units cover.
 /// A typed row with whole-row unit membership covers every application column.
@@ -30,7 +30,7 @@ impl ErasedColumns<'_> {
 pub struct KeptTotal<'a> {
     partitions: &'a [String],
     group_by: &'a [String],
-    sums: &'a [String],
+    sums: &'a [SumColumn],
 }
 
 impl<'a> KeptTotal<'a> {
@@ -38,7 +38,8 @@ impl<'a> KeptTotal<'a> {
         let ProjectionKind::Ordered(Ordered::KeptTotal { group_by }) = &projection.kind else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Only a total can keep erased contributions"));
         };
-        let reads = projection.partitions.iter().chain(group_by).chain(&projection.sums).chain(&projection.filters);
+        let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)
+            .chain(projection.sums.iter().map(SumColumn::name));
         if reads.into_iter().any(|column| erased.covers(column)) {
             let kind = Kind::Incorrect(IncorrectKind::ErasedAggregateField);
             return Err(Anomaly::from_code(kind.code(), "A kept total reads a field covered by erasable units"));
@@ -53,10 +54,7 @@ impl<'a> KeptTotal<'a> {
         for column in self.partitions.iter().chain(self.group_by) {
             if !ordered_field(&row.field(column), &mut group) { return None; }
         }
-        let sums = self.sums.iter().map(|column| match row.field(column) {
-            FieldValue::Int64(value) => i128::from(value),
-            _ => 0,
-        }).collect();
+        let sums = self.sums.iter().map(|column| column.unscaled(row)).collect();
         Some(KeptContribution { group, summary: Summary { rows: 1, length: 0, sums } })
     }
 }
@@ -87,6 +85,7 @@ pub struct KeptTotalIdentity {
 mod tests {
     use super::*;
     use crate::index::projection::VersionId;
+    use rtdb_value::index_key::FieldValue;
 
     struct Row;
     impl RowImage for Row {
@@ -96,6 +95,7 @@ mod tests {
         fn field(&self, column: &str) -> FieldValue<'_> {
             match column {
                 "public_value" => FieldValue::Int64(17),
+                "public_decimal" => FieldValue::Decimal(-12345),
                 _ => panic!("a carry read an erased field"),
             }
         }
@@ -104,7 +104,8 @@ mod tests {
     fn total(group_by: &[&str], sums: &[&str]) -> Projection {
         Projection {
             kind: ProjectionKind::Ordered(Ordered::KeptTotal { group_by: group_by.iter().map(|column| (*column).into()).collect() }),
-            partitions: Vec::new(), filters: Vec::new(), sums: sums.iter().map(|column| (*column).into()).collect(), backfills: None,
+            partitions: Vec::new(), filters: Vec::new(),
+            sums: sums.iter().map(|column| SumColumn::Int64((*column).into())).collect(), backfills: None,
         }
     }
 
@@ -131,5 +132,19 @@ mod tests {
         let sum = total(&["public_value"], &["public_value"]);
         let carry = KeptTotal::admit(&sum, ErasedColumns::Columns(&erased)).unwrap().contribution(&Row).unwrap();
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![17] });
+    }
+
+    #[test]
+    fn a_kept_decimal_total_carries_only_uncovered_coefficients() {
+        let mut projection = total(&[], &[]);
+        projection.sums = vec![SumColumn::Decimal { column: "public_decimal".into(), precision: 8, scale: 2 }];
+        let covered = BTreeSet::from(["public_decimal".into()]);
+        let Err(error) = KeptTotal::admit(&projection, ErasedColumns::Columns(&covered)) else { panic!("accepted a covered decimal") };
+        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::ErasedAggregateField));
+
+        let uncovered = BTreeSet::from(["secret".into()]);
+        let carry = KeptTotal::admit(&projection, ErasedColumns::Columns(&uncovered)).unwrap().contribution(&Row).unwrap();
+        assert_eq!(carry.group(), ordered_place(b"home").as_slice());
+        assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![-12345] });
     }
 }

@@ -127,15 +127,37 @@ pub const TEXT_TERM: u8 = 1;
 /// Learned place cells with ordered generation and path keys, and a data-independent one-bit code.
 const VECTOR_RECIPE: &[u8] = b"place-ivf-v1/one-bit-sign-v1";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SumColumn {
+    Int64(String),
+    Decimal { column: String, precision: u8, scale: u8 },
+}
+
+impl SumColumn {
+    pub(super) fn name(&self) -> &str {
+        match self {
+            Self::Int64(column) | Self::Decimal { column, .. } => column,
+        }
+    }
+
+    pub(super) fn unscaled(&self, row: &dyn RowImage) -> i128 {
+        match (self, row.field(self.name())) {
+            (Self::Int64(_), FieldValue::Int64(value)) => i128::from(value),
+            (Self::Decimal { .. }, FieldValue::Decimal(value)) => value,
+            _ => 0,
+        }
+    }
+}
+
 /// One declared index with its full identity (wave 46 I2): what it keys, the filter fields its entries carry for a
-/// check during the scan, the partition fields that lead its keys after the place, and the integer columns its
+/// check during the scan, the partition fields that lead its keys after the place, and the exact fixed-scale columns its
 /// summaries sum. A vector read's recall is a default outside the identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
     pub kind: Kind,
     pub filters: Vec<String>,
     pub partitions: Vec<String>,
-    pub sums: Vec<String>,
+    pub sums: Vec<SumColumn>,
     /// The typed values substituted for fields introduced with a backfill.
     pub backfills: Option<[u8; 32]>,
 }
@@ -185,9 +207,20 @@ impl Projection {
                 digest.update(match router { RouterScheme::LearnedPerPlace => VECTOR_RECIPE });
             }
         }
-        for fields in [&self.filters, &self.partitions, &self.sums] {
+        for fields in [&self.filters, &self.partitions] {
             digest.update((fields.len() as u64).to_be_bytes());
             for field in fields { text(&mut digest, field); }
+        }
+        digest.update((self.sums.len() as u64).to_be_bytes());
+        for sum in &self.sums { text(&mut digest, sum.name()); }
+        if self.sums.iter().any(|sum| matches!(sum, SumColumn::Decimal { .. })) {
+            digest.update(b"rtdb.index.v1/decimal-sums\0");
+            for sum in &self.sums {
+                digest.update(match sum {
+                    SumColumn::Int64(_) => [0, 0],
+                    SumColumn::Decimal { precision, scale, .. } => [*precision, *scale],
+                });
+            }
         }
         if let Some(backfills) = self.backfills {
             digest.update(backfills);
@@ -224,13 +257,9 @@ impl Projection {
         payload
     }
 
-    /// The summary contribution of a version: one row, `length`, and each summed column's integer value (null and
-    /// non-integer values sum as zero).
+    /// One row, `length`, and each measure's unscaled coefficient. Null contributes zero.
     fn contribution(&self, row: &dyn RowImage, length: i64) -> Summary {
-        let sums = self.sums.iter().map(|column| match row.field(column) {
-            FieldValue::Int64(value) => i128::from(value),
-            _ => 0,
-        }).collect();
+        let sums = self.sums.iter().map(|column| column.unscaled(row)).collect();
         Summary { rows: 1, length, sums }
     }
 
@@ -313,7 +342,7 @@ impl Projection {
             Kind::Vector { column, dimensions, model, .. } => column.is_empty() || *dimensions == 0
                 || model.as_ref().is_some_and(String::is_empty),
         };
-        let mut sums = self.sums.clone();
+        let mut sums: Vec<_> = self.sums.iter().map(SumColumn::name).collect();
         sums.sort();
         sums.dedup();
         if empty || sums.len() != self.sums.len() {
@@ -350,6 +379,7 @@ mod tests {
     use std::borrow::Cow;
 
     use super::*;
+    use crate::index::section::WideSummary;
 
     struct Version {
         place: Vec<u8>,
@@ -412,7 +442,7 @@ mod tests {
     #[test]
     fn a_delta_retracts_the_superseded_version_and_asserts_the_new_one() {
         let ordered = Projection {
-            sums: vec!["rank".to_owned()],
+            sums: vec![SumColumn::Int64("rank".to_owned())],
             ..projection(Kind::Ordered(Ordered::Total { group_by: vec!["rank".to_owned()] }))
         };
         let before = version(1, [("rank", Owned::Int(4))]);
@@ -422,7 +452,8 @@ mod tests {
             (Sign::Minus, VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }, 7),
             (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, ordinal: 0 }, 7),
         ]);
-        assert_eq!(delta.iter().map(SignedEntry::signed_summary).fold(Summary::zero(1), |sum, part| sum.add(&part)).sums, [5]);
+        let net = delta.iter().fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
+        assert_eq!(net.sums[0].to_i128(), Some(5));
         assert!(ordered.delta((8, 80), Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
     }
 

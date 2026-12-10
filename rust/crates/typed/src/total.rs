@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::index::section::{IndexRead, Summary};
+use arrow_buffer::i256;
+use crate::index::section::{IndexRead, WideSummary};
 use rtdb_value::index_key::KeyRange;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
-use super::{derive::{entry_row, sliced_entry_key}, filter::ValidSelect, query::Answer};
+use super::{derive::{entry_row, sliced_entry_key}, filter::ValidSelect, query::Answer, submit::Overflow};
 
 /// The rows with live entries in the selected groups.
 pub fn group_rows(
@@ -22,15 +23,24 @@ pub fn group_rows(
 }
 
 pub fn answer<R>(
-    read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize,
+    read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, overflow: Overflow,
 ) -> Result<Answer<R>> {
     let window = valid.section_window();
-    let total = ranges.iter().fold(Summary::zero(sums), |total, range| {
+    let total = ranges.iter().fold(WideSummary::zero(sums), |total, range| {
         total.add(&read.summary_slices(range, window, now, sums))
     });
     let count = u64::try_from(total.rows).map_err(|_| Anomaly::from_code(
         crate::errors::CORRUPT_SECTION,
         "A summarized projection has a negative count",
     ))?;
-    Ok(Answer::Total { count, sums: total.sums })
+    let sums = total.sums.into_iter().map(|sum| {
+        match overflow {
+            Overflow::Refuse => sum.to_i128().ok_or_else(|| Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code(),
+                "A total sum exceeds the signed 128-bit coefficient domain",
+            )),
+            Overflow::Clamp => Ok(sum.to_i128().unwrap_or(if sum < i256::ZERO { i128::MIN } else { i128::MAX })),
+        }
+    }).collect::<Result<_>>()?;
+    Ok(Answer::Total { count, sums })
 }

@@ -1131,7 +1131,7 @@ async fn total_answer<S: SectionSource>(
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     access: RowAccess<'_>, label_column: Option<&str>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let Some(IndexKind::Total { group_by, sums, keeps_erased }) = defined.def.index(name).map(|index| &index.kind) else {
+    let Some(IndexKind::Total { group_by, sums, keeps_erased, overflow }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
     let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
@@ -1180,7 +1180,7 @@ async fn total_answer<S: SectionSource>(
         None
     };
     let mut answer = crate::total::answer(
-        &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(),
+        &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow,
     )?;
     let Answer::Total { count, .. } = &mut answer else { unreachable!("the signed total answers a total") };
     *count = count.checked_add(kept).ok_or_else(|| invalid_predicate("A kept total exceeds the count domain"))?;

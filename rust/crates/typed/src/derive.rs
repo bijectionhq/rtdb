@@ -6,7 +6,7 @@ use rtdb_value::index_key::{FieldValue, OrderedField, split_ordered_field};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting, VersionId}, router::CommittedRouter, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice}},
+    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, SumColumn, VectorRouting, VersionId}, router::CommittedRouter, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice}},
     model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, TableDef, Value},
 };
 
@@ -19,10 +19,15 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
             let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
             (Kind::Ordered(ordered), Vec::new(), Vec::new(), Vec::new())
         }
-        IndexKind::Total { group_by, sums, keeps_erased } => {
+        IndexKind::Total { group_by, sums, keeps_erased, .. } => {
             let group_by = group_by.clone();
             let ordered = if *keeps_erased { Ordered::KeptTotal { group_by } } else { Ordered::Total { group_by } };
-            (Kind::Ordered(ordered), Vec::new(), Vec::new(), sums.clone())
+            let sums = sums.iter().map(|column| match field(column)?.ty {
+                ColumnType::Int64 => Some(SumColumn::Int64(column.clone())),
+                ColumnType::Decimal { precision, scale } => Some(SumColumn::Decimal { column: column.clone(), precision, scale }),
+                _ => None,
+            }).collect::<Option<_>>()?;
+            (Kind::Ordered(ordered), Vec::new(), Vec::new(), sums)
         }
         IndexKind::Text { column, analyzer, filter_fields } =>
             (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new(), Vec::new()),

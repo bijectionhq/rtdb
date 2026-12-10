@@ -571,7 +571,7 @@ fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
     use rtdb_typed::model::{IndexDef, IndexKind};
     let total = |group_by: Vec<String>, sums: Vec<String>, keeps_erased| IndexDef {
         name: "total".into(),
-        kind: IndexKind::Total { group_by, sums, keeps_erased },
+        kind: IndexKind::Total { group_by, sums, keeps_erased, overflow: Default::default() },
     };
     for (group, sums) in [(vec!["owner".into()], Vec::new()), (Vec::new(), vec!["balance".into()])] {
         let mut table = def();
@@ -583,6 +583,26 @@ fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
     assert_ne!(identity(&kept), identity(&total(Vec::new(), Vec::new(), false)));
     table.indexes = vec![kept];
     assert!(matches!(outcome(&View::default(), &submit(vec![Mutation::Define(table)])), BatchOutcome::Writes { .. }));
+}
+
+#[test]
+fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_carries() {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+    let total = |ty, keeps_erased| {
+        let mut def = def();
+        def.columns.iter_mut().find(|column| column.name == "balance").unwrap().ty = ty;
+        def.indexes = vec![IndexDef {
+            name: "total".into(),
+            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["balance".into()], keeps_erased, overflow: Overflow::Refuse },
+        }];
+        Mutation::Define(def)
+    };
+    let decimal = ColumnType::Decimal { precision: 38, scale: 2 };
+    assert!(matches!(outcome(&View::default(), &submit(vec![total(decimal.clone(), false)])), BatchOutcome::Writes { .. }));
+    assert_eq!(decide(&View::default(), &submit(vec![total(decimal, true)])).unwrap_err(), Refusal::ErasedAggregateField);
+    for unsupported in [ColumnType::Float64, ColumnType::Utf8, ColumnType::Decimal { precision: 39, scale: 2 }] {
+        assert_eq!(decide(&View::default(), &submit(vec![total(unsupported, false)])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
 }
 
 #[test]

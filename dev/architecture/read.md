@@ -82,6 +82,8 @@ The row cursor uses the existing keyset value list and appends the place as a bi
 The ordered witness clips each run through the visible lookahead in that same order.
 Covered aggregates seek equality and comparison bounds before evaluating covered residuals.
 Counts whose filter is fully represented by equality or membership prefixes take the signed summaries of those prefixes.
+Named totals return signed 128-bit unscaled sums in declared measure order.
+Read each Decimal sum with the scale of its named column in the table definition at the answer's cut.
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
 Spatial reads open repaired sections for the selected prefixes, score encoded points, and fetch only candidates that can enter the page before applying visibility and the residual row predicate.
 Their cursor binds the section generation, effective scope and erasure admission.

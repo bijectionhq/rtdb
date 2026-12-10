@@ -1701,7 +1701,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.indexes.push(IndexDef {
         name: "by_text".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false },
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.fetch_add(10, Ordering::SeqCst);
@@ -1748,7 +1748,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.valid_time = true;
     definition.indexes.push(IndexDef {
-        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false },
+        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
     });
     let put = |text, until| {
         let mut mutation = note_write(b"a", Some(text));
@@ -2321,7 +2321,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     for (name, keeps_erased) in [("kept", true), ("ordinary", false)] {
         def.indexes.push(IndexDef {
             name: name.into(),
-            kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased },
+            kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased, overflow: Default::default() },
         });
     }
     let mut row = note_write(b"erased", Some("sensitive"));
@@ -2351,6 +2351,82 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
 }
 
 #[tokio::test]
+async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_are_combined() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Evidence, Mutation, Overflow, Term}};
+    use rtdb_value::{error::{IncorrectKind, Kind}, labels::ReaderScope};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef {
+        name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 2 }, nullable: true, backfill: None,
+    });
+    for (name, overflow) in [("strict", Overflow::Refuse), ("clamped", Overflow::Clamp)] {
+        definition.indexes.push(IndexDef {
+            name: name.into(),
+            kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow },
+        });
+    }
+    let installed = submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
+    let put = |id: &[u8], place: &[u8], group: &str, unscaled: Option<i128>| {
+        let mut op = note_write(id, Some(group));
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.place = place.to_vec();
+        row.columns.insert("amount".into(), Term::Value(unscaled.map_or(Value::Null, |unscaled| Value::Decimal { scale: 2, unscaled })));
+        op
+    };
+    let large = 10i128.pow(38) - 1;
+    clock.fetch_add(10, Ordering::SeqCst);
+    let overflowing = submit_typed!(&writer, epoch, 1, vec![
+        put(b"a", b"public", "sales", Some(large)), put(b"b", b"public", "sales", Some(large)),
+        put(b"c", b"public", "returns", Some(-large)), put(b"d", b"public", "returns", Some(-large)),
+    ]);
+    assert!(matches!(overflowing.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let offset = submit_typed!(&writer, epoch, 2, vec![
+        put(b"a", b"west", "sales", Some(-large)), put(b"c", b"west", "returns", Some(large)),
+    ]);
+    assert!(matches!(offset.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(10, Ordering::SeqCst);
+    let retracted = submit_typed!(&writer, epoch, 3, vec![put(b"b", b"public", "sales", None)]);
+    assert!(matches!(retracted.adapter, Some(Evidence::Applied { .. })));
+
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = ReaderScope::Unrestricted;
+    let total = |index: &str, group: &str| {
+        let mut query = notes_query(Shape::Total { index: index.into(), group: vec![Value::Utf8(group.into())] });
+        query.predicate.places.insert(b"west".to_vec());
+        query
+    };
+    for (group, exact, clamped) in [("sales", large, i128::MAX), ("returns", -large, i128::MIN)] {
+        let early = Some(overflowing.basis.position());
+        let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel).await.err().unwrap();
+        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
+        let (page, _) = driver.adapter_read(vec![total("clamped", group)], early, NoEvidence, &scope, &cancel).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Total { count: 2, sums: vec![clamped] });
+        let (page, _) = driver.adapter_read(
+            vec![total("strict", group)], Some(offset.basis.position()), NoEvidence, &scope, &cancel,
+        ).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Total { count: 3, sums: vec![exact] });
+    }
+    let (page, _) = driver.adapter_read(
+        vec![total("strict", "sales")], Some(retracted.basis.position()), NoEvidence, &scope, &cancel,
+    ).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Total { count: 3, sums: vec![0] });
+}
+
+#[tokio::test]
 async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     use {rtdb_typed::read::AdapterOrigin, rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence};
     use rtdb_typed::{submit::{Evidence, Mutation, Term}, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}};
@@ -2371,11 +2447,11 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
     def.indexes.push(IndexDef {
         name: "total_by_text".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false },
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default() },
     });
     def.indexes.push(IndexDef {
         name: "total_by_text_label".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()], keeps_erased: false },
+        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default() },
     });
     def.indexes.push(IndexDef {
         name: "search".into(),

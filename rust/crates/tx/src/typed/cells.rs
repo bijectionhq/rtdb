@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::{SystemColumn, event::{StoredEvent, StoredOperation}};
 use rtdb_value::{
     coord::Cut as Basis,
+    decimal_text::DecimalValue,
     error::{Anomaly, Result},
     id::TableRef,
     list_value::ListValue,
@@ -25,7 +26,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
+use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, MAX_DECIMAL_PRECISION, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
 /// The registry of typed table definitions.
 pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
@@ -69,6 +70,9 @@ pub fn stored(value: &Value) -> Result<Stored> {
         Value::Bool(value) => Stored::Bool(*value),
         Value::Int64(value) => Stored::I64(*value),
         Value::Float64(value) => Stored::F64(value.0),
+        Value::Decimal { scale, unscaled } => Stored::Decimal(DecimalValue::new(
+            unscaled.to_be_bytes().to_vec(), i32::from(MAX_DECIMAL_PRECISION), i32::from(*scale), 128,
+        )?),
         Value::Utf8(value) => Stored::Utf8(value.clone()),
         Value::Binary(value) | Value::Id(value) => Stored::Binary(value.clone()),
         Value::Timestamp(value) => timestamp(*value),
@@ -93,6 +97,13 @@ pub fn value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
         (ColumnType::Bool, Stored::Bool(value)) => Value::Bool(*value),
         (ColumnType::Int64, Stored::I64(value)) => Value::Int64(*value),
         (ColumnType::Float64, cell) => Value::Float64(F64(float(cell).ok_or_else(mismatch)?)),
+        (ColumnType::Decimal { .. }, Stored::Decimal(decimal)) if decimal.bit_width == 128 => {
+            let scale = u8::try_from(decimal.scale).map_err(|_| mismatch())?;
+            let unscaled = i128::from_be_bytes(decimal.unscaled.as_slice().try_into().map_err(|_| mismatch())?);
+            let value = Value::Decimal { scale, unscaled };
+            if !ty.admits(&value) { return Err(mismatch()); }
+            value
+        }
         (ColumnType::Utf8, Stored::Utf8(value)) => Value::Utf8(value.clone()),
         (ColumnType::Binary, Stored::Binary(value)) => Value::Binary(value.clone()),
         (ColumnType::Id, Stored::Binary(value)) => Value::Id(value.clone()),

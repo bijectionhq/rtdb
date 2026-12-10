@@ -41,12 +41,13 @@ pub(crate) fn set_of(members: Vec<Vec<u8>>, name: &str) -> Result<BTreeSet<Vec<u
 }
 
 pub(crate) fn value(value: &Value) -> proto::TypedValue {
-    use proto::typed_value::{Field, Kind, List, Point, Struct, Vector};
+    use proto::typed_value::{Decimal, Field, Kind, List, Point, Struct, Vector};
     let kind = match value {
         Value::Null => Kind::Null(proto::Empty {}),
         Value::Bool(value) => Kind::Bool(*value),
         Value::Int64(value) => Kind::Int64(*value),
         Value::Float64(F64(value)) => Kind::Float64(value.to_bits()),
+        Value::Decimal { scale, unscaled } => Kind::Decimal(Decimal { unscaled: unscaled.to_be_bytes().to_vec(), scale: u32::from(*scale) }),
         Value::Utf8(value) => Kind::Utf8(value.clone()),
         Value::Binary(value) => Kind::Binary(value.clone()),
         Value::Timestamp(value) => Kind::Timestamp(*value),
@@ -68,6 +69,10 @@ pub(crate) fn value_of(value: Option<proto::TypedValue>) -> Result<Value> {
         Kind::Bool(value) => Value::Bool(value),
         Kind::Int64(value) => Value::Int64(value),
         Kind::Float64(bits) => Value::Float64(F64(f64::from_bits(bits))),
+        Kind::Decimal(decimal) => {
+            let unscaled = i128::from_be_bytes(array(decimal.unscaled, "a decimal coefficient")?);
+            Value::decimal(unscaled, decimal.scale).ok_or_else(|| invalid("A decimal coefficient or scale exceeds Decimal128 precision"))?
+        }
         Kind::Utf8(value) => Value::Utf8(value),
         Kind::Binary(value) => Value::Binary(value),
         Kind::Timestamp(value) => Value::Timestamp(value),
@@ -104,11 +109,12 @@ pub(crate) fn valid_time_of(valid: Option<proto::TypedValidTime>) -> Result<Vali
 }
 
 fn column_type(ty: &ColumnType) -> proto::TypedColumnType {
-    use proto::typed_column_type::{Fields, Kind};
+    use proto::typed_column_type::{Decimal, Fields, Kind};
     let kind = match ty {
         ColumnType::Bool => Kind::Bool(proto::Empty {}),
         ColumnType::Int64 => Kind::Int64(proto::Empty {}),
         ColumnType::Float64 => Kind::Float64(proto::Empty {}),
+        ColumnType::Decimal { precision, scale } => Kind::Decimal(Decimal { precision: u32::from(*precision), scale: u32::from(*scale) }),
         ColumnType::Utf8 => Kind::Utf8(proto::Empty {}),
         ColumnType::Binary => Kind::Binary(proto::Empty {}),
         ColumnType::Timestamp => Kind::Timestamp(proto::Empty {}),
@@ -131,6 +137,8 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
         Kind::Bool(_) => ColumnType::Bool,
         Kind::Int64(_) => ColumnType::Int64,
         Kind::Float64(_) => ColumnType::Float64,
+        Kind::Decimal(decimal) => ColumnType::decimal(decimal.precision, decimal.scale)
+            .ok_or_else(|| invalid("A decimal column requires 1 to 38 digits and scale at most precision"))?,
         Kind::Utf8(_) => ColumnType::Utf8,
         Kind::Binary(_) => ColumnType::Binary,
         Kind::Timestamp(_) => ColumnType::Timestamp,
@@ -152,7 +160,10 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
         name: Some(index.name.clone()),
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-            IndexKind::Total { group_by, sums, keeps_erased } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased }),
+            IndexKind::Total { group_by, sums, keeps_erased, overflow } => Kind::Total(Total {
+                group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
+                overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
+            }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
             IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
@@ -202,7 +213,14 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
         name: required(index.name, "an index's name")?,
         kind: match kind {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
-            Kind::Total(total) => IndexKind::Total { group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased },
+            Kind::Total(total) => IndexKind::Total {
+                group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased,
+                overflow: match total.overflow.map(proto::Overflow::try_from) {
+                    None | Some(Ok(proto::Overflow::Refuse)) => Overflow::Refuse,
+                    Some(Ok(proto::Overflow::Clamp)) => Overflow::Clamp,
+                    Some(Ok(proto::Overflow::Unspecified) | Err(_)) => return Err(invalid("A total requires a recognized overflow policy")),
+                },
+            },
             Kind::Text(column) => IndexKind::Text {
                 column,
                 analyzer: index.text_analyzer.map(TryInto::try_into).transpose()
@@ -1131,10 +1149,26 @@ mod definition_round_trip {
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
             name: "by_note_total".to_owned(),
-            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true },
+            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true, overflow: Default::default() },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
+        assert_eq!(decoded, def);
+    }
+
+    #[test]
+    fn a_decimal_total_round_trips_through_the_family_message() {
+        let mut def = held_table();
+        def.columns.push(ColumnDef {
+            name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: false,
+            backfill: Some(Value::Decimal { scale: 4, unscaled: -10i128.pow(37) }),
+        });
+        def.indexes.push(IndexDef {
+            name: "total".into(),
+            kind: IndexKind::Total { group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false, overflow: Overflow::Clamp },
+        });
+        let bytes = table_def(&def, None).encode_to_vec();
+        let decoded = table_def_of(Some(proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);
     }
 

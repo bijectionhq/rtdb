@@ -5931,6 +5931,7 @@ dependencies = [
 name = "rtdb-typed"
 version = "0.1.0"
 dependencies = [
+ "arrow-buffer",
  "bincode",
  "bytes",
  "rtdb-budget",

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, Sign, SignedEntry, Summary, ValidSlice}, witness::Footprint};
+use crate::index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, Sign, SignedEntry, ValidSlice, WideSummary}, witness::Footprint};
 use crate::index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
@@ -288,11 +288,11 @@ impl<'a> TextRead<'a> {
         }).collect()
     }
 
-    fn summary(&self, source: &impl RankedSectionSource, staged: &Staged, suffix: &[u8]) -> Summary {
+    fn summary(&self, source: &impl RankedSectionSource, staged: &Staged, suffix: &[u8]) -> WideSummary {
         let prefix = [ordered_place(source.place()).as_slice(), suffix].concat();
         let read = source.sections();
         let all = read.summary_valid(&prefix_range(prefix.clone()), self.window, self.now);
-        let removed = staged.keys().filter(|(place, _)| *place == source.place()).fold(Summary::default(), |sum, (_, id)| {
+        let removed = staged.keys().filter(|(place, _)| *place == source.place()).fold(WideSummary::default(), |sum, (_, id)| {
             let mut key = prefix.clone();
             ordered_bytes(id, &mut key);
             sum.add(&read.summary_valid(&prefix_range(key), self.window, self.now))
@@ -488,7 +488,8 @@ mod tests {
         version.encode(&mut key);
         ValidSlice { from: 0, to: i64::MAX }.append(&mut key);
         SignedEntry {
-            key, version, at: 7, time: 7, sign, payload: Vec::new(), summary: Summary { rows: 1, length, sums: Vec::new() },
+            key, version, at: 7, time: 7, sign, payload: Vec::new(),
+            summary: crate::index::section::Summary { rows: 1, length, sums: Vec::new() },
         }
     }
 
