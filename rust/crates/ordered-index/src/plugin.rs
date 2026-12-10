@@ -13,7 +13,7 @@ use rtdb_format::{
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
-use rtdb_query::{
+use rtdb_query_scan::side_index::{
     Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin,
 };
 use rtdb_query_scan::CandidateIids;

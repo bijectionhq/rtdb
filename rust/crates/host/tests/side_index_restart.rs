@@ -17,7 +17,8 @@ use rtdb_auth::AuthConfig;
 use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_pgwire::ServerConfig;
 use rtdb_plan::AccessClaim;
-use rtdb_query::{DeclineCounts, DeclinePolicy, IndexReader, PartitionReadContext, ReadOutcome, SideIndexes};
+use rtdb_query::{DeclineCounts, DeclinePolicy, SideIndexes};
+use rtdb_query_scan::side_index::{IndexReader, PartitionReadContext, ReadOutcome};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use support::{Client, Running, rows, tags};
 

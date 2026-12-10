@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
-use rtdb_query::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, order::Direction, time::EventOp, value::Value};
 
 use crate::ivf::{self, Cell, Emission, VectorReceipt};

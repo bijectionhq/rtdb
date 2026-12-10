@@ -47,3 +47,5 @@ pub use scan_parts::{ScanPart, ScanParts, UnionParts};
 
 pub mod basis;
 pub mod errors;
+
+pub mod side_index;

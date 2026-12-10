@@ -18,7 +18,6 @@ rtdb-format.workspace = true
 rtdb-lang.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-plan.workspace = true
-rtdb-query.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true

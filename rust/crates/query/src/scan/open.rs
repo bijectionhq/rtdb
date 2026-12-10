@@ -10,7 +10,9 @@ use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
-use crate::{Decline, IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext, PartitionRoute, ReadOutcome,
+use rtdb_query_scan::side_index::{Decline, IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext, ReadOutcome};
+
+use crate::{PartitionRoute,
     point_read::{
         PointOutcome, PointRead,
         access_path::{AccessPathSelection, PrimaryAccess},

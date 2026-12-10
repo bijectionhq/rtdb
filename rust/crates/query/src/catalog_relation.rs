@@ -1345,10 +1345,10 @@ mod tests {
         }
         struct Reader;
         #[async_trait]
-        impl crate::IndexReader for Reader {
+        impl rtdb_query_scan::side_index::IndexReader for Reader {
             fn kind(&self) -> KindId { KindId::literal("search") }
-            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &crate::PartitionReadContext<'_>) -> Result<crate::ReadOutcome> {
-                Ok(crate::ReadOutcome::Decline(crate::Decline::NotCovered))
+            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &rtdb_query_scan::side_index::PartitionReadContext<'_>) -> Result<rtdb_query_scan::side_index::ReadOutcome> {
+                Ok(rtdb_query_scan::side_index::ReadOutcome::Decline(rtdb_query_scan::side_index::Decline::NotCovered))
             }
         }
         struct Builder;
@@ -1381,7 +1381,7 @@ mod tests {
         let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), pool, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let registry = Arc::new(
-            crate::SideIndexes::new([crate::SideIndexPlugin {
+            crate::SideIndexes::new([rtdb_query_scan::side_index::SideIndexPlugin {
                 descriptor: KindDescriptor { id: KindId::literal("search"), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie },
                 spec: Arc::new(SpecCodec),
                 claims: Arc::new(Claims),

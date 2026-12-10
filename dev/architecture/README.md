@@ -153,6 +153,8 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-eval` sits above `rtdb-plan` and owns the sole synchronous expression evaluator: `Program` (`Lowered | RowOnly` lowering, lazy run-constant slots, compiled regexes), single-owner `ProgramRun` over `ColumnBatch` returning `ChargedColumn`, funded `BoundParameters`, and unconditional `Immutable` bind-time folding.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections the schema translation bound (`rtdb_columnar::ipc::schema_translation_bound`), and the one document normaliser (`rtdb_columnar::documents`: the row and Arrow document values `Documents` and `ArrowDocuments`, their admission, layout, canonical floats and struct backfill), `rtdb-format` owns batch IPC framing and Arrow IPC page layout, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
+`rtdb-query-scan::side_index` owns the passive plug-in contract.
+`rtdb-query` owns registry assembly and decline policy.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.

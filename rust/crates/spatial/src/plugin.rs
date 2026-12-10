@@ -9,7 +9,7 @@ use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId
 use rtdb_geometry::GeometryWork;
 use rtdb_lang::spatial::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
-use rtdb_query::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{Iid, TableRef}, numeric, time::EventOp, value::Value};
 

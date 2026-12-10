@@ -1,5 +1,5 @@
 mod point_read;
-pub mod side_index;
+mod side_indexes;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;
@@ -24,10 +24,7 @@ mod analysis;
 mod join_statistics;
 mod query_cpu;
 
-pub use side_index::{
-    Decline, DeclineCounts, DeclinePolicy, IndexAnswer, IndexReader, OrderedEntry, OrderedStream,
-    PartitionReadContext, PartitionRoute, ReadOutcome, SIDE_INDEX_DECLINE_METRIC, SideIndexPlugin, SideIndexes,
-};
+pub use side_indexes::{DeclineCounts, DeclinePolicy, PartitionRoute, SIDE_INDEX_DECLINE_METRIC, SideIndexes};
 mod entity_history;
 pub use context::{CatalogSnapshot, DatabaseSnapshot, MemoryDatabase, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};

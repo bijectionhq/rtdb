@@ -21,7 +21,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::{batch::EventBatch, cow_page::{RootRef, Row}, event::EventRef};
 use rtdb_lang::functions::search::{cosine_distance_with, vector_component};
-use rtdb_query::OrderedEntry;
+use rtdb_query_scan::side_index::OrderedEntry;
 use rtdb_value::{
     error::{Anomaly, FaultKind, Kind, Result},
     id::{Iid, TableRef},

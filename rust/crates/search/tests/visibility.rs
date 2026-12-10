@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
+use rtdb_query_scan::side_index::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_value::labels::ReaderScope;
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
@@ -50,11 +50,11 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let catalog = CatalogSnapshot::new(
         "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query::open_source))]))?;
+        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query_scan::side_index::open_source))]))?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
     let cancellation = CancellationToken::new();
-    let settings = rtdb_query::ReadSettings { reader_scope: ReaderScope::scoped(scope), ..rtdb_query::ReadSettings::at(SYSTEM, "UTC") };
-    let context = QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
+    let settings = rtdb_query_scan::side_index::ReadSettings { reader_scope: ReaderScope::scoped(scope), ..rtdb_query_scan::side_index::ReadSettings::at(SYSTEM, "UTC") };
+    let context = QueryContext::hosted(catalog, rtdb_query_scan::side_index::QueryHost::detached(), rtdb_query_scan::side_index::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
     let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
@@ -108,7 +108,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             } else {
                 snapshot
             };
-            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
+            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query_scan::side_index::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;
