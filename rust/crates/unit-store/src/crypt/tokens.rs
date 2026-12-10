@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use {
     rtdb_index::read_token::{DerivedReadToken, TokenPayload, TokenSealer},
+    rtdb_index::witness::WitnessEvidence,
     rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing},
 };
 use rtdb_crypto::symmetric::fill_random;
@@ -235,8 +236,14 @@ pub async fn open_claim(database_id: Uuid, keys: &dyn TokenKeyRing, claim: &Clai
     Ok(evidence)
 }
 
-pub async fn open_derived_read(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    open_read_token::<DerivedReadToken>(database, keys, token).await
+/// Opens the exact same derived evidence for read registration and an ordered guard.
+pub async fn open_derived_witness<S, A>(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<WitnessEvidence<S, A>>
+where
+    S: Clone + serde::Serialize + serde::de::DeserializeOwned,
+    A: Clone + serde::Serialize + serde::de::DeserializeOwned,
+{
+    let payload = open_read_token::<DerivedReadToken>(database, keys, token).await?;
+    WitnessEvidence::decode(&payload)
 }
 
 pub async fn open_read_token<P: TokenPayload>(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
@@ -480,18 +487,29 @@ mod tests {
 
     #[tokio::test]
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
+        use rtdb_index::{section::{SectionKey, WideSummary}, total::Overflow, witness::{DerivedFootprint, TotalWitness}};
+        use rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}, labels::ReaderScope};
+
         let database = Uuid::from_u128(42);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
         let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
-        let proof = issuer(database, Arc::clone(&ring)).await.unwrap().seal_derived_read(b"footprint").unwrap();
-        assert_eq!(open_derived_read(database, ring.as_ref(), &proof).await.unwrap().as_slice(), b"footprint");
-        assert_eq!(open_derived_read(Uuid::from_u128(43), ring.as_ref(), &proof).await.unwrap_err().kind,
+        let basis = Basis::new(*database.as_bytes(), 13);
+        let cut = TimedCut { basis, system_time: Timestamp(13) };
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
+        let summary = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse);
+        let witness = WitnessEvidence::new(cut, 0, &ReaderScope::Unrestricted, (),
+            DerivedFootprint::summary(section, ranges, summary), Timestamp(13));
+        let proof = issuer(database, Arc::clone(&ring)).await.unwrap()
+            .seal_derived_read(&witness.encode().unwrap().unwrap()).unwrap();
+        assert_eq!(open_derived_witness(database, ring.as_ref(), &proof).await.unwrap(), witness);
+        assert_eq!(open_derived_witness::<(), TotalWitness>(Uuid::from_u128(43), ring.as_ref(), &proof).await.unwrap_err().kind,
             DerivedReadToken::invalid().kind);
         assert!(open_claim(database, ring.as_ref(), &Claim::from_bytes(proof.clone())).await.is_err());
         let mut tampered = proof;
         *tampered.last_mut().unwrap() ^= 1;
-        assert_eq!(open_derived_read(database, ring.as_ref(), &tampered).await.unwrap_err().kind,
+        assert_eq!(open_derived_witness::<(), TotalWitness>(database, ring.as_ref(), &tampered).await.unwrap_err().kind,
             DerivedReadToken::invalid().kind);
     }
 

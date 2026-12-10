@@ -89,6 +89,7 @@ The seal has no elapsed-time deadline.
 The judge admits the exact cut against the catalog's retained floor and the ordered history floor raise.
 A hold that keeps a cut readable beyond the usual history window also keeps its witness redeemable.
 The encoded plaintext limit is 16 KiB.
+The sealer first tries a lossless variable-width encoding when the exact evidence does not fit its usual encoding.
 An oversized witness retries with neighboring candidate ranges merged within their place until a cover fits or no pairs remain.
 The sealer then tries whole candidate places before returning the unsealed place scope.
 Coarsening preserves section generations, place boundaries, exact text statistics and the sealed authority.

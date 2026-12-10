@@ -690,8 +690,8 @@ class ShellTests(unittest.TestCase):
     def test_opening_a_derived_read_witness_needs_its_seal_and_read_context(self):
         self.check_rejected_replacements(
             "derived-read-footprint",
-            "read witness redemption authenticates the envelope before opening its evidence and checks its context",
-            "let payload = tokens::open_derived_read(self.database_id, self.keys.as_ref(), token).await?;",
+            "the shared witness opener authenticates before decoding either representation",
+            "let payload = open_read_token::<DerivedReadToken>(database, keys, token).await?;",
             ("let payload = token;",),
         )
         self.check_rejected_replacements(
@@ -700,6 +700,18 @@ class ShellTests(unittest.TestCase):
             "witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;",
             ("let _ = (incarnation, scope);",),
         )
+
+    def test_compact_witnesses_keep_the_same_evidence_on_both_paths(self):
+        exact = "the compact witness retains the exact footprint and the existing length bound"
+        for law, original, mutants in (
+            (exact, "self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)", ("Ok(None)",)),
+            (exact, "encoding().serialize_into(&mut bytes, self)", ("encoding().serialize_into(&mut bytes, &())",)),
+            (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
+            ("the writer opens the same sealed evidence as the live reader",
+             "let opened = tokens::open_derived_witness(database, keys, sealed).await;",
+             ("let opened = rtdb_index::witness::WitnessEvidence::decode(sealed);",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
         self.check_rejected_replacements(

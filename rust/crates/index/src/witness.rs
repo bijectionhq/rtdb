@@ -25,6 +25,7 @@ pub struct WitnessEvidence<S, A> {
 
 impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
     const ENCODING: &'static [u8] = b"rtdb.witness\x05";
+    const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x01";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
@@ -65,18 +66,25 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
-        match witness_encoding().serialized_size(self) {
-            Ok(size) if size <= (DerivedReadToken::MAX_BYTES - Self::ENCODING.len()) as u64 => {
-                let mut bytes = Self::ENCODING.to_vec();
-                witness_encoding().serialize_into(&mut bytes, self).map_err(|_| DerivedReadToken::invalid())?;
-                Ok(Some(bytes))
-            }
-            Ok(_) => Ok(None),
-            Err(_) => Err(DerivedReadToken::invalid()),
-        }
+        if let Some(exact) = self.try_encode_as(Self::ENCODING, witness_encoding)? { return Ok(Some(exact)); }
+        self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)
+    }
+
+    fn try_encode_as<O: Options>(&self, prefix: &[u8], encoding: impl Fn() -> O) -> Result<Option<Vec<u8>>> {
+        let size = encoding().serialized_size(self).map_err(|_| DerivedReadToken::invalid())?;
+        if size > (DerivedReadToken::MAX_BYTES - prefix.len()) as u64 { return Ok(None); }
+        let mut bytes = Vec::with_capacity(prefix.len() + size as usize);
+        bytes.extend_from_slice(prefix);
+        encoding().serialize_into(&mut bytes, self).map_err(|_| DerivedReadToken::invalid())?;
+        Ok(Some(bytes))
     }
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
+        if authenticated.len() > DerivedReadToken::MAX_BYTES { return Err(DerivedReadToken::invalid()); }
+        if let Some(body) = authenticated.strip_prefix(Self::COMPACT_ENCODING) {
+            return compact_witness_encoding().with_limit(DerivedReadToken::MAX_BYTES as u64)
+                .deserialize(body).map_err(|_| DerivedReadToken::invalid());
+        }
         let body = authenticated.strip_prefix(Self::ENCODING).ok_or_else(DerivedReadToken::invalid)?;
         witness_encoding().with_limit(DerivedReadToken::MAX_BYTES as u64)
             .deserialize(body).map_err(|_| DerivedReadToken::invalid())
@@ -85,6 +93,10 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
 
 pub fn witness_encoding() -> impl Options {
     bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
+}
+
+fn compact_witness_encoding() -> impl Options {
+    bincode::DefaultOptions::new().with_varint_encoding().reject_trailing_bytes()
 }
 
 /// The signed-section dependencies of one read.
@@ -685,6 +697,22 @@ mod tests {
                 DerivedReadToken::invalid().kind);
         }
         assert_eq!(make(vec![7; DerivedReadToken::MAX_BYTES]).encode().unwrap(), None);
+    }
+
+    #[test]
+    fn a_wide_total_witness_can_keep_its_exact_ranges_in_the_compact_seal() {
+        use rtdb_value::coord::Cut;
+
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
+        let total = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse);
+        let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
+        let witness = WitnessEvidence::new(cut, 41, &ReaderScope::Unrestricted, (),
+            DerivedFootprint::summary(section, ranges, total), Timestamp(50));
+        assert!(witness.try_encode_as(WitnessEvidence::<(), TotalWitness>::ENCODING, witness_encoding).unwrap().is_none());
+        let compact = witness.encode().unwrap().unwrap();
+        assert!(compact.starts_with(WitnessEvidence::<(), TotalWitness>::COMPACT_ENCODING));
+        assert_eq!(WitnessEvidence::decode(&compact).unwrap(), witness);
     }
 
     #[test]

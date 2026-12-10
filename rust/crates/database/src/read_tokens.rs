@@ -47,8 +47,7 @@ impl ReadTokens {
     pub async fn open_witness(
         &self, token: &[u8], incarnation: u64, scope: &ReaderScope,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        let payload = tokens::open_derived_read(self.database_id, self.keys.as_ref(), token).await?;
-        let witness = WitnessEvidence::decode(&payload)?;
+        let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
         Ok(witness)
     }

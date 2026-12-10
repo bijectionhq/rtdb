@@ -174,8 +174,7 @@ impl GuardedWrite {
                 use rtdb_unit_store::crypt::tokens;
                 match guard {
                     Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
-                        let opened = tokens::open_derived_read(database, keys, sealed).await
-                            .and_then(|evidence| rtdb_index::witness::WitnessEvidence::decode(&evidence));
+                        let opened = tokens::open_derived_witness(database, keys, sealed).await;
                         adapter.witnesses.insert(sealed.clone(), opened);
                     }
                     Guard::Answer { sealed } if !adapter.answers.contains_key(sealed) => {

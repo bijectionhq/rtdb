@@ -160,7 +160,8 @@ entity TypedRead {
     -- A witness can be opened with a readable token key and the same database, incarnation and read scope.
     -- The judge requires the sealed exact cut to survive above or at the retained floor, including when a hold keeps the cut past the usual readable window.
     -- The judge refuses a retired or undone cut at registration and at each subsequent evaluation.
-    -- If the exact ranges exceed the envelope limit, the sealer repeatedly merges neighboring ranges within each place and retries the bound.
+    -- The sealer can use compact integer and length encodings to keep all exact evidence inside the bound.
+    -- If the exact ranges still exceed the envelope limit, the sealer repeatedly merges neighboring ranges within each place and retries the bound.
     -- If intermediate covers still exceed the limit, the sealer tries covering each candidate place while preserving section identities, read authority and exact text statistics.
     -- The unsealed whole-place dependency is used only when the broadened evidence still exceeds the limit.
     -- A witnessed guard sends the sealed dependency unchanged.

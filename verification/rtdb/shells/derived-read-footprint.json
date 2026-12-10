@@ -48,11 +48,29 @@
       }
     },
     {
+      "paths": ["rust/crates/unit-store/src/crypt/tokens.rs"],
+      "require": {
+        "the shared witness opener authenticates before decoding either representation": "let payload = open_read_token::<DerivedReadToken>\\(database, keys, token\\)\\.await\\?;\\s*WitnessEvidence::decode\\(&payload\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact.rs"],
+      "require": {
+        "the writer opens the same sealed evidence as the live reader": "let opened = tokens::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/index/src/witness.rs"],
+      "require": {
+        "the compact witness retains the exact footprint and the existing length bound": "(?s)self\\.try_encode_as\\(Self::COMPACT_ENCODING, compact_witness_encoding\\)\\s*\\}.*?if size > \\(DerivedReadToken::MAX_BYTES - prefix\\.len\\(\\)\\) as u64 \\{ return Ok\\(None\\); \\}.*?encoding\\(\\)\\.serialize_into\\(&mut bytes, self\\).*?if authenticated\\.len\\(\\) > DerivedReadToken::MAX_BYTES.*?authenticated\\.strip_prefix\\(Self::COMPACT_ENCODING\\).*?compact_witness_encoding\\(\\)\\.with_limit\\(DerivedReadToken::MAX_BYTES as u64\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/database/src/read_tokens.rs"
       ],
       "require": {
-        "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let payload = tokens::open_derived_read\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let witness = WitnessEvidence::decode\\(&payload\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;"
+        "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let witness = tokens::open_derived_witness\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;"
       }
     },
     {
