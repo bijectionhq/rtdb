@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 
 use bytes::{Buf, BufMut, BytesMut};
-use rtdb_outbound::{NonZeroTimeout, OutboundConnector, OutboundStream, TokenSource, TransportSecurity};
+use rtdb_net::NetStream;
+use rtdb_outbound::{NonZeroTimeout, OutboundConnector, TokenSource, TransportSecurity};
 use rtdb_source::{KafkaErrorInput, KafkaSasl};
 use rtdb_source_state::{KafkaSite, RtdbCheck};
 use tokio::{
@@ -105,7 +106,7 @@ pub struct FetchedRecord {
 
 /// Async pure-Rust connection to one Kafka broker over `rtdb-outbound`.
 pub struct BrokerConnection {
-    stream: OutboundStream,
+    stream: NetStream,
     host: String,
     port: u16,
     correlation_id: i32,

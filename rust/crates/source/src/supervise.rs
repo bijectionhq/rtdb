@@ -671,7 +671,8 @@ mod tests {
             Arc::clone(det.effects().entropy()),
             Arc::clone(&incidents) as Arc<dyn IncidentSink>,
             Arc::new(DummyCreds),
-            OutboundConnector::new(Arc::new(EgressPolicy::default())),
+            OutboundConnector::new(Arc::new(EgressPolicy::default()),
+            Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(det.effects().monotonic())))),
             Arc::new(crate::MapperRegistry::default()),
             SupervisionPolicy::default(),
         ));

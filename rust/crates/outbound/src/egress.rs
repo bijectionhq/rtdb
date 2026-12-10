@@ -160,6 +160,13 @@ impl EgressPolicy {
         Ok(addr)
     }
 
+    pub(crate) fn check_destination(&self, destination: &Destination) -> Result<()> {
+        if destination.scheme == DestinationScheme::Http && !self.allow_plaintext {
+            return Err(egress_denied("Plaintext outbound HTTP is forbidden"));
+        }
+        self.check_host_and_port(destination.host(), destination.port())
+    }
+
     fn check_host_and_port(&self, host: &str, port: u16) -> Result<()> {
         if host.is_empty() || port == 0 {
             return Err(egress_denied("Outbound destination requires non-empty host and non-zero port"));
@@ -239,7 +246,7 @@ fn is_v6_link_local(v6: Ipv6Addr) -> bool {
     (v6.segments()[0] & 0xffc0) == 0xfe80
 }
 
-fn egress_denied(message: impl Into<String>) -> Anomaly {
+pub(crate) fn egress_denied(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, message)
 }
 

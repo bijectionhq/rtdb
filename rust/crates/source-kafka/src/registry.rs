@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_effects::Monotonic;
 use rtdb_outbound::{
-    HttpAuth, HttpClient, HttpMethod, HttpRequest, OAuthClientConfig, OutboundConnector,
+    HttpAuth, HttpExchange, HttpMethod, HttpRequest, OAuthClientConfig, OutboundConnector,
     TokenSource,
 };
 use rtdb_record_decode::ResolvedSchema;
@@ -32,7 +32,8 @@ pub fn strip_confluent_wire_header(bytes: &[u8]) -> Option<(i32, &[u8])> {
 /// immutable numeric schema ID (never by mutable subject/latest!).
 pub struct SchemaRegistryClient {
     credential: SchemaRegistryCredential,
-    http: HttpClient,
+    connector: OutboundConnector,
+    http: Arc<dyn HttpExchange>,
     oauth: Option<Arc<TokenSource>>,
     cache: BTreeMap<i32, ResolvedSchema>,
 }
@@ -42,8 +43,8 @@ impl SchemaRegistryClient {
         credential: SchemaRegistryCredential,
         connector: OutboundConnector,
         clock: Arc<dyn Monotonic>,
+        http: Arc<dyn HttpExchange>,
     ) -> Result<Self, SourceFault> {
-        let http = HttpClient::new(connector.clone());
         let oauth = match &credential.auth {
             RegistryAuth::OAuthBearer {
                 token_endpoint,
@@ -87,6 +88,7 @@ impl SchemaRegistryClient {
         };
         Ok(Self {
             credential,
+            connector,
             http,
             oauth,
             cache: BTreeMap::new(),
@@ -186,8 +188,7 @@ impl SchemaRegistryClient {
 
     async fn get_json(&self, url: &str) -> Result<Bytes, SourceFault> {
         let destination = self
-            .http
-            .connector()
+            .connector
             .policy()
             .admit_url(url)
             .map_err(|_| {
@@ -227,6 +228,7 @@ impl SchemaRegistryClient {
                 body: Bytes::new(),
                 auth,
                 timeout: self.credential.timeout,
+                maximum_response_bytes: std::num::NonZeroUsize::new(4 << 20).unwrap(),
             })
             .await
             .map_err(|_| classify_kafka(KafkaSite::RegistryFetch, KafkaErrorInput::Transport))?;

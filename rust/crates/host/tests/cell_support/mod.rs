@@ -320,7 +320,8 @@ impl Cell {
         let placed = PlacedOptions::default();
         let effects = rtdb_effects::system::effects();
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
-        let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone());
+        let sources = rtdb_host::source_kinds(&self.source_credentials()?, &effects, configuration.egress.clone(),
+            Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))));
         // Every node of the test cell seals portable session state under the one key its pool shares.
         let session_state = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32]));
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone())).await?;

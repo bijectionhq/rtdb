@@ -126,8 +126,9 @@ pub fn source_kinds(
     credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
     effects: &rtdb_effects::Effects,
     egress: rtdb_outbound::EgressPolicy,
+    network: Arc<dyn rtdb_net::Network>,
 ) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
-    source_runtime_with(default_source_kinds(), credentials, effects, egress, logged_incidents())
+    source_runtime_with(default_source_kinds(), credentials, effects, egress, network, logged_incidents())
 }
 
 /// Builds a [`rtdb_source::SourceKinds`] runtime from explicit source adapters and incident sink.
@@ -137,6 +138,7 @@ pub(crate) fn source_runtime_with(
     credentials: &Arc<dyn rtdb_keys::secret_vault::SecretVault>,
     effects: &rtdb_effects::Effects,
     egress: rtdb_outbound::EgressPolicy,
+    network: Arc<dyn rtdb_net::Network>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
 ) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
     let registry = rtdb_source::SourceKinds::new(
@@ -146,7 +148,7 @@ pub(crate) fn source_runtime_with(
         Arc::clone(effects.entropy()),
         incidents,
         Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
-        rtdb_outbound::OutboundConnector::new(Arc::new(egress)),
+        rtdb_outbound::OutboundConnector::new(Arc::new(egress), network),
         Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
         rtdb_source::SupervisionPolicy::default(),
     );

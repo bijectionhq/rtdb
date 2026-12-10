@@ -103,7 +103,8 @@ mod tests {
         let consultation = det.consultation();
         let binding = sample_binding();
         let cred = sample_credential();
-        let connector = OutboundConnector::new(Arc::new(EgressPolicy::default()));
+        let connector = OutboundConnector::new(Arc::new(EgressPolicy::default()),
+            Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))));
         let lease = UpstreamLease::postgres_slot([1; 16], 1);
 
         det.block_on(async move {
@@ -131,7 +132,8 @@ mod tests {
         let consultation = det.consultation();
         let binding = sample_binding();
         let cred = sample_credential();
-        let connector = OutboundConnector::new(Arc::new(EgressPolicy::default()));
+        let connector = OutboundConnector::new(Arc::new(EgressPolicy::default()),
+            Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))));
 
         det.block_on(async move {
             let mem = Arc::new(MemorySourceKind::new(SourceKindId::Postgres, false));

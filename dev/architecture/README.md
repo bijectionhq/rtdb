@@ -105,6 +105,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
 - `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
 - `rtdb-log -> rtdb-identity` for the Logkeeper subject codec.
+- `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - The host assembles certificate identity with the keeper transport.
 - `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
@@ -187,7 +188,8 @@ Only Roots assemble `SourceKinds` with the concrete `rtdb-source-postgres` and `
 
 **Allowed dependencies.** Foundation for all three crates.
 `rtdb-source` uses `rtdb-keys`, `rtdb-outbound`, and `rtdb-tx` (for the writer-declared `rtdb-tx::ingest` port).
-`rtdb-source-postgres` and `rtdb-source-kafka` use `rtdb-outbound` and `rtdb-source`.
+`rtdb-source-postgres` and `rtdb-source-kafka` use `rtdb-outbound`, `rtdb-net` (stream type) and `rtdb-source`.
+The source contract tests may assemble a `rtdb-net` memory transport.
 Neither source adapter uses `rtdb-query`, even as a dev-dependency (see [Forbidden edges](#forbidden-edges)).
 Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `IncidentSink`, `SecretVault`, `OutboundConnector`).
 

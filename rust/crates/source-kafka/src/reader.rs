@@ -169,7 +169,7 @@ impl KafkaUpstreamReader {
         let registry = credential
             .registry
             .as_ref()
-            .map(|r| SchemaRegistryClient::new(r.clone(), connector.clone(), Arc::clone(clock)))
+            .map(|r| SchemaRegistryClient::new(r.clone(), connector.clone(), Arc::clone(clock), Arc::new(kafka_http(connector))))
             .transpose()?;
 
         let mut queued = VecDeque::new();
@@ -319,6 +319,10 @@ impl UpstreamReader for KafkaUpstreamReader {
     }
 }
 
+fn kafka_http(connector: &OutboundConnector) -> HttpClient {
+    HttpClient::new(connector.clone(), rtdb_budget::memory::MemoryBudget::new(8 << 20))
+}
+
 pub(crate) fn build_broker_oauth(
     sasl: &KafkaSasl,
     connector: &OutboundConnector,
@@ -351,7 +355,7 @@ pub(crate) fn build_broker_oauth(
             timeout: *timeout,
             refresh_margin: std::time::Duration::from_secs(30),
         },
-        HttpClient::new(connector.clone()),
+        Arc::new(kafka_http(connector)),
         Arc::clone(clock),
     )
     .map_err(|_| {

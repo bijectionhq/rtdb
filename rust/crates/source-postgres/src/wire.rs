@@ -5,7 +5,8 @@
 use bytes::{Buf, BufMut, BytesMut};
 use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::{backend, frontend};
-use rtdb_outbound::{NonZeroTimeout, OutboundConnector, OutboundStream, TransportSecurity};
+use rtdb_net::NetStream;
+use rtdb_outbound::{NonZeroTimeout, OutboundConnector, TransportSecurity};
 use rtdb_source::{PgCredential, PgErrorInput};
 use rtdb_source_state::RtdbCheck;
 use tokio::{
@@ -53,7 +54,7 @@ pub struct SimpleRow {
 
 /// Async PostgreSQL v3.0 connection over `rtdb-outbound`.
 pub struct PgConnection {
-    stream: OutboundStream,
+    stream: NetStream,
     buf: BytesMut,
     io_timeout: NonZeroTimeout,
 }
@@ -78,7 +79,7 @@ impl PgConnection {
             .map_err(|e| PgWireError::transport(e.to_string()))?;
 
         let stream = match &credential.transport {
-            TransportSecurity::Plaintext => OutboundStream::Plain(tcp),
+            TransportSecurity::Plaintext => tcp,
             TransportSecurity::VerifiedTls { .. } => {
                 // PostgreSQL SSLRequest: length 8, code 80877103.
                 let mut tcp = tcp;

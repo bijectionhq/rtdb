@@ -4,7 +4,11 @@
 -- supervision and fault classification, payload-free quarantine, replay over erases, upstream lease release,
 -- and stateless wake probing.
 -- Every upstream destination (Postgres host, broker, schema registry, token endpoint) is admitted against the node's
--- configured egress policy before a socket opens; a node whose configuration names no egress host reaches none.
+-- configured egress policy before a socket opens.
+-- If any address in a resolution is refused, no address in that resolution is dialed.
+-- A dial uses only a resolved and admitted address.
+-- Outbound HTTP response bytes are bounded and requests do not follow redirects.
+-- A node whose configuration names no egress host reaches none.
 
 use "./history.allium" as history
 use "./writer.allium" as writer

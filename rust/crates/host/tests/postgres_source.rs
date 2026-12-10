@@ -47,7 +47,8 @@ async fn postgres_source_runtime_validates_secret_free_settings_and_refuses_unkn
     let credentials: Arc<dyn SecretVault> =
         Arc::new(Credentials(BTreeMap::from([("upstream".into(), encoded_cred)])));
     let effects = rtdb_effects::system::effects();
-    let runtime = source_kinds(&credentials, &effects, rtdb_outbound::EgressPolicy::default());
+    let runtime = source_kinds(&credentials, &effects, rtdb_outbound::EgressPolicy::default(),
+        Arc::new(rtdb_net::TcpNetwork::new(Arc::clone(effects.monotonic()))));
 
     let settings = PgSourceSettings {
         publication: "test_publication".into(),

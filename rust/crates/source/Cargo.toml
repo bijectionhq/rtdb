@@ -24,6 +24,7 @@ tokio-util.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-net.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

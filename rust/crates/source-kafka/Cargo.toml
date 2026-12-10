@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-budget.workspace = true
+rtdb-net.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true

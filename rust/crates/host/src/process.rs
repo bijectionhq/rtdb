@@ -369,7 +369,7 @@ impl FlightIngress for PoolFlight {
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
         effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain,
-        network: _network, sources, observers,
+        network, sources, observers,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
     let client_tls = Arc::new(identity.client_listener_config()?);
@@ -390,7 +390,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     ));
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
-    let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), observers.incidents);
+    let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), network, observers.incidents);
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
         max_nodes,
         max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),

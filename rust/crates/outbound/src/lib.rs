@@ -13,9 +13,9 @@ pub mod security;
 pub mod timeout;
 pub mod errors;
 
-pub use connector::{OutboundConnector, OutboundStream};
+pub use connector::OutboundConnector;
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
-pub use http_client::{HttpAuth, HttpClient, HttpMethod, HttpRequest, HttpResponse};
+pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
 pub use oauth::{OAuthClientConfig, OAuthToken, TokenSource};
 pub use security::{ClientIdentity, TransportSecurity, TrustAnchors};
 pub use timeout::NonZeroTimeout;

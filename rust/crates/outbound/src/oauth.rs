@@ -4,7 +4,7 @@
 //! SASL/OAUTHBEARER and Schema Registry HTTP. Concurrent callers needing a refresh coalesce on one
 //! in-flight HTTP request and wait on the monitor until it settles.
 
-use std::{sync::Arc, time::Duration};
+use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_effects::{Monotonic, Tick};
@@ -14,7 +14,7 @@ use tokio::sync::{Mutex, Notify};
 use zeroize::Zeroizing;
 
 use crate::{
-    Destination, HttpAuth, HttpClient, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity,
+    Destination, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity,
 };
 
 /// Configuration for one OAuth 2.0 client-credentials [`TokenSource`].
@@ -78,7 +78,7 @@ struct MonitorState {
 /// callers wait on one refresh without issuing duplicate token requests.
 pub struct TokenSource {
     config: OAuthClientConfig,
-    http: HttpClient,
+    http: Arc<dyn HttpExchange>,
     clock: Arc<dyn Monotonic>,
     state: Mutex<MonitorState>,
     settled: Notify,
@@ -87,7 +87,7 @@ pub struct TokenSource {
 impl TokenSource {
     pub fn new(
         config: OAuthClientConfig,
-        http: HttpClient,
+        http: Arc<dyn HttpExchange>,
         clock: Arc<dyn Monotonic>,
     ) -> Result<Self> {
         config.security.require_tls_for_password(true)?;
@@ -181,6 +181,7 @@ impl TokenSource {
                 body: Bytes::from(body),
                 auth: HttpAuth::None,
                 timeout: self.config.timeout,
+                maximum_response_bytes: NonZeroUsize::new(64 * 1024).unwrap(),
             })
             .await?;
 
@@ -228,7 +229,7 @@ fn url_encode(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EgressPolicy, HostRule, OutboundConnector};
+    use crate::{EgressPolicy, HostRule, HttpClient, OutboundConnector};
 
     #[test]
     fn oauth_token_source_requires_verified_tls_and_non_empty_credentials() {
@@ -240,12 +241,13 @@ mod tests {
             allow_plaintext: true,
         });
         let dest = policy.admit_url("http://auth.example.com/oauth/token").unwrap();
-        let http = HttpClient::new(OutboundConnector::new(policy));
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(1),
             rtdb_effects::deterministic::FaultPlan::empty(),
         )
         .unwrap();
+        let network = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(det.effects().monotonic())));
+        let http = Arc::new(HttpClient::new(OutboundConnector::new(policy, network), rtdb_budget::memory::MemoryBudget::new(1 << 20)));
         let cfg = OAuthClientConfig {
             token_endpoint: dest,
             security: TransportSecurity::Plaintext,
