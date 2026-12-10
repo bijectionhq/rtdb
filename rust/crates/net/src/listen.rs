@@ -1,4 +1,4 @@
-//! Host-owned listener accept loop (`AcceptLoop`, Pass N §3.3, I09-19, I09-63).
+//! Network-owned listener accept loop (`AcceptLoop`, Pass N §3.3, I09-19, I09-63).
 //!
 //! One Active Object per listener owning TCP accept, shutdown, exponential backoff on transient
 //! accept errors, connection permits (with in-protocol refusal on exhaustion), TLS handshake with
@@ -28,7 +28,7 @@ const ACCEPT_FAILED: Code = Code::new(
 
 /// Listener transport configuration for [`AcceptLoop`].
 /// A `Plain` listener produces [`ConnectionProof::Anonymous`] by construction.
-pub(crate) enum ListenerMode {
+pub enum ListenerMode {
     Plain,
     Tls {
         acceptor: TlsAcceptor,
@@ -38,13 +38,13 @@ pub(crate) enum ListenerMode {
 }
 
 /// Transport stream delivered to a protocol `serve(conn)` handler.
-pub(crate) enum AcceptedStream {
+pub enum AcceptedStream {
     Plain(TcpStream),
     Tls(Box<TlsStream<TcpStream>>),
 }
 
 impl AcceptedStream {
-    pub(crate) fn is_tls(&self) -> bool {
+    pub fn is_tls(&self) -> bool {
         matches!(self, Self::Tls(_))
     }
 }
@@ -91,13 +91,13 @@ impl AsyncWrite for AcceptedStream {
 
 /// Wraps an accepted stream together with its [`AcceptLoop`] connection permit so the permit is
 /// released only when the protocol connection drops the stream.
-pub(crate) struct PermittedStream {
+pub struct PermittedStream {
     stream: AcceptedStream,
     _permit: OwnedSemaphorePermit,
 }
 
 impl PermittedStream {
-    pub(crate) fn new(stream: AcceptedStream, permit: OwnedSemaphorePermit) -> Self {
+    pub fn new(stream: AcceptedStream, permit: OwnedSemaphorePermit) -> Self {
         Self { stream, _permit: permit }
     }
 }
@@ -131,16 +131,16 @@ impl AsyncWrite for PermittedStream {
 }
 
 /// An accepted, permit-bound connection ready for protocol `serve`.
-pub(crate) struct AcceptedConnection {
-    pub(crate) stream: AcceptedStream,
-    pub(crate) peer: SocketAddr,
-    pub(crate) proof: ConnectionProof,
-    pub(crate) alpn: Option<Vec<u8>>,
-    pub(crate) _permit: OwnedSemaphorePermit,
+pub struct AcceptedConnection {
+    pub stream: AcceptedStream,
+    pub peer: SocketAddr,
+    pub proof: ConnectionProof,
+    pub alpn: Option<Vec<u8>>,
+    pub _permit: OwnedSemaphorePermit,
 }
 
 impl AcceptedConnection {
-    pub(crate) fn into_permitted(self) -> (PermittedStream, SocketAddr, bool, ConnectionProof) {
+    pub fn into_permitted(self) -> (PermittedStream, SocketAddr, bool, ConnectionProof) {
         let encrypted = self.stream.is_tls();
         (PermittedStream::new(self.stream, self._permit), self.peer, encrypted, self.proof)
     }
@@ -148,30 +148,30 @@ impl AcceptedConnection {
 
 /// Observed counters for one [`AcceptLoop`] instance, including TLS handshake failures (I09-19).
 #[derive(Debug, Default)]
-pub(crate) struct AcceptMetrics {
-    pub(crate) accepted: AtomicU64,
-    pub(crate) refused_permits: AtomicU64,
-    pub(crate) accept_errors: AtomicU64,
-    pub(crate) handshake_failures: AtomicU64,
-    pub(crate) sni_mismatches: AtomicU64,
-    pub(crate) alpn_mismatches: AtomicU64,
+pub struct AcceptMetrics {
+    pub accepted: AtomicU64,
+    pub refused_permits: AtomicU64,
+    pub accept_errors: AtomicU64,
+    pub handshake_failures: AtomicU64,
+    pub sni_mismatches: AtomicU64,
+    pub alpn_mismatches: AtomicU64,
 }
 
 impl AcceptMetrics {
-    pub(crate) fn accepted(&self) -> u64 { self.accepted.load(Ordering::Relaxed) }
-    pub(crate) fn refused_permits(&self) -> u64 { self.refused_permits.load(Ordering::Relaxed) }
-    pub(crate) fn handshake_failures(&self) -> u64 { self.handshake_failures.load(Ordering::Relaxed) }
-    pub(crate) fn sni_mismatches(&self) -> u64 { self.sni_mismatches.load(Ordering::Relaxed) }
-    pub(crate) fn alpn_mismatches(&self) -> u64 { self.alpn_mismatches.load(Ordering::Relaxed) }
+    pub fn accepted(&self) -> u64 { self.accepted.load(Ordering::Relaxed) }
+    pub fn refused_permits(&self) -> u64 { self.refused_permits.load(Ordering::Relaxed) }
+    pub fn handshake_failures(&self) -> u64 { self.handshake_failures.load(Ordering::Relaxed) }
+    pub fn sni_mismatches(&self) -> u64 { self.sni_mismatches.load(Ordering::Relaxed) }
+    pub fn alpn_mismatches(&self) -> u64 { self.alpn_mismatches.load(Ordering::Relaxed) }
 }
 
 /// Transport tunables for [`AcceptLoop`].
 #[derive(Clone, Debug)]
-pub(crate) struct AcceptConfig {
-    pub(crate) max_connections: usize,
-    pub(crate) handshake_timeout: Duration,
-    pub(crate) backoff_initial: Duration,
-    pub(crate) backoff_max: Duration,
+pub struct AcceptConfig {
+    pub max_connections: usize,
+    pub handshake_timeout: Duration,
+    pub backoff_initial: Duration,
+    pub backoff_max: Duration,
 }
 
 impl Default for AcceptConfig {
@@ -187,7 +187,7 @@ impl Default for AcceptConfig {
 
 /// Active Object driving one TCP/TLS listener with bounded permits, observed handshakes,
 /// SNI/ALPN checks, and in-protocol refusal on permit exhaustion.
-pub(crate) struct AcceptLoop {
+pub struct AcceptLoop {
     listener: TcpListener,
     mode: ListenerMode,
     config: AcceptConfig,
@@ -197,7 +197,7 @@ pub(crate) struct AcceptLoop {
 }
 
 impl AcceptLoop {
-    pub(crate) fn new(
+    pub fn new(
         listener: TcpListener,
         mode: ListenerMode,
         config: AcceptConfig,
@@ -215,14 +215,14 @@ impl AcceptLoop {
         }
     }
 
-    pub(crate) fn local_addr(&self) -> Result<SocketAddr> {
+    pub fn local_addr(&self) -> Result<SocketAddr> {
         self.listener
             .local_addr()
             .map_err(|err| Anomaly::from_code(ACCEPT_FAILED, err.to_string()))
     }
 
     /// Runs the accept loop until `shutdown` is cancelled, then drains spawned handshake tasks.
-    pub(crate) async fn run<Serve, ServeFut, Refuse, RefuseFut>(
+    pub async fn run<Serve, ServeFut, Refuse, RefuseFut>(
         self,
         serve: Serve,
         refuse: Refuse,
