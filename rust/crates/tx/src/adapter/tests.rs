@@ -921,7 +921,7 @@ fn arm(id: &[u8], at_micros: i64) -> Mutation {
             key: rtdb_typed::submit::Key { table: table().table_ref(), bytes: row_key(b"home", id).into() },
             role: "expiry".to_owned(),
         },
-        edit: rtdb_value::row_deadline::Edit::Set { at_micros },
+        edit: rtdb_history::row_deadline::Edit::Set { at_micros },
     })
 }
 
@@ -1080,7 +1080,7 @@ fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Su
 fn held(id: &[u8], role: &str, event: u128) -> (TableName, rtdb_typed::submit::HeldDeadline) {
     (table(), rtdb_typed::submit::HeldDeadline {
         row_key: row_key(b"home", id), role: role.to_owned(),
-        armed: rtdb_value::row_deadline::Armed { at_micros: 900, event_id: uuid::Uuid::from_u128(event) },
+        armed: rtdb_history::row_deadline::Armed { at_micros: 900, event_id: uuid::Uuid::from_u128(event) },
     })
 }
 

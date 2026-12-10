@@ -191,7 +191,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
             key: rtdb_typed::submit::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
             role: "expiry".into(),
         },
-        armed: rtdb_value::row_deadline::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
+        armed: rtdb_history::row_deadline::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
     };
     let receipt = native_receipt(Receipt {
         key: vec![3; 16],

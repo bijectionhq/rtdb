@@ -514,7 +514,7 @@ mod tests {
         let mut stored = record(Vec::new(), Metadata::default()).receipt;
         stored.cancelled_deadlines.push(rtdb_typed::submit::CancelledDeadline {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
-            armed: rtdb_value::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
+            armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
         });
         assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
     }
@@ -530,12 +530,12 @@ mod tests {
             row_deadlines: vec![RowDeadlineEdited {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
-                armed: Some(rtdb_value::row_deadline::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
+                armed: Some(rtdb_history::row_deadline::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
             }],
             cancelled: vec![rtdb_typed::submit::RowDeadlineCancelled {
                 mutation_ordinal: 1,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
-                armed: rtdb_value::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
+                armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
             }],
             erasures: vec![[1; 16]],
         };

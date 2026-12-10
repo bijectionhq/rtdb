@@ -22,7 +22,7 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
-use rtdb_value::row_deadline::RowAddress;
+use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
@@ -352,7 +352,7 @@ impl<'a> Reads<'a> {
     /// ([`ReadSet::across`]).
     pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
 
-    pub(crate) fn deadline_identity(&self, armed: rtdb_value::row_deadline::Armed) -> Option<rtdb_value::row_deadline::Armed> {
+    pub(crate) fn deadline_identity(&self, armed: rtdb_history::row_deadline::Armed) -> Option<rtdb_history::row_deadline::Armed> {
         self.set.deadline_identity(armed)
     }
 

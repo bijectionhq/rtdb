@@ -1159,7 +1159,7 @@ pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Res
 pub fn capabilities() -> proto::Capabilities {
     proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
-        max_row_deadlines: rtdb_value::row_deadline::MAX_ROW_DEADLINES as u32,
+        max_row_deadlines: rtdb_history::row_deadline::MAX_ROW_DEADLINES as u32,
     }
 }
 

@@ -401,7 +401,7 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<t
 
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
     use proto::row_deadline_edit::Edit as Wire;
-    use rtdb_value::row_deadline::Edit;
+    use rtdb_history::row_deadline::Edit;
     let invalid = || invalid_request_status("invalid row deadline");
     let address = edit.address.as_ref().ok_or_else(invalid)?;
     let table = address.table.as_ref().ok_or_else(invalid)?;

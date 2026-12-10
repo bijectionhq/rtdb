@@ -122,7 +122,7 @@ impl SubmitFrame {
                     || cancelled.windows(2).any(|ended| ended[0].mutation_ordinal > ended[1].mutation_ordinal)
                     || addresses.len() != cancelled.len()
                     || cancelled.iter().any(|ended| ended.armed.event_id.is_nil()
-                        || !rtdb_value::row_deadline::valid_time(ended.armed.at_micros))
+                        || !rtdb_history::row_deadline::valid_time(ended.armed.at_micros))
                 {
                     return Err(invalid_frame());
                 }
@@ -374,7 +374,7 @@ mod tests {
         let cancelled = |ordinal: u32, event: u128| RowDeadlineCancelled {
             mutation_ordinal: ordinal,
             address: RowDeadlineAddress { key: Key { table: notes.table_ref(), bytes: bytes::Bytes::from_static(b"k") }, role: format!("expiry-{event}") },
-            armed: rtdb_value::row_deadline::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
+            armed: rtdb_history::row_deadline::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
         };
         let with = |ended: Vec<RowDeadlineCancelled>| {
             let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit }], Vec::new());

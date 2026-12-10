@@ -151,7 +151,8 @@ mod tests {
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
-    use rtdb_value::{place::row_key, row_deadline::Edit};
+    use rtdb_history::row_deadline::Edit;
+    use rtdb_value::place::row_key;
 
     use super::*;
 

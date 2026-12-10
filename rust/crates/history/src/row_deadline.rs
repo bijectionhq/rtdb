@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, ops::Range};
 
-use crate::{id::TableRef, timestamp::Timestamp};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
 use serde::{Deserialize, Serialize};
@@ -378,6 +378,18 @@ impl FiredRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fired_keys_preserve_the_persisted_encoding() {
+        let row = RowAddress {
+            table: TableRef::new("s", "t"),
+            row_key: b"a\0b".to_vec(),
+        };
+        let event_id = Uuid::from_bytes([0x42; 16]);
+        let mut expected = b"\x01s\0\0t\0\0a\0\xffb\0\0\x80\0\0\0\0\0\0\x07".to_vec();
+        expected.extend_from_slice(&[0x42; 16]);
+        assert_eq!(FiredKey::new(&row, 7, event_id).as_bytes(), expected.as_slice());
+    }
 
     #[test]
     fn a_fired_slot_stays_pending_until_a_matching_acknowledgement_or_rearm() {

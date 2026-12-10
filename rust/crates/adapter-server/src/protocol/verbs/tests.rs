@@ -2363,7 +2363,7 @@ fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
 fn append_envelope_capability_returns_the_admission_contract() {
     let reply = verbs::capabilities();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
-    assert_eq!(reply.max_row_deadlines, rtdb_value::row_deadline::MAX_ROW_DEADLINES as u32);
+    assert_eq!(reply.max_row_deadlines, rtdb_history::row_deadline::MAX_ROW_DEADLINES as u32);
 }
 
 #[test]

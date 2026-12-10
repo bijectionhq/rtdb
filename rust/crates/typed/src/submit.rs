@@ -80,14 +80,14 @@ pub struct RowDeadlineAddress {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RowDeadlineEdit {
     pub address: RowDeadlineAddress,
-    pub edit: rtdb_value::row_deadline::Edit,
+    pub edit: rtdb_history::row_deadline::Edit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RowDeadlineEdited {
     pub mutation_ordinal: u32,
     pub address: RowDeadlineAddress,
-    pub armed: Option<rtdb_value::row_deadline::Armed>,
+    pub armed: Option<rtdb_history::row_deadline::Armed>,
 }
 
 /// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of
@@ -97,14 +97,14 @@ pub struct RowDeadlineEdited {
 pub struct RowDeadlineCancelled {
     pub mutation_ordinal: u32,
     pub address: RowDeadlineAddress,
-    pub armed: rtdb_value::row_deadline::Armed,
+    pub armed: rtdb_history::row_deadline::Armed,
 }
 
 /// A deadline ended by the removal effects of an ordinary or internal transaction.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CancelledDeadline {
     pub address: RowDeadlineAddress,
-    pub armed: rtdb_value::row_deadline::Armed,
+    pub armed: rtdb_history::row_deadline::Armed,
 }
 
 /// One armed row deadline as the predecessor holds it: its row's storage key, its purpose and its schedule.
@@ -112,7 +112,7 @@ pub struct CancelledDeadline {
 pub struct HeldDeadline {
     pub row_key: Vec<u8>,
     pub role: String,
-    pub armed: rtdb_value::row_deadline::Armed,
+    pub armed: rtdb_history::row_deadline::Armed,
 }
 
 /// A guard, judged at the batch's predecessor.

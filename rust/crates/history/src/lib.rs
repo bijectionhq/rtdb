@@ -8,6 +8,7 @@ pub mod fork_filter;
 pub mod history_pin;
 pub mod lineage;
 mod register;
+pub mod row_deadline;
 
 mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.history.rs"));

@@ -1,7 +1,7 @@
 use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
-use rtdb_value::row_deadline::{RowAddress, RowRange};
+use rtdb_history::row_deadline::{RowAddress, RowRange};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -193,7 +193,7 @@ mod tests {
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use {
         rtdb_log::{deadline::RowDeadlineRoots, keeper::{LogTier, Placement}},
-        rtdb_value::row_deadline::{Edit, Slots},
+        rtdb_history::row_deadline::{Edit, Slots},
     };
     use rtdb_value::id::TableRef;
     use uuid::Uuid;
@@ -1161,7 +1161,7 @@ mod tests {
             meta::DEFAULT_HISTORY_WINDOW,
             placed_roots::{ColdImage, put_birth_root},
         };
-        use rtdb_value::row_deadline::{Armed, Slot, restored_deadline_event_id};
+        use rtdb_history::row_deadline::{Armed, Slot, restored_deadline_event_id};
         use crate::test_support::placed_cell::PlacedCell;
         use rtdb_typed::submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};

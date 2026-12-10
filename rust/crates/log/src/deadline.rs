@@ -179,7 +179,7 @@ pub(crate) async fn decided_row_deadline_roots(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::row_deadline::valid_role;
+    use rtdb_history::row_deadline::valid_role;
 
     #[test]
     fn deadline_role_is_bounded_ascii() {

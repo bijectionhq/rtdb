@@ -4,6 +4,7 @@
 -- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
+-- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {

@@ -368,7 +368,7 @@ pub fn deadline_event(fingerprint: &Digest, time: Timestamp, position: Version, 
 pub fn row_deadline_receipt(
     edit: &RowDeadlineEdit, ordinal: usize, fingerprint: &Digest, time: Timestamp, position: Version,
 ) -> Result<RowDeadlineEdited, Refusal> {
-    use rtdb_value::row_deadline::{Armed, Edit, valid_time, valid_role};
+    use rtdb_history::row_deadline::{Armed, Edit, valid_time, valid_role};
     let invalid = || Refusal::RowDeadline { mutation: ordinal };
     if !valid_role(&edit.address.role) || edit.address.key.bytes.len() > 4096 { return Err(invalid()); }
     let mutation_ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;

@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_value::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, reconcile_restored_slots, row_prefix, table_prefix};
+use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -577,8 +577,8 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::row_deadline::{Slot, restored_deadline_event_id};
-    use rtdb_value::row_deadline::Edit;
+    use rtdb_history::row_deadline::{Slot, restored_deadline_event_id};
+    use rtdb_history::row_deadline::Edit;
 
     fn row(key: &[u8]) -> RowAddress {
         RowAddress { table: TableRef::new("public", "reservations"), row_key: key.to_vec() }

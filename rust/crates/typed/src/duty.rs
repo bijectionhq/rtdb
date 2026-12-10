@@ -2,10 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{
-    place::{row_key, split_key},
-    row_deadline::{Edit, valid_time},
-};
+use rtdb_history::row_deadline::{Edit, valid_time};
+use rtdb_value::place::{row_key, split_key};
 use uuid::Uuid;
 
 use crate::{

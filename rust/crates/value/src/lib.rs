@@ -56,4 +56,3 @@ pub mod utf8;
 pub mod value;
 pub mod zone;
 pub mod unit_digest;
-pub mod row_deadline;

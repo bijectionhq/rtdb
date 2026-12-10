@@ -321,7 +321,7 @@ async fn a_typed_submission_reaches_no_place_where_no_table_is_placed() {
 
 #[tokio::test]
 async fn a_handoff_of_a_place_moves_the_deadline_slot_kept_count_and_epoch_of_a_placed_row_with_it() {
-    use rtdb_fold_persisted::row_deadlines::RowAddress;
+    use rtdb_history::row_deadline::RowAddress;
     use rtdb_tx::typed::placer::{Locator, declared_place};
     use rtdb_value::id::TableRef;
 

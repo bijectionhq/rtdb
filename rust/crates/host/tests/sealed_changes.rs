@@ -569,11 +569,11 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
-    use rtdb_value::row_deadline::RowAddress;
+    use rtdb_history::row_deadline::RowAddress;
     use rtdb_adapter_server::cell::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;
-    use {rtdb_log::deadline::RowDeadlineRoots, rtdb_value::row_deadline::{Edit, Slots}};
+    use {rtdb_log::deadline::RowDeadlineRoots, rtdb_history::row_deadline::{Edit, Slots}};
     use rtdb_log::terminal_register::TerminalCause;
     use rtdb_host::KeyHomeMedia;
     use rtdb_trust::capability::SignerCustody;

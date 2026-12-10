@@ -9,12 +9,12 @@ use std::{
 };
 
 use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
+use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, BusyKind, IncorrectKind, Kind, Overload},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
-    row_deadline::{RowAddress, Slots},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
@@ -1380,7 +1380,7 @@ mod tests {
     #[test]
     fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_erases() {
         use crate::duty::{self, DutyAddress};
-        use rtdb_value::row_deadline::RowRange;
+        use rtdb_history::row_deadline::RowRange;
 
         for fire_before_erase in [false, true] {
             let table = TableName::new("app", "duties").unwrap();
@@ -1446,7 +1446,7 @@ mod tests {
     #[test]
     fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore() {
         use bytes::Bytes;
-        use rtdb_value::row_deadline::{Edit, RowRange, restored_deadline_event_id};
+        use rtdb_history::row_deadline::{Edit, RowRange, restored_deadline_event_id};
         use crate::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);

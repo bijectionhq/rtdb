@@ -2,11 +2,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
 use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowDeadlineIndex, RowRemovals};
-use rtdb_value::row_deadline::RowAddress;
+use rtdb_history::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},
-    rtdb_value::row_deadline::{Armed, Slot, Refusal as SlotRefusal},
+    rtdb_history::row_deadline::{Armed, Slot, Refusal as SlotRefusal},
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
@@ -429,7 +429,7 @@ pub fn attempt_anomaly(error: AttemptError) -> Anomaly {
 /// its removals end every slot on their rows, then its own edits arm and disarm.
 #[derive(Default)]
 pub struct MemoryDeadlines {
-    slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_value::row_deadline::Armed>>,
+    slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_history::row_deadline::Armed>>,
 }
 
 impl MemoryDeadlines {
@@ -459,21 +459,21 @@ impl MemoryDeadlines {
     }
 
     /// The slots of the rows `holds` names, as a handoff of those places carries them (SHARD-v2 R12).
-    pub fn moved(&self, holds: &dyn Fn(&RowAddress) -> bool) -> BTreeMap<RowAddress, rtdb_value::row_deadline::Slots> {
+    pub fn moved(&self, holds: &dyn Fn(&RowAddress) -> bool) -> BTreeMap<RowAddress, rtdb_history::row_deadline::Slots> {
         let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
         let mut carried = BTreeMap::new();
         for ((table, row_key, role), armed) in slots.iter() {
             let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
             if !holds(&row) { continue; }
             // A slot armed before holds a valid role and time, so its edit is never refused.
-            let _ = carried.entry(row).or_default().edit(role, rtdb_value::row_deadline::Edit::Set { at_micros: armed.at_micros }, || armed.event_id);
+            let _ = carried.entry(row).or_default().edit(role, rtdb_history::row_deadline::Edit::Set { at_micros: armed.at_micros }, || armed.event_id);
         }
         carried
     }
 
     /// Makes the slots of the rows `holds` names exactly `incoming`: the receiver's state for the moved places equals the
     /// giver's (SHARD-v1 V8), and asked again it changes nothing.
-    pub fn adopt(&self, holds: &dyn Fn(&RowAddress) -> bool, incoming: BTreeMap<RowAddress, rtdb_value::row_deadline::Slots>) {
+    pub fn adopt(&self, holds: &dyn Fn(&RowAddress) -> bool, incoming: BTreeMap<RowAddress, rtdb_history::row_deadline::Slots>) {
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
         slots.retain(|(table, row_key, _), _| !holds(&RowAddress { table: table.clone(), row_key: row_key.clone() }));
         for (row, held) in incoming {

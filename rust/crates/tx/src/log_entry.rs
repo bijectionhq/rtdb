@@ -380,14 +380,14 @@ pub fn share_for(
 /// place the row's table gives its key's logical place ([`crate::typed::placer::declared_place`]).
 fn foreign_deadlines(
     tx: &crate::transact::ResolvedTransact, head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
-) -> Result<std::collections::BTreeSet<rtdb_value::row_deadline::RowAddress>> {
+) -> Result<std::collections::BTreeSet<rtdb_history::row_deadline::RowAddress>> {
     use rtdb_typed::judge::BatchOutcome;
 
     let Some(bytes) = tx.adapter_frame() else { return Ok(Default::default()) };
     let frame = crate::adapter::SubmitFrame::decode(bytes)?;
     let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { return Ok(Default::default()) };
     let placement = head.meta.shard_placement();
-    Ok(row_deadlines.iter().map(|edit| rtdb_value::row_deadline::RowAddress {
+    Ok(row_deadlines.iter().map(|edit| rtdb_history::row_deadline::RowAddress {
         table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec(),
     }).filter(|row| {
         let place = match rtdb_value::place::split_key(&row.row_key) {

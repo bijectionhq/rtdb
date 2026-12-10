@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/row_deadline.rs"
+        "rust/crates/history/src/row_deadline.rs"
       ],
       "require": {
         "firing replaces the armed slot with the same event still pending": "let fired = FiredPending \\{ armed, fired_at_micros: witnessed_micros \\};\\s+\\*slot = Slot::FiredPending\\(fired\\);\\s+Some\\(fired\\)"

@@ -2947,10 +2947,11 @@ async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_r
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots, records::ControlFamily};
 use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
-    use rtdb_value::row_deadline::RowAddress;
+    use rtdb_history::row_deadline::RowAddress;
     use rtdb_store::register::encode_envelope;
     use rtdb_trust::capability::RootVersions;
-    use rtdb_value::{id::TableRef, row_deadline::{Edit, Slots}};
+    use rtdb_history::row_deadline::{Edit, Slots};
+    use rtdb_value::id::TableRef;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));

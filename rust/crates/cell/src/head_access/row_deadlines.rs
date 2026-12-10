@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::{RestoreCoverage, ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
-use rtdb_value::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
+use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
-    rtdb_value::row_deadline::{Armed, FiredPending, Slot},
+    rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
 use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 use crate::records::WriterAdmission;

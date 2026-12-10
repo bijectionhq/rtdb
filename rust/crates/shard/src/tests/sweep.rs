@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_value::row_deadline::Edit;
+use rtdb_history::row_deadline::Edit;
 use rtdb_typed::submit::{self as adapter, Instant, Key};
 
 use super::{
