@@ -1,6 +1,7 @@
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::rows::SubmitRow;
+use rtdb_tx::publication::Part;
 use crate::protocol::database::to_wire;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use std::collections::BTreeMap;
@@ -257,14 +258,27 @@ pub fn lower_data_submit(
 }
 
 /// Stage receives a transaction body under a publication target that admission has already decoded.
-pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitTransaction, DataSubmitError> {
-    use crate::protocol::verbs::data::{SubmitError, submit_envelope};
+pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
+    use crate::protocol::verbs::data::{SubmitError, publication_part_envelope};
 
-    submit_envelope(request, wire_bytes).map_err(|error| match error {
+    publication_part_envelope(request, wire_bytes).map_err(|error| match error {
         SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
         SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
     })?;
-    decode_transaction(request, None)
+    let part = match &request.alternative {
+        Some(continuation) if continuation.condition.is_none() => {
+            let rows = bounded_rows(request)?;
+            let primary = lower_mutations(&request.mutations, &rows)?;
+            let on_false = lower_mutations(&continuation.on_false, &rows)?;
+            let guards = request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?;
+            Part::fragment(guards, primary, None, on_false)
+        }
+        _ => {
+            let transaction = decode_transaction(request, None)?;
+            Part::new(transaction.guards, transaction.ops, transaction.alternative)
+        }
+    };
+    part.map_err(|_| invalid_request_status("Stage accepts transaction parts").into())
 }
 
 pub(crate) struct DecodedSubmit {
@@ -358,9 +372,14 @@ pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, tokens
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
+    let rows = bounded_rows(request)?;
+    lower_branches(request, &rows)
+}
+
+fn bounded_rows(request: &proto::SubmitRequest) -> Result<BTreeMap<TableName, Vec<SubmitRow>>, DataSubmitError> {
     let rows = typed_wire::submit_rows(&request.rows)?;
     charge_named_rows(request, &rows)?;
-    lower_branches(request, &rows)
+    Ok(rows)
 }
 
 /// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of

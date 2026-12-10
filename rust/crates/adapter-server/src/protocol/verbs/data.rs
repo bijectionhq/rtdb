@@ -152,6 +152,20 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
 }
 
 pub(crate) fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
+    transaction_envelope(request, wire_bytes, ConditionSource::Submission)
+}
+
+pub(crate) fn publication_part_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
+    transaction_envelope(request, wire_bytes, ConditionSource::Manifest)
+}
+
+#[derive(Clone, Copy)]
+enum ConditionSource {
+    Submission,
+    Manifest,
+}
+
+fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, source: ConditionSource) -> Result<(), SubmitError> {
     use proto::alternative::Condition;
 
     let alternative = request.alternative.as_ref();
@@ -198,6 +212,7 @@ pub(crate) fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize)
                     budget.operation(add)?;
                 }
             }
+            None if matches!(source, ConditionSource::Manifest) && !alternative.on_false.is_empty() => {}
             None => return Err(invalid_request_status("missing adapter alternative condition").into()),
         }
         mutations(&alternative.on_false, &mut budget)?;

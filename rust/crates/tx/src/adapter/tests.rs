@@ -1294,6 +1294,29 @@ fn a_publication_selects_one_arm_for_all_of_its_parts() {
     assert_eq!(publication::join(DATABASE_ID, vec![1; 16], None, [&first, &first]), Err(PartError::DuplicateAddCell));
 }
 
+#[test]
+fn a_publication_combines_a_local_condition_add_with_false_arm_continuations() {
+    use crate::publication::{self, Part, PartError};
+
+    let add = counter(-1, None);
+    let local_fallback = put(&add.id, "local");
+    let local_key = row_key(&add.place, &add.id);
+    let with_condition = Part::new(Vec::new(), Vec::new(), Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
+        on_false: vec![local_fallback],
+    })).unwrap();
+    let continuation = Part::fragment(Vec::new(), Vec::new(), None, vec![put(b"continuation", "remote")]).unwrap();
+    let continuation = Part::decode(&continuation.encode()).unwrap();
+
+    assert_eq!(publication::join(DATABASE_ID, vec![1; 16], None, [&continuation]), Err(PartError::MissingCondition));
+    let joined = publication::join(DATABASE_ID, vec![1; 16], None, [&with_condition, &continuation]).unwrap();
+    let BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. } = outcome(&defined(), &joined)
+        else { panic!("false arm") };
+    assert!(condition_adds.is_empty());
+    assert_eq!(writes.iter().filter_map(Write::row_key).map(|(_, key)| key).collect::<Vec<_>>(),
+        [local_key, row_key(b"home", b"continuation")]);
+}
+
 fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
     let BatchOutcome::Writes { cancelled, .. } = outcome else { panic!("writes") };
     cancelled.into_iter().map(|ended| (ended.mutation_ordinal, ended.address.key.bytes.to_vec(), ended.address.role, ended.armed.event_id.as_u128())).collect()

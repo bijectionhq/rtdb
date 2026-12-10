@@ -172,6 +172,9 @@ Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-
 The additive unary `rtdb.data.v1.Data.Stage`, `Publish`, and `Abandon` RPCs route to the database's serving writer and use its ordered queue.
 Each request names the database and publication key under the authenticated principal.
 Stage accepts the same bounded typed mutation and guard envelope as Submit, with a named Home cell or a half-open numeric cell span.
+A part can carry both its local condition adds and false-arm mutations.
+A part whose condition lives elsewhere in the manifest can supply its false-arm mutations in an Alternative with no condition.
+Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
 PublicationMoved means the supplied digest or manifest differs from the held one, and StagingExhausted means Stage would exceed the available staging stock.
 Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.

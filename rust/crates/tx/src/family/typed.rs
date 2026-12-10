@@ -881,29 +881,37 @@ fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
 
 /// `submit` as a canonical request carries it and the adapter fingerprint digests it.
 fn alternative(alternative: &Alternative) -> proto::Alternative {
-    use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
     proto::Alternative {
-        condition: Some(match &alternative.condition {
-            Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
-            Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
-        }),
+        condition: Some(condition(&alternative.condition)),
         on_false: alternative.on_false.iter().map(mutation).collect(),
     }
 }
 
-fn alternative_of(alternative: proto::Alternative) -> Result<Alternative> {
+fn condition(condition: &Condition) -> proto::alternative::Condition {
+    use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
+    match condition {
+        Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
+        Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
+    }
+}
+
+fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
     use proto::alternative::Condition as ProtoCondition;
+    Ok(match condition {
+        ProtoCondition::Guards(group) => Condition::Guards(
+            AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
+                .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
+        ),
+        ProtoCondition::Adds(group) => Condition::Adds(
+            BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
+                .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
+        ),
+    })
+}
+
+fn alternative_of(alternative: proto::Alternative) -> Result<Alternative> {
     Ok(Alternative {
-        condition: match required(alternative.condition, "an alternative's condition")? {
-            ProtoCondition::Guards(group) => Condition::Guards(
-                AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
-                    .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
-            ),
-            ProtoCondition::Adds(group) => Condition::Adds(
-                BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
-                    .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
-            ),
-        },
+        condition: condition_of(required(alternative.condition, "an alternative's condition")?)?,
         on_false: alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>()?,
     })
 }
@@ -935,7 +943,10 @@ pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::Public
     proto::PublicationPart {
         guards: part.guards.iter().map(guard).collect(),
         ops: part.primary.iter().map(mutation).collect(),
-        alternative: part.alternative.as_ref().map(alternative),
+        alternative: (part.condition.is_some() || !part.on_false.is_empty()).then(|| proto::Alternative {
+            condition: part.condition.as_ref().map(condition),
+            on_false: part.on_false.iter().map(mutation).collect(),
+        }),
         reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
     }
 }
@@ -944,10 +955,16 @@ pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::
     use crate::publication::{Part, PartError};
     let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
     let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
-    let alternative = wire.alternative.map(alternative_of).transpose().map_err(|_| PartError::InvalidEncoding)?;
+    let (condition, on_false) = match wire.alternative {
+        Some(alternative) => (
+            alternative.condition.map(condition_of).transpose().map_err(|_| PartError::InvalidEncoding)?,
+            alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?,
+        ),
+        None => (None, Vec::new()),
+    };
     let token = wire.reader_scope_token.map(|bytes| array(bytes, "staged reader scope").map(ReaderScopeToken))
         .transpose().map_err(|_| PartError::InvalidEncoding)?;
-    Ok(Part::new(guards, ops, alternative)?.with_reader_scope_token(token))
+    Ok(Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token))
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

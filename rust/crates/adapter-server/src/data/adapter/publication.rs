@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-use rtdb_typed::submit::{AdapterWriter, HistoryWindow, Mutation, SubmitSeal};
+use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
 use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use tonic::Status;
 
@@ -62,7 +62,7 @@ fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
 }
 
 fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
-    let lowered = lower_publication_part(&proto::SubmitRequest {
+    let part = lower_publication_part(&proto::SubmitRequest {
         database: target.name.clone(),
         database_id: to_wire(target.database),
         writer_epoch: target.writer_epoch,
@@ -77,12 +77,10 @@ fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_byt
         DataSubmitError::Malformed(status) => status,
         DataSubmitError::RequiresOrderedControl => unsupported_status("ordered-control", "Stage accepts transaction parts"),
     })?;
-    let ops = lowered.ops.iter().chain(lowered.alternative.iter().flat_map(|arm| &arm.on_false));
-    if ops.into_iter().any(|op| matches!(op, Mutation::Erase(_))) {
+    if part.carries_erasure() {
         return Err(unsupported_status("publication-erase", "A staged part cannot carry erasure"));
     }
-    Part::new(lowered.guards, lowered.ops, lowered.alternative)
-        .map_err(|_| invalid_request_status("Stage accepts transaction parts"))
+    Ok(part)
 }
 
 impl WriteCall {
@@ -217,5 +215,33 @@ mod tests {
         wire.database_id = to_wire(database);
         wire.publication_key = Bytes::new();
         assert!(target(&Some(wire)).is_err());
+    }
+
+    #[test]
+    fn stage_accepts_an_add_with_local_fallback_and_a_false_arm_continuation() {
+        let target = PublicationTarget {
+            name: "orders".into(), database: DatabaseId([6; 16]), writer_epoch: Some(12), key: Bytes::from_static(&[7; 16]),
+        };
+        let table = proto::Table { schema: "app".into(), name: "orders".into() };
+        let row = || proto::BoundedAdd {
+            table: Some(table.clone()), place: Bytes::from_static(b"tenant"), id: Bytes::from_static(b"counter"),
+            column: "count".into(), delta: -1, min: 0, max: 10, overflow: proto::Overflow::Refuse as i32,
+            ..Default::default()
+        };
+        let on_false = vec![proto::Mutation { op: Some(proto::mutation::Op::Add(row())) }];
+        let conditioned = proto::Alternative {
+            condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup { adds: vec![row()] })),
+            on_false: on_false.clone(),
+        };
+        let continuation = proto::Alternative { condition: None, on_false };
+        let part = |alternative| stage_body(&target, proto::PublicationPart {
+            alternative: Some(alternative), ..Default::default()
+        }, 256);
+        assert!(part(conditioned).is_ok());
+        assert!(part(continuation.clone()).is_ok());
+        assert!(part(proto::Alternative::default()).is_err());
+        assert!(crate::protocol::verbs::data::submit_envelope(&proto::SubmitRequest {
+            alternative: Some(continuation), ..Default::default()
+        }, 256).is_err());
     }
 }

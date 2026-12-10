@@ -92,7 +92,8 @@ impl PartKey {
 pub struct Part {
     pub(crate) guards: Vec<Guard>,
     pub(crate) primary: Vec<Mutation>,
-    pub(crate) alternative: Option<Alternative>,
+    pub(crate) condition: Option<Condition>,
+    pub(crate) on_false: Vec<Mutation>,
     reader_scope_token: Option<ReaderScopeToken>,
 }
 
@@ -102,6 +103,7 @@ pub enum PartError {
     InvalidEncoding,
     MixedConditions,
     DuplicateAddCell,
+    MissingCondition,
     CellMismatch,
 }
 
@@ -124,11 +126,19 @@ impl StageUnits {
 
 impl Part {
     pub fn new(guards: Vec<Guard>, primary: Vec<Mutation>, alternative: Option<Alternative>) -> Result<Self, PartError> {
-        let mutations = primary.iter().chain(alternative.iter().flat_map(|arm| &arm.on_false));
+        let (condition, on_false) = alternative.map(|arm| (Some(arm.condition), arm.on_false)).unwrap_or_default();
+        Self::fragment(guards, primary, condition, on_false)
+    }
+
+    /// Contributes operations to either arm and optionally part of the joint condition.
+    pub fn fragment(
+        guards: Vec<Guard>, primary: Vec<Mutation>, condition: Option<Condition>, on_false: Vec<Mutation>,
+    ) -> Result<Self, PartError> {
+        let mutations = primary.iter().chain(&on_false);
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_))) {
             return Err(PartError::WriterControl);
         }
-        Ok(Self { guards, primary, alternative, reader_scope_token: None })
+        Ok(Self { guards, primary, condition, on_false, reader_scope_token: None })
     }
 
     pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
@@ -139,7 +149,7 @@ impl Part {
     pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
 
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
-        let condition = match self.alternative.as_ref().map(|arm| &arm.condition) {
+        let condition = match self.condition.as_ref() {
             Some(Condition::Guards(group)) => group.guards(),
             Some(Condition::Adds(_)) | None => &[],
         };
@@ -172,11 +182,15 @@ impl Part {
     }
 
     fn ops(&self) -> impl Iterator<Item = &Mutation> {
-        self.primary.iter().chain(self.alternative.iter().flat_map(|arm| &arm.on_false))
+        self.primary.iter().chain(&self.on_false)
+    }
+
+    pub fn carries_erasure(&self) -> bool {
+        self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }
 
     fn condition_adds(&self) -> &[BoundedAdd] {
-        match self.alternative.as_ref().map(|arm| &arm.condition) {
+        match self.condition.as_ref() {
             Some(Condition::Adds(group)) => group.adds(),
             Some(Condition::Guards(_)) | None => &[],
         }
@@ -190,7 +204,7 @@ impl Part {
 
     /// Validate a Stage and locate every unit it can carry in either arm or in a condition's counter creation.
     pub fn validate_stage(&self, snapshot: &Snapshot, scope: PartCell) -> Result<StageUnits, PartError> {
-        if self.ops().any(|op| matches!(op, Mutation::Erase(_))) {
+        if self.carries_erasure() {
             return Err(PartError::WriterControl);
         }
         self.validate_cell(snapshot, scope)?;
@@ -223,12 +237,9 @@ impl Part {
         Self::check_cell(snapshot, scope, &self.primary, self.condition_adds(), |table| {
             placements.primary.get(table).unwrap_or_else(|| snapshot.placement(table))
         })?;
-        if let Some(alternative) = &self.alternative {
-            Self::check_cell(snapshot, scope, &alternative.on_false, &[], |table| {
-                placements.alternative.get(table).unwrap_or_else(|| snapshot.placement(table))
-            })?;
-        }
-        Ok(())
+        Self::check_cell(snapshot, scope, &self.on_false, &[], |table| {
+            placements.alternative.get(table).unwrap_or_else(|| snapshot.placement(table))
+        })
     }
 
     fn check_cell<'a>(
@@ -344,7 +355,8 @@ impl ConditionParts {
 
     fn finish(self, on_false: Vec<Mutation>) -> Result<Option<Alternative>, PartError> {
         let condition = match self {
-            Self::None => return Ok(None),
+            Self::None if on_false.is_empty() => return Ok(None),
+            Self::None => return Err(PartError::MissingCondition),
             Self::Guards(guards) => Condition::Guards(AssertionGroup::new(guards).ok_or(PartError::InvalidEncoding)?),
             Self::Adds(adds) => Condition::Adds(BoundedAddGroup::new(adds).ok_or(PartError::DuplicateAddCell)?),
         };
@@ -364,10 +376,10 @@ pub fn join<'a>(
     for part in parts {
         guards.extend_from_slice(&part.guards);
         ops.extend_from_slice(&part.primary);
-        if let Some(alternative) = &part.alternative {
-            condition.append(&alternative.condition)?;
-            on_false.extend_from_slice(&alternative.on_false);
+        if let Some(member) = &part.condition {
+            condition.append(member)?;
         }
+        on_false.extend_from_slice(&part.on_false);
     }
     Ok(Submit {
         database_id: database.bytes(), retry_key, guards, ops, alternative: condition.finish(on_false)?, within,

@@ -817,6 +817,8 @@ message PublicationCell {
 message PublicationPart {
   repeated Guard guards = 1;
   repeated Mutation mutations = 2;
+  // A part may supply condition members, false-arm mutations, or both.
+  // A nonempty on_false may omit the condition when another part supplies it.
   Alternative alternative = 3;
   repeated TableRows rows = 4;
 }

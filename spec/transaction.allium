@@ -428,6 +428,9 @@ entity TypedSubmit {
 -- The joint publication checks each body's row addresses under the declarations of the corresponding arm.
 -- The placement owner at the order point determines who takes part in the decision.
 -- Its condition members and selected mutations compose across parts under one assigned version and history time.
+-- A part may supply its local condition adds alongside its false-arm mutations.
+-- A part with a nonempty false arm may omit the condition contribution.
+-- A publication with false-arm mutations requires a joint condition from at least one of its parts.
 -- A unit closed by any selected part is closed against every write of the selected arm.
 -- A staged part has no separate time window or receipt.
 -- The publication has one receipt key in its database, scoped to the principal and publication key.
