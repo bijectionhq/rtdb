@@ -43,6 +43,26 @@
       "forbid": {
         "split and merge are operator-only: the client-facing cell.v1 carries neither": "\\n\\s*rpc\\s+\\w*(Split|Merge)\\w*\\s*\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/seat.rs"
+      ],
+      "require": {
+        "production starts the shards through the one constructor, from the count placement names": "if\\s+let\\s+Some\\(shards\\)\\s*=\\s*self\\.database\\.placed_shards\\(\\)\\s*\\{\\s*self\\.database\\.start_shards_with\\(shards\\)\\.await\\?;\\s*\\}"
+      },
+      "forbid": {
+        "the seated writer starts no shard runtime but through start_shards_with": "database\\.start_shards\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "N = 1 starts nothing: no count above one, no runtime": "std::num::NonZeroU32::new\\(count\\)\\.filter\\(\\|count\\|\\s*count\\.get\\(\\)\\s*>\\s*1\\)",
+        "start_shards_with sets the count and calls the one start_shards": "self\\.options\\.shards\\s*=\\s*shards;\\s*self\\.start_shards\\(\\)\\.await"
+      }
     }
   ]
 }

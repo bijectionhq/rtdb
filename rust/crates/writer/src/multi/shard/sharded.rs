@@ -1093,15 +1093,23 @@ impl WriterCore {
         Ok(())
     }
 
+    /// The number of shards this database runs, from the configuration or, above it, from the placement home's log folded:
+    /// one past the highest shard it names. `None` at N = 1 (no placement, one configured shard): nothing starts.
+    pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
+        let named = self.state().transactions.head().meta.shard_placement().shards().map(|shard| shard.0 + 1).max().unwrap_or(1);
+        let count = self.options.shards.get().max(named);
+        std::num::NonZeroU32::new(count).filter(|count| count.get() > 1)
+    }
+
     /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one
     /// constructor of it, which tests, the host's start from placement and an operator's first split all call
-    /// (SHARD-v2 R4). Asked again with the count it runs, it is done; with another, it is refused.
+    /// (SHARD-v2 R4). Asked again for as many shards as it runs, it is done; for more, it is refused.
     pub async fn start_shards_with(&mut self, shards: std::num::NonZeroU32) -> Result<()> {
         if let Some(running) = self.sharded() {
-            return if running.shard_count() == shards {
+            return if running.shard_count() >= shards {
                 Ok(())
             } else {
-                Err(Anomaly::from_code(crate::multi::shard::errors::RUNTIME_RUNNING, "The shard runtime runs another number of shards"))
+                Err(Anomaly::from_code(crate::multi::shard::errors::RUNTIME_RUNNING, "The shard runtime runs fewer shards than asked"))
             };
         }
         self.options.shards = shards;

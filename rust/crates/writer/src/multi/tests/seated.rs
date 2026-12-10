@@ -2742,7 +2742,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     assert_eq!(writer.role(), crate::multi::Role::Follower, "home appends for every shard");
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     assert!(writer.sharded().unwrap().shards().contains(&ShardId(1)));
 
     let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
@@ -2811,7 +2811,7 @@ async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() 
         for shard in 1..shards {
             let first = 0x40 * u8::try_from(shard).unwrap();
             let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
-            let handoff = writer.split_shard(ShardId::HOME, ShardId(shard), places).await.unwrap();
+            let handoff = writer.split_shard(ShardId::HOME, ShardId(shard), places, uuid::Uuid::new_v4(), None).await.unwrap();
             let database = writer.sharded().unwrap().own_port(ShardId(shard)).expect("the receiver has a database of its own").database();
             assert_eq!(handoff.receiver, ShardId(shard));
             moved.push((ShardId(shard), database, first));
@@ -2877,7 +2877,7 @@ async fn a_shard_over_u_flushes_in_its_own_log_and_every_write_completes() {
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.options.limits.unpublished_bytes = FLUSH_BUDGET;
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, shard, shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, shard, shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     let database = writer.sharded().unwrap().own_port(shard).expect("the receiver has a database of its own").database();
 
     let (mut refused, mut asked) = (0u32, false);
@@ -2930,7 +2930,7 @@ async fn a_shard_s_log_bytes_do_not_depend_on_other_shards_traffic() {
         let mut writer = wake(&cell, &handle, cold).await;
         writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
         writer.start_shards().await.unwrap();
-        writer.split_shard(ShardId::HOME, shard, shard_one_places()).await.unwrap();
+        writer.split_shard(ShardId::HOME, shard, shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
         let database = writer.sharded().unwrap().own_port(shard).expect("the receiver has a database of its own").database();
         for key in 0..8u8 {
             for other in 0..home_writes {
@@ -2971,7 +2971,7 @@ async fn a_flush_under_u_reads_no_ledger_and_appends_nothing() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     assert!(!writer.sharded().unwrap().flush_pending(), "one write is far under U");
     let before = writer.db_log.head().await.unwrap();
@@ -2994,7 +2994,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     for key in 0..4 {
         writer.shard_transact(&placed_put(key, i64::from(key), "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
         writer.shard_transact(&placed_put(10 + key, i64::from(10 + key), "at home", Place::Home)).await.unwrap();
@@ -3045,7 +3045,7 @@ async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
         writer.shard_transact(&placed_put(key, i64::from(key), "before the split", moved)).await.unwrap();
     }
     let before = writer.sharded().unwrap().writer(ShardId::HOME).unwrap().applied_through();
-    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     assert!(handoff.place > before, "the Place follows every write home took for the moved places");
     for key in 8..16 {
         writer.shard_transact(&placed_put(key, i64::from(key), "after the split", moved)).await.unwrap();
@@ -3059,8 +3059,11 @@ async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
     assert!(receiver.head().catalog().places().is_some());
     assert_eq!(sharded.roots().iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)],
         "home's root of roots lists the receiver's first root");
-    assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.err().map(|error| error.code.name),
-        Some(crate::multi::shard::TOPOLOGY_INVALID), "a shard that runs a writer takes no second split");
+    let again = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
+    assert_eq!(again, handoff, "a split asked again after it ran answers its Place, which an act's retry needs");
+    let other = vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
+    assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), other, uuid::Uuid::new_v4(), None).await.err().map(|error| error.code.name),
+        Some(crate::multi::shard::TOPOLOGY_INVALID), "a shard that runs a writer takes no different second split");
 }
 
 #[tokio::test]
@@ -3074,7 +3077,7 @@ async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard
     let mut first = wake(&cell, &handle, cold).await;
     first.options.shards = std::num::NonZeroU32::new(2).unwrap();
     first.start_shards().await.unwrap();
-    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     let written = first.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
     first.shard_flush().await.unwrap();
     let listed = first.sharded().unwrap().roots();
@@ -3092,6 +3095,29 @@ async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard
     assert!(next.basis.position() > written, "shard 1 resumes above its stream's last version");
 }
 
+#[tokio::test]
+async fn a_wake_with_no_configured_shards_starts_exactly_what_home_s_placement_names_and_n_equals_one_starts_nothing() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    assert!(first.placed_shards().is_none(), "N = 1: no placement, nothing to start");
+    assert!(first.sharded().is_none());
+    first.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    first.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
+    first.shard_flush().await.unwrap();
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    assert_eq!(second.options.shards.get(), 1, "production configures no shard count");
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    let sharded = second.sharded().expect("the placement names shard 1, so the wake starts the runtime");
+    assert_eq!(sharded.shards(), std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]), "exactly the shards placement names run");
+}
+
 /// A database of two shards, shard 1 split off home, holding one write on shard 1 and a later one at home: the two
 /// versions and the split's handoff, with the log handle the writer was woken from.
 async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore, u64, u64, crate::multi::shard::Handoff) {
@@ -3102,7 +3128,7 @@ async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore,
     let mut writer = wake(cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let handoff = writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     let placed = writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap().basis.position();
     let homed = writer.shard_transact(&placed_put(2, 2, "at home", Place::Home)).await.unwrap().basis.position();
     assert!(placed < homed);

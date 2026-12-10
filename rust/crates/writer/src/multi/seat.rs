@@ -436,9 +436,11 @@ impl SeatLifecycle<'_> {
         };
         let birth_at = (is_fork || is_created).then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
-        if self.database.options.shards.get() > 1 {
-            // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0).
-            self.database.start_shards().await?;
+        // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0). The count
+        // is the configured one or, in production, what home's folded placement names (SHARD-v2 R4): the one constructor
+        // starts them, each node running the shards placement seats on it. At N = 1 the placement is absent and nothing starts.
+        if let Some(shards) = self.database.placed_shards() {
+            self.database.start_shards_with(shards).await?;
         }
         let state = self.database.state();
         state.stream.version(state.head)

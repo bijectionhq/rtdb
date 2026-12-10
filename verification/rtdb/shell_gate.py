@@ -3200,6 +3200,12 @@ class ShellTests(unittest.TestCase):
              ""),
             ("a node starts only the shards placement seats on it or on no node",
              "if sharded.runs_elsewhere(&placement, shard) {\n                continue;\n            }\n", ""),
+            ("production starts the shards through the one constructor, from the count placement names",
+             "self.database.start_shards_with(shards).await?;", "self.database.start_shards().await?;"),
+            ("N = 1 starts nothing: no count above one, no runtime",
+             ".filter(|count| count.get() > 1)", ".filter(|count| count.get() > 0)"),
+            ("start_shards_with sets the count and calls the one start_shards",
+             "self.options.shards = shards;\n        self.start_shards().await", "self.start_shards().await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
