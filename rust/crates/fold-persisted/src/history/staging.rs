@@ -4,42 +4,82 @@ use std::num::NonZeroU64;
 
 use prost::Message as _;
 use rtdb_format::cow_page::RootRef;
-use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Schema, SchemaId}, timestamp::Timestamp};
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub enum StagingRoot {
-    #[default]
-    Empty,
-    Held { directory: RootRef, charged_bytes: NonZeroU64 },
+pub struct StagingRoot {
+    open: Option<(RootRef, NonZeroU64)>,
+    abandoned: Option<RootRef>,
 }
 
 impl StagingRoot {
+    pub const EMPTY: Self = Self { open: None, abandoned: None };
+
+    pub fn new(directory: Option<RootRef>, charged_bytes: u64, abandoned: Option<RootRef>) -> Result<Self> {
+        let open = match (directory, NonZeroU64::new(charged_bytes)) {
+            (None, None) => None,
+            (Some(directory), Some(bytes)) => Some((directory, bytes)),
+            _ => return Err(invalid()),
+        };
+        Ok(Self { open, abandoned })
+    }
+
+    pub fn directory(&self) -> Option<&RootRef> { self.open.as_ref().map(|(root, _)| root) }
+
+    pub fn abandoned(&self) -> Option<&RootRef> { self.abandoned.as_ref() }
+
     pub fn charged_bytes(&self) -> u64 {
-        match self {
-            Self::Empty => 0,
-            Self::Held { charged_bytes, .. } => charged_bytes.get(),
-        }
+        self.open.as_ref().map_or(0, |(_, bytes)| bytes.get())
     }
 
     fn wire(&self) -> Result<proto::StagingRoot> {
-        Ok(match self {
-            Self::Empty => proto::StagingRoot { directory: None, charged_bytes: Some(0) },
-            Self::Held { directory, charged_bytes } => {
-                directory.validate()?;
-                proto::StagingRoot { directory: Some(directory.encode()), charged_bytes: Some(charged_bytes.get()) }
-            }
+        let encode = |root: &RootRef| {
+            root.validate()?;
+            Ok::<_, Anomaly>(root.encode())
+        };
+        Ok(proto::StagingRoot {
+            directory: self.directory().map(encode).transpose()?,
+            charged_bytes: Some(self.charged_bytes()),
+            abandoned: self.abandoned().map(encode).transpose()?,
         })
     }
 
     fn from_wire(wire: proto::StagingRoot) -> Result<Self> {
-        let charge = wire.charged_bytes.ok_or_else(invalid)?;
-        match (wire.directory, NonZeroU64::new(charge)) {
-            (None, None) => Ok(Self::Empty),
-            (Some(directory), Some(charged_bytes)) => Ok(Self::Held { directory: RootRef::decode(&directory)?, charged_bytes }),
-            _ => Err(invalid()),
-        }
+        Self::new(
+            wire.directory.as_deref().map(RootRef::decode).transpose()?,
+            wire.charged_bytes.ok_or_else(invalid)?,
+            wire.abandoned.as_deref().map(RootRef::decode).transpose()?,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StagingAbandonReceipt {
+    pub manifest: Digest,
+    pub released_bytes: NonZeroU64,
+    pub expires_at: Timestamp,
+}
+
+impl StagingAbandonReceipt {
+    pub fn encode(self) -> Vec<u8> {
+        proto::StagingAbandonReceipt {
+            manifest: Some(self.manifest.to_vec()),
+            released_bytes: Some(self.released_bytes.get()),
+            expires_at_micros: Some(self.expires_at.0),
+        }.encode_to_vec()
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let receipt = proto::StagingAbandonReceipt::decode(bytes).map_err(|_| invalid())?;
+        let receipt = Self {
+            manifest: receipt.manifest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
+            released_bytes: receipt.released_bytes.and_then(NonZeroU64::new).ok_or_else(invalid)?,
+            expires_at: Timestamp(receipt.expires_at_micros.ok_or_else(invalid)?),
+        };
+        if receipt.encode() != bytes { return Err(invalid()); }
+        Ok(receipt)
     }
 }
 
@@ -102,22 +142,23 @@ mod tests {
         use crate::{catalog::roots::host_inventory, history::{DbHead, control_section}};
 
         let initial = DbHead::genesis([1; 16]);
-        let held = StagingRoot::Held {
-            directory: RootRef {
-                address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
-                digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
-            },
-            charged_bytes: NonZeroU64::new(2048).unwrap(),
+        let directory = RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
-        let stage = StagingRootEdit { predecessor: StagingRoot::Empty, next: held.clone() };
+        let held = StagingRoot::new(Some(directory.clone()), 2048, None).unwrap();
+        let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: held.clone() };
         let head = initial.fold_control(&control_section(&stage), 7).unwrap();
         assert_eq!(head.head(), initial.head());
         let recovered = DbHead::restore(&head.snapshots().unwrap(), &host_inventory()).unwrap();
         assert_eq!(recovered.staging_root(), &held);
         assert!(recovered.fold_control(&control_section(&stage), 8).is_err());
-        let abandon = StagingRootEdit { predecessor: held, next: StagingRoot::Empty };
+        let retained = StagingRoot::new(None, 0, Some(directory)).unwrap();
+        let abandon = StagingRootEdit { predecessor: held, next: retained.clone() };
         let head = recovered.fold_control(&control_section(&abandon), 8).unwrap();
         assert_eq!(head.staging_root().charged_bytes(), 0);
         assert_eq!(head.head(), initial.head());
+        let recovered = DbHead::restore(&head.snapshots().unwrap(), &host_inventory()).unwrap();
+        assert_eq!(recovered.staging_root(), &retained);
     }
 }

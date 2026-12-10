@@ -57,6 +57,9 @@ rule ReleaseAbandonedPublication {
 -- An accepted publication with no row effects still records a receipt and releases its staged charge at the assigned version.
 -- A completed publication key cannot acquire new staged parts while its receipt is retained.
 -- A retry of Publish compares the receipt before opening the staging directory.
+-- Abandon installs a receipt for its manifest in the same control edit that releases the parts and their charge.
+-- A retained Abandon receipt answers an exact retry with the released byte count and precludes reuse of its key.
+-- Each later staging edit can prune a bounded page of Abandon receipts whose expiry has passed under witnessed time.
 
 use "./history.allium" as history
 use "./log.allium" as log

@@ -240,8 +240,8 @@ impl WriterCore {
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.require_open_publication(reads, &receipt_key)
         }).await?;
-        let current = self.state().transactions.head().meta.staging_root();
-        let (staged, edit) = directory.stage(current, id, key, expected, part, staging_limit).await?;
+        let meta = &self.state().transactions.head().meta;
+        let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, part, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit { self.commit_staging_root(edit, staging_limit).await?; }
         Ok(staged)
     }
@@ -254,9 +254,13 @@ impl WriterCore {
         self.require_admitted(RequestKind::Write)?;
         self.authority()?;
         self.require_publication_database(id)?;
-        let current = self.state().transactions.head().meta.staging_root();
-        let (released, edit) = directory.abandon(current, id, manifest).await?;
-        self.commit_staging_root(edit, 0).await?;
+        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+        let meta = &self.state().transactions.head().meta;
+        let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
+        let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
+        let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
+        let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
+        if let Some(edit) = edit { self.commit_staging_root(edit, 0).await?; }
         Ok(released)
     }
 
@@ -3643,9 +3647,16 @@ mod waiting_tests {
         let staged = writer.stage_publication_part(&directory, &id, key.clone(), None, part.clone(), 1).await.unwrap();
         drop(writer);
         let mut writer = cell.writer(DATABASE, 2).await;
-        assert_eq!(writer.stage_publication_part(&directory, &id, key, None, part, 1).await.unwrap(), staged);
+        assert_eq!(writer.stage_publication_part(&directory, &id, key.clone(), None, part.clone(), 1).await.unwrap(), staged);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 1);
         assert_eq!(writer.abandon_publication(&directory, &id, staged.manifest).await.unwrap(), 1);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        assert_eq!(writer.head().cut(), before);
+        drop(writer);
+        let mut writer = cell.writer(DATABASE, 3).await;
+        assert_eq!(writer.abandon_publication(&directory, &id, staged.manifest).await.unwrap(), 1);
+        assert!(writer.abandon_publication(&directory, &id, [0; 32]).await.is_err());
+        assert!(writer.stage_publication_part(&directory, &id, key, None, part, 1).await.is_err());
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
         assert_eq!(writer.head().cut(), before);
     }
@@ -3661,22 +3672,23 @@ mod waiting_tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let before = writer.head().cut();
-        let next = StagingRoot::Held {
-            directory: RootRef {
+        let next = StagingRoot::new(
+            Some(RootRef {
                 address: PhysicalObjectName { database_id: DATABASE, sequence: 10 },
                 digest: PageDigest([1; 32]), length: 1024, height: 0, summary: vec![],
-            },
-            charged_bytes: std::num::NonZeroU64::new(2048).unwrap(),
-        };
-        let stage = StagingRootEdit { predecessor: StagingRoot::Empty, next: next.clone() };
+            }),
+            2048,
+            None,
+        ).unwrap();
+        let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };
         let refused = writer.commit_staging_root(stage.clone(), 2047).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
-        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::Empty);
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         writer.commit_staging_root(stage.clone(), 2048).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &next);
         writer.commit_staging_root(stage, 0).await.unwrap();
-        writer.commit_staging_root(StagingRootEdit { predecessor: next, next: StagingRoot::Empty }, 0).await.unwrap();
-        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::Empty);
+        writer.commit_staging_root(StagingRootEdit { predecessor: next, next: StagingRoot::EMPTY }, 0).await.unwrap();
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), before);
     }
 

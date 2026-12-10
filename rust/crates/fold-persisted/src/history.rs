@@ -26,7 +26,7 @@ pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, re
 pub use retention::RaisedFloor;
 pub use erasure::KeptCarries;
 pub use source::Source;
-pub use staging::{StagingRoot, StagingRootEdit};
+pub use staging::{StagingAbandonReceipt, StagingRoot, StagingRootEdit};
 pub(crate) use text_epochs::TextEpochs;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
@@ -224,7 +224,7 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             text_epochs: TextEpochs::default(),
-            staging: StagingRoot::Empty,
+            staging: StagingRoot::EMPTY,
             catalog: CatalogHead::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -434,7 +434,7 @@ impl IndexHead {
         self.lineage.restore(restore)?;
         self.definitions.restore(cap, previous.basis);
         self.text_epochs.rewind(position);
-        self.staging = StagingRoot::Empty;
+        self.staging = StagingRoot::EMPTY;
         Ok(())
     }
 
@@ -455,7 +455,7 @@ impl IndexHead {
             Framed::encode(&self.catalog)?.into_untyped(),
             Framed::encode(&self.live)?.into_untyped(),
         ];
-        if self.staging != StagingRoot::Empty {
+        if self.staging != StagingRoot::EMPTY {
             sections.push(Framed::encode(&self.staging)?.into_untyped());
         }
         Ok(sections)
@@ -475,9 +475,9 @@ impl IndexHead {
         };
         text_epochs.validate(cut.basis.version())?;
         let staging = match snapshots.decode_section::<StagingRoot>()? {
-            Some(StagingRoot::Empty) => return Err(invalid("The staging root snapshot records an empty directory")),
+            Some(root) if root == StagingRoot::EMPTY => return Err(invalid("The staging root snapshot records an empty directory")),
             Some(root) => root,
-            None => StagingRoot::Empty,
+            None => StagingRoot::EMPTY,
         };
         Ok(Self {
             cut,

@@ -7908,6 +7908,13 @@ class ShellTests(unittest.TestCase):
              "parts.is_empty() || manifest(&parts) != expected", "parts.is_empty()"),
             ("a part load authenticates the body size and digest",
              "|| publication::part_digest(&body) != part.digest", ""),
+            ("an Abandon retry compares the retained manifest and returns the original release",
+             "if prior.manifest != expected { return Err(moved()); }", ""),
+            ("Abandon records its retry evidence in the same root edit that releases the parts",
+             "edit.next = StagingRoot::new(edit.next.directory().cloned(), edit.next.charged_bytes(), abandoned)?;",
+             "edit.next = StagingRoot::new(edit.next.directory().cloned(), edit.next.charged_bytes(), None)?;"),
+            ("abandonment expiry uses a bounded page below keeper time",
+             "Ok(edits.len() < 2 * ABANDON_PRUNE_PAGE)", "Ok(true)"),
             ("the staging stock admits growth before writing a part's body",
              "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):

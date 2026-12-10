@@ -91,6 +91,10 @@ The deployment still needs to supply the allocated-page store with staging reach
 On the single-log writer, `WriterCore::publish_publication` judges that assembled write at its ordered predecessor.
 An applied publication records its staging release in the same transaction as its receipt and row effects, including when its branch leaves the rows unchanged.
 The writer consults the durable receipt before opening a directory for Publish and refuses further staging under a completed key while that receipt is retained.
+Abandon records the exact manifest and released bytes in a receipt tree under the same ordered staging root edit.
+A retained receipt lets Abandon answer after a writer change without opening the released bodies or changing the visible cut.
+The retention interval uses the configured adapter receipt limit and readable history window, measured against keeper-witnessed time.
+Later staging edits prune expired receipt entries in bounded pages.
 An assertion refusal leaves the publication open.
 SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
 The publication path still needs authenticated replay for effects wider than one transaction frame, incremental guard validation, and the public verbs.
