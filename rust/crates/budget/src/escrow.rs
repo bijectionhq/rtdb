@@ -95,6 +95,19 @@ impl Block {
         if need <= capacity { Ok(()) } else { Err(Short { missing: need - capacity }) }
     }
 
+    /// A handoff gave this owner `moved`, what an ended owner had spent ([`Parent::fold_into`]): the block grows by it, spent already,
+    /// and a block that held nothing is spendable from `now` so the parent is not asked for what it already holds.
+    pub fn absorb(&mut self, moved: u64, now: Instant) {
+        if self.is_sovereign() || moved == 0 {
+            return;
+        }
+        if matches!(self.term, Term::Lapsed) {
+            self.granted = 0;
+            self.term = Term::Until(now + SPEND_TTL);
+        }
+        self.granted = self.granted.saturating_add(moved);
+    }
+
     /// Whether the parent told the owner to fold its unspent balance back, or the spendable term is in its last half and wants renewing.
     pub fn wants_contact(&self, now: Instant) -> bool {
         self.revoked
@@ -210,6 +223,33 @@ enum State {
     Folded,
 }
 
+/// What a parent holds at one cut. The identity is the conservation law of an escrowed bound: the blocks held plus the free
+/// amount equal the maximum, plus the surplus a lowering has not yet reclaimed. See [`Accounts::conserved`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Accounts {
+    pub max: u64,
+    /// Every owner's block, spent or not.
+    pub blocks: u64,
+    /// What the parent can lend now.
+    pub free: u64,
+    /// What the blocks hold above a lowered maximum, until every owner folds it back.
+    pub debt: u64,
+}
+
+impl Accounts {
+    /// `blocks + free == max + debt`: nothing is orphaned and nothing is counted twice, at every cut.
+    pub const fn conserved(&self) -> bool { self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt) }
+}
+
+/// What a handoff's fold moved ([`Parent::fold_into`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Folded {
+    /// The unspent balance that went back to the parent.
+    pub returned: u64,
+    /// The spent amount that moved from the ended owner to the receiver.
+    pub moved: u64,
+}
+
 /// The parent of a bound: the bound's maximum and the blocks lent to its owners, `K` naming an owner.
 #[derive(Debug)]
 pub struct Parent<K: Ord + Copy> {
@@ -247,6 +287,49 @@ impl<K: Ord + Copy> Parent<K> {
             }
         }
         self.max = max;
+    }
+
+    /// What the parent holds as of this cut: the maximum, the blocks, the free amount, and the surplus a lowering has not yet reclaimed.
+    pub fn accounts(&self) -> Accounts {
+        let blocks = self.held();
+        Accounts { max: self.max, blocks, free: self.free(), debt: blocks.saturating_sub(self.max) }
+    }
+
+    /// Folds `owner`'s unspent balance back into the parent (SHARD-v2 R59, topology): the block shrinks to what the owner has `used`
+    /// and is marked folded, so it is never lent twice. Returns what went back. An owner the parent holds nothing for returns nothing.
+    pub fn fold(&mut self, owner: K, used: u64) -> u64 {
+        let Some(holding) = self.holdings.get_mut(&owner) else { return 0 };
+        let back = holding.granted.saturating_sub(used);
+        holding.granted = holding.granted.min(used);
+        holding.state = State::Folded;
+        back
+    }
+
+    /// A topology change that ends `from`'s ownership in favour of `to` (a merge, a retirement, a seat transfer that changes the owning
+    /// shard): `from`'s unspent balance goes back to the parent ([`Parent::fold`]) and what it has spent moves to `to`, in the one call
+    /// the handoff makes, so no block is ever orphaned and no spent amount is counted twice or dropped. `from` holds nothing after.
+    /// The conservation identity of [`Accounts`] holds before and after. The receiver takes `moved` into its own block
+    /// ([`Block::absorb`]) in the same handoff.
+    pub fn fold_into(&mut self, from: K, to: K, used: u64, now: Instant) -> Folded {
+        let returned = self.fold(from, used);
+        if from == to {
+            return Folded { returned, moved: 0 };
+        }
+        let Some(ended) = self.holdings.remove(&from) else { return Folded { returned, moved: 0 } };
+        let moved = ended.granted;
+        if moved > 0 {
+            let receiver = self.holdings.entry(to).or_insert(Holding { granted: 0, until: now + LEASE_TTL, state: State::Folded });
+            receiver.granted = receiver.granted.saturating_add(moved);
+            receiver.until = receiver.until.max(now + LEASE_TTL);
+        }
+        Folded { returned, moved }
+    }
+
+    /// Folds every owner's unspent balance back at once: the start of a new incarnation (a fork, a restore, a declared loss) holds only
+    /// what was spent at its cut, each owner's block shrunk to `used(owner)`. Returns the total that went back.
+    pub fn fold_all(&mut self, used: impl Fn(K) -> u64) -> u64 {
+        let owners: Vec<K> = self.holdings.keys().copied().collect();
+        owners.into_iter().fold(0u64, |back, owner| back.saturating_add(self.fold(owner, used(owner))))
     }
 
     /// Folds back every block whose lease lapsed as of `now`, the whole of it: its owner stopped spending at its own, earlier, end.
@@ -476,5 +559,66 @@ mod tests {
         assert!(matches!(ask(&mut block, &mut parent, 1, 0, 100, false, now), Reply::Lent(Lent { granted: 100, .. })));
         assert_eq!(block.admit(0, 100, now), Ok(()));
         assert!(matches!(ask(&mut block, &mut parent, 1, 100, 1, true, now), Reply::Refused(Refused { max: 100, held: 100 })));
+    }
+
+    // Fixtures below are guesses (unrun): a bound of 100, owners 1 and 2.
+
+    #[test]
+    fn blocks_plus_free_equal_the_maximum_at_every_step() {
+        let (mut parent, now) = parent(100);
+        assert!(parent.accounts().conserved());
+        let (mut a, mut b) = (Block::empty(), Block::empty());
+        ask(&mut a, &mut parent, 1, 0, 10, false, now);
+        assert!(parent.accounts().conserved());
+        ask(&mut b, &mut parent, 2, 0, 10, false, now);
+        assert_eq!(parent.accounts(), Accounts { max: 100, blocks: 75, free: 25, debt: 0 });
+        parent.fold(1, 20);
+        assert!(parent.accounts().conserved());
+        parent.lower(40);
+        let lowered = parent.accounts();
+        assert!(lowered.conserved() && lowered.debt > 0, "a lowering leaves a surplus to reclaim, and the identity still holds");
+    }
+
+    #[test]
+    fn a_fold_returns_the_unspent_balance_and_keeps_the_spent() {
+        let (mut parent, now) = parent(100);
+        let mut block = Block::empty();
+        ask(&mut block, &mut parent, 1, 0, 10, false, now);
+        assert_eq!(parent.granted(1), 50);
+        assert_eq!(parent.fold(1, 12), 38, "50 held, 12 spent: 38 go back");
+        assert_eq!(parent.granted(1), 12);
+        assert_eq!(parent.free(), 88);
+        assert_eq!(parent.fold(9, 0), 0, "an owner without a block returns nothing");
+    }
+
+    #[test]
+    fn a_merge_folds_the_ended_owners_block_into_the_receiver_and_orphans_nothing() {
+        let (mut parent, now) = parent(100);
+        let (mut a, mut b) = (Block::empty(), Block::empty());
+        ask(&mut a, &mut parent, 1, 0, 10, false, now);
+        ask(&mut b, &mut parent, 2, 0, 10, false, now);
+        let before = parent.accounts();
+        let folded = parent.fold_into(1, 2, 12, now);
+        assert_eq!(folded, Folded { returned: 38, moved: 12 });
+        assert_eq!(parent.granted(1), 0, "the ended owner holds nothing");
+        assert_eq!(parent.granted(2), 25 + 12);
+        let after = parent.accounts();
+        assert!(after.conserved());
+        assert_eq!(after.blocks + folded.returned, before.blocks, "what left the blocks is exactly what went back");
+        b.absorb(folded.moved, now);
+        assert_eq!(b.granted(), 25 + 12, "the receiver's own block follows the parent's in the same handoff");
+        assert_eq!(parent.fold_into(2, 2, 37, now), Folded { returned: 0, moved: 0 }, "an owner folded into itself moves nothing");
+    }
+
+    #[test]
+    fn a_new_incarnation_starts_with_every_block_folded() {
+        let (mut parent, now) = parent(100);
+        let (mut a, mut b) = (Block::empty(), Block::empty());
+        ask(&mut a, &mut parent, 1, 0, 10, false, now);
+        ask(&mut b, &mut parent, 2, 0, 10, false, now);
+        let back = parent.fold_all(|owner| if owner == 1 { 5 } else { 0 });
+        assert_eq!(back, 45 + 25);
+        assert_eq!(parent.accounts(), Accounts { max: 100, blocks: 5, free: 95, debt: 0 });
+        assert_eq!(parent.granted(2), 0);
     }
 }

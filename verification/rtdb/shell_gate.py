@@ -8774,6 +8774,10 @@ class ShellTests(unittest.TestCase):
         lower = "lowering the bound reclaims every block (SHARD-v2 R59)"
         asym = "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)"
         quiet = "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)"
+        conserve = "the blocks held plus the parent's free amount equal the maximum, plus the surplus of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)"
+        fold = "a fold returns the unspent balance to the parent and keeps what the owner spent (SHARD-v2 R59, topology)"
+        moved = "a handoff moves an ended owner's spent block to its receiver and leaves the ended owner nothing, so no block is orphaned (SHARD-v2 R59, topology)"
+        every = "a new incarnation folds every owner's block, not some (SHARD-v2 R59, fork and restore)"
         for law, original, mutants in (
             (refuse, "if outstanding || !asker_folded {", ("if outstanding {", "if false {")),
             (revoke, "if other != owner && holding.state == State::Held {", ("if other != owner && holding.state == State::Folded {", "if false {")),
@@ -8784,6 +8788,14 @@ class ShellTests(unittest.TestCase):
             (lower, "if max < self.max {", ("if false {",)),
             (quiet, "quiet_until: now + LEASE_TTL", ("quiet_until: now",)),
             (asym, "Term::Until(sent + lent.ttl * 2 / 3)", ("Term::Until(sent + lent.ttl)", "Term::Until(sent + lent.ttl * 2)")),
+            (conserve, "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)",
+             ("self.blocks.saturating_add(self.free) <= self.max.saturating_add(self.debt)", "self.blocks.saturating_add(self.free) == self.max")),
+            (fold, "holding.granted = holding.granted.min(used);\n        holding.state = State::Folded;", ("holding.granted = holding.granted;\n        holding.state = State::Folded;",)),
+            (fold, "let back = holding.granted.saturating_sub(used);", ("let back = holding.granted;",)),
+            (moved, "receiver.granted = receiver.granted.saturating_add(moved);", ("receiver.granted = receiver.granted;",)),
+            (moved, "let Some(ended) = self.holdings.remove(&from) else", ("let Some(ended) = self.holdings.get(&from).copied() else",)),
+            (every, "owners.into_iter().fold(0u64, |back, owner| back.saturating_add(self.fold(owner, used(owner))))",
+             ("owners.into_iter().take(1).fold(0u64, |back, owner| back.saturating_add(self.fold(owner, used(owner))))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         slot_tail = "//! (the owner of a place is resolved at the placement head, never from which database holds a slot).\n"

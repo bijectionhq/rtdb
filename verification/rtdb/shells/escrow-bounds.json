@@ -12,7 +12,11 @@
         "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)": "let\\s+amount\\s+=\\s+ask\\.need\\.max\\(ask\\.want\\.min\\(free\\s+/\\s+2\\)\\)\\.min\\(free\\);",
         "lowering the bound reclaims every block (SHARD-v2 R59)": "if\\s+max\\s+<\\s+self\\.max\\s+\\{\\s+for\\s+holding\\s+in\\s+self\\.holdings\\.values_mut\\(\\)\\s+\\{\\s+holding\\.state\\s+=\\s+State::Revoked",
         "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)": "quiet_until:\\s+now\\s+\\+\\s+LEASE_TTL",
-        "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)": "Term::Until\\(sent\\s+\\+\\s+lent\\.ttl\\s+\\*\\s+2\\s+/\\s+3\\)"
+        "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)": "Term::Until\\(sent\\s+\\+\\s+lent\\.ttl\\s+\\*\\s+2\\s+/\\s+3\\)",
+        "the blocks held plus the parent's free amount equal the maximum, plus the surplus of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)": "self\\.blocks\\.saturating_add\\(self\\.free\\)\\s+==\\s+self\\.max\\.saturating_add\\(self\\.debt\\)",
+        "a fold returns the unspent balance to the parent and keeps what the owner spent (SHARD-v2 R59, topology)": "let\\s+back\\s+=\\s+holding\\.granted\\.saturating_sub\\(used\\);\\s+holding\\.granted\\s+=\\s+holding\\.granted\\.min\\(used\\);",
+        "a handoff moves an ended owner's spent block to its receiver and leaves the ended owner nothing, so no block is orphaned (SHARD-v2 R59, topology)": "self\\.holdings\\.remove\\(&from\\)[\\s\\S]*?receiver\\.granted\\s+=\\s+receiver\\.granted\\.saturating_add\\(moved\\)",
+        "a new incarnation folds every owner's block, not some (SHARD-v2 R59, fork and restore)": "owners\\.into_iter\\(\\)\\.fold\\(0u64,\\s+\\|back,\\s+owner\\|\\s+back\\.saturating_add\\(self\\.fold\\(owner,\\s+used\\(owner\\)\\)\\)\\)"
       }
     },
     {
