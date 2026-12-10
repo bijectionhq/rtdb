@@ -13,7 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
-use crate::data::decode::{CensusQuery, DecodedPendingRowDues};
+use crate::data::decode::{CensusQuery, DecodedPendingRowDues, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -163,7 +163,7 @@ impl BoundHeads {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
-    pub async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
+    pub(crate) async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
         Ok(self.footprints(queries).await)
     }
 

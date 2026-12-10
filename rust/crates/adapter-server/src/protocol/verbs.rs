@@ -24,7 +24,7 @@ use crate::cell::decode::{
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
-use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues};
+use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues};
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
@@ -998,8 +998,8 @@ pub async fn retained_footprint(
     backend: &BoundHeads, request: proto::RetainedFootprintRequest,
 ) -> Result<proto::RetainedFootprintReply, Status> {
     use proto::retained_footprint_reply::Outcome;
-    directory::footprint_request(&request)?;
-    let outcome = match backend.retained_footprint(request.databases.clone()).await {
+    let DecodedFootprintRequest(queries) = DecodedFootprintRequest::try_from(&request)?;
+    let outcome = match backend.retained_footprint(queries).await {
         Ok(databases) => {
             directory::footprint_reply(&request, &databases)?;
             Outcome::Read(proto::RetainedFootprints { databases })

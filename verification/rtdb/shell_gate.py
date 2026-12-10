@@ -2554,6 +2554,19 @@ class ShellTests(unittest.TestCase):
             ("let _ = &request;",),
         )
 
+    def test_retained_footprint_decodes_each_query_and_rejects_malformed_identities(self):
+        shell = "history-evidence-requests"
+        self.check_rejected_replacements(
+            shell, "retained footprint passes each decoded identity to the evidence route",
+            "backend.retained_footprint(queries).await",
+            ("backend.retained_footprint(request.databases.clone()).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "a malformed footprint identity produces a refusal entry without a database lookup",
+            "(database_id, Err(reason))",
+            ("(database_id, self.footprint(default_database, grant).await)",),
+        )
+
     def test_pending_row_dues_decode_the_selection_before_lookup(self):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(

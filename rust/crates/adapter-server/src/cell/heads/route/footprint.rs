@@ -35,15 +35,26 @@ impl FootprintAccess {
 }
 
 impl BoundHeads {
-    pub(super) async fn footprints(&self, queries: Vec<proto::HeadQuery>) -> Vec<proto::RetainedFootprintEntry> {
+    pub(super) async fn footprints(&self, queries: Vec<FootprintQuery>) -> Vec<proto::RetainedFootprintEntry> {
         if queries.is_empty() { return Vec::new(); }
         let grant = &self.footprint_grant().await;
         stream::iter(queries).map(|query| async move {
-            let outcome = match self.footprint(&query.database_id, grant).await {
+            let (database_id, answer) = match query {
+                FootprintQuery::Database(database) => {
+                    let database_id = Bytes::copy_from_slice(&database.0);
+                    let answer = self.footprint(database, &database_id, grant).await;
+                    (database_id, answer)
+                }
+                FootprintQuery::InvalidIdentity(database_id) => {
+                    let reason = grant.as_ref().err().cloned().unwrap_or_else(|| Reason::InvalidRequest(Empty {}));
+                    (database_id, Err(reason))
+                }
+            };
+            let outcome = match answer {
                 Ok(footprint) => Outcome::Footprint(footprint),
                 Err(reason) => Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied)),
             };
-            proto::RetainedFootprintEntry { database_id: query.database_id, outcome: Some(outcome) }
+            proto::RetainedFootprintEntry { database_id, outcome: Some(outcome) }
         }).buffered(IN_FLIGHT).collect().await
     }
 
@@ -108,10 +119,11 @@ impl BoundHeads {
         Ok(FootprintAccess { binding, capability })
     }
 
-    async fn footprint(&self, database_id: &Bytes, grant: &Reply<Option<FootprintGrant<'_>>>) -> Reply<proto::RetainedFootprint> {
+    async fn footprint(
+        &self, database: DatabaseId, database_id: &Bytes, grant: &Reply<Option<FootprintGrant<'_>>>,
+    ) -> Reply<proto::RetainedFootprint> {
         let grant = grant.as_ref().map_err(Clone::clone)?.as_ref();
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let access = self.footprint_access(database, grant).await?;
+        let access = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant).await?;
         let Binding { pool, database, .. } = &access.binding;
         let node = &self.heads;
         let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.get()).await;

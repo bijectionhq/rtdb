@@ -119,6 +119,34 @@ impl TryFrom<&proto::LogicalCensusRequest> for DecodedCensusRequest {
     }
 }
 
+/// Footprint lookup preserves a malformed identity in its own refusal entry.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum FootprintQuery {
+    Database(DatabaseId),
+    InvalidIdentity(Bytes),
+}
+
+#[derive(Debug)]
+pub(crate) struct DecodedFootprintRequest(pub(crate) Vec<FootprintQuery>);
+
+impl TryFrom<&proto::RetainedFootprintRequest> for DecodedFootprintRequest {
+    type Error = Status;
+
+    fn try_from(request: &proto::RetainedFootprintRequest) -> std::result::Result<Self, Status> {
+        require_limit(request.databases.len() <= MAX_HEADS,
+            proto::refusal::LimitKind::BatchSize, MAX_HEADS as u64, "a retained footprint read names at most 1024 databases")?;
+        let mut ids = BTreeSet::new();
+        let mut queries = Vec::with_capacity(request.databases.len());
+        for query in &request.databases {
+            require(ids.insert(query.database_id.as_ref()), "a retained footprint read names each database once")?;
+            let database = DatabaseId::from_slice(&query.database_id)
+                .map_or_else(|| FootprintQuery::InvalidIdentity(query.database_id.clone()), FootprintQuery::Database);
+            queries.push(database);
+        }
+        Ok(Self(queries))
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct PendingDueRange {
     pub(crate) table: Option<TableRef>,

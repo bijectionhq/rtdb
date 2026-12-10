@@ -350,20 +350,6 @@ pub(crate) fn logical_census_reply(
     }
 }
 
-pub(crate) fn footprint_request(request: &proto::RetainedFootprintRequest) -> Result<(), Status> {
-    require_limit(
-        request.databases.len() <= MAX_HEADS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_HEADS as u64,
-        "a retained footprint read names at most 1024 databases",
-    )?;
-    let mut ids = BTreeSet::new();
-    for query in &request.databases {
-        require(ids.insert(query.database_id.as_ref()), "a retained footprint read names each database once")?;
-    }
-    Ok(())
-}
-
 pub(crate) fn footprint_reply(
     request: &proto::RetainedFootprintRequest, databases: &[proto::RetainedFootprintEntry],
 ) -> Result<(), Status> {

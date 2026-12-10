@@ -27,6 +27,10 @@ use uuid::Uuid;
 
 use super::*;
 
+fn footprint_query(database: Db) -> FootprintQuery {
+    FootprintQuery::Database(DatabaseId(database.0.into_bytes()))
+}
+
 const Q: Duration = Duration::from_millis(1000);
 
 fn cell_id() -> CellId { CellId::new("cell").unwrap() }
@@ -561,12 +565,20 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
-    let answer = bound.retained_footprint(vec![query(allowed), query(denied)]).await.unwrap();
-    assert_eq!(answer.len(), 2);
+    let malformed = Bytes::from_static(&[0; 15]);
+    let request = proto::RetainedFootprintRequest {
+        databases: vec![query(allowed), proto::HeadQuery { database_id: malformed.clone() }, query(denied)],
+    };
+    let reply = crate::protocol::verbs::retained_footprint(&bound, request).await.unwrap();
+    let Some(proto::retained_footprint_reply::Outcome::Read(answer)) = reply.outcome else { panic!("{reply:?}") };
+    let answer = answer.databases;
+    assert_eq!(answer.len(), 3);
     assert_eq!(answer[0].database_id, query(allowed).database_id);
-    assert_eq!(answer[1].database_id, query(denied).database_id);
+    assert_eq!(answer[1].database_id, malformed);
+    assert_eq!(answer[2].database_id, query(denied).database_id);
     assert!(matches!(answer[0].outcome.as_ref(), Some(Outcome::Footprint(_))));
-    assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
+    assert!(matches!(answer[1].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::InvalidRequest(_)), .. }))));
+    assert!(matches!(answer[2].outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     let current = fixture.log.head(&address(allowed)).await.unwrap().unwrap().version.0;
     let lookup = |db, expected_head_version| CensusQuery {
         database: DatabaseId::from_slice(&query(db).database_id).unwrap(),
@@ -1927,7 +1939,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
 
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     let route = fixture.heads.clone();
-    let answer = route.bind(reader(&["parked"]).await, None).retained_footprint(vec![query(db)]).await.unwrap();
+    let answer = route.bind(reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.cut.as_ref().unwrap().position, at.0);
@@ -1959,7 +1971,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
 
     let route = fixture.heads.clone();
     let answer = route.bind(reader(&["blank", "incident"]).await, None)
-        .retained_footprint(vec![query(quarantined), query(denied), query(blank)]).await.unwrap();
+        .retained_footprint(vec![footprint_query(quarantined), footprint_query(denied), footprint_query(blank)]).await.unwrap();
     let [incident, private, blank] = answer.as_slice() else { panic!("{answer:?}") };
     let Some(Outcome::Footprint(incident)) = &incident.outcome else { panic!("{incident:?}") };
     assert_eq!(incident.bound_reason, BoundReason::WriterQuarantined as i32);
@@ -2005,7 +2017,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
 
     let route = fixture.heads.clone();
     let backend = route.bind(reader(&["parked"]).await, None);
-    let answer = backend.retained_footprint(vec![query(db)]).await.unwrap();
+    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.cut.as_ref().unwrap().position, 1);
@@ -2021,7 +2033,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
 
-    let answer = backend.retained_footprint(vec![query(db)]).await.unwrap();
+    let answer = backend.retained_footprint(vec![footprint_query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
     assert_eq!(footprint.bound_reason, BoundReason::HeadChanged as i32);
@@ -2382,14 +2394,14 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 
     for principal in [&covered_by_db, &covered_by_feed, &covered_by_cell] {
         let backend = route.bind(Arc::clone(principal), None);
-        let fp = backend.retained_footprint(vec![query(moved)]).await.unwrap();
+        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
         assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_moved_refusal.clone())));
         let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_moved_refusal.clone())));
     }
     for principal in [&uncovered_by_db, &uncovered_by_feed] {
         let backend = route.bind(Arc::clone(principal), None);
-        let fp = backend.retained_footprint(vec![query(moved)]).await.unwrap();
+        let fp = backend.retained_footprint(vec![footprint_query(moved)]).await.unwrap();
         assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
         let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal.clone())));
@@ -2401,12 +2413,12 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         crate::protocol::RefusalEffect::NotApplied,
     );
     let cell_backend = route.bind(covered_by_cell, None);
-    let fp = cell_backend.retained_footprint(vec![query(born_in_dest)]).await.unwrap();
+    let fp = cell_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.unwrap();
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(born_moved_refusal.clone())));
     let census = cell_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
     assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(born_moved_refusal)));
     let uncovered_backend = route.bind(uncovered_by_db, None);
-    let fp = uncovered_backend.retained_footprint(vec![query(born_in_dest)]).await.unwrap();
+    let fp = uncovered_backend.retained_footprint(vec![footprint_query(born_in_dest)]).await.unwrap();
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
     let census = uncovered_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
     assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal)));
