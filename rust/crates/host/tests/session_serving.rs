@@ -1922,6 +1922,66 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
 }
 
 #[tokio::test]
+async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Instant, Mutation},
+        typed::{
+            filter::{Column, Compare, Filter, ValidSelect},
+            model::{IndexDef, IndexKind, Value},
+            query::{Answer, Group, Measure, Shape},
+        },
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_time = true;
+    definition.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    let put = |id: &[u8], text, from, to| {
+        let mut mutation = note_write(id, Some(text));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        mutation
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    let mut null = put(b"null", "x", 0, 30);
+    let Mutation::Put { row, .. } = &mut null else { unreachable!() };
+    row.columns.clear();
+    submit_typed!(&writer, epoch, 1, vec![put(b"a", "x", 0, 30), put(b"b", "x", 0, 30), null]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![put(b"a", "z", 10, 20)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let mut count = notes_query(Shape::Count);
+    count.predicate.valid = ValidSelect::At(15);
+    count.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Lt, value: Value::Utf8("z".into()),
+    });
+    let mut groups = count.clone();
+    groups.predicate.valid = ValidSelect::All;
+    groups.shape = Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] };
+    let (page, _) = driver.adapter_read(
+        vec![count, groups], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+    ).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Count(1));
+    assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
+        key: vec![Value::Utf8("x".into())], measures: vec![Value::Int64(3)],
+    }]));
+    assert_eq!(page.work[&notes().table_ref()].ordered_versions, 0);
+}
+
+#[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

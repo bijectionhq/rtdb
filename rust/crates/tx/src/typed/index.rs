@@ -345,13 +345,49 @@ pub struct AggregateIndex<'a> {
     pub name: &'a str,
     pub columns: &'a [String],
     pub window: OrderedWindow,
-    pub summarize_count: bool,
+    /// The shortest prefix that fixes each grouped, measured or residual field.
+    summary_fields: usize,
+    summary_id: bool,
+    pub predicate_in_ranges: bool,
+}
+
+pub struct AggregatePrefix<'a> {
+    pub key: &'a [u8],
+    pub fields: std::collections::BTreeMap<String, Value>,
+    id: Option<Vec<u8>>,
+}
+
+impl AggregateIndex<'_> {
+    pub fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
+        let (_, mut rest) = split_ordered_place(entry)?;
+        let mut fields = std::collections::BTreeMap::new();
+        for column in &self.columns[..self.summary_fields] {
+            let (value, end) = super::derive::ordered_value(rest)?;
+            fields.insert(column.clone(), value);
+            rest = end;
+        }
+        let id = if self.summary_id {
+            let (id, end) = split_ordered_place(rest)?;
+            rest = end;
+            Some(id)
+        } else { None };
+        Some(AggregatePrefix { key: &entry[..entry.len() - rest.len()], fields, id })
+    }
+}
+
+impl AggregatePrefix<'_> {
+    pub fn matches(&self, filter: &Filter) -> bool {
+        filter.matches_columns(&|column| match column {
+            Column::Id => self.id.as_ref().map_or(Value::Null, |id| Value::Id(id.clone())),
+            Column::Field(name) => self.fields.get(name).cloned().unwrap_or(Value::Null),
+            _ => unreachable!("a covered aggregate observes only indexed fields and id"),
+        })
+    }
 }
 
 /// Chooses a section covering every column the predicate and measurements observe.
 /// A floating-point sum keeps row order because floating-point addition is order sensitive.
 pub fn aggregate_index<'a>(def: &'a TableDef, query: &Query) -> Option<AggregateIndex<'a>> {
-    if def.valid_time || def.expires { return None; }
     let (keys, measures) = match &query.shape {
         Shape::Count => (&[][..], &[][..]),
         Shape::Aggregate { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
@@ -376,16 +412,32 @@ pub fn aggregate_index<'a>(def: &'a TableDef, query: &Query) -> Option<Aggregate
         let (sets, next) = ordered_constraints(columns, filter);
         let pinned = sets.len();
         let bounded = !next.0.is_empty() || !next.1.is_empty();
-        let exact = filter.is_none_or(|filter| conjuncts(filter).iter().all(|term| {
+        let predicate_in_ranges = filter.is_none_or(|filter| conjuncts(filter).iter().all(|term| {
             match term {
                 Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
                 | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
+                Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
+                    !value.is_null() && bounded && columns.get(pinned) == Some(name),
                 _ => false,
             }
         }));
+        let summary_id = !predicate_in_ranges && filter.is_some_and(|filter| !filter.references_only(&|column| *column != Column::Id));
+        let summary_fields = if summary_id { columns.len() } else {
+            (0..=columns.len()).find(|&width| {
+                let fields = &columns[..width];
+                keys.iter().all(|key| fields.contains(key))
+                    && measures.iter().all(|measure| match measure {
+                        Measure::Count => true,
+                        Measure::Sum(name) | Measure::Min(name) | Measure::Max(name) => fields.contains(name),
+                    })
+                    && (predicate_in_ranges || filter.is_none_or(|filter| {
+                        filter.references_only(&|column| matches!(column, Column::Field(name) if fields.contains(name)))
+                    }))
+            }).expect("the projection covers the aggregate")
+        };
         let plan = AggregateIndex {
             name, columns, window: OrderedWindow { prefixes: pinned_prefixes(sets), next },
-            summarize_count: exact && matches!(query.shape, Shape::Count),
+            summary_fields, summary_id, predicate_in_ranges,
         };
         (plan, (pinned, bounded, std::cmp::Reverse(columns.len())))
     }).max_by_key(|(_, quality)| *quality).map(|(plan, _)| plan)
@@ -502,6 +554,11 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
             }
             Compare::Eq | Compare::Ne => {}
         }
+    }
+    if lo.is_empty() && !hi.is_empty() {
+        let mut null = Vec::new();
+        ordered_field(&Value::Null.field(), &mut null);
+        lo = successor(&null);
     }
     (lo, hi)
 }
@@ -918,7 +975,7 @@ mod tests {
         };
         let def = parts_table();
         let plan = aggregate_index(&def, &query).unwrap();
-        assert!(plan.summarize_count);
+        assert!(plan.predicate_in_ranges);
         assert_eq!(plan.name, "by_part_rank");
         let ranges = plan.window.ranges(b"home").collect::<Vec<_>>();
         for name in [b'a', b'b', b'c'] {

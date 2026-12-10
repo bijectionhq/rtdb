@@ -43,7 +43,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use super::{cells, routers::{CommittedRouter, committed_routers, router_generations_table, router_models_table}, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value}};
+use super::{cells, routers::{CommittedRouter, committed_routers, router_generations_table, router_models_table}, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value}};
 
 /// The projection the typed store maintains for a declared or staged index.
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
@@ -115,24 +115,6 @@ pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
     }
     let (id, trailing) = rtdb_format::index_key::split_ordered_place(rest)?;
     (trailing.is_empty() && !id.is_empty()).then(|| rtdb_format::place::row_key(&place, &id))
-}
-
-/// Reads only the fields in the ordered key, sufficient for a planner-proven covered aggregate.
-pub fn ordered_row(entry: &[u8], columns: &[String]) -> Result<Row> {
-    let decode = || {
-        let (place, mut rest) = split_ordered_place(entry)?;
-        let mut values = BTreeMap::new();
-        for column in columns {
-            let (value, end) = ordered_value(rest)?;
-            rest = end;
-            values.insert(column.clone(), value);
-        }
-        let (id, rest) = split_ordered_place(rest)?;
-        (rest.is_empty() && !id.is_empty()).then_some(Row {
-            id, place, columns: values, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
-        })
-    };
-    decode().ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "An ordered aggregate has an invalid entry"))
 }
 
 pub(super) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {

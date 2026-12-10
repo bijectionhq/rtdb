@@ -24,7 +24,7 @@
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_format::index_key::{KeyRange, split_ordered_place};
+use rtdb_format::index_key::{KeyRange, split_ordered_place, successor};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -281,7 +281,7 @@ pub(crate) async fn read_typed_at(
                     }
                     OrderedQuery::Aggregate(plan) => {
                         let (answer, footprint) =
-                            aggregate_answer(&captured, defined, query, plan, &places, &derivation, &mut admission).await?;
+                            aggregate_answer(&captured, cut, defined, query, plan, &places, &derivation, &mut admission).await?;
                         (answer, Some(footprint))
                     }
                 };
@@ -447,7 +447,7 @@ enum OrderedQuery<'a> {
 }
 
 async fn aggregate_answer(
-    captured: &OrderedRanges<'_>, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
     derivation: &TypedDerivation, budget: &mut ReadBudget,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let mut groups = match &query.shape {
@@ -471,20 +471,45 @@ async fn aggregate_answer(
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
         let read = sections.read();
-        if plan.summarize_count {
+        let rows_in = |range: &KeyRange| {
+            if ordered_slices(&defined.def) {
+                read.summary_slices(range, query.predicate.valid.section_window(), cut.system_time.0, 0).rows
+            } else {
+                read.summary(range, 0).rows
+            }
+        };
+        let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
+        if groups.is_none() && plan.predicate_in_ranges {
             count = ranges.iter().try_fold(0u64, |total, range| {
-                u64::try_from(read.summary(range, 0).rows).ok().and_then(|rows| total.checked_add(rows))
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count"))
+                u64::try_from(rows_in(range)).ok().and_then(|rows| total.checked_add(rows)).ok_or_else(invalid_count)
             })?;
         } else {
-            for (examined, entry) in ranges.iter().flat_map(|range| read.entries(range, ScanDirection::Forward)).enumerate() {
-                if examined >= ORDERED_PAGE_CANDIDATES {
-                    return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered aggregate exceeds its candidate limit"));
-                }
-                let row = rtdb_tx::typed::derive::ordered_row(&entry.key, plan.columns)?;
-                if query.predicate.matches(&row) {
-                    count += 1;
-                    if let Some(groups) = &mut groups { groups.push(&row); }
+            let mut examined = 0;
+            for range in &ranges {
+                let mut remaining = range.clone();
+                while let Some(entry) = read.first_stored_key(&remaining) {
+                    if examined == ORDERED_PAGE_CANDIDATES {
+                        return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered aggregate exceeds its prefix limit"));
+                    }
+                    examined += 1;
+                    let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
+                        crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
+                    ))?;
+                    let end = successor(prefix.key);
+                    let bounded_end = if remaining.1.is_empty() || (!end.is_empty() && end < remaining.1) {
+                        end.clone()
+                    } else { remaining.1.clone() };
+                    let selected = (remaining.0.max(prefix.key.to_vec()), bounded_end);
+                    if plan.predicate_in_ranges || query.predicate.filter.as_ref().is_none_or(|filter| prefix.matches(filter)) {
+                        let rows = rows_in(&selected);
+                        let added = u64::try_from(rows).map_err(|_| invalid_count())?;
+                        count = count.checked_add(added).ok_or_else(invalid_count)?;
+                        if rows > 0 && let Some(groups) = &mut groups {
+                            groups.push_repeated(&prefix.fields, rows);
+                        }
+                    }
+                    if end.is_empty() || (!remaining.1.is_empty() && end >= remaining.1) { break; }
+                    remaining = (end, remaining.1);
                 }
             }
         }

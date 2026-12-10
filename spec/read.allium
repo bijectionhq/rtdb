@@ -101,10 +101,10 @@ entity TypedRead {
     -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
     -- The section page counts logical candidate entries and refuses once it exceeds its candidate limit.
-    -- For unrestricted tables without valid time or expiry, a covered count or grouped aggregate reads only its ordered index sections.
-    -- A count adds section summaries at the cut when its predicate is fully described by the selected equality or membership prefixes.
+    -- For unrestricted tables, a covered count or grouped aggregate reads only its ordered index sections.
+    -- A count adds signed block summaries at the cut when its predicate is fully described by the selected key ranges.
     -- Covered aggregates restrict the section scan to the selected prefixes and comparison bounds before evaluating residual predicates.
-    -- A covered predicate and aggregate evaluate on the values carried by the sorted keys.
+    -- A covered predicate and aggregate evaluate once per prefix fixing every remaining input, weighted by its count of live valid slices.
     -- Integer group sums use exact intermediate arithmetic and return null if the final value cannot be represented.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked.

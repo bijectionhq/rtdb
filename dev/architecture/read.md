@@ -31,9 +31,10 @@ The keyset bounds each range before scanning, and the reader merges the ordered 
 The valid-time row cursor includes the place and valid start after the order values and id.
 Its range retains the tied row at that place so its subsequent valid slices remain eligible.
 The read counts logical candidates independent of the number of files and refuses on the candidate bound.
-On an unrestricted table without valid time or expiry, a covering ordered index can supply counts, groups, integer sums and extrema from its sections.
-An unfiltered count adds block summaries at the cut.
-Other covered aggregates decode the key values they need and use the same group accumulator as row-backed aggregates.
+For unrestricted readers, a covering ordered index can supply counts, groups, integer sums and extrema from its sections.
+A count whose predicate is fully expressed by its key ranges adds their signed block summaries at the cut.
+Other covered aggregates seek the shortest prefixes fixing their residual predicate, group and measure fields.
+The reader folds each prefix once, weighted by the number of admitted valid slices at the cut.
 An integer sum uses a signed 128-bit accumulator and converts to the answer type once per group.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.

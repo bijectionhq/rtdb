@@ -547,6 +547,13 @@ impl<'a> IndexRead<'a> {
         self.entries(range, ScanDirection::Forward).collect()
     }
 
+    /// The next stored key in the range, used to identify a prefix to summarize.
+    /// The key can name an erased or retracted entry; only the summary decides the prefix's admitted count.
+    pub fn first_stored_key(&self, range: &KeyRange) -> Option<&'a [u8]> {
+        self.sections.iter().filter_map(|section| section.in_range(range).first())
+            .map(|entry| entry.key.as_slice()).min()
+    }
+
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> Summary {

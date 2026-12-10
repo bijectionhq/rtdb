@@ -325,15 +325,20 @@ impl<'a> AggregateFold<'a> {
     }
 
     pub fn push(&mut self, row: &Row) {
-        let key = self.keys.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
+        self.push_repeated(&row.columns, 1);
+    }
+
+    /// Folds the signed count of one admitted prefix whose aggregate inputs are constant.
+    pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: i64) {
+        let key = self.keys.iter().map(|column| fields.get(column).cloned().unwrap_or(Value::Null)).collect();
         let empty = &self.empty;
         let group = self.groups.entry(key).or_insert_with(|| empty.clone());
         for (measure, fold) in self.measures.iter().zip(group) {
             let value = match measure {
                 Measure::Count => None,
-                Measure::Sum(field) | Measure::Min(field) | Measure::Max(field) => row.columns.get(field).filter(|value| !value.is_null()),
+                Measure::Sum(field) | Measure::Min(field) | Measure::Max(field) => fields.get(field).filter(|value| !value.is_null()),
             };
-            fold.push(value);
+            fold.push(value, count);
         }
     }
 
@@ -354,11 +359,17 @@ enum MeasureFold {
 }
 
 impl MeasureFold {
-    fn push(&mut self, value: Option<&Value>) {
+    fn push(&mut self, value: Option<&Value>, count: i64) {
         match (self, value) {
-            (Self::Count(count), _) => *count += 1,
-            (Self::IntegerSum(sum), Some(Value::Int64(value))) => *sum = Some(sum.unwrap_or_default() + i128::from(*value)),
-            (Self::FloatSum(sum), Some(Value::Float64(value))) => *sum = Some(sum.unwrap_or(-0.0) + value.0),
+            (Self::Count(total), _) => *total += count,
+            (Self::IntegerSum(sum), Some(Value::Int64(value))) => {
+                *sum = Some(sum.unwrap_or_default() + i128::from(*value) * i128::from(count));
+            }
+            (Self::FloatSum(sum), Some(Value::Float64(value))) => {
+                for _ in 0..count {
+                    *sum = Some(sum.unwrap_or(-0.0) + value.0);
+                }
+            }
             (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => *best = Some(value.clone()),
             (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => *best = Some(value.clone()),
             _ => {}
