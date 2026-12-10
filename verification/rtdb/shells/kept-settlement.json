@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/erasure.rs"],
+      "require": {
+        "an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once": "(?s)pub fn settle_inherited_expiry\\(.*?row\\.deadline\\.is_none_or\\(\\|deadline\\| deadline > erased_at\\.0\\).*?owner_at\\(row\\.cell, ending\\)\\?\\.shard.*?if owner != shard.*?Projection::is_expiry_folded_count\\(projection\\).*?next = next\\.settle_kept_event\\(&event, floor\\)\\?;"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
@@ -118,7 +124,8 @@
         "rust/crates/fold-persisted/src/head/row_lookup.rs"
       ],
       "require": {
-        "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);"
+        "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);",
+        "inherited masks capture exact version erases and require the mask to end the selected source version": "(?s)erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\s*\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);.*?if !erased\\.erases\\(iid, from, ordinal\\) \\{ continue; \\}"
       }
     }
   ]

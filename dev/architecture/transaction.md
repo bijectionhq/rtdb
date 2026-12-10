@@ -109,6 +109,8 @@ An ordered expiry sweep, replacement, typed erase or family erase resolution tha
 The ordered writer authenticates each row iid, version and deadline against the predecessor and seals the exact event set in the transaction.
 Each owner's partial settles those events through the R44 per-event ledger, including when a place spans multiple owners.
 A family resolution tests the deadline of the current event it names at its assigned time, then records the carry with the version erase.
+An inherited mask can carry the identity of a source version ended by either a whole-row mark or an exact-version erasure.
+The expiry settlement checks that the original ancestor erasure reached the source deadline and folds the contribution once in the cell owner's existing carry register.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.
 The judge deletes a row when every visible version has expired at the commit time, so a re-extended row survives.

@@ -107,6 +107,29 @@ impl MaskedRow {
 }
 
 impl DbHead {
+    /// Settles the expiry part of a payload-free inherited mask at the owner of the source cell.
+    /// `erased_at` is the original admission time of the ancestor erase that reached this version.
+    /// The caller already authenticated `row` as the evidence of the reflected `ending` record.
+    pub fn settle_inherited_expiry(
+        &self, shard: rtdb_format::log_record::shard::ShardId, ending: u64, erased_at: Timestamp, row: &MaskedRow, floor: Timestamp,
+    ) -> Result<Self> {
+        if row.deadline.is_none_or(|deadline| deadline > erased_at.0)
+            || self.table(&row.table).map(|definition| definition.generation) != Some(row.generation)
+        {
+            return Ok(self.clone());
+        }
+        let owner = self.shard_placement().owner_at(row.cell, ending)?.shard;
+        if owner != shard { return Ok(self.clone()); }
+
+        let database = self.head().basis.database_id();
+        let mut next = self.clone();
+        for &projection in row.projections.iter().filter(|projection| Projection::is_expiry_folded_count(projection)) {
+            let event = row.event(database, ending, owner.0, projection);
+            next = next.settle_kept_event(&event, floor)?;
+        }
+        Ok(next)
+    }
+
     /// Applies `owner`'s numeric text-erase corrections `evidence` at this head's cut once (SHARD-v2 R51): the settle-once
     /// seam for an owner's authenticated evidence, keyed by (decision version, owner). Entries below `floor` are compacted
     /// ([`Erasure::compact_settlements`]). Evidence the ledger holds applies
@@ -549,6 +572,45 @@ mod tests {
             }
         }
         assert_eq!(restored.kept_erased_total(&ordinary, b"home", floor, Timestamp(20)).unwrap().count, 1);
+    }
+
+    #[test]
+    fn an_inherited_expiry_carry_uses_the_original_erase_time_and_the_owner_of_its_cell() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_index::projection::{Kind, Ordered};
+        use rtdb_value::cell::Cell;
+
+        let table = TableRef::new("app", "events");
+        let projection = |kind| Projection {
+            kind: Kind::Ordered(kind), filters: vec![], partitions: vec![], sums: vec![], backfills: None,
+        }.identity();
+        let folded = projection(Ordered::ExpiryFoldedTotal { group_by: vec![], keeps_erased: true });
+        let drops_expiry = projection(Ordered::KeptTotal { group_by: vec![] });
+        let cell = 1u64 << 32;
+        let meta = erase(&DbHead::genesis(INC), 5, 120)
+            .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap()
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::of_cells(cell, u128::from(cell) + 1)], shard: ShardId(1), epoch: 1, seat: None,
+            }, 6).unwrap();
+        let generation = meta.table(&table).unwrap().generation;
+        let mut iid = [7; 16];
+        iid[..8].copy_from_slice(&cell.to_be_bytes());
+        let row = MaskedRow {
+            table: table.clone(), generation, place: b"one".to_vec(), cell: Cell::At(cell), row: iid,
+            version: (80, 2), deadline: Some(100), projections: vec![folded, drops_expiry],
+        };
+        let count = |head: &DbHead, identity| head.kept_erased_total(
+            &SectionKey { table: table.clone(), generation, identity }, &row.place, Timestamp::MAX, Timestamp::MAX,
+        ).unwrap().count;
+        let early = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(99), &row, Timestamp::MIN).unwrap();
+        assert_eq!(count(&early, folded), 0);
+        let foreign = meta.settle_inherited_expiry(ShardId::HOME, 7, Timestamp(100), &row, Timestamp::MIN).unwrap();
+        assert_eq!(count(&foreign, folded), 0);
+        let settled = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(100), &row, Timestamp::MIN).unwrap();
+        assert_eq!(count(&settled, folded), 1);
+        assert_eq!(count(&settled, drops_expiry), 0);
+        let replayed = settled.settle_inherited_expiry(ShardId(1), 7, Timestamp(100), &row, Timestamp::MIN).unwrap();
+        assert_eq!(count(&replayed, folded), 1);
     }
 
     #[test]

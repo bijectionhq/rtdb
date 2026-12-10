@@ -16895,6 +16895,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_inherited_expiry_counts_use_the_authenticated_cut_and_source(self):
+        shell = "kept-settlement"
+        for law, original, replacement in (
+            ("an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once",
+             "deadline > erased_at.0", "deadline > self.head().system_time.0"),
+            ("an inherited expiry carry uses the original erase time and settles an expiry projection at its cell owner once",
+             "next = next.settle_kept_event(&event, floor)?;", "next = next.clone();"),
+            ("inherited masks capture exact version erases and require the mask to end the selected source version",
+             ".chain(erased.exact().map(|(iid, _, _)| iid))", ""),
+            ("inherited masks capture exact version erases and require the mask to end the selected source version",
+             "if !erased.erases(iid, from, ordinal) { continue; }", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_pool_head_read_obtains_a_peer_certificate_and_stays_within_its_placement(self):
         for law, original, replacements in (
             ("a hosted head read certifies before using a placed follower",

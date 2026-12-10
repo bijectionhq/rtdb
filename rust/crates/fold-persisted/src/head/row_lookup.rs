@@ -97,7 +97,9 @@ impl HeadState {
             if !masks.inherits_erase_of(table) { continue; }
             let (Some(erased), Some(definition)) = (masks.table(table), self.meta.table(table)) else { continue };
             let table_id = crate::census::table_id(self.snapshot().lineage_keys(), table);
-            for (iid, _) in erased.marks() {
+            let subjects: BTreeSet<_> = erased.marks().map(|(iid, _)| iid)
+                .chain(erased.exact().map(|(iid, _, _)| iid)).collect();
+            for iid in subjects {
                 let Some((from, ordinal)) = self.meta.census_fold().visible_version(table_id, iid) else { continue };
                 if !erased.erases(iid, from, ordinal) { continue; }
                 let Some(row) = self.row_lookup(storage, table, iid).await? else { continue };

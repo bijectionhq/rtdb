@@ -45,6 +45,42 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
 }
 
 #[tokio::test]
+async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_value::timestamp::Timestamp;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    definition.indexes.push(IndexDef { name: "events".into(), kind: IndexKind::Total {
+        group_by: vec![], sums: vec![], keeps_erased: true, overflow: Default::default(), on_expire: OnExpire::Fold, bound: None,
+    } });
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition.clone()), expiring_put(ADAPTER_PLACE, b"source", 2_000),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let head = writer.head();
+    let table = definition.table.table_ref();
+    let iid = head.snapshot().row_iid(&table, &EntityId::Binary(adapter_key(b"source")), None).unwrap();
+    let row = head.row_lookup(&writer.buffers(), &table, iid).await.unwrap().unwrap();
+    let mut parent = LineageErasures::default();
+    parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), ordinal: row.version.1 }, Timestamp(2_000));
+    let mut masks = LineageErasures::default();
+    masks.extend_inherited(&parent);
+    let evidence = head.capture_masked_rows(&writer.buffers(), &masks).await.unwrap();
+    let [ended] = evidence.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
+    assert_eq!((ended.row, ended.version, ended.deadline), (iid.0, row.version, Some(2_000)));
+    let generation = head.meta.table(&table).unwrap().generation;
+    let section = rtdb_typed::index_projection::section_key(&definition, "events", generation).unwrap();
+    assert_eq!(ended.projections, [section.identity]);
+}
+
+#[tokio::test]
 async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
