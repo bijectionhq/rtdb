@@ -27,6 +27,9 @@ use sha2::{Digest, Sha256};
 
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::name::DatabaseName;
+
+mod genesis;
+pub use genesis::GenesisDatabase;
 use crate::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkName, ForkSource,
     HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
@@ -535,6 +538,8 @@ impl LifecycleRequest {
 pub enum IdClaim {
     First,
     Again,
+    /// A control-only create driven by the permanent genesis declaration.
+    Genesis,
 }
 
 /// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`, over the peer channel.
@@ -630,6 +635,7 @@ impl LifecycleAct {
         !matches!(
             self,
             Self::RetirePool { .. }
+                | Self::Create { claim: IdClaim::Genesis, .. }
                 | Self::ClearQuarantine { .. }
                 | Self::DeclareLost { .. }
                 | Self::Drop { scope: DropScope::EvenQuarantined, .. }
@@ -1307,6 +1313,34 @@ mod tests {
         assert_eq!(retry.unwrap(), expected);
         assert_eq!(records.route_tip(&cell).await.unwrap(), crate::records::RoutePosition(1));
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let name = DatabaseName::parse("genesis.cell.indexer").unwrap();
+        let db = Db(Uuid::from_u128(12));
+        let database = GenesisDatabase { name: name.clone(), database_id: db, pool: pool.clone() };
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
+            Arc::new(AllowAll), dispatcher.clone());
+        assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, UNAVAILABLE);
+        records.bind_name(&cell, &pool, name.as_str(), db, crate::records::RouteClaim::Claim).await.unwrap();
+        desk.genesis_database(&database).await.unwrap();
+        let route = records.read_route(&cell, name.as_str()).await.unwrap().unwrap();
+        records.drop_name(&pool, name.as_str(), db).await.unwrap();
+        let dropped = records.name(&pool, name.as_str()).await.unwrap().unwrap();
+        records.forget_name(&pool, name.as_str(), &dropped).await.unwrap();
+        records.forget_route(&cell, name.as_str(), route.value.stamp()).await.unwrap();
+
+        desk.genesis_database(&database).await.unwrap();
+        assert_eq!(*dispatcher.0.lock(), vec![IdClaim::Genesis]);
+        assert!(records.read_route(&cell, name.as_str()).await.unwrap().is_none());
+        assert!(records.name(&pool, name.as_str()).await.unwrap().is_none());
+        let replacement = GenesisDatabase { database_id: Db(Uuid::from_u128(13)), ..database };
+        assert_eq!(desk.genesis_database(&replacement).await.unwrap_err().code, crate::errors::GENESIS_DATABASE_CONFLICT);
     }
 
     #[tokio::test]

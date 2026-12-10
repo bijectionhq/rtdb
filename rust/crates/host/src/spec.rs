@@ -150,4 +150,6 @@ pub struct ControlSections {
     /// The cell's assignment root, which the process registers as the cell's first root when the cell has published
     /// none; `None` for a cell whose deployment holds no assignment key.
     pub assignment_root: Option<rtdb_trust::access::AssignmentRoot>,
+    /// The deployment's database declarations, commissioned before the process reports ready.
+    pub genesis_databases: Vec<rtdb_cell::lifecycle::desk::GenesisDatabase>,
 }

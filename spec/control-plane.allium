@@ -119,6 +119,14 @@ entity LifecycleDesk {
     }
 }
 
+entity GenesisDeclaration {
+    cell: String
+    name: String
+    database: history/DatabaseId
+    initial_pool: trust/PoolId
+    created: Boolean
+}
+
 entity ControlDatabase {
     database: history/DatabaseId
     class: DatabaseClass
@@ -374,6 +382,24 @@ entity PoolHeadReplayPage {
 -- Quarantine acceptance requires the verified position to equal the held seal position before a keeper fence or a prior successor can authorize the transition.
 
 ---- Rules
+
+rule CommissionGenesisDatabase {
+    -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool.
+    -- Only the control process under its own certified control tenure records the declaration, keyed by cell and name, before it dispatches the create.
+    -- The declaration pins the id and initial pool permanently and survives ordinary receipt expiry, drop and disposal.
+    -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.
+    -- The ordinary route journal publishes its initial route.
+    -- While a pool has no serving node, the control process waits to report ready and retries the same declaration.
+    -- An already bound matching id and name is a no-op, including after a move.
+    -- After completion, a restart never dispatches that create again, even if drop or disposal removed its name and route.
+    -- If a pending create finds the database ended or disposed, it cannot recreate it.
+    -- A mismatched declaration, a name bound to another id, or an id claimed by another database is a typed refusal and fails genesis.
+    when: GenesisCreateSettled(declaration)
+    requires: not declaration.created
+
+    ensures:
+        declaration.created = true
+}
 
 rule AdmitLifecycleReceipt {
     -- LifecycleDesk admits each ReceiptKey at most once above the single per-pool expired_through watermark.

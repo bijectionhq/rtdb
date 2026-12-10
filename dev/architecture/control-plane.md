@@ -111,6 +111,14 @@ Pool nodes forward route claims and loss succession to control over the cell pee
 Protected route CAS and deletion stay with control.
 Pool readers can discover members of the reserved control pool through a read-only grant on that pool's self-owned records.
 
+At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
+Each name pins its exact deployment-supplied UUID and initial data pool in a permanent cell-admin register.
+Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
+The control listener and membership run while commissioning waits for independently deployed pools to join, and control reports ready after commissioning succeeds.
+A restart recognizes an exact existing binding without dispatching another create.
+Completion survives receipt expiry and register disposal, so a dropped database is never recreated by genesis.
+A name, id or declaration conflict fails startup with a typed refusal.
+
 Claimed starts a route at generation 1, Moved advances its generation, and Gone ends it.
 Dropped routes stay until disposal forgets them.
 Rebinding and loss succession publish Gone and then Claimed, with the successor already admitted in the slot as part of the Gone decision.

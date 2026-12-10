@@ -46,6 +46,7 @@ impl ControlRecords {
         }
         if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
             && self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == CasOutcome::Conflict
+            && self.name(pool, name).await?.and_then(|current| current.value.serving()) != Some(db)
         {
             return Err(name_taken(name));
         }

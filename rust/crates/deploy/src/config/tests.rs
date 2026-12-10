@@ -233,6 +233,24 @@ fn ingress_and_control_configs_produce_their_role_specs() {
     let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     assert_eq!(sections.listen, "127.0.0.1:3005".parse().unwrap());
     assert_eq!(sections.assignment_root, None);
+    assert!(sections.genesis_databases.is_empty());
+}
+
+#[test]
+fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
+    let control = Config::decode(&local(concat!(
+        "  control:\n",
+        "    listen: '127.0.0.1:3005'\n",
+        "    genesisDatabases:\n",
+        "      - name: genesis.cell.indexer\n",
+        "        pool: pool-a\n",
+        "        databaseId: '4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f'\n",
+    ))).unwrap();
+    let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
+    let [database] = sections.genesis_databases.as_slice() else { panic!("expected one genesis database") };
+    assert_eq!(database.name.as_str(), "genesis.cell.indexer");
+    assert_eq!(database.pool.as_str(), "pool-a");
+    assert_eq!(database.database_id.0.to_string(), "4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f");
 }
 
 /// RFC 8032 test 1's Ed25519 public key as base64 DER SubjectPublicKeyInfo.

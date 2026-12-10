@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
 use crate::lifecycle::desk::{
-    ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk,
+    ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest,
 };
 use crate::name::DatabaseName;
@@ -253,6 +253,26 @@ impl ControlPlane {
             self.push_grant_roots(1).await;
         }
         Ok(genesis)
+    }
+
+    /// Drives the deployment's genesis declarations while the control listener and membership run.
+    /// The initial pools may be applied independently and join after the control process starts.
+    pub async fn genesis_databases(&self, databases: &[GenesisDatabase]) -> Result<()> {
+        GenesisDatabase::validate_all(databases)?;
+        futures::future::try_join_all(databases.iter().map(|database| async move {
+            loop {
+                match self.desk.genesis_database(database).await {
+                    Ok(()) => return Ok(()),
+                    Err(error) if error.retry() != rtdb_value::error::Retry::Never => {
+                        tracing::debug!(code = %error.code, name = %database.name, pool = %database.pool,
+                            "Waiting to commission a genesis database");
+                        tokio::time::sleep(error.retry_after().unwrap_or(Duration::from_secs(2)).min(ACT_TIMEOUT)).await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        })).await?;
+        Ok(())
     }
 
     /// One edit of the cell's grant root set, which every pool of the cell then admits under.

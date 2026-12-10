@@ -22,7 +22,7 @@ use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
 use crate::lifecycle::admit_fork_filter;
-use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
+use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{
     ControlFamily, DatabaseClass, DiscardedBirth, DropRecord, ForkDiscard, ForkDiscardFence, ForkDiscardTarget,
@@ -153,6 +153,9 @@ impl LifecycleActs {
         claim: IdClaim,
     ) -> Result<Born> {
         let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
+        if claim == IdClaim::Genesis {
+            self.claim_genesis_birth(db, &named).await?;
+        }
         // A first claim is born only where nothing ever used the id, unless the name already binds it: the
         // create was decided, and only its answer was lost.
         if claim == IdClaim::First
@@ -167,15 +170,14 @@ impl LifecycleActs {
             let bind = BindSource { retry_key: db.0.as_bytes().to_vec(), source, cursor: None };
             self.on_writer_locked(db, tenancy, |seat| self.heads.bind_source(db, bind, seat)).await?;
         }
-        match self.records.create_named(&self.cell, db, &named).await? {
-            CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => {
-                let bound = self.records.binding(&self.cell, db).await?;
-                if bound.as_ref().is_none_or(|bound| {
-                    bound.name != named.name || bound.class != named.class || bound.fork_source != named.fork_source
-                }) {
-                    return Err(birth_conflict(db));
-                }
+        if claim != IdClaim::Genesis
+            && let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
+        {
+            let bound = self.records.binding(&self.cell, db).await?;
+            if bound.as_ref().is_none_or(|bound| {
+                bound.name != named.name || bound.class != named.class || bound.fork_source != named.fork_source
+            }) {
+                return Err(birth_conflict(db));
             }
         }
         if takes_name {
@@ -185,6 +187,30 @@ impl LifecycleActs {
         self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
+    }
+
+    async fn claim_genesis_birth(&self, db: Db, named: &NamedRecord) -> Result<()> {
+        let declaration = GenesisDatabase {
+            name: DatabaseName::parse(&named.name)?,
+            database_id: db,
+            pool: self.pool.clone(),
+        };
+        declaration.require_pending(&self.records, &self.cell).await?;
+        let claim = self.heads.require_unclaimed(db).await;
+        if claim.is_ok() {
+            let _ = self.records.create_named(&self.cell, db, named).await?;
+        }
+        // The birth binding precedes storage writes so a replica can distinguish an interrupted
+        // genesis from a pre-existing, unrelated use of this id.
+        match self.records.named(&self.cell, db).await?.map(|record| record.value) {
+            Some(bound) if bound.name == named.name && bound.class == named.class
+                && bound.provisioned.is_none() && bound.fork_source.is_none() && bound.succeeds.is_none() => Ok(()),
+            Some(_) => Err(declaration.conflict()),
+            None => {
+                claim?;
+                Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("Genesis birth binding for {db} is unavailable")))
+            }
+        }
     }
 
     /// Runs the post-seal steps of a seal that already stands (a retried plan): record writes,

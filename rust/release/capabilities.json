@@ -1,6 +1,7 @@
 {
   "api": "rtdb.adapter.v1",
   "features": [
+    "cell.genesis-databases",
     "cell.pool-agnostic-policy",
     "cell.pool-envelope",
     "cell.pool-roots",

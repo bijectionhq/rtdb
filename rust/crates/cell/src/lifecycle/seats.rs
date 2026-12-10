@@ -958,6 +958,9 @@ impl Seats {
             }
             return self.born(db, existing).await;
         }
+        if self.databases.opener().disposed(db.0).await? {
+            return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} is disposed")));
+        }
         let (root, basis) = match plan {
             BirthPlan::Created { window, census } => {
                 let cold = RootImage::empty_birth(*window, census.clone())?;

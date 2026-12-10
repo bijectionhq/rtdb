@@ -49,15 +49,11 @@ async fn processes_over_one_memory_media_share_registers_objects_and_keys_under_
     assert_eq!(two.domain.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
 }
 
-#[tokio::test]
-async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
-    let media = media();
-    let providers = media.providers("pool-a").await.unwrap();
+fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
     let configuration = minimal_configuration();
     let allocation_limit_bytes = 512 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
-    let cache = tempfile::tempdir().unwrap();
-    let spec = ProcessSpec { role: Role::Node(NodeSections {
+    ProcessSpec { role: Role::Node(NodeSections {
         configuration, allocation_limit_bytes, memory,
         limits: media.limits(),
         scale: rtdb_log::keeper::Scale::default(),
@@ -65,13 +61,21 @@ async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
         client: "127.0.0.1:0".parse().unwrap(),
         advertise_host: None,
         peer_cache: None,
-        cache_dir: cache.path().to_owned(),
+        cache_dir: cache.to_owned(),
         local_compaction: true,
         agent: rtdb_cell::agent::AgentOptions::default(),
         history_policy: rtdb_cell::records::HistoryPolicy::default(),
         max_nodes: None,
         shard_home: crate::spec::ShardHome::Local,
-    }) };
+    }) }
+}
+
+#[tokio::test]
+async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
+    let media = media();
+    let providers = media.providers("pool-a").await.unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let spec = node_spec(&media, cache.path());
     let (handle, driver) = assemble(spec, providers).await.unwrap();
     let mut lifecycle = handle.lifecycle();
     let run = tokio::spawn(driver.run());
@@ -208,6 +212,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             assignment_root: None,
+            genesis_databases: Vec::new(),
         }),
     };
     let (handle, driver) = assemble(spec, providers).await.unwrap();
@@ -235,6 +240,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             assignment_root: None,
+            genesis_databases: Vec::new(),
         }),
     };
     let refused = assemble(spec, non_control).await.err().unwrap();
@@ -254,6 +260,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
                 listen: "127.0.0.1:0".parse().unwrap(),
                 advertise_host: None,
                 assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
+                genesis_databases: Vec::new(),
             }),
         };
         let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
@@ -273,6 +280,64 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
 }
 
 #[tokio::test]
+async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement() {
+    use rtdb_cell::lifecycle::desk::GenesisDatabase;
+    use rtdb_cell::name::DatabaseName;
+    use rtdb_cell::records::ControlRecords;
+    use rtdb_store::register::{Db, Pool};
+
+    let media = media();
+    let records = ControlRecords::new(media.registers.clone());
+    let cell = Cell::new(MEMORY_CELL);
+    let name = "genesis.cell.indexer";
+    let pool = Pool::new("pool-a");
+    let id = Db(uuid::Uuid::from_u128(101));
+    let control = |database_id| ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            assignment_root: None,
+            genesis_databases: vec![GenesisDatabase {
+                name: DatabaseName::parse(name).unwrap(),
+                database_id,
+                pool: pool.clone(),
+            }],
+        }),
+    };
+
+    let (control_handle, control_driver) = assemble(control(id), media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(control_driver.run());
+    let cache = tempfile::tempdir().unwrap();
+    let (node_handle, node_driver) = assemble(node_spec(&media, cache.path()), media.providers(pool.as_str()).await.unwrap()).await.unwrap();
+    let node_run = tokio::spawn(node_driver.run());
+    let mut lifecycle = control_handle.lifecycle();
+    tokio::time::timeout(Duration::from_secs(45), lifecycle.serving()).await.unwrap().unwrap();
+    let route = records.read_route(&cell, name).await.unwrap().unwrap().value;
+    assert_eq!((route.database, &route.pool), (id, &pool));
+    assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
+    assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
+    control_handle.shutdown();
+    control_run.await.unwrap().unwrap();
+
+    let (handle, driver) = assemble(control(id), media.control_providers().await.unwrap()).await.unwrap();
+    let run = tokio::spawn(driver.run());
+    tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap();
+    assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().value, route);
+    handle.shutdown();
+    run.await.unwrap().unwrap();
+
+    let other = Db(uuid::Uuid::from_u128(102));
+    let (handle, driver) = assemble(control(other), media.control_providers().await.unwrap()).await.unwrap();
+    let run = tokio::spawn(driver.run());
+    let error = tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap_err();
+    assert_eq!(error.code, rtdb_cell::errors::GENESIS_DATABASE_CONFLICT);
+    assert_eq!(run.await.unwrap().unwrap_err().code, error.code);
+    assert!(records.named(&cell, other).await.unwrap().is_none());
+    node_handle.shutdown();
+    node_run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn assemble_refuses_mismatched_role_and_providers() {
     let media = media();
     let control_spec = || ProcessSpec {
@@ -280,6 +345,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             assignment_root: None,
+            genesis_databases: Vec::new(),
         }),
     };
     let ingress_spec = || ProcessSpec {

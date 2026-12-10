@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
+use rtdb_cell::lifecycle::desk::GenesisDatabase;
 use rtdb_cell::zone_peers;
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_host::config::{ModuleSettings, NodeConfiguration};
@@ -210,6 +211,8 @@ pub struct ControlProcess {
     /// with no assignment key.
     #[serde(default)]
     pub assignment_root: Option<AssignmentRoot>,
+    #[serde(default)]
+    pub genesis_databases: Vec<GenesisDatabase>,
 }
 
 fn enabled() -> bool { true }
@@ -462,6 +465,7 @@ impl ControlProcess {
                 listen: self.listen,
                 advertise_host: self.advertise_host.clone(),
                 assignment_root: self.assignment_root.clone(),
+                genesis_databases: self.genesis_databases.clone(),
             }),
         }
     }

@@ -68,6 +68,8 @@ pub enum ControlFamily {
     RouteJournalBounds,
     /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
+    /// The control-owned commissioning record of one named genesis database.
+    GenesisDatabase,
     /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
     Name,
     /// Cell-scoped create-only name/birth binding.
@@ -125,11 +127,12 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Route,
         Self::RouteJournal,
         Self::RouteJournalBounds,
         Self::RoutePoolClosure,
+        Self::GenesisDatabase,
         Self::Name,
         Self::NameBinding,
         Self::DropEvidence,
@@ -181,6 +184,7 @@ impl ControlFamily {
             Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 3),
             Self::RouteJournal => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "route-journal", 1),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 1),
+            Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 2),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
