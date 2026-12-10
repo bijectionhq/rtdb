@@ -343,16 +343,18 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_keys::memory::LocalKeyService;
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
     use rtdb_session::serving::Attachment;
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
     let database = support::database_uuid("writer-db", 0);
     let (keys, retirement) = LocalKeyService::default().with_retirement();
     let keys: Arc<dyn KeyService> = keys;
-    let token_gen = fixture_generation(database, 0);
-    let data_gen = fixture_generation(database, 1);
-    let successor_gen = fixture_generation(database, 2);
+    let token_db = support::database_uuid("token-series", 0);
+    let successor_db = support::database_uuid("successor-series", 0);
+    let token_gen = fixture_generation(token_db);
+    let data_gen = fixture_generation(database);
+    let successor_gen = fixture_generation(successor_db);
     let token_key = rtdb_unit_store::crypt::tokens::TokenKey::create(keys.as_ref(), token_gen).await.unwrap();
     keys.create(data_gen).await.unwrap();
     keys.create(successor_gen).await.unwrap();
@@ -367,7 +369,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         tokens: Arc<dyn rtdb_keys::tokens::TokenKeyRing>,
         keys: Arc<dyn KeyService>,
         database: uuid::Uuid,
-        active_generation: AtomicU64,
+        data_generations: [rtdb_keys::names::KeyName; 2],
+        active_generation: AtomicUsize,
         delivery_calls: AtomicUsize,
         pause_on_call: AtomicUsize,
         paused: tokio::sync::Notify,
@@ -396,7 +399,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<rtdb_session::AdmittedQuery> {
             let mut query = self.inner.query().admit_sql(at, database, sql, now, cancellation).await?;
-            query.key_generation = Some(self.active_generation.load(Ordering::SeqCst));
+            query.key_generation = Some(self.active_generation.load(Ordering::SeqCst) as u64);
             Ok(query)
         }
 
@@ -411,7 +414,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
                 self.resume.notified().await;
             }
             if let Some(number) = generation
-                && self.keys.state(fixture_generation(self.database, number)).await? == rtdb_keys::GenerationState::Destroyed {
+                && self.keys.state(self.data_generations[number as usize]).await? == rtdb_keys::GenerationState::Destroyed {
                 return Err(rtdb_unit_store::delivery::erased_under_view());
             }
             Ok(())
@@ -439,7 +442,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         tokens,
         keys: Arc::clone(&keys),
         database,
-        active_generation: AtomicU64::new(data_gen.generation),
+        data_generations: [data_gen, successor_gen],
+        active_generation: AtomicUsize::new(0),
         delivery_calls: AtomicUsize::new(0),
         pause_on_call: AtomicUsize::new(0),
         paused: tokio::sync::Notify::new(),
@@ -512,7 +516,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
     let data_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, data_gen.space);
-    data_keys.destroy_series(&retirement, &condemn(data_gen)).await.unwrap();
+    data_keys.destroy_series(&retirement, &condemned(database)).await.unwrap();
     fenced.resume.notify_one();
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
@@ -524,7 +528,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(retired_err.code(), tonic::Code::NotFound);
     error(retired_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
-    fenced.active_generation.store(successor_gen.generation, Ordering::SeqCst);
+    fenced.active_generation.store(1, Ordering::SeqCst);
     let (batches, _): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, multi_batch_query.clone()).await.unwrap();
     let mut ids = ints(&batches);
     ids.sort();
@@ -560,8 +564,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(ints(&batches), vec![1]);
     let token = page_one.next.expect("continuation token");
 
-    let token_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, token_gen.space);
-    token_keys.destroy_series(&retirement, &condemn(token_gen)).await.unwrap();
+    let token_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), token_db, token_gen.space);
+    token_keys.destroy_series(&retirement, &condemned(token_db)).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
     error(token_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
@@ -1546,22 +1550,37 @@ async fn rtdb_v1_remote_consumer() {
 
 struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
-fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_keys::names::KeyName {
-    let mut domain = [0; 32];
-    domain[16..].copy_from_slice(database.as_bytes());
-    rtdb_keys::names::KeyName { space: rtdb_value::coord::SpaceId(domain), generation }
+fn fixture_generation(database: uuid::Uuid) -> rtdb_keys::names::KeyName {
+    rtdb_keys::names::KeyName { space: rtdb_value::coord::SpaceId::catalog(database.into()), generation: 1 }
 }
 
-struct TestSeriesGrant(rtdb_value::coord::SpaceId);
+fn condemned(database: uuid::Uuid) -> rtdb_reclaim::CondemnedSeries {
+    use rtdb_reclaim::{
+        CheckedEnding, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
+        TombstoneEvidence, disposal_verdict,
+    };
 
-impl rtdb_budget::kernel::RetirementGrant for TestSeriesGrant {
-    fn condemned_series(&self) -> rtdb_value::coord::SpaceId {
-        self.0
-    }
-}
-
-fn condemn(generation: rtdb_keys::names::KeyName) -> TestSeriesGrant {
-    TestSeriesGrant(generation.space)
+    let verdict = disposal_verdict(&DisposalEvidence {
+        ending: CheckedEnding::dropped(database, 1, None),
+        witness: None,
+        lineage_destroyed: false,
+        successor_rooted_or_ended: true,
+        coverage: Coverage::Known,
+        has_root_objects: false,
+        has_root_register: false,
+        has_final_retirement: false,
+        tombstone: TombstoneEvidence::default(),
+        has_fork_staging_writers: false,
+        lineage: LineageEvidence::default(),
+        remaining_objects: false,
+        condemned_until: None,
+        progress_swept: true,
+        ledger_swept: true,
+    });
+    let DisposalVerdict::Gone(grant) = verdict else {
+        panic!("disposed database did not yield a grant: {verdict:?}");
+    };
+    grant
 }
 
 #[async_trait]

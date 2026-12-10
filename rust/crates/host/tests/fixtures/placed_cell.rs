@@ -75,7 +75,7 @@ impl PlacedCell {
             .open_with_retirement(&StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
-        let (keys, key_retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
+        let (keys, key_retirement) = LocalKeyService::default().with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(

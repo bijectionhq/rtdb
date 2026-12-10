@@ -145,7 +145,7 @@ impl MemoryMedia {
             storage: StorageMedia {
                 domain: self.key_home.domain().clone(),
                 objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
-                keys: Keys::Retiring(self.keys.clone().with_retirement::<rtdb_reclaim::CondemnedSeries>().1),
+                keys: Keys::Retiring(self.keys.clone().with_retirement().1),
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use {rtdb_budget::kernel::RetirementGrant, rtdb_value::coord::SpaceId, crate::names::KeyName};
+use crate::names::KeyName;
+use rtdb_reclaim::CondemnedSeries;
+use rtdb_value::coord::SpaceId;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -206,16 +208,25 @@ impl DatabaseKeys {
     /// (Pass L X13-g'').
     ///
     /// - Refuses unless `retirement` belongs to this `DatabaseKeys`'s key service and
-    ///   `grant.condemned_series() == self.domain`.
+    ///   `grant.space() == self.domain`.
     /// - Walks `generation = 1, 2, ...` via point `state` reads: destroys each `Live` generation
     ///   idempotently through `retirement`'s private undecorated destroy handle, skips
     ///   `Destroyed` generations, and stops at the first `Absent` generation.
-    pub async fn destroy_series<G: RetirementGrant>(
+    ///
+    /// ```compile_fail
+    /// use rtdb_keys::{KeyRetirement, database_keys::DatabaseKeys};
+    /// use rtdb_value::coord::SpaceId;
+    ///
+    /// async fn destroy_with_only_a_space(keys: &DatabaseKeys, retirement: &KeyRetirement, space: SpaceId) {
+    ///     keys.destroy_series(retirement, &space).await.unwrap();
+    /// }
+    /// ```
+    pub async fn destroy_series(
         &self,
-        retirement: &KeyRetirement<G>,
-        grant: &G,
+        retirement: &KeyRetirement,
+        grant: &CondemnedSeries,
     ) -> Result<()> {
-        if !retirement.belongs_to(self.service.as_ref()) || grant.condemned_series() != self.domain {
+        if !retirement.belongs_to(self.service.as_ref()) || grant.space() != self.domain {
             return Err(Anomaly::from_code(
                 crate::errors::KEY_GRANT,
                 "The destruction grant condemns another database's generation series",
@@ -260,16 +271,38 @@ mod tests {
         TraceOutcome,
     };
 
-    struct SeriesGrant(SpaceId);
-    impl RetirementGrant for SeriesGrant {
-        fn condemned_series(&self) -> SpaceId {
-            self.0
-        }
+    fn condemned(database: uuid::Uuid) -> rtdb_reclaim::CondemnedSeries {
+        use rtdb_reclaim::{
+            CheckedEnding, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
+            TombstoneEvidence, disposal_verdict,
+        };
+
+        let verdict = disposal_verdict(&DisposalEvidence {
+            ending: CheckedEnding::dropped(database, 1, None),
+            witness: None,
+            lineage_destroyed: false,
+            successor_rooted_or_ended: true,
+            coverage: Coverage::Known,
+            has_root_objects: false,
+            has_root_register: false,
+            has_final_retirement: false,
+            tombstone: TombstoneEvidence::default(),
+            has_fork_staging_writers: false,
+            lineage: LineageEvidence::default(),
+            remaining_objects: false,
+            condemned_until: None,
+            progress_swept: true,
+            ledger_swept: true,
+        });
+        let DisposalVerdict::Gone(grant) = verdict else {
+            panic!("disposed database did not yield a grant: {verdict:?}");
+        };
+        grant
     }
 
     #[tokio::test]
     async fn dense_minting_enforces_no_gaps_and_three_way_states() {
-        let (service, _retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
+        let (service, _retirement) = LocalKeyService::default().with_retirement();
         let domain = SpaceId([11; 32]);
         let keys = DatabaseKeys::new(service, Uuid::from_bytes([11; 16]), domain);
 
@@ -287,12 +320,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn destroy_series_walks_dense_prefix_retries_idempotently_and_checks_grant_and_service() {
-        let (service, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
-        let domain_a = SpaceId([21; 32]);
-        let domain_b = SpaceId([22; 32]);
-        let keys_a = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, Uuid::from_bytes([21; 16]), domain_a);
-        let keys_b = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, Uuid::from_bytes([22; 16]), domain_b);
+    async fn key_retirement_opens_only_with_a_gone_verdict_for_its_series_and_service() {
+        let (service, retirement) = LocalKeyService::default().with_retirement();
+        let db21 = Uuid::from_bytes([21; 16]);
+        let db22 = Uuid::from_bytes([22; 16]);
+        let keys_a = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, db21, SpaceId::catalog(db21.into()));
+        let keys_b = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, db22, SpaceId::catalog(db22.into()));
 
         keys_a.create_next().await.unwrap();
         keys_a.create_next().await.unwrap();
@@ -300,15 +333,15 @@ mod tests {
 
         // Wrong database grant is refused.
         assert_eq!(
-            keys_a.destroy_series(&retirement, &SeriesGrant(domain_b)).await.unwrap_err().code.name,
+            keys_a.destroy_series(&retirement, &condemned(db22)).await.unwrap_err().code.name,
             "rtdb.store/key-grant"
         );
         assert_eq!(keys_a.state(1).await.unwrap(), GenerationState::Live);
 
         // Wrong service's retirement is refused.
-        let (_, other_retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
+        let (_, other_retirement) = LocalKeyService::default().with_retirement();
         assert_eq!(
-            keys_a.destroy_series(&other_retirement, &SeriesGrant(domain_a)).await.unwrap_err().code.name,
+            keys_a.destroy_series(&other_retirement, &condemned(db21)).await.unwrap_err().code.name,
             "rtdb.store/key-grant"
         );
 
@@ -317,14 +350,14 @@ mod tests {
         assert_eq!(keys_a.state(1).await.unwrap(), GenerationState::Destroyed);
         assert_eq!(keys_a.state(2).await.unwrap(), GenerationState::Live);
 
-        keys_a.destroy_series(&retirement, &SeriesGrant(domain_a)).await.unwrap();
+        keys_a.destroy_series(&retirement, &condemned(db21)).await.unwrap();
         assert_eq!(keys_a.state(1).await.unwrap(), GenerationState::Destroyed);
         assert_eq!(keys_a.state(2).await.unwrap(), GenerationState::Destroyed);
         assert_eq!(keys_a.state(3).await.unwrap(), GenerationState::Absent);
         assert_eq!(keys_b.state(1).await.unwrap(), GenerationState::Live, "other database untouched");
 
         // Idempotent second call succeeds.
-        keys_a.destroy_series(&retirement, &SeriesGrant(domain_a)).await.unwrap();
+        keys_a.destroy_series(&retirement, &condemned(db21)).await.unwrap();
     }
 
     #[test]
@@ -345,11 +378,11 @@ mod tests {
         let consultation = det.consultation();
 
         det.block_on(async {
-            let (raw, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
+            let (raw, retirement) = LocalKeyService::default().with_retirement();
             let retirement = retirement.faulty(&consultation, process);
             let decorated = Arc::clone(retirement.service());
-            let domain = SpaceId([31; 32]);
-            let keys = DatabaseKeys::new(decorated, Uuid::from_bytes([31; 16]), domain);
+            let db31 = Uuid::from_bytes([31; 16]);
+            let keys = DatabaseKeys::new(decorated, db31, SpaceId::catalog(db31.into()));
 
             keys.create_next().await.unwrap();
             // Fault fires on the decorated service's wrap path.
@@ -360,7 +393,7 @@ mod tests {
             assert_eq!(err.code.name, "rtdb.test/key-wrap-fault");
 
             // `belongs_to` matches the decorated service and destroy still runs on the undecorated provider.
-            keys.destroy_series(&retirement, &SeriesGrant(domain)).await.unwrap();
+            keys.destroy_series(&retirement, &condemned(db31)).await.unwrap();
             assert_eq!(raw.state(keys.name(1)).await.unwrap(), GenerationState::Destroyed);
         });
         assert!(det.trace().iter().any(|entry| {
@@ -372,9 +405,9 @@ mod tests {
 
     #[tokio::test]
     async fn typed_record_sealing_round_trips_and_separates_purposes() {
-        let (service, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
-        let domain = SpaceId([41; 32]);
-        let keys = DatabaseKeys::new(service, Uuid::from_bytes([41; 16]), domain);
+        let (service, retirement) = LocalKeyService::default().with_retirement();
+        let db41 = Uuid::from_bytes([41; 16]);
+        let keys = DatabaseKeys::new(service, db41, SpaceId::catalog(db41.into()));
         keys.create_next().await.unwrap();
 
         let binding = Binding::new("entry").with_str("seq").with_u64(7);
@@ -389,7 +422,7 @@ mod tests {
         assert!(keys.open_reclaim(&binding, &cross).await.is_err());
 
         // Destroyed series refuses reads with rtdb/unit-unreadable.
-        keys.destroy_series(&retirement, &SeriesGrant(domain)).await.unwrap();
+        keys.destroy_series(&retirement, &condemned(db41)).await.unwrap();
         assert_eq!(
             keys.open_log_frame(&binding, &sealed_log).await.unwrap_err().code.name,
             "rtdb/unit-unreadable"

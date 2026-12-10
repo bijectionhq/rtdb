@@ -1,7 +1,7 @@
 -- allium: 3
--- Reclamation subsystem: reachability-based collection, logical and physical erasure,
--- destruction of a disposed database's generation series, retired/stray artefact collection,
--- two-phase leaf birth-reference release, and exact census quantities and first moments.
+-- Reclamation covers reachability-based collection, logical and physical erasure, and disposal.
+-- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
+-- Only a Gone disposal verdict yields the CondemnedSeries required to destroy a database's generation series.
 -- Custody groups leave RTDB per cross-pass X13.
 
 use "./history.allium" as history

@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-blob.workspace = true
-rtdb-budget.workspace = true
 rtdb-value.workspace = true
 uuid.workspace = true
 

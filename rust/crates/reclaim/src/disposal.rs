@@ -1,10 +1,10 @@
 //! Stateless disposal verdict recomputed from fresh evidence (Pass D §2, §3.5, N7, N7a, N7b, X13-g'').
 
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{coord::SpaceId, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{
-    evidence::{CheckedEnding, CondemnedSeries, Coverage, EndingKind, LineageEvidence, TombstoneEvidence, Witness},
+    evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, TombstoneEvidence, Witness},
     kernel_step,
 };
 
@@ -31,6 +31,20 @@ pub struct FinalRetirementPlan {
     pub database: Uuid,
     pub include_root_objects: bool,
     pub parent_for_tombstone: Option<Option<Uuid>>,
+}
+
+/// Authority to destroy one disposed database's entire generation series.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CondemnedSeries(SpaceId);
+
+impl CondemnedSeries {
+    fn from_gone(database: Uuid) -> Self {
+        Self(SpaceId::catalog(database.into()))
+    }
+
+    pub fn space(&self) -> SpaceId {
+        self.0
+    }
 }
 
 /// Stateless verdict recomputed on every `Disposer::run(db)` pass (Pass D §3.5, N7b).
@@ -165,8 +179,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_budget::kernel::RetirementGrant;
-
     use super::*;
 
     const DB: Uuid = Uuid::from_u128(11);
@@ -250,7 +262,7 @@ mod tests {
 
         match disposal_verdict(&ev) {
             DisposalVerdict::Gone(grant) => {
-                assert_eq!(grant.condemned_series(), rtdb_value::coord::SpaceId::catalog(DB.into()));
+                assert_eq!(grant.space(), rtdb_value::coord::SpaceId::catalog(DB.into()));
             }
             other => panic!("expected Gone, got {other:?}"),
         }

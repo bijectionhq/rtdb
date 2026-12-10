@@ -29,7 +29,7 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::RetirementGrant};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use {
@@ -190,7 +190,7 @@ pub struct BucketKeyService {
 impl BucketKeyService {
     /// Separates the retirement capability for pass D's `Disposer`, refusing at open if the
     /// underlying key media do not guarantee irreversible key destruction (Pass L X13).
-    pub fn open_retiring<G: RetirementGrant>(self) -> Result<(Arc<Self>, KeyRetirement<G>)> {
+    pub fn open_retiring(self) -> Result<(Arc<Self>, KeyRetirement)> {
         if !self.qualification().irreversible_destroy {
             return Err(Anomaly::from_code(
                 crate::errors::KEY_SERVICE_UNQUALIFIED,
@@ -200,7 +200,7 @@ impl BucketKeyService {
         Ok(KeyRetirement::for_service(self))
     }
 
-    pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
+    pub fn with_retirement(self) -> (Arc<Self>, KeyRetirement) {
         KeyRetirement::for_service(self)
     }
 

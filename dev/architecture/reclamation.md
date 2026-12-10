@@ -8,7 +8,7 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 
 ## Scope and invariants
 
-`rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts; `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
+`rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts (only its `Gone` verdict authorizes key-series destruction); `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
 A raised history floor moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together.

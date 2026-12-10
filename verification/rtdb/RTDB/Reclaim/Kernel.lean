@@ -33,7 +33,7 @@ bind those bodies, and `shells/reclaim-kernel-step.json` binds each function bel
   enforces drop retention holds strictly on keeper-witnessed lower bounds", "an absent drop returns before creating a
   record", "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage",
   "disposal_verdict yields Gone only with complete swept evidence and no active holds", "disposal_verdict never reads a
-  local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; `CondemnedSeries::from_gone` is
+  local clock"). `LineageEvidence::has_lineage_holds()` is the field `lineageHolds`; `disposal::CondemnedSeries::from_gone` is
   called only in `verdict`'s two `gone` arms ("CondemnedSeries is constructed only by disposal_verdict").
 - `reclaim/src/due.rs`: `due_items` is `dueItems` (`shells/disposal-tombstone.json`, "RH hold never defers erasure and
   attaches hold deadlines only to Dropped endings"); its per-issuer earliest erase list, which reads only

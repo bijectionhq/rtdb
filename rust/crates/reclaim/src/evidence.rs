@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
-use {rtdb_budget::kernel::RetirementGrant, rtdb_value::coord::SpaceId};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -223,27 +222,4 @@ impl CheckedEnding {
 pub struct TombstoneEvidence {
     pub present: bool,
     pub parent: Option<Uuid>,
-}
-
-/// The sole retirement grant condemning one disposed database's entire generation series (Pass D §2, X13-g'').
-///
-/// Constructible only inside the kernel from [`crate::disposal::disposal_verdict`] returning
-/// [`crate::disposal::DisposalVerdict::Gone`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CondemnedSeries(SpaceId);
-
-impl CondemnedSeries {
-    pub(crate) fn from_gone(database: Uuid) -> Self {
-        Self(rtdb_value::coord::SpaceId::catalog(database.into()))
-    }
-
-    pub fn database_id(&self) -> SpaceId {
-        self.0
-    }
-}
-
-impl RetirementGrant for CondemnedSeries {
-    fn condemned_series(&self) -> SpaceId {
-        self.0
-    }
 }

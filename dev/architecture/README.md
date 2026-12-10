@@ -64,7 +64,7 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
-**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+**Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
@@ -76,11 +76,12 @@ S3 uses `If-None-Match: *` and `If-Match: <etag>`.
 Azure uses the same HTTP headers for blob ETags.
 GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
 The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
+`rtdb-reclaim` owns reachability and disposal decisions and mints a `CondemnedSeries` only on a `Gone` verdict.
 `rtdb-log` owns ordered database log operations, fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
 It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
 Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
-`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `FaultyKeyService`, `KeyRetirement` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` under `RetirementGrant::condemned_series`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read tokens.
+`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `FaultyKeyService`, `KeyRetirement` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read tokens.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, create-only `UploadIntent` / `settle_intent`, plaintext delivery, unit names, and the persisted reclaim ledger (`reclaim_ledger`).
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
@@ -100,6 +101,8 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 **Allowed dependencies.** Foundation plus these named edges within this layer.
 
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
+- `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
+- `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
@@ -127,13 +130,13 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 
 ## 4. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-reclaim`, `rtdb-shard-api`, `rtdb-tx`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-shard-api`, `rtdb-tx`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` tonic protocol between a shard writer, or a follower on a pool node, and home (SHARD-v2 R4): it carries the writer's `HomeSide` calls, keyed or idempotent under a lost reply, and listens only where a database runs more than one shard: `rtdb-host` serves it on the node's one peer front (`rtdb_cell::peer::Request::ShardPort`, dispatched by `rtdb-edge`) when the node is configured `ShardHome::Remote`, from the certificate's role and the ring's seating of the claimed shard.
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
-`rtdb-reclaim` owns reachability and reclaim decisions, and `rtdb-erasure` carries out physical erasure, collection and key retirement.
+`rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim`.
 
 **Forbidden knowledge.** Keep SQL syntax, planning, expression evaluation, query execution, connection policy and transport out of write application.
 The writer takes a resolved transaction through the resolution port.

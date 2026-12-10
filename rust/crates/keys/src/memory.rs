@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
-use {rtdb_budget::kernel::RetirementGrant, crate::names::KeyName as ServiceGeneration};
+use crate::names::KeyName as ServiceGeneration;
 use rtdb_value::error::Result;
 
 use crate::{
@@ -42,7 +42,7 @@ impl LocalKeyService {
         Self::default()
     }
 
-    pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
+    pub fn with_retirement(self) -> (Arc<Self>, KeyRetirement) {
         KeyRetirement::for_provider(self, |service, generation| {
             Box::pin(service.destroy_key(generation))
         })
@@ -217,17 +217,10 @@ mod tests {
         assert_eq!(LeaseClock::now(&clock), std::time::Duration::from_secs(3));
     }
 
-    struct Condemned;
-    impl RetirementGrant for Condemned {
-        fn condemned_series(&self) -> rtdb_value::coord::SpaceId {
-            rtdb_value::coord::SpaceId([1; 32])
-        }
-    }
-
     #[tokio::test]
     async fn a_clone_of_a_local_key_service_sees_the_keys_the_original_creates_and_destroys() {
         let original = LocalKeyService::new();
-        let (opened, retirement) = original.clone().with_retirement::<Condemned>();
+        let (opened, retirement) = original.clone().with_retirement();
         let generation = ServiceGeneration { space: rtdb_value::coord::SpaceId([1; 32]), generation: 7 };
         original.create(generation).await.unwrap();
         assert_eq!(opened.state(generation).await.unwrap(), GenerationState::Live);

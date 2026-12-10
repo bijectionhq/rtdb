@@ -285,7 +285,7 @@ pub async fn domain_media(
             domain,
             objects,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
-            keys: Keys::Retiring(key_home::key_service(deployment).await?.with_retirement::<rtdb_reclaim::CondemnedSeries>().1),
+            keys: Keys::Retiring(key_home::key_service(deployment).await?.with_retirement().1),
             keyrings: key_home.keyrings(scope).await?,
         },
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,

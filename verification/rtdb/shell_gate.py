@@ -9573,11 +9573,11 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
-        series_law = "CondemnedSeries has a private field and only a crate-internal from_gone constructor"
+        series_law = "CondemnedSeries has a private field and only a module-private from_gone constructor"
         self.check_rejected_replacements(
             "disposal-tombstone",
             series_law,
-            "pub(crate) fn from_gone(database: Uuid) -> Self {",
+            "fn from_gone(database: Uuid) -> Self {",
             ("pub fn from_gone(database: Uuid) -> Self {",),
         )
         self.check_forbidden_replacements(
@@ -9589,16 +9589,16 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             "disposal-tombstone",
             "CondemnedSeries cannot expose a public constructor",
-            "pub fn database_id(&self) -> DatabaseId {\n        self.0\n    }",
+            "pub fn space(&self) -> SpaceId {\n        self.0\n    }",
             (
-                "pub fn database_id(&self) -> DatabaseId {\n        self.0\n    }\n\n    pub fn new(id: DatabaseId) -> Self {\n        Self(id)\n    }",
+                "pub fn space(&self) -> SpaceId {\n        self.0\n    }\n\n    pub fn new(id: SpaceId) -> Self {\n        Self(id)\n    }",
             ),
         )
         self.check_forbidden_replacements(
             "disposal-tombstone",
             "CondemnedSeries cannot expose a public constructor",
-            "impl RetirementGrant for CondemnedSeries {",
-            ("pub fn make_condemned(id: DatabaseId) -> CondemnedSeries { CondemnedSeries(id) }\n\nimpl RetirementGrant for CondemnedSeries {",),
+            "/// Stateless verdict recomputed",
+            ("pub fn make_condemned(id: SpaceId) -> CondemnedSeries { CondemnedSeries(id) }\n\n/// Stateless verdict recomputed",),
         )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):

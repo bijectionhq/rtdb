@@ -14,7 +14,6 @@ use rtdb_keys::{KeyService, service::KeyRetirement};
 use rtdb_log::keeper::KeeperBoundary;
 use rtdb_net::Network;
 use rtdb_observe::IncidentSink;
-use rtdb_reclaim::CondemnedSeries;
 use rtdb_source::SourceKind;
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
@@ -204,7 +203,7 @@ pub struct StorageMedia {
 /// the retirement capability separated from it at the same open, so no second copy of the service can disagree with it.
 pub enum Keys {
     Shared(Arc<dyn KeyService>),
-    Retiring(KeyRetirement<CondemnedSeries>),
+    Retiring(KeyRetirement),
 }
 
 impl Keys {

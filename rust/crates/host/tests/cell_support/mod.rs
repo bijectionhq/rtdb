@@ -511,7 +511,7 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
-        let (keys, retirement) = keys.with_retirement::<rtdb_reclaim::CondemnedSeries>();
+        let (keys, retirement) = keys.with_retirement();
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(retirement),
             rtdb_cell::erasure_bridge::CollectionParts {

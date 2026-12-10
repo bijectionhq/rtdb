@@ -1,8 +1,7 @@
-use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
+use std::{future::Future, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
 use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
-use rtdb_budget::kernel::RetirementGrant;
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -231,13 +230,12 @@ impl KeyService for FaultyKeyService {
 ///     service.destroy(&generation).await.unwrap();
 /// }
 /// ```
-pub struct KeyRetirement<G> {
+pub struct KeyRetirement {
     service: Arc<dyn KeyService>,
     destroy_key: Box<dyn Fn(ServiceGeneration) -> RetirementFuture<'static> + Send + Sync>,
-    grant: PhantomData<fn(&G)>,
 }
 
-impl<G: RetirementGrant> KeyRetirement<G> {
+impl KeyRetirement {
     pub(crate) fn for_service<S: RetirementBackend + 'static>(service: S) -> (Arc<S>, Self) {
         Self::for_provider(service, |service, generation| service.destroy_key(generation))
     }
@@ -254,7 +252,7 @@ impl<G: RetirementGrant> KeyRetirement<G> {
             let result: RetirementFuture<'static> = Box::pin(async move { destroy(&provider, generation).await });
             result
         });
-        let retirement = Self { service: service.clone(), destroy_key, grant: PhantomData };
+        let retirement = Self { service: service.clone(), destroy_key };
         (service, retirement)
     }
 

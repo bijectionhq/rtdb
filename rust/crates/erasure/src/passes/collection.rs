@@ -155,19 +155,19 @@ pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal>
 pub struct Reclamation<'a> {
     storage: &'a ErasureStorage,
     time: KeeperTime,
-    retirement: Option<&'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
+    retirement: Option<&'a rtdb_keys::KeyRetirement>,
 }
 
 /// The erasure band's passive collection and disposal executor over the asking domain,
 /// holding Pass L's non-`Clone` [`rtdb_keys::KeyRetirement`] capability by value for disposal key-series destruction.
 /// Objects are retired through the [`ErasureStorage`] each pass runs over, which holds the domain's object retirement.
 pub struct ByReachability {
-    retirement: Option<rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
+    retirement: Option<rtdb_keys::KeyRetirement>,
 }
 
 impl ByReachability {
     /// Production disposer/collector holding the key service's sole retirement capability by value (Pass D X13-p).
-    pub fn new(retirement: rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>) -> Self {
+    pub fn new(retirement: rtdb_keys::KeyRetirement) -> Self {
         Self { retirement: Some(retirement) }
     }
 
@@ -305,7 +305,7 @@ impl<'a> Reclamation<'a> {
 
     pub fn with_retirement(
         mut self,
-        retirement: &'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>,
+        retirement: &'a rtdb_keys::KeyRetirement,
     ) -> Self {
         self.retirement = Some(retirement);
         self
@@ -313,7 +313,7 @@ impl<'a> Reclamation<'a> {
 
     pub(super) fn with_retirement_opt(
         mut self,
-        retirement: Option<&'a rtdb_keys::KeyRetirement<rtdb_reclaim::CondemnedSeries>>,
+        retirement: Option<&'a rtdb_keys::KeyRetirement>,
     ) -> Self {
         self.retirement = retirement;
         self

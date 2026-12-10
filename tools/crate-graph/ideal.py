@@ -17,9 +17,9 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec record-decode seal source-state sql-syntax text typed value wire',
-    'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers s3 scratch store store-fs tls trust unit-store',
+    'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
-    'Write path': 'erasure maintenance reclaim shard-api tx writer',
+    'Write path': 'erasure maintenance shard-api tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'source source-kafka source-postgres',
@@ -63,7 +63,8 @@ USES = {
     'log': 'blob store',
     'outbound': 'net tls',
     'store': 'blob',
-    'keys': 'blob',
+    'keys': 'blob reclaim',
+    'reclaim': 'blob',
     'read-tiers': 'blob',
     'unit-store': 'blob keys log read-tiers scratch store trust',
     'azure': 'blob',
@@ -89,7 +90,7 @@ USES = {
     'adapter-api': 'trust',
     'adapter-server': 'grpc trust log net tx',  # Peer relays carry NetStream.
     'shard-api': 'tx writer',
-    'flight-sql': 'grpc net outbound trust',
+    'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',
     'native-api': 'grpc keys tx',

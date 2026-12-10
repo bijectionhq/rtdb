@@ -2,7 +2,7 @@ use rtdb_keys::KeyRetirement;
 use rtdb_log::{DatabaseLog, KeeperTime};
 use rtdb_unit_store::reclaim_ledger::{CollectionRecords, DisposalEnd};
 use rtdb_reclaim::{
-    AwaitReason, CheckedEnding, CondemnedSeries, DisposalEvidence, DisposalVerdict, LineageEvidence,
+    AwaitReason, CheckedEnding, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, Witness, disposal_verdict, retention_hold_active,
 };
 use rtdb_log::ended::{EndKind, LogEnded};
@@ -87,7 +87,7 @@ impl Collector {
         log: &DatabaseLog,
         ended: LogEnded,
         stored: Disposal,
-        retirement: Option<&KeyRetirement<CondemnedSeries>>,
+        retirement: Option<&KeyRetirement>,
     ) -> Result<DisposalProgress> {
         let database = ended.db();
         if log.database() != database {
