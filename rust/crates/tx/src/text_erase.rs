@@ -55,6 +55,22 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
 
     let mut corrections = TextEraseSources::new();
     for ((table, place), selection) in places {
+        // A shared place's erased rows are retired from the partial of the owner of their cells (SHARD-v2 R57 §3.1, R51).
+        if base.meta.holds_text_place_partials(table, &place) {
+            for key in base.meta.text_partial_keys(table, &place) {
+                let Some(own) = base.meta.own_text_partial(&key, &place)? else { continue };
+                let mut retired: BTreeSet<_> = selection.exact.iter().copied().filter(|version| own.contains_source(*version)).collect();
+                for (iid, mark) in &selection.through {
+                    retired.extend(own.source_versions(iid.0).take_while(|source| {
+                        mark.covers(Timestamp(source.system_from), source.ordinal)
+                    }));
+                }
+                if !retired.is_empty() {
+                    corrections.insert((key, place.clone()), SourceErase { retired, changes: BTreeMap::new() });
+                }
+            }
+            continue;
+        }
         let checkpoints: Vec<_> = base.meta.text_checkpoints_at(table, &place).collect();
         if checkpoints.iter().any(|(_, epochs)| !epochs.has_live_source_history()) { continue; }
         for (key, epochs) in checkpoints {
@@ -70,14 +86,25 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
     Ok(corrections)
 }
 
-/// Complete-place corrections cover only a place held in full by this author at the granted cut.
+/// Complete-place corrections cover only a place held in full by this author at the granted cut. A shared place's correction
+/// covers only rows at cells this author owns at the cut: it is charged to the partial of the erased rows' cell owner
+/// (SHARD-v2 R57 §3.1, R51).
 pub(crate) fn check_owner(
     base: &HeadState, write: &StagedWrite, cut: TimedCut, owner: ShardId, sources: &TextEraseSources,
 ) -> Result<()> {
     let snapshot = base.snapshot();
     let placement = base.meta.shard_placement();
-    for (key, name) in sources.keys() {
+    for ((key, name), edit) in sources {
         let table = &key.table;
+        if base.meta.holds_text_partials(key, name) {
+            for version in edit.retired.iter().chain(edit.changes.keys()) {
+                let cell = rtdb_value::cell::Cell::At(Iid(version.iid).cell());
+                if placement.owner_at(cell, cut.basis.position())?.shard != owner {
+                    return Err(invalid_record());
+                }
+            }
+            continue;
+        }
         let class = write.tables().get(table).map_or_else(|| snapshot.placement(table), |written| written.placement());
         let keys = snapshot.lineage_keys();
         let place = if rtdb_typed::model::typed_table(&table.schema, &table.table) {

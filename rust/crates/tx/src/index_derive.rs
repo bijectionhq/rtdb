@@ -121,6 +121,13 @@ pub(crate) fn derive_write<'a>(
                 // R57 §3.1).
                 let located = rtdb_fold_persisted::live::sql_place(snapshot.lineage_keys(), class, &place);
                 if shared_text_place(meta, &target.key, &place, located) {
+                    // The same-cut changes of a shared place this decision erases at join its correction (R51).
+                    if let TextPublication::Author { erases, .. } = &mut *publication
+                        && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
+                    {
+                        edit.changes = changes;
+                        continue;
+                    }
                     meta.fold_text_partial(&target.key, &place, Version(at), &changes)?;
                     continue;
                 }

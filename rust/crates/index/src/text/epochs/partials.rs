@@ -104,6 +104,12 @@ impl OwnerPartial {
         Ok(Self { through: cap, labels, sources })
     }
 
+    /// The versions of the row `iid` whose records this partial holds, oldest first.
+    pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = crate::projection::VersionId> + '_ { self.sources.versions_of(iid) }
+
+    /// Whether this partial holds the record of `version`.
+    pub fn contains_source(&self, version: crate::projection::VersionId) -> bool { self.sources.contains(version) }
+
     /// This owner's share of `label`, zero where it holds none.
     pub fn label(&self, label: TextLabel) -> LabelPartial { self.labels.get(&label).cloned().unwrap_or_default() }
 

@@ -36,7 +36,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)": "let next = own\\.as_deref\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\.apply\\(at, changes\\)\\?;[\\s\\S]*?epochs\\.replace\\(key\\.clone\\(\\), place\\.to_vec\\(\\), Arc::new\\(set\\.history\\(\\)\\)\\);\\s*\\}\\s*epochs\\.partials\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\), None\\), Arc::new\\(next\\)\\);",
+        "an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)": "(?s)\\A(?=.*?let next = own\\.as_deref\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\.apply\\(at, changes\\)\\?;\\s*self\\.install_own_partial\\(key, place, next\\);)(?=.*?fn install_own_partial\\([^)]*\\) \\{.*?epochs\\.replace\\(key\\.clone\\(\\), place\\.to_vec\\(\\), Arc::new\\(set\\.history\\(\\)\\)\\);\\s*\\}\\s*epochs\\.partials\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\), None\\), Arc::new\\(next\\)\\);)",
         "an owner's partial is its register's, else the exact counts of the whole set it held, never a history (SHARD-v2 R57 §3.1)": "match self\\.text_epochs\\(key, place\\) \\{\\s*Some\\(set\\) if !set\\.is_history\\(\\) => Ok\\(Some\\(Arc::new\\(OwnerPartial::of_whole\\(set\\)\\?\\)\\)\\),\\s*_ => Ok\\(None\\),\\s*\\}",
         "the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)": "Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\)"
       }
@@ -46,7 +46,7 @@
         "rust/crates/tx/src/index_derive.rs"
       ],
       "require": {
-        "a shared SQL text place takes this owner's deltas into its own partial before any set, seed or recount (SHARD-v2 R57 §3.1)": "if shared_text_place\\(meta, &target\\.key, &place, located\\) \\{\\s*meta\\.fold_text_partial\\(&target\\.key, &place, Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*let previous = meta\\.current_text_checkpoint",
+        "a shared SQL text place takes this owner's deltas into its own partial before any set, seed or recount (SHARD-v2 R57 §3.1)": "if shared_text_place\\(meta, &target\\.key, &place, located\\) \\{[\\s\\S]*?edit\\.changes = changes;\\s*continue;\\s*\\}\\s*meta\\.fold_text_partial\\(&target\\.key, &place, Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*let previous = meta\\.current_text_checkpoint",
         "a place is kept as partials where it is split at the head's placement, or this owner holds a partial or history of it (SHARD-v2 R57 §3.1)": "meta\\.shard_placement\\(\\)\\.is_split\\(place\\) \\|\\| meta\\.holds_text_partials\\(key, name\\)"
       }
     },
@@ -55,7 +55,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "a shared typed text place takes this owner's deltas into its own partial before any seed from its rows (SHARD-v2 R57 §3.1)": "if index_derive::shared_text_place\\(meta, &target\\.key, &place, located\\) \\{\\s*meta\\.fold_text_partial\\(&target\\.key, &place, rtdb_value::coord::Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*if let TextPublication::Author \\{ erases, \\.\\. \\}",
+        "a shared typed text place takes this owner's deltas into its own partial before any seed from its rows (SHARD-v2 R57 §3.1)": "if index_derive::shared_text_place\\(meta, &target\\.key, &place, located\\) \\{\\s*meta\\.fold_text_partial\\(&target\\.key, &place, rtdb_value::coord::Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*let edit = if meta\\.current_text_checkpoint",
         "an erase never clears or recounts a shared typed place (SHARD-v2 R57 §3.1, R51)": "if index_derive::shared_text_table_place\\(meta, table, &place, located\\) \\{ continue; \\}\\s*if meta\\.text_checkpoints_at"
       }
     },
@@ -105,6 +105,24 @@
       ],
       "require": {
         "the anchor appends its sample to its own stream and folds it at the version it landed at (SHARD-v2 R57 §3.1)": "let record = crate::text_sum::anchor_sample\\(reader, self\\.shard, cut, sample, &self\\.head\\(\\)\\.meta, key, name, place\\)\\?;[\\s\\S]*?let version = self\\.append_control_frame\\(Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false\\)\\.await\\?;\\s*self\\.pipeline\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(&section, version\\.0\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)": "if self\\.holds_text_partials\\(&key, &place\\) \\{\\s*let edit = sources\\.remove\\(&\\(key\\.clone\\(\\), place\\.clone\\(\\)\\)\\)\\.filter\\(\\|_\\| labels\\.is_empty\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*next\\.erase_text_partial\\(&key, &place, cut\\.basis\\.version\\(\\), &edit\\)\\?;",
+        "a shared place's correction is authored from the owner's partial and names no label partition (SHARD-v2 R57 §3.1, R51)": "if self\\.holds_text_partials\\(&key\\.0, &key\\.1\\) \\{\\s*let own = self\\.own_text_partial\\(&key\\.0, &key\\.1\\)\\?\\.ok_or_else\\(invalid\\)\\?;\\s*own\\.erase\\(cut\\.basis\\.version\\(\\), edit\\)\\?;\\s*return Ok\\(\\(key\\.clone\\(\\), BTreeMap::new\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/text_erase.rs"
+      ],
+      "require": {
+        "a shared place's correction is charged to the owner of each erased row's cell at the granted cut (SHARD-v2 R57 §3.1, R51)": "if base\\.meta\\.holds_text_partials\\(key, name\\) \\{\\s*for version in edit\\.retired\\.iter\\(\\)\\.chain\\(edit\\.changes\\.keys\\(\\)\\) \\{\\s*let cell = rtdb_value::cell::Cell::At\\(Iid\\(version\\.iid\\)\\.cell\\(\\)\\);\\s*if placement\\.owner_at\\(cell, cut\\.basis\\.position\\(\\)\\)\\?\\.shard != owner \\{\\s*return Err\\(invalid_record\\(\\)\\);",
+        "a shared place's erase retires the records the owner's partial holds (SHARD-v2 R57 §3.1, R51)": "let Some\\(own\\) = base\\.meta\\.own_text_partial\\(&key, &place\\)\\? else \\{ continue \\};\\s*let mut retired: BTreeSet<_> = selection\\.exact\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|version\\| own\\.contains_source\\(\\*version\\)\\)\\.collect\\(\\);"
       }
     }
   ]

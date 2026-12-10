@@ -330,18 +330,19 @@ pub(crate) fn derive_write(
                 }
                 for (place, changes) in text_source_deltas(at, time, &delta[&target.key], &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
+                    // The same-cut changes of a place this decision erases at join its correction, at a shared place too.
+                    if let TextPublication::Author { erases, .. } = &mut text_publication
+                        && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
+                    {
+                        edit.changes = changes;
+                        continue;
+                    }
                     // A place several shards own takes this owner's deltas into its own partial: never a seed recounted
                     // from this owner's rows, which would count again the moved rows the giver's partial still counts
                     // (SHARD-v2 R57 §3.1).
                     let located = super::placer::place_in(snapshot.lineage_keys(), snapshot.placement(table), &place);
                     if index_derive::shared_text_place(meta, &target.key, &place, located) {
                         meta.fold_text_partial(&target.key, &place, rtdb_value::coord::Version(at), &changes)?;
-                        continue;
-                    }
-                    if let TextPublication::Author { erases, .. } = &mut text_publication
-                        && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
-                    {
-                        edit.changes = changes;
                         continue;
                     }
                     let edit = if meta.current_text_checkpoint(&target.key, &place, visibility_column).is_some() {

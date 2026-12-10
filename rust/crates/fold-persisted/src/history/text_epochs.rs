@@ -239,6 +239,14 @@ impl DbHead {
             return Err(invalid());
         }
         let places = sources.iter().map(|(key, edit)| {
+            // A shared place's erase subtracts from the partial of the owner of the erased rows' cells (SHARD-v2 R57 §3.1,
+            // R51): its evidence is the owner's source transition alone, which the owner's partial folds, and no label
+            // partition of the place, which sums every owner's rows.
+            if self.holds_text_partials(&key.0, &key.1) {
+                let own = self.own_text_partial(&key.0, &key.1)?.ok_or_else(invalid)?;
+                own.erase(cut.basis.version(), edit)?;
+                return Ok((key.clone(), BTreeMap::new()));
+            }
             let previous = self.text_epochs(&key.0, &key.1).ok_or_else(invalid)?;
             let corrections = previous.source_erasure(cut, edit)?.ok_or_else(invalid)?;
             Ok((key.clone(), corrections))
@@ -297,6 +305,11 @@ impl DbHead {
         let mut next = self.clone();
         let (places, mut sources) = evidence.into_transitions();
         for ((key, place), labels) in places {
+            if self.holds_text_partials(&key, &place) {
+                let edit = sources.remove(&(key.clone(), place.clone())).filter(|_| labels.is_empty()).ok_or_else(invalid)?;
+                next.erase_text_partial(&key, &place, cut.basis.version(), &edit)?;
+                continue;
+            }
             let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
             if let Some(edit) = sources.remove(&(key.clone(), place.clone())) {
                 let epochs = previous.apply_source_erasure(cut, &edit, labels, floor)?;
@@ -403,7 +416,7 @@ impl DbHead {
     /// This owner's own partial of `place` under `key` (SHARD-v2 R57 §3.1): the one its rows' deltas folded into, else the
     /// exact counts of the whole set it held while it owned the place alone ([`OwnerPartial::of_whole`]), else none. A
     /// published history is never a partial.
-    fn own_text_partial(&self, key: &SectionKey, place: &[u8]) -> Result<Option<Arc<OwnerPartial>>> {
+    pub fn own_text_partial(&self, key: &SectionKey, place: &[u8]) -> Result<Option<Arc<OwnerPartial>>> {
         if let Some(own) = self.index.text_epochs.partials.get(&(key.clone(), place.to_vec(), None)) {
             return Ok(Some(Arc::clone(own)));
         }
@@ -436,6 +449,35 @@ impl DbHead {
             || self.index.text_epochs.partials.keys().any(|(key, at, _)| key.table == *table && at == place)
     }
 
+    /// Retires the erased rows' records `edit` names from this owner's own partial of `place` under `key` at the erase cut
+    /// `at`, with the same-cut changes it carries (SHARD-v2 R57 §3.1, R51, [`OwnerPartial::erase`]): the erase subtracts from
+    /// the partial of the owner of the rows' cells, never from another owner's or from the place's published history.
+    fn erase_text_partial(&mut self, key: &SectionKey, place: &[u8], at: Version, edit: &rtdb_index::text::epochs::SourceErase) -> Result<()> {
+        let own = self.own_text_partial(key, place)?.ok_or_else(invalid)?;
+        let (next, _) = own.erase(at, edit)?;
+        self.install_own_partial(key, place, next);
+        Ok(())
+    }
+
+    /// Installs `next` as this owner's own partial of `place` under `key`. A whole set it held of the place until now, whose
+    /// counts `next` started from, stays only as the place's published history, without its source records.
+    fn install_own_partial(&mut self, key: &SectionKey, place: &[u8], next: OwnerPartial) {
+        let epochs = &mut self.index_mut().text_epochs;
+        let whole = epochs.images.get(&(key.clone(), place.to_vec())).filter(|set| !set.is_history()).cloned();
+        if let Some(set) = whole {
+            epochs.replace(key.clone(), place.to_vec(), Arc::new(set.history()));
+        }
+        epochs.partials.insert((key.clone(), place.to_vec(), None), Arc::new(next));
+    }
+
+    /// The projections of `table` at `place` this owner keeps as partials ([`Self::holds_text_partials`]).
+    pub fn text_partial_keys(&self, table: &TableRef, place: &[u8]) -> BTreeSet<SectionKey> {
+        let held = self.text_checkpoints_at(table, place).filter(|(_, epochs)| epochs.is_history()).map(|(key, _)| key.clone());
+        let partials = self.index.text_epochs.partials.keys().filter(|(key, at, _)| key.table == *table && at == place)
+            .map(|(key, _, _)| key.clone());
+        held.chain(partials).collect()
+    }
+
     /// Folds this owner's signed per-row changes `changes`, committed at `at`, into its own partial of `place` under `key`
     /// (SHARD-v2 R57 §3.1): never into a set, and never recounted from its rows. The first fold after the place came to be
     /// shared starts from the whole set this owner held until then, its exact counts ([`OwnerPartial::of_whole`]), and that set
@@ -445,12 +487,7 @@ impl DbHead {
     pub fn fold_text_partial(&mut self, key: &SectionKey, place: &[u8], at: Version, changes: &SourceDeltas) -> Result<()> {
         let own = self.own_text_partial(key, place)?;
         let next = own.as_deref().cloned().unwrap_or_default().apply(at, changes)?;
-        let epochs = &mut self.index_mut().text_epochs;
-        let whole = epochs.images.get(&(key.clone(), place.to_vec())).filter(|set| !set.is_history()).cloned();
-        if let Some(set) = whole {
-            epochs.replace(key.clone(), place.to_vec(), Arc::new(set.history()));
-        }
-        epochs.partials.insert((key.clone(), place.to_vec(), None), Arc::new(next));
+        self.install_own_partial(key, place, next);
         Ok(())
     }
 
@@ -1084,6 +1121,38 @@ mod tests {
         let continued = successor.fold_control(&Framed::encode(&next)?.into_untyped(), 15)?;
         assert_eq!(documents(&continued, 12), 300, "the new anchor holds what the old one published");
         assert_eq!(documents(&continued, 14), 200, "and publishes its own sample after it");
+        Ok(())
+    }
+
+    /// SHARD-v2 R57 §3.1, R51: an erase at a shared place is charged to the partial of the owner of the erased rows' cells.
+    /// The owner's correction is its source transition alone, with no label partition of the place; applying it retires the
+    /// rows' records from the owner's own partial, and a correction that names a label partition there is refused.
+    #[test]
+    fn a_shared_place_s_erase_retires_the_rows_from_the_owner_s_partial() -> Result<()> {
+        use rtdb_index::text::epochs::SourceErase;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let document = (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 4, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let mut owner = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+        owner.fold_text_partial(&key, b"place", Version(10), &BTreeMap::from([(row(1), document.clone()), (row(2), document)]))?;
+        let sources = BTreeMap::from([((key.clone(), b"place".to_vec()), SourceErase {
+            retired: [row(1)].into_iter().collect(), changes: BTreeMap::new(),
+        })]);
+        let evidence = owner.prepare_text_erase(cut(11, 110), sources)?;
+        assert!(evidence.covers(&key, b"place"));
+        let applied = owner.advance(cut(11, 110))?.with_text_erase_corrections(evidence)?;
+        assert_eq!(applied.text_partials(&key, b"place")?[0].1.label(None).documents, 1, "the erased row left the owner's partial");
+        assert!(applied.text_epochs(&key, b"place").is_none(), "no set is installed or recounted");
+
+        let labelled = TextEraseCorrections::from_transitions(cut(11, 110), BTreeMap::from([((key.clone(), b"place".to_vec()),
+            BTreeMap::from([(None, rtdb_index::text::epochs::ErasePartition::default())]))]), BTreeMap::from([((key.clone(), b"place".to_vec()),
+            SourceErase { retired: [row(1)].into_iter().collect(), changes: BTreeMap::new() })]))?;
+        assert!(owner.advance(cut(11, 110))?.with_text_erase_corrections(labelled).is_err(),
+            "a shared place's correction names no label partition of the place");
         Ok(())
     }
 }

@@ -5073,8 +5073,8 @@ class ShellTests(unittest.TestCase):
         shell = "text-partials"
         for law, original, replacements in (
             ("an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)",
-             "        epochs.partials.insert((key.clone(), place.to_vec(), None), Arc::new(next));",
-             ("        let _ = next;",)),
+             "        let next = own.as_deref().cloned().unwrap_or_default().apply(at, changes)?;",
+             ("        let next = own.as_deref().cloned().unwrap_or_default();",)),
             ("an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)",
              "            epochs.replace(key.clone(), place.to_vec(), Arc::new(set.history()));",
              ("            epochs.replace(key.clone(), place.to_vec(), set);", "            let _ = set;")),
@@ -5146,6 +5146,19 @@ class ShellTests(unittest.TestCase):
             ("the anchor appends its sample to its own stream and folds it at the version it landed at (SHARD-v2 R57 §3.1)",
              "        self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;\n        Ok(version)\n    }\n\n    /// Appends `sections`, a global",
              ("        Ok(version)\n    }\n\n    /// Appends `sections`, a global",)),
+        ):
+            self.check_rejected_replacements("text-partials", law, original, replacements)
+
+    def test_a_shared_place_s_erase_is_charged_to_the_owner_of_the_erased_rows_cells(self):
+        for law, original, replacements in (
+            ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
+             ".filter(|_| labels.is_empty()).ok_or_else(invalid)?;", (".ok_or_else(invalid)?;",)),
+            ("a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)",
+             "                next.erase_text_partial(&key, &place, cut.basis.version(), &edit)?;", ("                let _ = edit;",)),
+            ("a shared place's correction is charged to the owner of each erased row's cell at the granted cut (SHARD-v2 R57 §3.1, R51)",
+             "                if placement.owner_at(cell, cut.basis.position())?.shard != owner {", ("                if false {",)),
+            ("a shared place's erase retires the records the owner's partial holds (SHARD-v2 R57 §3.1, R51)",
+             ".filter(|version| own.contains_source(*version)).collect();", (".collect();",)),
         ):
             self.check_rejected_replacements("text-partials", law, original, replacements)
 
