@@ -22,7 +22,13 @@ impl TextStatistics {
         if self.documents == 0 { 0.0 } else { self.length as f64 / self.documents as f64 }
     }
 
-    pub /// A candidate's scoring inputs in query term order. A zero frequency contributes no score.
+    pub fn idf(&self, term: usize) -> Option<f64> {
+        let frequency = self.frequencies[term];
+        (frequency > 0).then(|| idf(self.documents.max(frequency), frequency))
+    }
+}
+
+/// A candidate's scoring inputs in query term order. A zero frequency contributes no score.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextCandidate {
     pub length: u32,

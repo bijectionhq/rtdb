@@ -189,24 +189,6 @@ pub fn scalar_defs() -> Vec<FunctionDef> {
                     volatility: Volatility::Immutable,
                 },
             ]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(eval_search_score),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                    ]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(eval_search_score),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
         },
         FunctionDef {
             id: ScalarId::SearchLength,
@@ -306,7 +288,7 @@ mod tests {
         assert_eq!(matches("dogs run", query).unwrap(), Value::Bool(true));
         assert_eq!(matches("dogs paid", query).unwrap(), Value::Bool(false));
         assert_eq!(matches("foxes", "fox*").unwrap(), Value::Bool(true));
-        assert_eq!(matches("red fox", ""red").unwrap_err().code, rtdb_text::errors::INVALID_SEARCH_QUERY);
+        assert_eq!(matches("red fox", r#""red"#).unwrap_err().code, rtdb_text::errors::INVALID_SEARCH_QUERY);
     }
 
     #[test]

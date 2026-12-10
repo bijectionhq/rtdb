@@ -3977,3 +3977,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - P3 R2 shared BM25 arithmetic. Built: no. From the repo root run `cargo test --locked -p rtdb-text --lib score` and `cargo test --locked -p rtdb-host --test session_serving typed_text_scores_over_the_place`.
 - P3 R2 text grammar. Built: no. From the repo root run `cargo test --locked -p rtdb-text --lib query::syntax`.
 - P3 R2 shared SQL text evaluation and optional Arrow. Built: no. From the repo root run `cargo test --locked -p rtdb-text --lib`, `cargo test --locked -p rtdb-text --features arrow --lib`, `cargo test --locked -p rtdb-search --lib scalars`, and `cargo test --locked -p rtdb-host --test search not_match_count_and_null_matches`.
+- P3 R2 search syntax wiring correction. Built: no. From the repo root run `cargo test --locked -p rtdb-text --lib typed_corpus_and_sql_scoring_are_bit_identical` and `cargo test --locked -p rtdb-search --lib scalars`.

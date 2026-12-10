@@ -317,7 +317,9 @@ impl IndexReader for SearchReader {
         }
 
         let query_text = partition.parameters.resolve_fixed_text(&payload.query)?;
-        let query = Query::analyzed(spec.analyzer, query_text)?;
+        let Ok(query) = Query::analyzed(spec.analyzer, query_text) else {
+            return Ok(ReadOutcome::Decline(Decline::NotCovered));
+        };
         if !query.supports_postings_intersection() {
             return Ok(ReadOutcome::Decline(Decline::NotCovered));
         }
