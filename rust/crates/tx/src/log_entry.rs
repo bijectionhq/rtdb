@@ -5,7 +5,7 @@ use rtdb_format::log_record::{Record, shard::ShardRecord};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
-use rtdb_format::schema::Schema;
+use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_value::error::{Anomaly, Result};
@@ -571,17 +571,17 @@ mod tests {
     #[test]
     fn a_copied_adopted_frame_round_trips_its_version_record_and_sections() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let entry = |section: rtdb_format::schema::Framed| HistoryEntry::new(vec![section]).unwrap();
+        let entry = |section: rtdb_value::schema::Framed| HistoryEntry::new(vec![section]).unwrap();
         let frames = [
             (Version(1), Record::Beacon, HistoryEntry::default()),
             (Version(7), Record::Shard(ShardRecord::Place {
                 places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3, seat: None,
             }), HistoryEntry::default()),
             (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_format::log_record::shard::CopyKind::Xact { share: vec![1, 2, 3] } }), HistoryEntry::default()),
-            (Version(u64::MAX), Record::Beacon, entry(rtdb_format::schema::Framed::encode(
+            (Version(u64::MAX), Record::Beacon, entry(rtdb_value::schema::Framed::encode(
                 &rtdb_fold_persisted::sections::TxBatch { payload: vec![9, 8, 7], objects: Vec::new() },
             ).unwrap().into_untyped())),
-            (Version(12), Record::Beacon, entry(rtdb_format::schema::Framed::encode(
+            (Version(12), Record::Beacon, entry(rtdb_value::schema::Framed::encode(
                 &rtdb_fold_persisted::sections::HistoryWindow { micros: 1 },
             ).unwrap().into_untyped())),
         ];
@@ -592,7 +592,7 @@ mod tests {
         assert!(decode_copied(&[0; 7]).is_err(), "a copied frame shorter than its version is refused");
 
         // A frame carrying both a record other than a `Beacon` and sections is refused, never copied without its record.
-        let window = entry(rtdb_format::schema::Framed::encode(
+        let window = entry(rtdb_value::schema::Framed::encode(
             &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
         ).unwrap().into_untyped());
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1, seat: None });
@@ -612,7 +612,7 @@ mod tests {
         };
         assert!(matches!(decode_body(&[], &header).unwrap(), OpenedBody::Created));
         let extra = HistoryEntry::new(vec![
-            rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
+            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
         ]).unwrap().encode().unwrap();
         assert_eq!(decode_body(&extra, &header).unwrap_err().code.name, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
@@ -719,10 +719,10 @@ mod tests {
             witnessed: Vec::new(),
             fork: None,
             sections: HistoryEntry::new(vec![
-                rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::LineageMask {
+                rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::LineageMask {
                     erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
                 }).unwrap().into_untyped(),
-                rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
+                rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
                         shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [1; 32],
                     }],
@@ -745,7 +745,7 @@ mod tests {
             record: Record::Beacon,
             witnessed: Vec::new(),
             fork: None,
-            sections: HistoryEntry::new(vec![rtdb_format::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
+            sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
             coordinates: FrameCoordinates::default(),
         }
     }

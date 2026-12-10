@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_columnar::object_keys::ObjectId;
-use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{

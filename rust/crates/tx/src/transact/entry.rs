@@ -10,7 +10,7 @@
 //! sections ([`TransactionRecord::from_entry`]); a replay stages the record again and refuses an entry whose sections
 //! differ from the ones its staging builds.
 
-use rtdb_format::schema::{Framed, Schema, SchemaId};
+use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, ScopedHoldEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},

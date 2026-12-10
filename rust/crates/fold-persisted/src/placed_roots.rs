@@ -26,7 +26,7 @@ use rtdb_store::ObjectRead;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use rtdb_format::schema::Schema;
+use rtdb_value::schema::Schema;
 use rtdb_format::census::CensusRegister;
 use crate::meta::MAX_HISTORY_WINDOW;
 use rtdb_unit_store::passthrough::Passthrough;

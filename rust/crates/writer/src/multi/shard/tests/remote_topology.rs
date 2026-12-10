@@ -235,7 +235,7 @@ async fn a_split_repeated_after_a_home_restart_answers_the_same_place() {
 /// still names the `Place`; where a root trimmed the record too, the version is not known and the split is not made again.
 #[tokio::test]
 async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_stream_or_refused_trimmed() {
-    use rtdb_format::schema::Schema;
+    use rtdb_value::schema::Schema;
     let loopback = Loopback::new();
     let _ports = loopback.staged(2).await;
     let (giver, receiver) = (ShardId(1), ShardId(2));

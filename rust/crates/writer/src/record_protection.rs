@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
-use rtdb_format::schema::Schema;
+use rtdb_value::schema::Schema;
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::crypt::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
@@ -208,7 +208,7 @@ mod tests {
             incidents: Arc::default(),
         };
         let sections = rtdb_history::Entry::new(vec![
-            rtdb_format::schema::Framed::encode(&rtdb_history::lineage::Restored {
+            rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
                 cap: 200,
                 position: Version(2),
                 at: PosLsn(4),

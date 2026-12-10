@@ -1126,7 +1126,7 @@ mod tests {
     use super::*;
     use super::sketch_images::SketchImage;
     use crate::history::DbHead;
-    use rtdb_format::schema::Schema as _;
+    use rtdb_value::schema::Schema as _;
     use crate::catalog::TableMeta;
 
     fn database_id() -> DatabaseId { DatabaseId([3; 32]) }

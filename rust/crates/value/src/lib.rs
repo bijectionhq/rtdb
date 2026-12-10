@@ -12,6 +12,8 @@ pub mod decimal_arrow;
 pub mod decimal_float;
 pub mod decimal_text;
 pub mod epoch_timestamp;
+pub mod schema;
+pub mod diagnostics;
 pub mod error;
 pub mod errors;
 pub mod extension;

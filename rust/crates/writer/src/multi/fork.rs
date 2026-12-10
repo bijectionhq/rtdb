@@ -279,7 +279,7 @@ impl Forks<'_> {
             {
                 return Ok(true);
             }
-            let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
+            let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
                 at: rtdb_value::coord::Version(at),
             })?.into_untyped();
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -302,7 +302,7 @@ impl Forks<'_> {
                 Some((_, through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
-            let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
+            let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
                 child, at: rtdb_value::coord::Lsn(through), root,
             })?.into_untyped();
             let meta = &self.database.state().transactions.head().meta;
@@ -323,7 +323,7 @@ impl Forks<'_> {
             let store = self.database.store.as_ref();
             let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
             if records.is_disposed(child).await? || records.has_registered_root(child).await? {
-                let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
+                let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),
                 })?.into_untyped();
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;

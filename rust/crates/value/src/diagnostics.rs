@@ -1,28 +1,8 @@
 use std::{collections::BTreeMap, fmt};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, type_edn::TypeForm};
+use crate::error::{Anomaly, AnomalyCategory};
 use serde::{Serialize, Serializer, ser::{SerializeMap, SerializeSeq}};
 use serde_json::Value;
-
-/// Retains the type form of a column-type diagnostic value.
-pub fn column_type_data(form: &TypeForm<'_>) -> Result<Value> { Ok(type_json(form)) }
-
-/// Retains both the form and the vector type tag for diagnostics.
-pub fn vector_type_data(form: &TypeForm<'_>) -> Result<Value> {
-    Ok(serde_json::json!({"$transit/type": "tagged", "tag": "rtdb/type", "value": type_json(form)}))
-}
-
-fn type_json(form: &TypeForm<'_>) -> Value {
-    match form {
-        TypeForm::Keyword(value) => serde_json::json!({"$transit/type": "keyword", "value": value}),
-        TypeForm::Text(value) => Value::String((*value).into()),
-        TypeForm::Integer(value) => Value::from(*value),
-        TypeForm::Boolean(value) => Value::Bool(*value),
-        TypeForm::Vector(values) => Value::Array(values.iter().map(type_json).collect()),
-        TypeForm::Set(values) => serde_json::json!({"$transit/type": "tagged", "tag": "set", "value": Value::Array(values.iter().map(type_json).collect())}),
-        TypeForm::Map(entries) => serde_json::json!({"$transit/type": "map", "value": Value::Array(entries.iter().map(|(key, value)| Value::Array(vec![type_json(key), type_json(value)])).collect())}),
-    }
-}
 
 /// The plain JSON projection shared by PgWire and Flight SQL anomalies.
 #[derive(Serialize)]
@@ -180,12 +160,13 @@ fn write_type_sequence(values: &[Value], open: &str, close: &str, output: &mut i
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::type_edn::{TypeForm, vector_type_data};
 
     #[test]
     fn vector_type_context_projects_without_losing_its_transit_identity() {
         let form = TypeForm::Set(vec![TypeForm::Keyword("utf8"), TypeForm::Keyword("i64")]);
         let code = "rtdb.query-operators/incomparable-min-max-types";
-        let error = Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), format!("Incomparable types in min/max aggregate: #xt/type {form}"))
+        let error = Anomaly::from_code(crate::error::Code::new(code, crate::error::Kind::Incorrect(crate::error::IncorrectKind::Invalid)), format!("Incomparable types in min/max aggregate: #xt/type {form}"))
             .with_context("from-type", vector_type_data(&form).unwrap());
 
         let bytes = serde_json::to_vec(&error).unwrap();
@@ -202,7 +183,7 @@ mod tests {
             {"$transit/type":"tagged","tag":"rtdb/type","value":null},
             {"$transit/type":"tagged","tag":"further/type","value":true}
         ]);
-        let error = Anomaly::from_code(rtdb_value::error::Code::new("test/legacy", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "legacy context").with_context("legacy", legacy.clone());
+        let error = Anomaly::from_code(crate::error::Code::new("test/legacy", crate::error::Kind::Incorrect(crate::error::IncorrectKind::Invalid)), "legacy context").with_context("legacy", legacy.clone());
         assert_eq!(serde_json::to_value(JsonAnomaly::from(&error)).unwrap()["data"]["legacy"], legacy);
     }
 
@@ -221,7 +202,7 @@ mod tests {
         let names = (0..2048).map(|index| format!("f{index}")).collect::<Vec<_>>();
         let fields = names.iter().map(|name| (TypeForm::Text(name), TypeForm::Keyword("i64"))).collect();
         let form = TypeForm::Vector(vec![TypeForm::Keyword("struct"), TypeForm::Map(fields)]);
-        let error = Anomaly::from_code(rtdb_value::error::Code::new("test/limits", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "typed context").with_context("from-type", vector_type_data(&form).unwrap());
+        let error = Anomaly::from_code(crate::error::Code::new("test/limits", crate::error::Kind::Incorrect(crate::error::IncorrectKind::Invalid)), "typed context").with_context("from-type", vector_type_data(&form).unwrap());
         let mut writer = Limited { remaining: 4096, reached: 0 };
         let error = serde_json::to_writer(&mut writer, &JsonAnomaly::from(&error)).unwrap_err();
         assert!(error.to_string().contains("diagnostic byte limit"));

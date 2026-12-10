@@ -2,7 +2,7 @@
 //! messages its retry fingerprint and admission weight read. A step's source values travel in the source family's own
 //! section encoding ([`SourceSection`]), so rtdb-source-state alone encodes them.
 
-use rtdb_format::schema::Schema as _;
+use rtdb_value::schema::Schema as _;
 use rtdb_source_state::{Lane, Mark, Position, SourceSection, Tier, UpstreamId};
 use rtdb_value::error::Result;
 

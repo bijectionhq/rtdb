@@ -3,7 +3,7 @@
 //! the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
 
 use prost::Message;
-use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     error::Result,
     id::{EntityId, Iid, TableRef},

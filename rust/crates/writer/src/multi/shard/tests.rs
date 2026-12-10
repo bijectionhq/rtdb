@@ -990,7 +990,7 @@ async fn the_first_mark_is_full_and_every_kth_after_it_is_full_and_the_rest_are_
 
 /// The positions of `database`'s home log frames that admit the placement map's schema.
 fn placement_admissions(database: &Database) -> Vec<usize> {
-    use rtdb_format::schema::Schema;
+    use rtdb_value::schema::Schema;
     database.log.frames().iter().enumerate().filter(|(_, (_, frame))| {
         frame.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>().unwrap().is_some_and(|admission| {
             admission.schemas().any(|(family, id)| family == rtdb_fold_persisted::history::ShardPlacement::NAME && id == rtdb_fold_persisted::history::ShardPlacement::ID)
@@ -1037,7 +1037,7 @@ async fn a_shard_whose_submission_was_lost_settles_by_catching_up_and_appends_no
 #[tokio::test]
 async fn home_s_writer_appends_a_puncture_as_a_control_frame_of_its_own_stream() {
     use rtdb_fold_persisted::sections::Punctured;
-    use rtdb_format::schema::{Framed, Schema};
+    use rtdb_value::schema::{Framed, Schema};
 
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;

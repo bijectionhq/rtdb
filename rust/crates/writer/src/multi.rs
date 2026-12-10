@@ -384,7 +384,7 @@ impl WriterCore {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let writer_epoch = self.authority()?;
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
-        let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
         let meta = &self.state().transactions.head().meta;
         meta.fold_control(&section, meta.head().basis.position())?;
         self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -417,10 +417,10 @@ impl WriterCore {
         let census = head.rebuild_census_register(previous, declaration.clone(), time, &self.buffers, &self.options.memory, None).await?;
         let at = self.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next.0;
         let digest = self.persist_census_snapshot(epoch, at, &census).await?;
-        let edit = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
+        let edit = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit {
             previous, declaration,
         })?.into_untyped();
-        let snapshot = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
+        let snapshot = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
             entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
                 shard: rtdb_format::log_record::shard::ShardId::HOME, digest,
             }],

@@ -39,7 +39,7 @@ pub use shard_placement::{
 
 use std::sync::Arc;
 
-use rtdb_format::schema::{Framed, Schema};
+use rtdb_value::schema::{Framed, Schema};
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
@@ -733,7 +733,7 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::schema::{Framed, SchemaId};
+    use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_value::coord::DatabaseId;
 
     fn initial<R: RegisterSet<IndexHead>>(rest: R) -> Head<R> {

@@ -8,7 +8,7 @@ pub use rows::TxBatch;
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, Result},

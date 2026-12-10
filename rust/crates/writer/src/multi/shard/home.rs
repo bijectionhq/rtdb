@@ -481,7 +481,7 @@ fn sealed_root(sections: rtdb_history::Entry, sealed: [u8; 32]) -> Result<rtdb_h
 
 /// Decodes the restore timestamp cap from a Pass B `Restored` section, if present.
 pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Timestamp>> {
-    let Some(section) = sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME) else {
+    let Some(section) = sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
         return Ok(None);
     };
     let restored: rtdb_history::lineage::Restored = section.decode()?;
@@ -503,7 +503,7 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
 
 /// Whether `sections` carry a `HistoryFloorRaised` (SHARD-v2 A13): the visible-class global a shard acknowledges.
 pub(super) fn floor_raised(sections: &rtdb_history::Entry) -> bool {
-    sections.section(<rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_format::schema::Schema>::NAME).is_some()
+    sections.section(<rtdb_fold_persisted::sections::HistoryFloorRaised as rtdb_value::schema::Schema>::NAME).is_some()
 }
 
 /// `record` / `sections` as an entry a classifier reads.
@@ -863,7 +863,7 @@ impl Home {
             state.meta.admitted_schemas().lazy_admissions(&rtdb_fold_persisted::catalog::roots::host_inventory())?
         };
         let Some(admission) = admission else { return Ok(()) };
-        let sections = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&admission)?.into_untyped()])?;
+        let sections = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&admission)?.into_untyped()])?;
         self.begin_record(Record::Beacon, sections, false, false)?.commit().await.map(drop)
     }
 
@@ -1154,7 +1154,7 @@ impl Home {
     ) -> Result<(HomeAppended, Option<[u8; 32]>)> {
         // A `RootPublish` is a catalog section (Pass B).
         let closes = logged.len() > 1
-            && logged.last().is_some_and(|frame| frame.sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME).is_some());
+            && logged.last().is_some_and(|frame| frame.sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME).is_some());
         let (Some((seed, from)), true) = (chain, closes) else {
             return self.log.append(logged).await.map(|appended| (appended, None));
         };

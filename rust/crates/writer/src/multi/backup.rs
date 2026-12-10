@@ -43,13 +43,13 @@ impl Forks<'_> {
             // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
             let meta = &self.database.state().transactions.head().meta;
             let original_at = meta.pin(name).filter(|held| held.time == time && held.after == after).and_then(|held| held.at);
-            let checked = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
+            let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None,
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HeldPin { at: original_at, ..held })
                 .ok_or_else(|| Anomaly::from_code(crate::errors::PIN_EXPIRY, "The pin would expire before it is held"))?;
-            let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
+            let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),
             })?.into_untyped();
@@ -65,7 +65,7 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if self.live_pin(&self.database.state().transactions.head().meta, name).is_some() {
-                let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
+                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
                     name: name.to_owned(),
                 })?.into_untyped();
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;

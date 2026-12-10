@@ -492,7 +492,7 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
         let description_error = statement.result_schema(&context, &[]).err().unwrap();
         assert_eq!(description_error.category(), category);
         assert_eq!(description_error.code.name, code);
-        let json = serde_json::to_value(rtdb_format::diagnostics::JsonAnomaly::from(&description_error)).unwrap();
+        let json = serde_json::to_value(rtdb_value::diagnostics::JsonAnomaly::from(&description_error)).unwrap();
         if values == "(true)" {
             assert_eq!(json["message"], "Unsupported type in min/max aggregate: :bool");
             assert_eq!(json["data"]["unsupported-type"], "bool");

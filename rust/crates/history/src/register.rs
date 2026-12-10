@@ -113,7 +113,7 @@ registers!(A 0, B 1, D 2, E 3, F 4, G 5, H 6, I 7);
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::schema::SchemaId;
+    use rtdb_value::schema::SchemaId;
 
     use super::*;
 

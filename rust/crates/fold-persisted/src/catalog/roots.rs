@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn host_inventory_registers_the_build_schema_families() {
-        use rtdb_format::schema::Schema;
+        use rtdb_value::schema::Schema;
         let inventory = host_inventory();
         assert!(inventory.reads(rtdb_history::Entry::NAME, rtdb_history::Entry::ID));
         assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
@@ -388,7 +388,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fork_child_keeps_its_parents_admitted_schemas_and_refuses_an_unreadable_schema() {
-        use rtdb_format::schema::{Schema, SchemaId};
+        use rtdb_value::schema::{Schema, SchemaId};
         use rtdb_history::admission::{SchemaAdmitted, SchemaInventory};
 
         struct FutureFamily;

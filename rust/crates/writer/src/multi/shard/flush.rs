@@ -11,7 +11,8 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_fold_persisted::catalog::ShardRoot;
-use rtdb_format::{log_record::shard::ShardId, schema::Schema};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::schema::Schema;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 

@@ -904,21 +904,21 @@ impl Authority {
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if writes.iter().any(|write| {
-            write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some()
+            write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
         }) {
             LogAppend::Transaction
         } else {
             let sections = &writes[0].entry.sections;
-            if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_format::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::Removed as rtdb_format::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::FlushCut as rtdb_format::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::SketchesDropped as rtdb_format::schema::Schema>::NAME).is_some()
+            if sections.section(<rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::Removed as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::SketchesDropped as rtdb_value::schema::Schema>::NAME).is_some()
             {
                 LogAppend::Flush
-            } else if sections.section(<rtdb_history::lineage::ForkReleased as rtdb_format::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_format::schema::Schema>::NAME).is_some()
-                || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
+            } else if sections.section(<rtdb_history::lineage::ForkReleased as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::HistoryPinReleased as rtdb_value::schema::Schema>::NAME).is_some()
+                || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
             {
                 LogAppend::Settlement
             } else {
@@ -3039,7 +3039,7 @@ impl Writes<'_> {
             return Ok(());
         };
         let sections = rtdb_history::Entry::new(vec![
-            rtdb_format::schema::Framed::encode(&admission)?.into_untyped(),
+            rtdb_value::schema::Framed::encode(&admission)?.into_untyped(),
         ])?;
         self.append_sections(writer_epoch, sections).await
     }
@@ -3227,10 +3227,10 @@ fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
 }
 
 fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
-    sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME).is_some()
-        || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_format::schema::Schema>::NAME).is_some()
-        || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME).is_some()
-        || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
+    sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some()
+        || sections.section(<rtdb_history::admission::SchemaAdmitted as rtdb_value::schema::Schema>::NAME).is_some()
+        || sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME).is_some()
+        || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
 }
 
 pub(super) fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
@@ -3531,7 +3531,7 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None).await.unwrap()
         else { panic!("decide_one plans an append") };
-        assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some());
+        assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();

@@ -110,7 +110,7 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
     match LogicalType::least_upper_bound(std::slice::from_ref(input)) {
         None => {
             let form = input.type_form()?;
-            let data = rtdb_format::diagnostics::vector_type_data(&form)?;
+            let data = rtdb_value::type_edn::vector_type_data(&form)?;
             Err(Anomaly::from_code(crate::errors::INCOMPARABLE_MIN_MAX_TYPES, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
             .with_context("from-type", data))
         }
@@ -124,7 +124,7 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
             let Ok(form) = ty.type_form() else {
                 return Err(Anomaly::from_code(code.clone(), format!("Unsupported type in min/max aggregate: {ty:?}")));
             };
-            let data = rtdb_format::diagnostics::column_type_data(&form)?;
+            let data = rtdb_value::type_edn::column_type_data(&form)?;
             Err(Anomaly::from_code(code, format!("Unsupported type in min/max aggregate: {form}"))
                 .with_context("unsupported-type", data))
         }

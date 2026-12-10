@@ -8,7 +8,7 @@ pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, Resto
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use rtdb_format::schema::{Framed, Schema, SchemaId};
+use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::{
     coord::{Cut, DatabaseId, Lsn, TimedCut, Version, WriterEpoch},
     error::{Anomaly, Result},

@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_kept_count_snapshot_holds_the_admission_time_and_only_its_place_and_projection() {
-        use rtdb_format::schema::Schema;
+        use rtdb_value::schema::Schema;
         let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
         let mut meta = erase(&DbHead::genesis(INC), 5, 100);
         meta.index_mut().erasure.kept_counts.insert((key.clone(), b"home".to_vec(), Timestamp(100)), 2);

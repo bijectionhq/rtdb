@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
-use rtdb_format::schema::{Framed, Schema, SchemaId};
+use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
 use rtdb_value::{
     error::{Anomaly, Result},

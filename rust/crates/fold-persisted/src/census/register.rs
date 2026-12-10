@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_format::{census::CensusRegister, schema::{Framed, Schema, SchemaId}};
+use rtdb_format::census::CensusRegister;
+use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 

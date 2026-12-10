@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use rtdb_format::{log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}}, schema::Schema};
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
+
+use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};

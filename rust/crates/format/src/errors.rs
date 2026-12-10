@@ -98,10 +98,6 @@ pub const RUN_INDEX_PREFIX: Code = Code::new(
     "rtdb.format/run-index-prefix",
     Kind::Fault(FaultKind::Internal),
 );
-pub const WRONG_FAMILY: Code = Code::new(
-    "rtdb.history/wrong-family",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_NAME: Code = Code::new(
     "rtdb.index/invalid-name",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -178,7 +174,5 @@ pub const TRIE_SORT_ALLOCATION: Code = Code::new(
     "rtdb/trie-sort-allocation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-/// A persisted schema this node cannot read yet: a node that reads it takes the request.
-pub const BEHIND_SCHEMA: Code = Code::new("rtdb.history/behind-schema", Kind::Unsupported(UnsupportedKind::BehindSchema));
 pub const COW_TREE: Code = Code::new(crate::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
 pub const SHARD_RECORD_UNSUPPORTED: Code = Code::new(crate::log_record::shard::SHARD_RECORD_UNSUPPORTED, Kind::Unsupported(UnsupportedKind::Unsupported));

@@ -106,7 +106,7 @@ async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
 async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_the_job_after_publication() {
     let table = TableRef::new("public", "foo");
     let time = Timestamp(25);
-    let control = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+    let control = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
         position: Version(2), time: time.0,
     }).unwrap().into_untyped();
     let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).fold_control(&control, 3).unwrap();

@@ -80,7 +80,7 @@ impl Forks<'_> {
             };
             let kept = keep_undone.map(|name| self.kept_fork(name, point.at)).transpose()?;
             if let Some(kept) = &kept {
-                let pinned = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
+                let pinned = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
                     child: kept.child, at: rtdb_value::coord::Lsn(point.at), root: point.root,
                 })?.into_untyped();
                 point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
@@ -109,9 +109,9 @@ impl Forks<'_> {
                 }],
             };
             let sections = rtdb_history::Entry::new(vec![
-                rtdb_format::schema::Framed::encode(&restored_section)?.into_untyped(),
-                rtdb_format::schema::Framed::encode(&census_section)?.into_untyped(),
-                rtdb_format::schema::Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
+                rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
+                rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
+                rtdb_value::schema::Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
             ])?;
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
             if let Some(opening) = restore_opening
@@ -340,9 +340,9 @@ impl Forks<'_> {
                     }],
                 };
                 let sections = rtdb_history::Entry::new(vec![
-                    rtdb_format::schema::Framed::encode(&restored_section)?.into_untyped(),
-                    rtdb_format::schema::Framed::encode(&census_section)?.into_untyped(),
-                    rtdb_format::schema::Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
+                    rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
+                    rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
+                    rtdb_value::schema::Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
                 ])?;
                 let mut entry = Entry {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
@@ -355,7 +355,7 @@ impl Forks<'_> {
         };
         let expected_previous = self.database.state().transactions.head().meta.last_restore_marker();
         let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
-        let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME) else {
+        let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
             return Err(invalid_restore());
         };
         let rtdb_history::lineage::Restored { position, at: through, root, scope_change: Some(bound), kept: None, previous_marker, .. } = restored_section.decode()? else {

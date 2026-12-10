@@ -31,7 +31,8 @@ use rtdb_fold_persisted::{
     history::{PlacedRange, ShardPlacement},
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
-use rtdb_format::{log_record::shard::{PlaceRange, ShardId}, schema::Framed};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_value::schema::Framed;
 use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 

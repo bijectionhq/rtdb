@@ -438,7 +438,7 @@ impl DbHead {
     }
 
     /// Folds a per-family [`SchemaAdmitted`] into the admitted-schema register, refusing any schema id
-    /// unreadable by `inventory` with [`rtdb_format::errors::BEHIND_SCHEMA`].
+    /// unreadable by `inventory` with [`rtdb_value::errors::BEHIND_SCHEMA`].
     pub fn admit_schemas(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;
@@ -746,7 +746,7 @@ mod tests {
         let admission = meta.admitted_schemas().admissions(&inventory).unwrap().unwrap();
         let admitted = meta.admit_schemas(admission, &inventory).unwrap();
         assert!(admitted.admitted_schemas().admissions(&inventory).unwrap().is_none());
-        let unknown = SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32]));
+        let unknown = SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_value::schema::SchemaId([9; 32]));
         assert!(admitted.admit_schemas(unknown, &inventory).unwrap_err().is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)));
     }
 
@@ -919,7 +919,7 @@ mod tests {
 
     /// The snapshot sections a root image keeps on its top page: every one but those that carry names.
     fn valueless_snapshots(meta: &DbHead) -> Vec<u8> {
-        use rtdb_format::schema::Schema as _;
+        use rtdb_value::schema::Schema as _;
         let sections = meta.snapshots().unwrap().sections().iter()
             .filter(|section| !IndexHead::is_named_snapshot(section.family())).cloned().collect();
         rtdb_history::Entry::new(sections).unwrap().encode().unwrap()
@@ -976,7 +976,7 @@ mod tests {
 
         // A census register snapshot whose newest declaration is not the one the live rows are counted under is refused.
         let stale = DbHead::genesis([1; 16]).with_census_register(r1).advance(timed(7, 300))?;
-        let census = <crate::census::CensusHostRegister as rtdb_format::schema::Schema>::NAME;
+        let census = <crate::census::CensusHostRegister as rtdb_value::schema::Schema>::NAME;
         let spliced = rtdb_history::Entry::new(evicted.snapshots()?.sections().iter()
             .filter(|section| section.family() != census).cloned()
             .chain(stale.snapshots()?.section(census).cloned()).collect())?;
@@ -995,7 +995,7 @@ mod tests {
         let decoded = restored(&meta).unwrap();
         assert_eq!(decoded.applied_erase_mask(ancestor), Some(5));
 
-        let erasure = <Erasure as rtdb_format::schema::Schema>::NAME;
+        let erasure = <Erasure as rtdb_value::schema::Schema>::NAME;
         let snapshots = meta.snapshots().unwrap();
         let without = rtdb_history::Entry::new(snapshots.sections().iter().filter(|section| section.family() != erasure).cloned().collect()).unwrap();
         assert!(DbHead::restore(&without, &crate::catalog::roots::host_inventory()).is_err(), "a missing erasure snapshot must be refused");

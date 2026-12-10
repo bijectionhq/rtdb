@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_format::schema::{Schema, SchemaId};
+use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::{
     coord::{DatabaseId, Lsn, Version},
     error::{Anomaly, Result},

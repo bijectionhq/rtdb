@@ -495,7 +495,7 @@ mod tests {
     /// metadata; a replica takes them back and folds the definitions the leader folded.
     #[tokio::test]
     async fn a_transaction_s_entry_carries_its_definitions_ahead_of_its_batch_and_a_replica_folds_them_as_the_leader_did() {
-        use rtdb_format::schema::Schema;
+        use rtdb_value::schema::Schema;
         use rtdb_fold_persisted::{history::TableDefinitions, sections::TxBatch};
         use crate::transact::{CatalogEffect, Declaration, TransactionRecord};
 
@@ -532,7 +532,7 @@ mod tests {
         assert_eq!((replayed.metadata(), replayed.effects()), (decided.metadata(), decided.effects()));
         let unsectioned = TransactionRecord::Tx(replayed.clone()).entry(&Default::default()).unwrap_err();
         assert_eq!(unsectioned.code.name, "rtdb.tx/entry-metadata");
-        let smuggled = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&TxBatch {
+        let smuggled = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&TxBatch {
             payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
         }).unwrap().into_untyped()]).unwrap();
         assert_eq!(TransactionRecord::from_entry(&smuggled).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",

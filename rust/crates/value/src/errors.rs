@@ -60,3 +60,9 @@ pub const INVALID_LOG_OFFSET: Code = Code::new(
     "rtdb.budget/invalid-log-offset",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const WRONG_FAMILY: Code = Code::new(
+    "rtdb.history/wrong-family",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+/// A persisted schema this node cannot read yet: a node that reads it takes the request.
+pub const BEHIND_SCHEMA: Code = Code::new("rtdb.history/behind-schema", Kind::Unsupported(UnsupportedKind::BehindSchema));

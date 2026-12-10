@@ -676,7 +676,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             OpenedBody::Sections(sections) => {
                 // The schema is admitted at a database's first shard (`Home::place`), never at an open: N = 1 admits none.
                 if let Some(admission) = sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()?
-                    && admission.schemas().any(|(family, _)| family == <rtdb_fold_persisted::history::ShardPlacement as rtdb_format::schema::Schema>::NAME)
+                    && admission.schemas().any(|(family, _)| family == <rtdb_fold_persisted::history::ShardPlacement as rtdb_value::schema::Schema>::NAME)
                 {
                     broken.push(format!("frame at {position}: a SchemaAdmitted for the placement map at N = 1"));
                 }

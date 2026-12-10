@@ -4,7 +4,8 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::{log_record::{Record, shard::ShardId}, schema::Schema};
+use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_tx::system_time::{TimeReq, TimeRefusal};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};

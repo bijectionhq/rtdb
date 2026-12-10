@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 ciborium.workspace = true
 prost.workspace = true
-rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

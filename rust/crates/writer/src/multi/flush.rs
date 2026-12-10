@@ -497,7 +497,7 @@ impl FlushWriter<'_> {
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         for issuer in chain {
             for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
-                let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
+                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
                     issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
                 })?.into_untyped();
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;

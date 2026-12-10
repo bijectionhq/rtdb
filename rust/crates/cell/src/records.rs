@@ -2146,12 +2146,12 @@ mod tests {
             .unwrap();
         let unknown = rtdb_history::admission::AdmittedSchemas::default()
             .apply(
-                rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32])),
+                rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_value::schema::SchemaId([9; 32])),
                 &{
                     struct Unknown;
-                    impl rtdb_format::schema::Schema for Unknown {
+                    impl rtdb_value::schema::Schema for Unknown {
                         const NAME: &'static str = "rtdb.test.Unknown";
-                        const ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId([9; 32]);
+                        const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([9; 32]);
                         fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
                         fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
                     }

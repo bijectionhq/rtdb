@@ -212,7 +212,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
     let segment = segment(handle).await;
     let at = Lsn(handle.segments.query(&segment).await.unwrap().target.0 + 1);
     use rtdb_tx::log_entry::RecordLog;
-    let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap().into_untyped();
+    let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap().into_untyped();
     let mut entry = rtdb_log::segment_log::Entry {
         epoch: WriterEpoch(writer.seat_status().head_version().unwrap().0),
         record: Record::Beacon,
@@ -307,7 +307,7 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let kept = || read_kept_cut(&cell, old);
     assert!(kept().await.unwrap().is_some());
     let epoch = writer.authority().unwrap();
-    let release = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped();
+    let release = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped();
     writer.writes().append_sections(epoch, rtdb_history::Entry::new(vec![release]).unwrap()).await.unwrap();
     let before = log.head().await.unwrap();
     assert!(matches!(before.value, Head::Hot { .. }));
@@ -679,7 +679,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(sealed_restore.opening, restore_opening);
     let entry = restorer.db_log.decode(at, &opened).unwrap();
     let rtdb_history::lineage::Restored { scope_change: Some(bound), position, .. } = entry.sections
-        .section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME)
+        .section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME)
         .expect("a scoped restore section")
         .decode()
         .unwrap()
@@ -2757,9 +2757,9 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     }
     // Catalog records are sections (Pass B); the beacon the root names is an empty entry.
     let holds = |entry: &rtdb_history::Entry, name: &str| entry.section(name).is_some();
-    let dropped = group.iter().position(|entry| holds(entry, <rtdb_fold_persisted::sections::SketchesDropped as rtdb_format::schema::Schema>::NAME))
+    let dropped = group.iter().position(|entry| holds(entry, <rtdb_fold_persisted::sections::SketchesDropped as rtdb_value::schema::Schema>::NAME))
         .expect("home's root group drops the erased table's sketches");
-    assert!(group[dropped + 1].is_empty() && holds(&group[dropped + 2], <rtdb_fold_persisted::sections::RootPublish as rtdb_format::schema::Schema>::NAME),
+    assert!(group[dropped + 1].is_empty() && holds(&group[dropped + 2], <rtdb_fold_persisted::sections::RootPublish as rtdb_value::schema::Schema>::NAME),
         "the drop precedes the beacon the root names: {group:?}");
 }
 

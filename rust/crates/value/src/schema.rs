@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use rtdb_value::error::{Anomaly, Result};
+use crate::error::{Anomaly, Result};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct SchemaId(pub [u8; 32]);
@@ -78,4 +78,37 @@ pub fn behind_schema(family: &str, schema: SchemaId) -> Anomaly {
         "This node cannot read schema {:02x?} for {family}", schema.0,
     )).with_context("family", family.into())
       .with_context("schema", format!("{:02x?}", schema.0).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct Counter(u32);
+
+    impl Schema for Counter {
+        const NAME: &'static str = "rtdb.test.Counter";
+        const ID: SchemaId = SchemaId([0x4d; 32]);
+
+        fn encode(&self) -> Result<Vec<u8>> {
+            Ok(self.0.to_le_bytes().to_vec())
+        }
+
+        fn try_decode(bytes: &[u8]) -> Result<Self> {
+            let bytes = bytes
+                .try_into()
+                .map_err(|_| Anomaly::from_code(crate::errors::WRONG_FAMILY, "Expected four counter bytes"))?;
+            Ok(Self(u32::from_le_bytes(bytes)))
+        }
+    }
+
+    #[test]
+    fn framing_preserves_the_family_schema_and_payload_bytes() {
+        let framed = Framed::encode(&Counter(0x1234_5678)).unwrap().into_untyped();
+        assert_eq!(framed.family(), "rtdb.test.Counter");
+        assert_eq!(framed.schema().0, [0x4d; 32]);
+        assert_eq!(framed.bytes(), b"\x78\x56\x34\x12");
+        assert_eq!(framed.decode::<Counter>().unwrap(), Counter(0x1234_5678));
+    }
 }

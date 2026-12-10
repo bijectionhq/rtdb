@@ -566,7 +566,7 @@ fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
     fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_history::lineage::ForkFilter,
 ) {
-    use rtdb_format::schema::Schema;
+    use rtdb_value::schema::Schema;
     use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
     use rtdb_tx::log_entry::RecordLog;
 

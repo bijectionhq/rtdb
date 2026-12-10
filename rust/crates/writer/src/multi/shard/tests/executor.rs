@@ -711,11 +711,11 @@ async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
     assert!(writers[1].head().cut().system_time <= cap);
     let census = database.persist_empty_census(cap, &[ShardId::HOME, ShardId(1)]).await;
     let restored = rtdb_history::Entry::new(vec![
-        rtdb_format::schema::Framed::encode(&rtdb_history::lineage::Restored {
+        rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
             cap: cap.0, position: Version(position), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None,
             scope_change: None, previous_marker: None,
         }).unwrap().into_untyped(),
-        rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot { entries: census }).unwrap().into_untyped(),
+        rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot { entries: census }).unwrap().into_untyped(),
     ]).unwrap();
     let at = database.home.begin_global_sections(restored).await.unwrap().commit().await.unwrap().through.0;
     // As `restore` does: home's clock and census moments resume above what each shard folded.
@@ -827,7 +827,7 @@ impl ShardPort for PoisonedGrant {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_coordinator_whose_grant_cannot_be_taken_refuses_its_transaction_and_releases_every_participant() {
     let poison = {
-        use rtdb_format::schema::Framed;
+        use rtdb_value::schema::Framed;
         let register = rtdb_format::census::CensusRegister::ungrouped();
         let edit = Framed::encode(&rtdb_fold_persisted::sections::CensusRegisterEdit { previous: register.version(), declaration: register })
             .unwrap().into_untyped();
@@ -927,7 +927,7 @@ async fn a_write_on_a_shard_carrying_an_erased_unit_is_refused_and_its_batch_mat
 /// snapshot of the head's map round-trips it, so a restarted shard still refuses (SHARD-v2 A13).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shard_s_erased_unit_ledger_survives_a_snapshot_of_its_placement_map() {
-    use rtdb_format::schema::Schema;
+    use rtdb_value::schema::Schema;
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     fold_erase(&mut writers[1], &[b"gone"], Version(5));
     let placement = writers[1].head().meta.shard_placement().clone();
@@ -1075,7 +1075,7 @@ async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it
     assert!(below < floor);
     let time = writers[0].head().cut().system_time;
     let raise = rtdb_history::Entry::new(vec![
-        rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(floor), time: time.0 })
+        rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(floor), time: time.0 })
             .unwrap().into_untyped(),
     ]).unwrap();
     database.home.begin_global_sections(raise).await.unwrap().commit().await.unwrap();

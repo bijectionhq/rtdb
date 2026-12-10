@@ -1,5 +1,7 @@
 use std::fmt;
 
+use serde_json::Value;
+
 use crate::{error::{Anomaly, Result}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}};
 
 /// The structured form of an XTDB type literal.
@@ -194,5 +196,25 @@ mod tests {
     fn type_form_text_preserves_the_previous_escape_rules() {
         let text = "\u{1}😀\u{8}\u{c}\n\r\t\"\\ë";
         assert_eq!(TypeForm::Text(text).to_string(), serde_json::to_string(text).unwrap());
+    }
+}
+
+/// Retains the type form of a column-type diagnostic value.
+pub fn column_type_data(form: &TypeForm<'_>) -> Result<Value> { Ok(type_json(form)) }
+
+/// Retains both the form and the vector type tag for diagnostics.
+pub fn vector_type_data(form: &TypeForm<'_>) -> Result<Value> {
+    Ok(serde_json::json!({"$transit/type": "tagged", "tag": "rtdb/type", "value": type_json(form)}))
+}
+
+fn type_json(form: &TypeForm<'_>) -> Value {
+    match form {
+        TypeForm::Keyword(value) => serde_json::json!({"$transit/type": "keyword", "value": value}),
+        TypeForm::Text(value) => Value::String((*value).into()),
+        TypeForm::Integer(value) => Value::from(*value),
+        TypeForm::Boolean(value) => Value::Bool(*value),
+        TypeForm::Vector(values) => Value::Array(values.iter().map(type_json).collect()),
+        TypeForm::Set(values) => serde_json::json!({"$transit/type": "tagged", "tag": "set", "value": Value::Array(values.iter().map(type_json).collect())}),
+        TypeForm::Map(entries) => serde_json::json!({"$transit/type": "map", "value": Value::Array(entries.iter().map(|(key, value)| Value::Array(vec![type_json(key), type_json(value)])).collect())}),
     }
 }

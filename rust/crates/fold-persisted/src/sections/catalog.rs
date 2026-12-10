@@ -1,6 +1,7 @@
 use prost::Message;
 use {rtdb_budget::kernel::{DatabaseId as KernelDatabaseId, ObjectName}, crate::catalog::publish::RootPublish as KernelRootPublish};
-use rtdb_format::{catalog::entry::DroppedSketches, schema::{Schema, SchemaId}};
+use rtdb_format::catalog::entry::DroppedSketches;
+use rtdb_value::schema::{Schema, SchemaId};
 use crate::catalog::{PublishRecord, proto as catalog_pb};
 use rtdb_value::{
     coord::{Lsn, Version},

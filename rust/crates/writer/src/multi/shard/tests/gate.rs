@@ -16,7 +16,7 @@ async fn three_shards() -> Database {
 }
 
 fn history_window() -> rtdb_history::Entry {
-    rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 })
+    rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 })
         .unwrap().into_untyped()]).unwrap()
 }
 
@@ -95,7 +95,7 @@ fn each_global_record_reaches_the_shards_its_class_names() {
 #[test]
 fn a_restore_is_of_the_visible_class() {
     let database = Database::new();
-    let restored = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&rtdb_history::lineage::Restored {
+    let restored = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
         cap: 5, position: Version(1), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None, scope_change: None, previous_marker: None,
     }).unwrap().into_untyped()]).unwrap();
     assert_eq!(reach_of(&database.home.placement(), &Record::Beacon, &restored), Some(Reach::Visible));
@@ -146,7 +146,7 @@ async fn a_window_opens_at_once_when_no_shard_holds_a_grant() {
 /// A global of the erase class: an erase keyring swap's `Punctured`, a masking record, so a visible-class global (V6′).
 fn erase_global() -> rtdb_history::Entry {
     let issuer = uuid::Uuid::from_bytes([3; 16]);
-    let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
+    let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
         issuer: issuer.into(), erase: Version(1),
     }).unwrap().into_untyped();
     rtdb_history::Entry::new(vec![section]).unwrap()

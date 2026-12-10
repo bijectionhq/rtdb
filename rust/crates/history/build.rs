@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let canonical = FileDescriptorSet { file: files.into_values().collect() };
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
-        writeln!(schemas, "pub const {symbol}_ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId({id:?});")?;
+        writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
     }
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
     config.compile_fds(descriptors)?;

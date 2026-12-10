@@ -12,7 +12,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
-use rtdb_format::{log_record::shard::{LastGrant, PlaceRange, ShardId, ShardRecord}, schema::{Framed, Schema, SchemaId}};
+use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ShardId, ShardRecord};
+use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
 use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use serde::{Deserialize, Serialize};

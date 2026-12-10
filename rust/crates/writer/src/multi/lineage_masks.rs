@@ -78,7 +78,8 @@ impl WriterCore {
                 return Ok(true);
             }
             use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus};
-            use rtdb_format::{log_record::shard::ShardId, schema::Framed};
+            use rtdb_format::log_record::shard::ShardId;
+            use rtdb_value::schema::Framed;
             use rtdb_value::coord::{DatabaseId, Version};
 
             let writer_epoch = self.authority()?;

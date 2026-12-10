@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet, btree_map::Entry as MapEntry};
 
 use prost::Message;
-use rtdb_format::schema::{Framed, Schema, SchemaId, behind_schema};
+use rtdb_value::schema::{Framed, Schema, SchemaId, behind_schema};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{Register, Section, proto};
@@ -250,7 +250,7 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::schema::Ancestor;
+    use rtdb_value::schema::Ancestor;
     use crate::{Entry, RegisterSet};
 
     struct Current;

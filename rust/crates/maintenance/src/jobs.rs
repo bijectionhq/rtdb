@@ -14,7 +14,7 @@
 //! request/reply pairs, one at a time.
 
 use async_trait::async_trait;
-use rtdb_format::schema::Schema;
+use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};

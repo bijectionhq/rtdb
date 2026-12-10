@@ -246,7 +246,7 @@ pub fn frame_record(
 
 /// Whether an entry's sections hold a transaction batch (Pass B `TxBatch`).
 fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
-    sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some()
+    sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
 }
 
 /// What a [`Link`] loses of one submission.

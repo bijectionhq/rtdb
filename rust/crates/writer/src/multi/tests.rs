@@ -3330,7 +3330,7 @@ fn an_unreadable_admitted_schema_redirects_as_behind_schema() {
     let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
     let unknown = rtdb_history::admission::SchemaAdmitted::from_single(
         "rtdb.test.UnknownFamily",
-        rtdb_format::schema::SchemaId([0xaa; 32]),
+        rtdb_value::schema::SchemaId([0xaa; 32]),
     );
     let refusal = inventory.require_reads(&unknown).unwrap_err();
     assert!(

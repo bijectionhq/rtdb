@@ -404,6 +404,6 @@ pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
         return Err(unsupported(format, "error writer"));
     }
     let mut output = Vec::new();
-    write_json(&mut output, &rtdb_format::diagnostics::JsonAnomaly::from(error))?;
+    write_json(&mut output, &rtdb_value::diagnostics::JsonAnomaly::from(error))?;
     Ok(output)
 }

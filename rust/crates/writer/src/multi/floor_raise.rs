@@ -82,7 +82,7 @@ impl WriterCore {
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
             let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, raised_to).await?;
-            let section = rtdb_format::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
+            let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
                 .into_untyped();
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
             self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -122,7 +122,7 @@ impl WriterCore {
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, raised_to).await?;
         if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
-            let section = rtdb_format::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
+            let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
                 .into_untyped();
             self.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;
         } else {

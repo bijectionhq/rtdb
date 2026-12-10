@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(
             schemas,
-            "pub const {symbol}_ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId({id:?});"
+            "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});"
         )?;
     }
     fs::write(
