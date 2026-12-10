@@ -268,21 +268,6 @@ impl Dialer {
         }).await.map_err(|_| unreachable(addr))?
     }
 
-    /// Sends one typed per-protocol request over the shared framed channel (`peer_protocol`).
-    pub async fn request_protocol<P: crate::peer_protocol::PeerProtocol>(
-        &self, addr: &str, request: &P::Request,
-    ) -> Result<(P::Answer, PeerStream, Certified)> {
-        let (mut stream, peer) = self.dial(addr).await?;
-        crate::peer_protocol::write_frame(&mut stream, P::PROTOCOL_ID, request).await?;
-        let answer = tokio::time::timeout(
-            REQUEST_WITHIN.max(self.timeout),
-            crate::peer_protocol::read_frame::<P::Answer>(&mut stream, P::PROTOCOL_ID),
-        )
-        .await
-        .map_err(|_| unreachable(addr))??;
-        Ok((answer, stream, peer))
-    }
-
     /// Sends one request and reads its answer.
     pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, PeerStream, Certified)> {
         let (mut stream, peer) = self.dial(addr).await?;
@@ -589,13 +574,12 @@ mod tests {
 
     #[tokio::test]
     async fn peer_frames_share_protocol_tagged_framing_and_reject_mismatched_protocols() {
-        use crate::peer_protocol::PeerProtocol as _;
         let (mut tx, mut rx) = tokio::io::duplex(4096);
         write_frame(&mut tx, &Request::Drain).await.unwrap();
         let decoded: Request = read_frame(&mut rx).await.unwrap();
         assert_eq!(decoded, Request::Drain);
 
-        crate::peer_protocol::write_frame(&mut tx, crate::peer_protocol::PlacementProtocol::PROTOCOL_ID, &Request::Drain).await.unwrap();
+        crate::peer_protocol::write_frame(&mut tx, "rtdb.test.other-peer-protocol", &Request::Drain).await.unwrap();
         let err = read_frame::<Request>(&mut rx).await.unwrap_err();
         assert_eq!(err.code.name, "rtdb.peer/protocol-mismatch");
     }

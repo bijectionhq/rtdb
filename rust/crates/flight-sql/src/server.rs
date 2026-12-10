@@ -66,21 +66,6 @@ pub struct ServerDriver {
 }
 
 impl ServerDriver {
-    /// Binds the insecure Flight endpoint without spawning a task.
-    /// The owner runs this driver and cancels its handle, then joins `run`, before closing the node.
-    pub async fn bind(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        let clock = sessions.wall().clone();
-        Self::bind_with_clock(transport, ports, sessions, authenticator, clock).await
-    }
-    /// Binds the private TLS listener for the installed native database.
-    pub async fn bind_standalone(transport: FlightTransport, sessions: SessionHost, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
-        if !transport.address.ip().is_loopback() {
-            return Err(Anomaly::from_code(crate::errors::STANDALONE, "Installed Flight requires a private native listener"));
-        }
-        transport.validate()?;
-        Self::bind_private_tls(transport, FlightPorts::default(), sessions, authenticator, tls).await
-    }
-
     pub async fn bind_loopback_tls(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
         if !transport.address.ip().is_loopback() {
             return Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));

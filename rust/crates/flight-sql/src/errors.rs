@@ -18,10 +18,6 @@ pub const DEVELOPMENT_TLS: Code = Code::new(
     "rtdb.flight-sql/development-tls",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const STANDALONE: Code = Code::new(
-    "rtdb.flight-sql/standalone",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRANSPORT: Code = Code::new(
     "rtdb.flight-sql/transport",
     Kind::Unavailable(UnavailableKind::Unavailable),
