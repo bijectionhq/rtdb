@@ -5,6 +5,8 @@
 -- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
 -- SHARD-v1 intra-database shard placement and sharded due/feed topology, and due-queue shard
 -- ownership: only a shard's owner reconciles and fires it, each invitation under a claim.
+-- Heads decodes up to 1024 distinct database identities and answers in request order.
+-- A fork-filter opening is addressed by the child database's identity.
 
 use "./history.allium" as history
 use "./log.allium" as log

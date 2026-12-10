@@ -5,80 +5,53 @@ use std::collections::BTreeSet;
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::records::{Db, ScopeRef};
-use rtdb_value::coord::TerminalCut;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result}};
+use rtdb_value::coord::{DatabaseId, TerminalCut};
 use rtdb_adapter_api::cell::v1 as proto;
 use tonic::Status;
 
-pub const MAX_HEADS_QUERIES: usize = 1024;
+use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit}};
 
-const INVALID_CELL_REQUEST: Code = Code::new(
-    "rtdb.cell-api/invalid-request",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-
-const HEADS_LIMIT: Code = Code::new(
-    "rtdb.cell-api/heads-limit",
-    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)),
-);
-
-fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId> {
-    DatabaseId::from_slice(bytes).ok_or_else(|| {
-        Anomaly::from_code(INVALID_CELL_REQUEST, "database_id must be exactly 16 bytes")
-    })
+fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId, Status> {
+    DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
 
-/// Validated `rtdb.cell.v1.HeadsRequest`: 1..=1024 distinct database identities.
+/// Up to 1024 distinct database identities in wire order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DecodedHeadsRequest {
-    pub database_ids: Vec<DatabaseId>,
+pub(crate) struct DecodedHeadsRequest {
+    pub(crate) database_ids: Vec<DatabaseId>,
 }
 
-impl TryFrom<proto::HeadsRequest> for DecodedHeadsRequest {
-    type Error = Anomaly;
+impl TryFrom<&proto::HeadsRequest> for DecodedHeadsRequest {
+    type Error = Status;
 
-    fn try_from(request: proto::HeadsRequest) -> Result<Self> {
-        if request.databases.is_empty() {
-            return Err(Anomaly::from_code(
-                INVALID_CELL_REQUEST,
-                "HeadsRequest requires at least one database query",
-            ));
-        }
-        if request.databases.len() > MAX_HEADS_QUERIES {
-            return Err(Anomaly::from_code(
-                HEADS_LIMIT,
-                format!(
-                    "HeadsRequest exceeds maximum of {MAX_HEADS_QUERIES} queries (got {})",
-                    request.databases.len()
-                ),
-            ));
-        }
+    fn try_from(request: &proto::HeadsRequest) -> Result<Self, Status> {
+        require_limit(
+            request.databases.len() <= MAX_HEADS,
+            crate::protocol::proto::refusal::LimitKind::BatchSize,
+            MAX_HEADS as u64,
+            "an adapter heads read names at most 1024 databases",
+        )?;
         let mut seen = BTreeSet::new();
         let mut database_ids = Vec::with_capacity(request.databases.len());
-        for query in request.databases {
+        for query in &request.databases {
             let id = decode_database_id(&query.database_id)?;
-            if !seen.insert(id) {
-                return Err(Anomaly::from_code(
-                    INVALID_CELL_REQUEST,
-                    "HeadsRequest contains duplicate database_id",
-                ));
-            }
+            require(seen.insert(id), "an adapter heads read names each database once")?;
             database_ids.push(id);
         }
         Ok(Self { database_ids })
     }
 }
 
-/// Validated `rtdb.cell.v1.ForkFilterOpeningRequest`.
+/// A fork-filter opening is addressed by the child database's identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DecodedForkFilterOpeningRequest {
-    pub child_database_id: DatabaseId,
+pub(crate) struct DecodedForkFilterOpeningRequest {
+    pub(crate) child_database_id: DatabaseId,
 }
 
 impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningRequest {
-    type Error = Anomaly;
+    type Error = Status;
 
-    fn try_from(request: proto::ForkFilterOpeningRequest) -> Result<Self> {
+    fn try_from(request: proto::ForkFilterOpeningRequest) -> Result<Self, Status> {
         Ok(Self {
             child_database_id: decode_database_id(&request.child_database_id)?,
         })
@@ -138,39 +111,37 @@ impl TryFrom<&proto::ResumeRequest> for DecodedResume {
 
 fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef, Status> {
     let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
-    let database_id = uuid::Uuid::from_slice(&scope.database_id)
-        .map(Db)
-        .map_err(|_| invalid_request_status("adapter database id must be 16 bytes"))?;
-    crate::protocol::verbs::fields::require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
+    let database = decode_database_id(&scope.database_id)?;
+    let database_id = Db(uuid::Uuid::from_bytes(database.0));
+    require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
     Ok(ScopeRef { database_id, writer_epoch: scope.writer_epoch })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uuid::Uuid;
     use rtdb_adapter_api::data::v1::HeadQuery;
 
-    #[test]
-    fn heads_request_enforces_distinct_ids_and_1024_limit() {
-        let id1 = bytes::Bytes::copy_from_slice(Uuid::from_u128(1).as_bytes());
-        let dup = proto::HeadsRequest {
-            databases: vec![
-                HeadQuery { database_id: id1.clone() },
-                HeadQuery { database_id: id1 },
-            ],
-            writer_epoch: None,
-        };
-        assert_eq!(DecodedHeadsRequest::try_from(dup).unwrap_err().kind, Kind::Incorrect(IncorrectKind::Invalid)
-        );
+    fn head_query(id: u8) -> HeadQuery {
+        HeadQuery { database_id: Bytes::from(vec![id; 16]) }
+    }
 
-        let too_many = proto::HeadsRequest {
-            databases: (1..=(MAX_HEADS_QUERIES as u128 + 1))
-                .map(|n| HeadQuery { database_id: bytes::Bytes::copy_from_slice(Uuid::from_u128(n).as_bytes()) })
-                .collect(),
-            writer_epoch: None,
-        };
-        assert_eq!(DecodedHeadsRequest::try_from(too_many).unwrap_err().kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize))
+    #[test]
+    fn heads_decode_an_empty_batch_or_distinct_ids_in_request_order() {
+        let request = |databases| proto::HeadsRequest { databases, writer_epoch: None };
+        assert!(DecodedHeadsRequest::try_from(&request(vec![])).unwrap().database_ids.is_empty());
+        assert_eq!(
+            DecodedHeadsRequest::try_from(&request(vec![head_query(9), head_query(1)])).unwrap().database_ids,
+            [DatabaseId([9; 16]), DatabaseId([1; 16])],
         );
+        assert!(DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err());
+    }
+
+    #[test]
+    fn a_fork_filter_opening_decodes_the_child_identity_and_refuses_a_truncated_id() {
+        let request = |width| proto::ForkFilterOpeningRequest { child_database_id: Bytes::from(vec![7; width]), writer_epoch: None };
+        let decoded = DecodedForkFilterOpeningRequest::try_from(request(16)).unwrap();
+        assert_eq!(decoded.child_database_id, DatabaseId([7; 16]));
+        assert!(DecodedForkFilterOpeningRequest::try_from(request(15)).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
     }
 }

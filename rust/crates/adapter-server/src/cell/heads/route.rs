@@ -13,6 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
+use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::cell::lifecycle::refusal;
@@ -93,12 +94,13 @@ impl NodeHeads {
         Ok(proto::GrantRootSet { version: held.roots().version(), roots })
     }
 
-    async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
+    async fn answer(&self, principal: &Principal, queries: Vec<DatabaseId>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
         stream::iter(queries)
-            .map(|query| async move {
-                match self.answer_one(principal, &query, writer_epoch).await {
+            .map(|id| async move {
+                let database_id = Bytes::copy_from_slice(&id.0);
+                match self.answer_one(principal, id, database_id.clone(), writer_epoch).await {
                     Ok(evidence) => evidence,
-                    Err(reason) => proto::HeadEvidence { database_id: query.database_id, head: Some(refused(reason)), ..Default::default() },
+                    Err(reason) => proto::HeadEvidence { database_id, head: Some(refused(reason)), ..Default::default() },
                 }
             })
             .buffered(IN_FLIGHT)
@@ -106,16 +108,20 @@ impl NodeHeads {
             .await
     }
 
-    async fn answer_one(&self, principal: &Principal, query: &proto::HeadQuery, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
-        let Binding { database: db, pool, .. } = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
+    async fn answer_one(&self, principal: &Principal, id: DatabaseId, database_id: Bytes, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
+        let Binding { database: db, pool, .. } = self.resolve_database(principal, uuid::Uuid::from_bytes(id.0), None).await.map_err(|error| refusal(&error))??;
         let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.get())
             .await.map_err(|error| refusal(&error))?;
-        super::confirmed(query.database_id.clone(), &pool, self.access.cell(), confirmed)
+        super::confirmed(database_id, &pool, self.access.cell(), confirmed)
     }
 
     async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<Reply<Binding>> {
         let db = uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))?;
+        self.resolve_database(principal, db, expected_name).await
+    }
+
+    async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid, expected_name: Option<&str>) -> Result<Reply<Binding>> {
         Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
             Some(expected) => name == Some(expected),
             None => name.is_some_and(|name| principal.authorize_right(name, Right::Read).is_ok()),
@@ -138,13 +144,13 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
-    async fn fork_filter_pool(&self, child: &[u8], id: uuid::Uuid) -> Reply<String> {
+    async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             Ok(watch.serving_pool().to_owned())
         } else {
-            self.heads.resolve(&self.principal, child, None).await.map_err(|error| refusal(&error))?
+            self.heads.resolve_database(&self.principal, id, None).await.map_err(|error| refusal(&error))?
                 .map(|binding| binding.pool)
         }
     }
@@ -152,7 +158,7 @@ impl BoundHeads {
 
 /// The directory reads, each authorized for the bound principal and answered on its own.
 impl BoundHeads {
-    pub async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
+    pub async fn heads(&self, queries: Vec<DatabaseId>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
@@ -200,13 +206,12 @@ impl BoundHeads {
         self.sealed_snapshot_read(request).await
     }
 
-    pub async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {
-        let id = uuid::Uuid::from_slice(&request.child_database_id)
-            .map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let pool = self.fork_filter_pool(&request.child_database_id, id).await?;
+    pub async fn fork_filter_opening(&self, database_id: DatabaseId) -> Reply<proto::ForkFilterOpening> {
+        let id = uuid::Uuid::from_bytes(database_id.0);
+        let pool = self.fork_filter_pool(id).await?;
         let reader = self.heads.fork_filter_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let opening = self.heads.access.open_fork_filter(reader, &pool, id, self.writer_epoch).await;
-        if self.fork_filter_pool(&request.child_database_id, id).await? != pool {
+        if self.fork_filter_pool(id).await? != pool {
             return Err(Reason::Unavailable(Empty {}));
         }
         let opening = opening.map_err(|error| refusal(&error))?;

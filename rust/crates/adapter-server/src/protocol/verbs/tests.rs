@@ -2232,9 +2232,9 @@ fn parked(byte: u8) -> proto::HeadEvidence {
 #[test]
 fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None };
-    assert!(directory::heads(&request(vec![head_query(1), head_query(2)])).is_ok());
-    assert!(directory::heads(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
-    assert!(directory::heads(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
+    assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(2)])).is_ok());
+    assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
+    assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
     assert!(directory::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
     assert!(directory::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");

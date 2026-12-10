@@ -348,8 +348,6 @@
    "rtdb.catalog/unknown-procedure",
    "rtdb.catalog/unknown-relation",
    "rtdb.catalog/unregistered-table",
-   "rtdb.cell-api/heads-limit",
-   "rtdb.cell-api/invalid-request",
    "rtdb.cell-api/root-admin",
    "rtdb.cell-api/unimplemented",
    "rtdb.cell-logs/below-root",
@@ -11822,6 +11820,13 @@
     "error.code rtdb.multi/resume-head"
    ],
    "reason": "Pass N section 3.3: resume rejects an invalid scoped cut at its single wire decoder; the second hosted decoder and its unreachable error code are retired."
+  },
+  {
+   "names": [
+    "error.code rtdb.cell-api/heads-limit",
+    "error.code rtdb.cell-api/invalid-request"
+   ],
+   "reason": "Pass N section 3.3: Heads and ForkFilterOpening now use one live wire decoder. The unused decoder-only anomaly names are retired in favor of the existing wire InvalidRequest and BatchSize details."
   }
  ]
 }

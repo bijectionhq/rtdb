@@ -15,7 +15,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
-use crate::cell::decode::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
+use crate::cell::decode::{DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedReadSuspension, DecodedResume, DecodedSuspend};
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
@@ -828,8 +828,8 @@ where
 
 pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
     use proto::heads_reply::Outcome;
-    directory::heads(&request)?;
-    let outcome = match backend.heads(request.databases.clone()).await {
+    let decoded = DecodedHeadsRequest::try_from(&request)?;
+    let outcome = match backend.heads(decoded.database_ids).await {
         Ok(heads) => {
             directory::head_evidence(&request, &heads)?;
             Outcome::Read(proto::HeadsRead { heads })
@@ -1113,8 +1113,8 @@ pub async fn fork_filter_opening(
     backend: &BoundHeads, request: proto::ForkFilterOpeningRequest,
 ) -> Result<proto::ForkFilterOpeningReply, Status> {
     use proto::fork_filter_opening_reply::Outcome;
-    fields::database(&request.child_database_id)?;
-    let outcome = match backend.fork_filter_opening(request).await {
+    let request = DecodedForkFilterOpeningRequest::try_from(request)?;
+    let outcome = match backend.fork_filter_opening(request.child_database_id).await {
         Ok(opening) => Outcome::Opening(opening),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
     };

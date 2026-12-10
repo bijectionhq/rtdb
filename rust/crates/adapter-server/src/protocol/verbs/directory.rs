@@ -318,21 +318,6 @@ pub(crate) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
     Ok(())
 }
 
-pub(crate) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
-    require_limit(
-        request.databases.len() <= MAX_HEADS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_HEADS as u64,
-        "an adapter heads read names at most 1024 databases",
-    )?;
-    let mut named = BTreeSet::new();
-    for query in &request.databases {
-        database(&query.database_id)?;
-        require(named.insert(query.database_id.as_ref()), "an adapter heads read names each database once")?;
-    }
-    Ok(())
-}
-
 pub(crate) fn logical_census_request(request: &proto::LogicalCensusRequest) -> Result<(), Status> {
     require(!request.databases.is_empty(), "a logical census names 1 to 1024 databases")?;
     require_limit(

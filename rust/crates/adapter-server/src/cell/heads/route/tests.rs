@@ -301,7 +301,7 @@ impl Fixture {
     }
 
     async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
-        Arc::clone(&self.heads).bind(principal, None).heads(queries.to_vec()).await.unwrap()
+        Arc::clone(&self.heads).bind(principal, None).heads(queries.iter().map(|query| DatabaseId::from_slice(&query.database_id).unwrap()).collect()).await.unwrap()
     }
 
 }
@@ -312,8 +312,8 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     fixture.bind("parent", 1).await;
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
-    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.0.as_bytes()), writer_epoch: None };
-    assert_eq!(backend.fork_filter_opening(request).await, Err(Reason::Unauthorized(Default::default())));
+    let child = DatabaseId(child.0.into_bytes());
+    assert_eq!(backend.fork_filter_opening(child).await, Err(Reason::Unauthorized(Default::default())));
 }
 
 #[tokio::test]
@@ -389,8 +389,8 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let signed = log.scoped_heads.as_ref().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
     let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
     let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
-    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.as_bytes()), writer_epoch: None };
-    let opening = backend.fork_filter_opening(request.clone()).await.unwrap();
+    let child_id = DatabaseId(child.into_bytes());
+    let opening = backend.fork_filter_opening(child_id).await.unwrap();
     assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
 
     let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
@@ -399,7 +399,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     );
     keys.puncture(rtdb_log::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
-    assert_eq!(backend.fork_filter_opening(request).await,
+    assert_eq!(backend.fork_filter_opening(child_id).await,
         Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None })));
 }
 
@@ -550,7 +550,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "public".into(), name: "orders".into() };
-    let heads_reply = bound.heads(vec![query(allowed)]).await.unwrap();
+    let heads_reply = bound.heads(vec![DatabaseId(allowed.0.into_bytes())]).await.unwrap();
     assert!(matches!(
         heads_reply[0].head.as_ref(),
         Some(proto::head_evidence::Head::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))
@@ -598,7 +598,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
     let backend = route.bind(principal, None);
     assert_eq!(route.grant_roots(&proto::GrantRootsRequest { pool: "pool".into() }).unwrap().version, 1);
-    assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
+    assert_eq!(backend.heads(vec![DatabaseId(allowed.0.into_bytes())]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
 }
 
 #[tokio::test]
@@ -1585,7 +1585,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
 
     let query = query(db);
     let route = fixture.heads.clone();
-    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![query.clone()]).await.unwrap();
+    let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap()]).await.unwrap();
     let answer = &heads[0];
     assert_eq!(answer.version, first_roll.version.0);
     assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
@@ -2033,9 +2033,9 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
     let route = Arc::clone(&fixture.heads);
-    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![query(db)]).await.unwrap();
+    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
     assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
-    let matching = route.bind(principal, Some(epoch)).heads(vec![query(db)]).await.unwrap();
+    let matching = route.bind(principal, Some(epoch)).heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
     assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
 }
 
@@ -2065,14 +2065,14 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     assert_eq!(after, before);
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 
-    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![query.clone()]).await.unwrap();
+    let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap()]).await.unwrap();
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
     let successor = fixture.log.seal(&database, rolled.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
     let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
     assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
     assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
-    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![query]).await.unwrap();
+    let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap()]).await.unwrap();
     assert_eq!(stale[0].head, Some(refused_scope(db, new_scope.r#ref.as_ref().unwrap().writer_epoch)));
 }
 
@@ -2168,7 +2168,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let id = query(db).database_id;
 
     // Before any restore, HeadEvidence.last_restore is absent.
-    let before_heads = route.heads(vec![query(db)]).await.unwrap();
+    let before_heads = route.heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
     assert!(before_heads[0].last_restore.is_none());
     crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &before_heads).unwrap();
 
@@ -2176,7 +2176,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
-    let after_first_heads = route.heads(vec![query(db)]).await.unwrap();
+    let after_first_heads = route.heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
     crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_first_heads).unwrap();
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
     assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
@@ -2235,7 +2235,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let second_restore = sealed_restore_from_singleton(&segment.genesis, more[1], second_frame, second_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
-    let after_second_heads = route.heads(vec![query(db)]).await.unwrap();
+    let after_second_heads = route.heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
     crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_second_heads).unwrap();
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
     assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }));
@@ -2316,9 +2316,9 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 
     // Heads with End(Moved) return Moved with the route's pool and generation for a covered user, Unauthorized for uncovered.
     let route = fixture.heads.clone();
-    let covered_heads = route.bind(reader(&["moved"]).await, None).heads(vec![query(moved)]).await.unwrap();
+    let covered_heads = route.bind(reader(&["moved"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes())]).await.unwrap();
     assert_eq!(covered_heads[0].head, Some(Kind::Refusal(expected_moved_refusal.clone())));
-    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![query(moved)]).await.unwrap();
+    let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![DatabaseId(moved.0.into_bytes())]).await.unwrap();
     assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
 
 
@@ -2576,7 +2576,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     );
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
-    let heads = route.heads(vec![query(db)]).await.unwrap();
+    let heads = route.heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
     crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
     let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(

@@ -9652,7 +9652,7 @@ class ShellTests(unittest.TestCase):
             ("the feed grant must cover the childs birth key and database",
              "if !capability.rights_on(target, self.wall.now())?.contains(Right::Read) {", "if false {"),
             ("a filter opening revalidates its authorized pool before delivery",
-             "if self.fork_filter_pool(&request.child_database_id, id).await? != pool {", "if false {"),
+             "if self.fork_filter_pool(id).await? != pool {", "if false {"),
             ("custody checks the signed birth before opening its filter digest",
              "if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? {", "if false {"),
             ("the split receipt copies the ordered child digests and explicit source",
