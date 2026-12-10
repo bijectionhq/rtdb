@@ -190,6 +190,20 @@ pub struct Image {
     pub version: VersionId,
 }
 
+/// Adapts a stored row version for the shared valid-time index derivation.
+pub trait ProjectableImage {
+    fn project<'a>(&'a self, added: &'a [ColumnDef]) -> impl RowImage + 'a;
+    fn expires(&self) -> Option<i64>;
+}
+
+impl ProjectableImage for Image {
+    fn project<'a>(&'a self, added: &'a [ColumnDef]) -> impl RowImage + 'a {
+        IndexImage { image: self, added }
+    }
+
+    fn expires(&self) -> Option<i64> { self.row.expires }
+}
+
 struct IndexImage<'a> {
     image: &'a Image,
     added: &'a [ColumnDef],
@@ -207,8 +221,8 @@ impl RowImage for IndexImage<'_> {
 }
 
 /// A version whose entries are asserted: what is left of its valid time.
-pub struct Asserted {
-    pub image: Image,
+pub struct Asserted<I> {
+    pub image: I,
     pub remaining: Vec<(i64, i64)>,
 }
 
@@ -243,13 +257,13 @@ pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> R
 
 /// One version's entries for the valid-time slices that an event asserts or ends.
 pub fn signed(
-    target: &IndexTarget<'_>, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
+    target: &IndexTarget<'_>, stamp: (u64, i64), image: &impl ProjectableImage, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
-    let projected = IndexImage { image, added: target.added };
+    let projected = image.project(target.added);
     let learned;
     let routing: &dyn VectorRouting = if let Some(router) = target.router {
-        if image.row.place != router.generation.id().scope.place { return; }
+        if projected.place() != router.generation.id().scope.place { return; }
         learned = router.model.for_generation(router.generation.id().staged_at.0);
         &learned
     } else {
@@ -258,16 +272,17 @@ pub fn signed(
     let projection = &target.projection;
     if carries_valid_slices(projection) {
         let derived = projection.derive(&projected, routing);
+        let version = projected.version();
         for &(from, to) in slices {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
                 let mut key = key.clone();
-                image.version.encode(&mut key);
+                version.encode(&mut key);
                 ValidSlice { from, to }.append(&mut key);
                 let mut payload = payload.clone();
-                payload.extend_from_slice(&image.row.expires.unwrap_or(i64::MAX).to_be_bytes());
+                payload.extend_from_slice(&image.expires().unwrap_or(i64::MAX).to_be_bytes());
                 SignedEntry {
-                    key, version: image.version, at: stamp.0, time: stamp.1, sign, payload, summary: summary.clone(),
+                    key, version, at: stamp.0, time: stamp.1, sign, payload, summary: summary.clone(),
                 }
             }));
         }
@@ -289,8 +304,8 @@ pub fn whole_slices(projection: &Projection) -> bool {
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.
-pub fn derive_event(
-    held: &mut Vec<Asserted>, replaced: (i64, i64), put: Option<Image>, stamp: Option<(u64, i64)>,
+pub fn derive_event<I: ProjectableImage>(
+    held: &mut Vec<Asserted<I>>, replaced: (i64, i64), put: Option<I>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_>], delta: &mut IndexDelta,
 ) {
     for mut version in std::mem::take(held) {

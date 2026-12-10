@@ -76,7 +76,7 @@ pub fn version_of(event: &StoredEvent) -> VersionId {
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
 
 fn derive_event(
-    held: &mut Vec<Asserted>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
+    held: &mut Vec<Asserted<Image>>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_>], delta: &mut IndexDelta,
 ) {
     let span = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
@@ -96,7 +96,7 @@ fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_value::ordered::St
 /// before the table's `generation` belongs to an earlier table, and nothing before an erase stays.
 fn asserted(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent], erasures: &LineageErasures,
-) -> Result<Vec<Asserted>> {
+) -> Result<Vec<Asserted<Image>>> {
     let mut covered: Vec<(i64, i64)> = Vec::new();
     let mut asserted = Vec::new();
     for event in history {
@@ -242,7 +242,7 @@ pub fn derive_write(
         if indexes.is_empty() { continue; }
         for target in &indexes { delta.entry(target.key.clone()).or_default(); }
         let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
-        let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
+        let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
         let mut labels = BTreeMap::new();
         for row in 0..batch.len() {
             let event = batch.view().read_event(row)?;
@@ -521,7 +521,7 @@ fn derive_events(
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
     let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
-    let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
+    let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
     for event in events {
         let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
         let time = event.system_from.0;
