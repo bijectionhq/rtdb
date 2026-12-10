@@ -467,8 +467,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "derived-read-footprint",
             "read witness redemption authenticates the envelope before opening its evidence and checks its context",
-            "witness.check_context(*self.database_id.as_bytes(), incarnation, scope, now)?;",
-            ("let _ = (incarnation, scope, now);",),
+            "witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;",
+            ("let _ = (incarnation, scope);",),
         )
 
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
@@ -480,9 +480,19 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
-            "Use::Unchanged => witness.check_context(head.basis.database_id(), incarnation, scope, now),",
-            ("Use::Unchanged => Ok(()),",),
+            "let context = witness.check_context(head.basis.database_id(), incarnation, scope);",
+            ("let context = Ok(());",),
         )
+
+    def test_witness_admission_requires_its_cut_above_both_floors(self):
+        law = "both witness modes require a retained floor and the authenticated exact cut"
+        for original, mutants in (
+            ("meta.raised_floor().is_some_and(|floor| since < floor.position)", ("false",)),
+            ("rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()", ("false",)),
+            ("match view.exact(at.basis) {", ("match Ok(at) {",)),
+            ("if confirmed != at {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
     def test_a_witness_over_several_owners_is_judged_by_each_owners_places_under_one_cut(self):
         shell = "derived-read-footprint"
@@ -607,7 +617,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
-            "witnessed_changes(view, &definitions(view)?, witness, scope, now, Use::Live)",
+            "witnessed_changes(view, &definitions(view)?, witness, scope, Use::Live)",
             ("Ok(WitnessCheck::Checked { first: None, expiry: None })",),
         )
 

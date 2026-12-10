@@ -145,11 +145,13 @@ entity TypedRead {
     -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
     -- A fused answer keeps the dependencies of both component reads under their respective projections.
     -- A derived witness envelope authenticates the database, cut, incarnation, section identities, valid selector and effective read scope.
-    -- A witness can be opened only before its sealed expiry, with a readable token key and the same database, incarnation and read scope.
+    -- A witness can be opened with a readable token key and the same database, incarnation and read scope.
+    -- The judge requires the sealed exact cut to survive above or at the retained floor, including when a hold keeps the cut past the usual readable window.
+    -- The judge refuses a retired or undone cut at registration and at each subsequent evaluation.
     -- An envelope over the size bound uses the whole-place dependency instead.
     -- A witnessed guard sends the sealed dependency unchanged.
     -- The unsharded decision authenticates it and judges ordered signed commits between its captured cut and the decision predecessor.
-    -- A live Changes interest can redeem the same dependency before the seal expires.
+    -- A live Changes interest can redeem the same dependency for as long as its cut is retained.
     -- Its own effective read scope must match the seal at registration and renewal.
     -- The unsharded live evaluator begins at the witness cut, including changes before registration that the feed cursor already passed.
     -- The shared live matcher may invalidate the witness after a complete signed commit or when a matching row expires.

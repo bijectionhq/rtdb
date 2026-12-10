@@ -48,22 +48,21 @@ pub struct WitnessEvidence {
     cut: TimedCut,
     incarnation: u64,
     scope: [u8; 32],
-    expires_at: Timestamp,
+    // Part of the opaque seal identity. This slot carries no retention policy.
+    seal_stamp: Timestamp,
     selection: WitnessSelection,
     footprint: DerivedFootprint,
 }
 
 impl WitnessEvidence {
-    const LIFETIME_MICROS: i64 = 5 * 60 * 1_000_000;
     const ENCODING: &'static [u8] = b"rtdb.witness\x03";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: WitnessSelection,
-        footprint: DerivedFootprint, now: Timestamp,
+        footprint: DerivedFootprint, seal_stamp: Timestamp,
     ) -> Self {
         Self {
-            cut, incarnation, scope: scope.read_fingerprint(),
-            expires_at: Timestamp(now.0.saturating_add(Self::LIFETIME_MICROS)), selection, footprint,
+            cut, incarnation, scope: scope.read_fingerprint(), seal_stamp, selection, footprint,
         }
     }
 
@@ -75,16 +74,7 @@ impl WitnessEvidence {
 
     /// Validate against the same captured incarnation and effective read authority
     /// the evaluator uses. The evaluator also checks that the cut is retained.
-    pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope, now: Timestamp) -> Result<()> {
-        self.check_registered_context(database, incarnation, scope)?;
-        if now >= self.expires_at {
-            return Err(DerivedReadToken::invalid());
-        }
-        Ok(())
-    }
-
-    /// Once redeemed, a live registration is bounded by its own authority and the retained cut.
-    pub fn check_registered_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope) -> Result<()> {
+    pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope) -> Result<()> {
         if self.cut.basis.database_id() != database || self.incarnation != incarnation
             || self.scope != scope.read_fingerprint()
         {
@@ -378,15 +368,14 @@ mod tests {
         let original = make(b"place".to_vec());
         let decoded = WitnessEvidence::decode(&original.encode().unwrap().unwrap()).unwrap();
         assert_eq!(decoded, original);
-        assert!(decoded.check_context([1; 16], 41, &scope(9, 2), Timestamp(51)).is_ok());
-        for (database, incarnation, reader, now) in [
-            ([2; 16], 41, scope(9, 8), 51),
-            ([1; 16], 42, scope(9, 8), 51),
-            ([1; 16], 41, scope(8, 8), 51),
-            ([1; 16], 41, ReaderScope::Unrestricted, 51),
-            ([1; 16], 41, scope(9, 8), 50 + WitnessEvidence::LIFETIME_MICROS),
+        assert!(decoded.check_context([1; 16], 41, &scope(9, 2)).is_ok());
+        for (database, incarnation, reader) in [
+            ([2; 16], 41, scope(9, 8)),
+            ([1; 16], 42, scope(9, 8)),
+            ([1; 16], 41, scope(8, 8)),
+            ([1; 16], 41, ReaderScope::Unrestricted),
         ] {
-            assert_eq!(decoded.check_context(database, incarnation, &reader, Timestamp(now)).unwrap_err().kind,
+            assert_eq!(decoded.check_context(database, incarnation, &reader).unwrap_err().kind,
                 DerivedReadToken::invalid().kind);
         }
         assert_eq!(make(vec![7; DerivedReadToken::MAX_BYTES]).encode().unwrap(), None);

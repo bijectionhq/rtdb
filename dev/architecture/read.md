@@ -70,8 +70,11 @@ An admitted label with no corpus at a ready place contributes zero and its first
 Text and fused replies report `ReadFootprint.text_statistics_partition_limit` when their ranking uses exact admitted statistics after exceeding 64 partitions.
 For reads requiring their own exact corpus, the ranker centers the text stability box from that admitted corpus and certifies the candidate order through lookahead.
 The typed matcher selects the footprint's generations and places from an ordered commit before passing admitted entries to the shared matcher.
-Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose and a five-minute expiry.
+Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose.
 The encrypted payload binds the captured cut and restore incarnation, the section identities and ranges, the valid selector and a digest of effective read authority.
+The seal has no elapsed-time deadline.
+The judge admits the exact cut against the catalog's retained floor and the ordered history floor raise.
+A hold that keeps a cut readable beyond the usual history window also keeps its witness redeemable.
 The encoded plaintext limit is 16 KiB, above which the place scope is sufficient to describe the fallback dependency.
 An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
 A typed mutation submits the opaque bytes through `Guard.witnessed`.
@@ -115,7 +118,7 @@ The index holds each interest's `Admission` (its authority, label scope and laps
 Before each page read and again after its snapshot the port checks every interest's own scope; an interest whose authority failed is ended alone (`InterestEnded`) and the page is read again without it.
 `RenewInterest` re-admits a fresh authority for a live id for the interest's own selection, keeping its id, selection and the feed's position; the feed's Active Object waits on the earliest lapse and ends an unrenewed interest `InterestEnded{Unauthorized}` at its leaf's expiry.
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
-The seal must be live at registration, and the witness cut must be retained for each evaluation.
+The witness cut must be retained at registration and for each evaluation.
 Renewal rechecks the held witness context against the fresh authority.
 The unsharded evaluator starts from the witness cut, so registration includes changes that preceded the feed cursor.
 It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.

@@ -27,7 +27,7 @@ impl TokenPayload for DerivedReadToken {
 
     fn invalid() -> Anomaly {
         let kind = Kind::Incorrect(IncorrectKind::InvalidReadWitness);
-        Anomaly::from_code(kind.code(), "The derived read witness is invalid or expired")
+        Anomaly::from_code(kind.code(), "The derived read witness is invalid or its cut is no longer retained")
     }
 }
 

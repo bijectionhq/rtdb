@@ -623,7 +623,7 @@ impl ChangeFeedPort for FeedPort {
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
         let witness = attachment.read_tokens().open_witness(
-            sealed, head.incarnation_at(head.cut().basis.position()), &admission.scope, now,
+            sealed, head.incarnation_at(head.cut().basis.position()), &admission.scope,
         ).await.map_err(|error| refusal_of(&error))?;
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;

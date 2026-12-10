@@ -1,23 +1,30 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/query/fuse.rs"],
+      "paths": [
+        "rust/crates/typed/src/query/fuse.rs"
+      ],
       "require": {
         "fusion carries the witnessed dependencies of both component reads": "(?s)let derived = text_page\\.footprint\\.derived\\.take\\(\\)\\.zip\\(vector_page\\.footprint\\.derived\\.take\\(\\)\\)\\s*\\.map\\(\\|\\(text, vector\\)\\| text\\.combine\\(vector\\)\\);.*?page\\.footprint\\.derived = derived;"
       }
     },
     {
-      "paths": ["rust/crates/database/src/read_tokens.rs"],
+      "paths": [
+        "rust/crates/database/src/read_tokens.rs"
+      ],
       "require": {
-        "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let payload = tokens::open_derived_read\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let witness = WitnessEvidence::decode\\(&payload\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope, now\\)\\?;"
+        "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let payload = tokens::open_derived_read\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let witness = WitnessEvidence::decode\\(&payload\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
       "note": "MOVED, not weakened: the ordered-judge law was moved from Effect::Recheck to Matched::Recheck in f376076117 and rebound across first_recheck and witness_part_at; its text and strength are unchanged.",
       "require": {
-        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?Use::Unchanged => witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\),\\s*\\};\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
-        "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"
+        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
+        "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)",
+        "both witness modes require a retained floor and the authenticated exact cut": "(?s)let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?meta\\.raised_floor\\(\\)\\.is_some_and\\(\\|floor\\| since < floor\\.position\\).*?within_floor\\(at, view\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\.is_err\\(\\).*?meta\\.check_not_undone\\(since\\)\\.is_err\\(\\).*?return Ok\\(None\\);.*?match view\\.exact\\(at\\.basis\\).*?if confirmed != at \\{\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -25,7 +32,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\), &admission\\.scope, now,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)"
+        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)"
       }
     },
     {
@@ -33,7 +40,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the live evaluator consumes the same ordered evidence with the live matcher": "witnessed_changes\\(view, &definitions\\(view\\)\\?, witness, scope, now, Use::Live\\)"
+        "the live evaluator consumes the same ordered evidence with the live matcher": "witnessed_changes\\(view, &definitions\\(view\\)\\?, witness, scope, Use::Live\\)"
       }
     },
     {

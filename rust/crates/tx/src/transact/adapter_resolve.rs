@@ -214,7 +214,7 @@ struct ViewPredecessor {
 impl ViewPredecessor {
     fn read(
         view: &View<'_>, key: Vec<u8>, request: &super::AdapterSubmission, stored: Option<&StoredReceipt>,
-        retention: std::time::Duration, now: Timestamp,
+        retention: std::time::Duration,
     ) -> Result<Self> {
         let submit = &request.submit;
         let head = head(view);
@@ -245,7 +245,7 @@ impl ViewPredecessor {
             if let adapter::Guard::Witnessed { sealed } = guard {
                 if predecessor.witnesses.contains_key(sealed) { continue; }
                 let result = match request.witnesses.get(sealed) {
-                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), now, Use::Unchanged)?,
+                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), Use::Unchanged)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,
@@ -434,9 +434,9 @@ fn first_recheck(
 
 fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
-    scope: &rtdb_value::labels::ReaderScope, now: Timestamp, use_as: Use,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use,
 ) -> Result<WitnessCheck> {
-    Ok(match witness_part_at(view, definitions, witness, scope, now, use_as, None)? {
+    Ok(match witness_part_at(view, definitions, witness, scope, use_as, None)? {
         None => WitnessCheck::Invalid,
         Some(part) => match part.conflict {
             Some(conflict) => WitnessCheck::Checked { first: Some(conflict), expiry: None },
@@ -454,7 +454,7 @@ fn witnessed_changes(
 /// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
-    scope: &rtdb_value::labels::ReaderScope, now: Timestamp, use_as: Use, owns: Option<Owns<'_>>,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<Owns<'_>>,
 ) -> Result<Option<WitnessPart>> {
     let part = owns.is_some();
     let owned = |place: &[u8]| owns.is_none_or(|owns| owns(place));
@@ -464,12 +464,10 @@ fn witness_part_at(
     let meta = view.meta();
     let latest = head.basis.position();
     let incarnation = meta.incarnation_at(latest);
-    let context = match use_as {
-        Use::Live => witness.check_registered_context(head.basis.database_id(), incarnation, scope),
-        Use::Unchanged => witness.check_context(head.basis.database_id(), incarnation, scope, now),
-    };
+    let context = witness.check_context(head.basis.database_id(), incarnation, scope);
     if context.is_err()
         || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
+        || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err() || (!part && !meta.shard_placement().is_absent())
     {
         return Ok(None);
@@ -483,8 +481,7 @@ fn witness_part_at(
             Err(_) => return Ok(None),
         }
     };
-    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
-    if confirmed != at || rtdb_typed::judge::judge_step::retired_basis(since, at.system_time.0, head.system_time.0, window) {
+    if confirmed != at {
         return Ok(None);
     }
     let predicate = witness.selection().predicate();
@@ -594,12 +591,12 @@ fn witness_part_at(
 /// owner's part under one pinned cut and handing them all to [`judge_witness_parts`].
 pub async fn witness_part(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence,
-    scope: &rtdb_value::labels::ReaderScope, now: Timestamp, owns: Owns<'_>,
+    scope: &rtdb_value::labels::ReaderScope, _now: Timestamp, owns: Owns<'_>,
 ) -> Result<WitnessPart> {
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, now, Use::Live, Some(owns))
+            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, Some(owns))
         })
     }).await?;
     part.ok_or_else(|| {
@@ -655,7 +652,7 @@ pub async fn live_witness(
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
     let (checked, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witnessed_changes(view, &definitions(view)?, witness, scope, now, Use::Live)
+            witnessed_changes(view, &definitions(view)?, witness, scope, Use::Live)
         })
     }).await?;
     match checked {
@@ -1140,7 +1137,7 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, now)?;
+    let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention)?;
     let visibility = &adapter.visibility;
     let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, |previous| match time {
         Some(Ok(granted)) => Ok(granted),

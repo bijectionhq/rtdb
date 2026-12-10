@@ -376,16 +376,16 @@ impl MemoryDatabase {
             .collect())
     }
 
-    pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope, now: Timestamp) -> Result<RegisteredWitness> {
+    pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
         let witness = self.open_witness(sealed)?;
-        witness.check_context(self.id, self.state.incarnation, scope, now)?;
+        witness.check_context(self.id, self.state.incarnation, scope)?;
         self.retained(witness.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
         Ok(RegisteredWitness(witness))
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
     pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
-        registration.0.check_registered_context(self.id, self.state.incarnation, scope)?;
+        registration.0.check_context(self.id, self.state.incarnation, scope)?;
         self.match_witness(&registration.0, Use::Live, scope, now)
     }
 
@@ -756,7 +756,7 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
-        witness.check_context(self.db.id, self.db.state.incarnation, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)?;
+        witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
@@ -1120,7 +1120,7 @@ mod tests {
         let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
         let birth = fork.cut().basis.position();
         let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
-        let witness = fork.register_witness(read.witnesses[0].as_ref().unwrap(), &scope, Timestamp(2)).unwrap();
+        let witness = fork.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
 
         apply(&mut fork, 3, vec![put(2, "owl", b"other")]);
         apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
@@ -1242,7 +1242,7 @@ mod tests {
             };
             let before = read(5, if moving { ValidSelect::At(3) } else { ValidSelect::All });
             assert_eq!(before.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
-            let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope, Timestamp(5)).unwrap();
+            let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
             assert_eq!(db.witness_changes(&registration, &scope, Timestamp(9)).unwrap(), None);
 
             let after = read(10, if moving { ValidSelect::At(8) } else { ValidSelect::All });
@@ -1250,6 +1250,26 @@ mod tests {
             assert_eq!(db.cut(), cut);
             assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(Version(cut.basis.position())));
         }
+    }
+
+    #[test]
+    fn a_sealed_witness_survives_elapsed_time_until_its_cut_is_retired() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let scope = ReaderScope::Unrestricted;
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+        let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let sealed = read.witnesses[0].as_ref().unwrap();
+        let later = Timestamp(60 * 60 * 1_000_000);
+
+        db.witness_time(later);
+        let held = db.register_witness(sealed, &scope).unwrap();
+        assert_eq!(db.witness_changes(&held, &scope, later).unwrap(), None);
+
+        apply(&mut db, 3, vec![put(2, "owl", b"two")]);
+        db.reclaim(db.cut().basis.version()).unwrap();
+        assert_eq!(db.register_witness(sealed, &scope).err().unwrap().kind, DerivedReadToken::invalid().kind);
+        assert_eq!(db.witness_changes(&held, &scope, later).unwrap_err().kind, DerivedReadToken::invalid().kind);
     }
 
     #[test]
@@ -1261,7 +1281,7 @@ mod tests {
             .chain((2..=101).map(|id| put(id, "owl", b"one"))).collect());
         let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
         let sealed = read.witnesses[0].as_ref().unwrap();
-        let registration = db.register_witness(sealed, &scope, Timestamp(2)).unwrap();
+        let registration = db.register_witness(sealed, &scope).unwrap();
         let before = hits(&db, None);
 
         apply(&mut db, 3, vec![put(102, "owl", b"one")]);
