@@ -2660,6 +2660,30 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 }
 
 #[tokio::test]
+async fn retained_floor_answers_the_live_floor_and_pending_collection() {
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 45).await;
+    let address = address(db);
+    let (_, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    writer.unwrap().append(Lsn(1), vec![evidence_record(b"at floor")]).await.unwrap();
+    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let floor = rtdb_log::restorable_floor::RestorableFloor { position: 1, time_micros: Some(5) };
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+
+    let id = query(db).database_id;
+    let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
+    assert_eq!(denied.retained_floor(&id).await, Err(Reason::Unauthorized(Empty {})));
+    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let reply = crate::protocol::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() }).await.unwrap();
+    assert_eq!(reply.database_id, id);
+    let Some(proto::retained_floor_reply::Outcome::Retained(retained)) = reply.outcome else { panic!("expected retained floor") };
+    assert_eq!(retained.floor, Some(proto::Cut { database_id: id, position: 1, time_micros: Some(5) }));
+    assert_eq!(retained.collected_before, 0);
+    assert!(retained.seal.is_empty());
+}
+
+#[tokio::test]
 async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
     use proto::incarnation::Opened;
     use rtdb_cell::seal_history::SealHistory;

@@ -202,12 +202,86 @@ pub fn verify_raise(raised: &proto::RaisedFloor, database_id: &[u8], slot: &Pool
     Ok(statement)
 }
 
+/// Pool-signed evidence of a database's floor and collected prefix.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RetainedFloorSeal {
+    pub activation: u64,
+    pub cell: String,
+    pub pool: String,
+    pub retained: [u8; 32],
+}
+
+impl Signable for RetainedFloorSeal {
+    const DOMAIN: &'static str = "rtdb.data.v1/retained-floor/v1";
+    const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut buffer = Encoder::new(Vec::new());
+        buffer.array(4)
+            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.retained))
+            .expect("Vec write");
+        buffer.into_writer()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut decoder = Decoder::new(bytes);
+        if decoder.array().ok()? != Some(4) {
+            return None;
+        }
+        let activation = decoder.u64().ok()?;
+        let cell = decoder.str().ok()?.to_owned();
+        let pool = decoder.str().ok()?.to_owned();
+        let retained = decoder.bytes().ok()?.try_into().ok()?;
+        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, retained })
+    }
+}
+
+fn retained_floor_digest(retained: &proto::RetainedFloor) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.data.v1.retained-floor.v1");
+    put_cut(&mut hash, retained.floor.as_ref());
+    hash.update(retained.collected_before.to_be_bytes());
+    hash.finalize().into()
+}
+
+pub fn seal_retained(retained: &mut proto::RetainedFloor, cell: &str, pool: &str, signer: &PoolSigner) -> Result<()> {
+    let statement = RetainedFloorSeal {
+        activation: signer.version(), cell: cell.to_owned(), pool: pool.to_owned(), retained: retained_floor_digest(retained),
+    };
+    retained.seal = Bytes::from(Signed::sign(&statement, signer)?.into_bytes());
+    Ok(())
+}
+
+pub fn verify_retained(retained: &proto::RetainedFloor, slot: &PoolSignerSlot) -> Result<RetainedFloorSeal> {
+    let statement = Signed::<RetainedFloorSeal>::from_bytes(&retained.seal)?.verify(slot.key())?;
+    if statement.activation != slot.version() || statement.retained != retained_floor_digest(retained) {
+        return Err(Anomaly::from_code(crate::errors::FLOORS_SEAL, "The retained floor seal does not bind its content"));
+    }
+    Ok(statement)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn cut(position: u64) -> Option<proto::Cut> {
         Some(proto::Cut { database_id: Bytes::from_static(&[7; 16]), position, time_micros: Some(position as i64) })
+    }
+
+    #[test]
+    fn the_retained_floor_seal_binds_the_floor_and_collection_progress() {
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut retained = proto::RetainedFloor { floor: cut(10), collected_before: 5, seal: Bytes::new() };
+        seal_retained(&mut retained, "cell", "pool", &signer).unwrap();
+        let verified = verify_retained(&retained, &signer.slot()).unwrap();
+        assert_eq!((verified.activation, verified.cell.as_str(), verified.pool.as_str()), (1, "cell", "pool"));
+        let mut changed = retained.clone();
+        changed.floor = cut(11);
+        assert!(verify_retained(&changed, &signer.slot()).is_err());
+        retained.collected_before = 6;
+        assert!(verify_retained(&retained, &signer.slot()).is_err());
+        assert_ne!(RetainedFloorSeal::DOMAIN, RaiseSeal::DOMAIN);
+        assert_ne!(RetainedFloorSeal::DOMAIN, FloorsSeal::DOMAIN);
     }
 
     fn floors() -> proto::RestorableFloors {

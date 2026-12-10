@@ -16,6 +16,7 @@ pub enum Verb {
     Heads,
     RetainedFootprint,
     RestorableFloors,
+    RetainedFloor,
     RaiseFloor,
     LogicalCensus,
     PoolWatch,

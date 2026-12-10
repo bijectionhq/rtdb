@@ -160,6 +160,10 @@ impl BoundHeads {
         self.incarnation_floors(database_id).await
     }
 
+    pub async fn retained_floor(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+        self.retained_history_floor(database_id).await
+    }
+
     pub async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
         Ok(self.censuses(queries).await)
     }

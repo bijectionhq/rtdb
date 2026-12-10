@@ -13,6 +13,8 @@ const TAG: &[u8] = b"rtdb/head-annex/v4\0";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeadAnnex {
     pub floor: RestorableFloor,
+    /// Collection settled every historical copy strictly below this database position.
+    pub collected_before: u64,
     pub row_deadlines: RowDeadlineRoots,
     pub row_deadline_append: Option<RowDeadlineAppend>,
     /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
@@ -45,15 +47,22 @@ impl HeadAnnex {
         let (control_len, rest) = remaining.split_first_chunk::<2>()?;
         let control_len = u16::from_be_bytes(*control_len) as usize;
         let (control, rest) = rest.split_at_checked(control_len)?;
-        remaining = rest;
+        // An annex written before collection evidence had no suffix.
+        let collected_before = match rest {
+            [] => 0,
+            bytes => u64::from_be_bytes(bytes.try_into().ok()?),
+        };
+        if collected_before > position || (!rest.is_empty() && collected_before == 0) {
+            return None;
+        }
         let value = Self {
             floor: RestorableFloor { position, time_micros },
+            collected_before,
             row_deadlines,
             row_deadline_append,
             control: Bytes::copy_from_slice(control),
         };
-        (remaining.is_empty() && (position != 0 || time_micros.is_none()) && value != Self::default())
-            .then_some(value)
+        ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
 
     pub fn encode(&self) -> Bytes {
@@ -73,6 +82,9 @@ impl HeadAnnex {
         }
         bytes.extend_from_slice(&control_len.to_be_bytes());
         bytes.extend_from_slice(&self.control);
+        if self.collected_before != 0 {
+            bytes.extend_from_slice(&self.collected_before.to_be_bytes());
+        }
         bytes.into()
     }
 }
@@ -115,6 +127,7 @@ mod tests {
     fn the_head_annex_v4_round_trips_control_section_and_refuses_older_versions() {
         let value = HeadAnnex {
             floor: RestorableFloor { position: 9, time_micros: Some(-1) },
+            collected_before: 0,
             row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
             row_deadline_append: RowDeadlineAppend::new(
                 Lsn(10),
@@ -139,5 +152,19 @@ mod tests {
             let old = [legacy, &encoded[TAG.len()..]].concat();
             assert_eq!(HeadAnnex::decode(&old), None);
         }
+    }
+
+    #[test]
+    fn the_collection_bound_round_trips_and_cannot_exceed_the_restorable_floor() {
+        let mut annex = HeadAnnex {
+            floor: RestorableFloor { position: 9, time_micros: Some(19) },
+            collected_before: 7,
+            ..HeadAnnex::default()
+        };
+        assert_eq!(HeadAnnex::decode(&annex.encode()), Some(annex.clone()));
+        annex.collected_before = 10;
+        assert_eq!(HeadAnnex::decode(&annex.encode()), None);
+        annex.collected_before = 0;
+        assert_eq!(HeadAnnex::decode(&annex.encode()), Some(annex));
     }
 }

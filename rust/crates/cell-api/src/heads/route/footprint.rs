@@ -159,6 +159,28 @@ impl BoundHeads {
         FloorsSealer::of(grant.as_ref())
     }
 
+    pub(super) async fn retained_history_floor(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+        let grant = self.footprint_grant().await?;
+        let access = self.footprint_access(database_id, grant.as_ref()).await?;
+        let Binding { pool, database, .. } = &access.binding;
+        let history = self.heads.access.retained_floor(pool, *database).await.map_err(|error| refusal(&error));
+        access.check()?;
+        let history = history?;
+        let mut retained = proto::RetainedFloor {
+            floor: Some(proto::Cut {
+                database_id: database_id.clone(),
+                position: history.in_force.position,
+                time_micros: history.in_force.time_micros,
+            }),
+            collected_before: history.collected_before,
+            seal: Bytes::new(),
+        };
+        if let FloorsSealer(Some((cell, pool, signer))) = FloorsSealer::of(grant.as_ref())? {
+            crate::floor_seal::seal_retained(&mut retained, &cell, &pool, &signer).map_err(|error| refusal(&error))?;
+        }
+        Ok(retained)
+    }
+
     pub(super) async fn censuses(&self, queries: Vec<proto::LogicalCensusQuery>) -> Vec<proto::LogicalCensusEntry> {
         use proto::logical_census_entry::Outcome;
 

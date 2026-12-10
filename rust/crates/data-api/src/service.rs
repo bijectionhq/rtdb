@@ -111,7 +111,7 @@ impl AdmittedRoutes for DataService {
             data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR => Some(Route::Writer),
             data_paths::READ | data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
-            | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::LOGICAL_CENSUS
+            | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES => Some(Route::Ordinary),
             _ => None,
         }
@@ -769,6 +769,13 @@ impl DataService {
         Ok(Response::new(run(&admitted, verbs::retained_footprint(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
+    async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        let body = request.into_inner();
+        let backend = self.heads(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::retained_floor(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
     async fn restorable_floors(&self, request: Request<proto::RestorableFloorsRequest>) -> Result<Response<proto::RestorableFloorsReply>, Status> {
         let admitted = Admitted::of(&request)?;
         let body = request.into_inner();
@@ -906,6 +913,9 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::RESTORABLE_FLOORS => {
                 unary!(service, request, restorable_floors, proto::RestorableFloorsRequest, proto::RestorableFloorsReply)
             }
+            data_paths::RETAINED_FLOOR => {
+                unary!(service, request, retained_floor, proto::RetainedFloorRequest, proto::RetainedFloorReply)
+            }
             data_paths::LOGICAL_CENSUS => {
                 unary!(service, request, logical_census, proto::LogicalCensusRequest, proto::LogicalCensusReply)
             }
@@ -929,7 +939,7 @@ mod tests {
         }
         for path in [
             data_paths::READ, data_paths::SEALED_CHANGES, data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
-            data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::LOGICAL_CENSUS,
+            data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");

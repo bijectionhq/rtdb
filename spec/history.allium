@@ -170,6 +170,20 @@ entity RaisedFloor {
     }
 }
 
+entity RetainedHistory {
+    -- RetainedFloor reads the admission floor and the certified physical collection boundary from the same head observation.
+    -- The signed collected_before position covers copies strictly below it, including regional settlement.
+    -- Until collection certifies the current admission floor, the read reports the last certified boundary and collection is pending at the new floor.
+    -- With no collection evidence the certified boundary is zero.
+    database: DatabaseId
+    floor_in_force: Version
+    collected_before: Version
+
+    invariant CollectionNeverExceedsTheAdmissionFloor {
+        collected_before.value <= floor_in_force.value
+    }
+}
+
 entity ReplayCursor {
     fold: HistoryFold
     expected_position: LogPosition

@@ -19,6 +19,21 @@ impl RestorableFloor {
     }
 }
 
+/// One head observation of read admission and physical collection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RetainedHistory {
+    pub in_force: RestorableFloor,
+    /// Collection has settled the historical copies strictly below this position.
+    pub collected_before: u64,
+}
+
+impl RetainedHistory {
+    pub fn from_head(head: &Versioned<Head>) -> Result<Self, Refusal> {
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        Ok(Self { in_force: annex.floor, collected_before: annex.collected_before })
+    }
+}
+
 impl DatabaseLog {
     /// Commits the inclusive boundary before a caller can retire its prefix.
     /// A competing seal preserves the annex. Reapply the raise against the

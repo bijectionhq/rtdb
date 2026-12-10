@@ -102,6 +102,16 @@ async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &Co
 }
 
 impl HeadAccess {
+    /// Reads the admission floor and durable collection bound from the same head.
+    pub async fn retained_floor(&self, pool: &str, database: Uuid) -> Result<rtdb_log::restorable_floor::RetainedHistory> {
+        let here = Pool::new(pool);
+        let log = self.logs.of(&here)?.database(database);
+        let observed = log.observe_head().await.map_err(keeper_refusal)?;
+        self.ended_or_moved(&here, Db(database), &observed.head.value).await?;
+        log.check_head(&observed.head.value).map_err(keeper_refusal)?;
+        rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(keeper_refusal)
+    }
+
     /// Where `database` is bound in the cell, with the route generation that placed it there, for a capability's
     /// footprint and census reads: a chain names no pool, so the caller compares the route's pool with its own.
     pub async fn footprint_binding(

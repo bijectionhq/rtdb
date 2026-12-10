@@ -216,6 +216,20 @@ pub(crate) fn restorable_floors_request(request: &proto::RestorableFloorsRequest
     database(&request.database_id)
 }
 
+pub(crate) fn retained_floor_request(request: &proto::RetainedFloorRequest) -> Result<(), Status> {
+    database(&request.database_id)
+}
+
+pub(crate) fn retained_floor_reply(database_id: &[u8], retained: &proto::RetainedFloor) -> Result<(), Status> {
+    if retained.floor.as_ref().is_some_and(|floor| {
+        floor.database_id.as_ref() == database_id && retained.collected_before <= floor.position
+    }) {
+        Ok(())
+    } else {
+        Err(internal("invalid adapter retained floor"))
+    }
+}
+
 /// The floors are well formed for `database_id`: every cut names it, the live incarnation comes first and only
 /// first, every retired one names the restore that retired it, whose marker opened the incarnation before it in the
 /// list and lies above both its cap and the retired incarnation's own opening, no floor lies above the database's own,

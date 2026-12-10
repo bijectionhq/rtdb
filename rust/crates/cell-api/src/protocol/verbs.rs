@@ -763,6 +763,21 @@ pub async fn restorable_floors(
     Ok(proto::RestorableFloorsReply { database_id: request.database_id, outcome: Some(outcome) })
 }
 
+pub async fn retained_floor(
+    backend: &BoundHeads, request: proto::RetainedFloorRequest,
+) -> Result<proto::RetainedFloorReply, Status> {
+    use proto::retained_floor_reply::Outcome;
+    directory::retained_floor_request(&request)?;
+    let outcome = match backend.retained_floor(&request.database_id).await {
+        Ok(retained) => {
+            directory::retained_floor_reply(&request.database_id, &retained)?;
+            Outcome::Retained(retained)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFloor, reason, true)),
+    };
+    Ok(proto::RetainedFloorReply { database_id: request.database_id, outcome: Some(outcome) })
+}
+
 pub async fn retained_footprint(
     backend: &BoundHeads, request: proto::RetainedFootprintRequest,
 ) -> Result<proto::RetainedFootprintReply, Status> {

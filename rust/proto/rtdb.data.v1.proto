@@ -1861,6 +1861,32 @@ message RaiseFloorReply {
   }
 }
 
+// RetainedFloor. Unary. Reads a database's floor and durable collection
+// progress under the same authority as RetainedFootprint.
+message RetainedFloorRequest {
+  bytes database_id = 1;
+}
+
+message RetainedFloor {
+  // The floor in force for reads and restore.
+  Cut floor = 1;
+  // Every historical copy strictly below this position has been collected
+  // and settled in every region. Zero means no prefix has been certified.
+  // Collection of the floor in force is pending while this is below floor.
+  uint64 collected_before = 2;
+  // Pool signer's COSE_Sign1 under "rtdb.data.v1/retained-floor/v1".
+  // Empty for a configured principal without a pool signer.
+  bytes seal = 3;
+}
+
+message RetainedFloorReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RetainedFloor retained = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // LogicalCensus. A batched footprint read with no rows or
 // database route. An expected version addresses that head's recorded cut.
 
@@ -2405,6 +2431,7 @@ service Data {
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
   rpc RestorableFloors(RestorableFloorsRequest) returns (RestorableFloorsReply);
+  rpc RetainedFloor(RetainedFloorRequest) returns (RetainedFloorReply);
   rpc RaiseFloor(RaiseFloorRequest) returns (RaiseFloorReply);
   rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
