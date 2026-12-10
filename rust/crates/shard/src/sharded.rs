@@ -654,10 +654,12 @@ impl Sharded {
         Ok(published)
     }
 
-    /// Orders `request`, a change of a router generation (SHARD-v2 ix-routers), on the shard writer that owns its place now,
-    /// with every writer at rest: the owner of the place at home's placement map, fenced by its own epoch and seat and by
-    /// the erase ledgers `planned` was read from ([`ShardWriter::commit_router`]). A change planned at another basis than
-    /// the owner's head is refused by its decision, and is planned again.
+    /// Orders `request`, a change of a router generation (SHARD-v2 ix-routers, R57 §3), on the shard writer of every owner of its
+    /// place now, with every writer at rest: the owners of the place at home's placement map, each fenced by its own epoch and seat
+    /// and by the erase ledgers `planned` was read from ([`ShardWriter::commit_router`]). A change planned at another basis than an
+    /// owner's head is refused by its decision, and is planned again. R57-xact: the owners decide one after another, not yet as
+    /// one `Xact`; a reader routes through the routers each owner has activated at the cut, and a half-ordered activation is
+    /// completed by the retry the refusal asks for.
     pub(crate) async fn commit_router(
         &mut self, planned: rtdb_fold_core::erasure::LedgerMark, request: rtdb_tx::typed::routers::RouterCommit,
     ) -> Result<Receipt> {
@@ -672,11 +674,17 @@ impl Sharded {
         };
         let located = self.writers.get(&ShardId::HOME)
             .ok_or_else(|| invalid("Home's writer runs while shards do"))?.typed_place(&table, &place);
-        // R57-L2: a router is per (table, place, owner); until it is, the one owner of the place orders it, and a split place is refused.
-        let owner = self.home.placement().require_sole_owner(located)?.shard;
-        let writer = self.writers.get_mut(&owner).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
-            "No writer of the shard that owns the router's place runs here").with_context("shard", owner.0.into()))?;
-        writer.commit_router(planned, request).await
+        // A router is per (table, place, owner) (SHARD-v2 R57 §3): the change is ordered at every shard that owns a cell of the
+        // place, each deciding its own copy under its own epoch, seat and ledger fences, and a read routes through every owner's
+        // router at the cut. A retry is idempotent per owner (an earlier ordering of the same change answers its receipt).
+        let mut receipts = Vec::new();
+        for owner in self.home.placement().owner_shards(located) {
+            let writer = self.writers.get_mut(&owner).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "No writer of a shard that owns a cell of the router's place runs here").with_context("shard", owner.0.into()))?;
+            receipts.push(writer.commit_router(planned.clone(), request.clone()).await?);
+        }
+        receipts.into_iter().next().ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+            "No shard owns a cell of the router's place"))
     }
 
     /// Retires, on every shard that holds a copy, the router generations of the `models` an erase at `erased_at` names

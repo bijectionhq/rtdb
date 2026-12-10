@@ -77,7 +77,11 @@ A range has one canonical encoding: `(p, 2^32)` is written `(p + 1, 0)`, and an 
 The placement map answers by cell and by place: `owner_at(cell, cut)` for a row, `owners_at(place, cut)` for the cells each owner holds, and `sole_owner_at(place, cut)` for a place that was never split.
 There is no per-place owner.
 A request anchored at a place is routed by the first cell of that place and coordinates only; its rows decide its participants by their own cells.
-A site whose rule has no per-owner form yet asks `require_sole_owner_at` and fails closed with the retryable `rtdb.shard/place-split`; the sites are marked `R57-L2` (aggregates, routers).
+Aggregates are signed per-owner partials (SHARD-v2 R57 §3.1).
+A kept count lies in the partial of the owner of its erased row's cell, and an expiry fold in the partial of the shard that swept; a partial moves only with its owner's last cell of the place, by the handoff's carry, and a receiver that owned other cells absorbs it under (giver shard, `Place` version).
+A read sums the partials of every owner of `owners_at(place, cut)`, waits (bounded, then refuses retryably) for a handoff folded at the cut but not yet adopted, and checks that the owners' answers tile the place's cell space.
+A text statistic of a place several shards own is summed from every owner's exact sections at the cut, never from one owner's partial.
+A router is per (table, place, owner): each owner holds and calibrates the generations of the sections it owns, and a read routes through every owner's at the cut.
 A handoff of a range inside a place moves each row, deadline slot and index entry by the cell of its base row and no aggregate of the place (the giver keeps its partial); a held copy is decided by the owner of its source row's cell (its `source_place` and `source_id` columns name the row, so the wire is unchanged); a claim over a placed table commits as an Xact over every owner of a split place, so two guarded writes in different slices are ordered by their holds.
 The placement trail is in canonical form, validated as each `Place` folds and as a snapshot decodes: no empty range, no two adjacent ranges of one owner (a fold joins them), ranges sorted and disjoint; non-adjacent ranges of one owner are legal.
 There is no cap on the slices of a place. The trail's steps share structure (persistent maps), so a `Place` costs the ranges it changes. A split planner applies a minimum interval between splits of one place as a gating global, not as validation.

@@ -769,9 +769,9 @@ class ShellTests(unittest.TestCase):
             (read, "read.with_admitted_versions(admitted.as_ref()).entries(&dependency.range", ("read.with_admitted_versions(None).entries(&dependency.range",)),
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
             (commits, "!predicate.families.is_empty() && membership.is_none() &&", ("!predicate.families.is_empty() &&",)),
-            (routing, "owns(&membership.section.table, &membership.place)", ("owns(&table, &membership.place)", "true")),
-            (routing, "owns(&table, place)", ("true",)),
-            (routing, "keys.retain(|key| rtdb_value::place::split_key(key).is_none_or(|(place, _)| owned(place)));", ("",)),
+            (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
+            (routing, "owns(&table, place, None)", ("true",)),
+            (routing, "keys.retain(|key| owned_row(key));", ("",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -792,13 +792,13 @@ class ShellTests(unittest.TestCase):
         shell = "derived-read-footprint"
         self.check_rejected_replacements(
             shell, "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)",
-            "Ok(owner) => owner.shard == shard,",
-            ("Ok(_owner) => true,", "Ok(owner) => owner.shard != shard,"),
+            "placement.owner_shards_at(place, version.0).map(|owners| owners.contains(&shard))",
+            ("placement.owner_shards_at(place, version.0).map(|_| true)", "placement.owner_shards_at(place, version.0).map(|owners| !owners.contains(&shard))"),
         )
         self.check_rejected_replacements(
-            shell, "places route by their sole owner at the cut's own version",
-            "placement.require_sole_owner_at(locate(table, place), version.0)",
-            ("placement.require_sole_owner_at(locate(table, place), u64::MAX)", "placement.require_sole_owner_at(locate(table, place), 0)"),
+            shell, "a row routes to the owner of its cell at the cut's own version (SHARD-v2 R57 §3)",
+            "placement.owner_at(cell, version.0).map(|owner| owner.shard == shard)",
+            ("placement.owner_at(cell, u64::MAX).map(|owner| owner.shard == shard)", "placement.owner_at(cell, 0).map(|owner| owner.shard == shard)"),
         )
         self.check_rejected_replacements(
             shell, "every owning shard's part is read at the head the cut published for it",
@@ -4648,7 +4648,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_rejected_replacements(
             shell, "a ranked read opens only on a cut whose lease is held",
-            "        cut.require_held()?;\n        Ok(RankedCut { cut, time, parts })", ("        Ok(RankedCut { cut, time, parts })",))
+            "        cut.require_held()?;\n        for place in located {", ("        for place in located {",))
         self.check_rejected_replacements(
             shell, "a witness is judged only on a cut whose lease is held",
             "        cut.require_held()?;\n        // Row expiry", ("        // Row expiry",))
@@ -5663,14 +5663,14 @@ class ShellTests(unittest.TestCase):
              "witness_part_for_tables(head, buffers, witness, scope, Use::Unchanged, &owns)",
              ("witness_part_for_tables(head, buffers, witness, scope, Use::Live, &owns)",)),
             ("a place is routed under the table it is named in",
-             "placement.require_sole_owner_at(locate(table, place), version.0)",
-             ("placement.require_sole_owner_at(locate(&data_table(), place), version.0)",)),
+             "let place = locate(table, name);",
+             ("let place = locate(&data_table(), name);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "the single-table collection entry point is gone from the shard caller (SHARD-v2 R41)",
-            "let owns = owns_at(&self.placement, shard, version, locate, &refused);",
-            ("let owns = owns_at(&self.placement, shard, version, locate, &refused);\n            let _single = rtdb_tx::transact::witness_part(part.head(), source.storage(), witness, scope, now, &|_| true);",))
+            "let owns = owns_at(&self.placement, shard, part.head(), version, locate, &refused);",
+            ("let owns = owns_at(&self.placement, shard, part.head(), version, locate, &refused);\n            let _single = rtdb_tx::transact::witness_part(part.head(), source.storage(), witness, scope, now, &|_| true);",))
         for law, original, mutants in (
             ("every owner of the database, home and a read-only membership owner included, supplies a part",
              ".chain([ShardId::HOME, own]).collect();\n    let mut heads = vec![(own, head.clone())];",
@@ -5743,6 +5743,57 @@ class ShellTests(unittest.TestCase):
              ("let bound = None::<EventPosition>;", "let bound = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).max();")),
             ("no event above the bound is merged",
              "if bound.is_none_or(|bound| event.address.position <= bound) {", ("if true {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_pinned_read_and_a_ranked_read_tile_each_place_at_the_pinned_cut(self):
+        shell = "cell-tiling"
+        for law, original, mutants in (
+            ("a pinned read of places tiles each place's cell space at the pinned cut (SHARD-v2 R57 §4)",
+             "crate::tiling::require_cut_tiling(&self.placement, &cut, *place)?;", ("",)),
+            ("a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 §4)",
+             "crate::tiling::require_cut_tiling(&self.placement, &cut, place)?;", ("",)),
+            ("a cut's owners name their cells by their own pinned head's placement map, judged against the reader's",
+             "let own = part.head().meta.shard_placement();",
+             ("let own = reader;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_aggregates_are_signed_per_owner_partials_that_move_only_with_the_last_cell(self):
+        shell = "cell-partials"
+        for law, original, mutants in (
+            ("a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 §3.1)",
+             "Ok(!held.is_empty() && held.iter().all(|range| moved.iter().any(|run| run.covers(range))))",
+             ("Ok(!held.is_empty() && held.iter().any(|range| moved.iter().any(|run| run.covers(range))))", "Ok(!held.is_empty())")),
+            ("the giver's cells are read from the placement map just below the Place, never at its head",
+             "placement.cells_of_at(giver, at.saturating_sub(1))?", ("placement.cells_of_at(giver, at)?", "placement.cells_of_at(giver, u64::MAX)?")),
+            ("a receiver that owned a cell of the place absorbs the giver's partial and one that did not takes it as its own",
+             "Some(self.moved.owned_before(self.placement, self.receiver, place, self.at)?)", ("Some(false)", "Some(true)")),
+            ("an absorbed partial is keyed by (origin shard, Place version), never by the origin alone (SHARD-v2 R57 §3.1)",
+             "absorbed.insert((section, place, origin.0, origin.1, at), rows);", ("absorbed.insert((section, place, origin.0, 0, at), rows);",)),
+            ("an absorption sets the entries of its own (origin, version) and no other, so a replay changes nothing",
+             "(*shard, *version) == origin)\n            .map(|(key, _)| key.clone()).collect();", ("(*shard, *version) != origin)\n            .map(|(key, _)| key.clone()).collect();",)),
+            ("a place's kept count at an owner is its own partial and its absorbed ones, merged by admission time",
+             "for ((_, _, _, _, at), count) in self.absorbed_in(section, place) {", ("for ((_, _, _, _, at), count) in self.absorbed_in(section, &[]) {",)),
+            ("an absorbed partial is durable with its origin shard and its Place version",
+             "origin_shard: Some(*shard), origin_version: Some(*version),", ("origin_shard: None, origin_version: None,",)),
+            ("a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 §3.1)",
+             "for owner in self.owners_of(&key.table, place)? {", ("for owner in self.owners_of(&key.table, place)?.into_iter().take(1) {",)),
+            ("a text statistic of a place several owners hold is never read from one owner's partial (SHARD-v2 R57 §3.1)",
+             ".filter(|owners| owners.len() == 1)", (".filter(|owners| !owners.is_empty())",)),
+            ("a text statistic of a place several owners hold is never read from one owner's partial, nor recounted from its rows (SHARD-v2 R57 §3.1)",
+             "let &[shard] = owners.as_slice() else { return Ok(None) };", ("let Some(&shard) = owners.first() else { return Ok(None) };",)),
+            ("no published sum is read of a place several shards own",
+             "if self.owners_of(place).len() > 1 {", ("if false {",)),
+            ("an aggregate delta lies in the partial of the owner of its row's cell by default (SHARD-v2 R57 §3.1)",
+             "fn partial(&self, cell: RowCell) -> bool { self.cell(cell) }", ("fn partial(&self, _: RowCell) -> bool { true }",)),
+            ("a fold of expired rows counts into the partial of the shard that swept them",
+             "Effect::FoldExpired { table, place, .. } => owns.partial_place(", ("Effect::FoldExpired { table, place, .. } => owns.copy(",)),
+            ("a giver's aggregate deltas never replay from its tail: a partial moves whole, by its carry",
+             "fn partial_place(&self, _: Place) -> bool { false }\n\n    fn partial(&self, _: RowCell) -> bool { false }",
+             ("fn partial_place(&self, _: Place) -> bool { true }\n\n    fn partial(&self, _: RowCell) -> bool { true }",)),
+            ("a handoff absorbs the giver's partial under its (shard, Place version) where the receiver holds other cells",
+             "meta = meta.with_absorbed_carries(absorb, origin, &absorbed);", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -6293,8 +6344,8 @@ class ShellTests(unittest.TestCase):
              'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
             (law10, 'text_erase, text_writes, routed: true, ..MetadataSections::default()',
              'text_erase, text_writes, routed: true, ..self.appended.clone().unwrap_or_default()'),
-            ("a retained typed text transition follows complete place ownership and the transaction placement",
-             'owns.place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place))',
+            ("a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement",
+             'Ok(owns.partial_place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place)))',
              'Ok(true)'),
             (law11, 'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),',
              'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => true,'),
@@ -8520,8 +8571,8 @@ class ShellTests(unittest.TestCase):
             ("a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 §6)",
              "(Some(Value::Binary(place)), Some(Value::Binary(id))) => Some((source, rtdb_value::place::row_key(place, id))),",
              ("(Some(Value::Binary(place)), Some(Value::Binary(_))) => Some((source, place.clone())),",)),
-            ("a kept-total carry is retained where its row's logical place lies, as a router row is (SHARD-v2 ix-guard, R28)",
-             ".or_else(|| carry_place(effect));", (";",)),
+            ("a kept count lies in the partial of the owner of its row's cell, and a shard that re-applies an erase without that partial never counts it again (SHARD-v2 ix-guard, R28, R57 §3.1)",
+             "!owns.partial(if class(table).is_home() { RowCell::Home } else { RowCell::At(iid.cell()) })", ("false",)),
             ("only an erase that kept a count names a carry place (SHARD-v2 ix-guard, R28)",
              "if kept_counts.is_empty() {\n        return None;\n    }", ("",)),
             ("a carry's place is the place of its row's key (SHARD-v2 ix-guard, R28)",
@@ -8547,7 +8598,7 @@ class ShellTests(unittest.TestCase):
              "if !meta.shard_placement().is_absent() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
              ("", "if false { continue; }", "if !meta.shard_placement().is_absent() && rows.is_empty() { continue; }")),
             (f"a place's statistics are read from the owner the cut routed it to, at the cut's version ({r36})",
-             "self.cut.part(*shard).map(PinnedShard::head)",
+             "self.cut.part(shard).map(PinnedShard::head)",
              ("self.cut.part(ShardId::HOME).map(PinnedShard::head)",)),
             (f"an owner's partitions are admitted and summed by the one function a single database's read uses ({r36})",
              "head, &erasures, key, place, terms, access, self.cut.version(), self.time, limit,",
@@ -8672,10 +8723,10 @@ class ShellTests(unittest.TestCase):
         stats = "SHARD-v2 ix-stats, R27"
         for law, original, mutants in (
             (f"a handoff reads the giver's text epoch sets of the moved places from its head, whole ({stats})",
-             "let epochs = giver.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at));", ("let epochs = Vec::new();",)),
+             "let epochs = giver.meta.moved_text_epochs(whole);", ("let epochs = Vec::new();",)),
             (f"the receiver's epoch sets of the moved places become exactly the giver's ({stats})",
-             "let meta = head.meta.with_handed_text_epochs(|table, at| moved.holds_carry(table, at), &epochs);",
-             ("let meta = head.meta.as_ref().clone();",)),
+             "let meta = head.meta.with_handed_text_epochs(whole, &epochs).with_handed_text_epochs(touched, &[]);",
+             ("let meta = head.meta.as_ref().clone();", "let meta = head.meta.with_handed_text_epochs(whole, &epochs);")),
             (f"an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable ({stats})",
              "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }\n        self.require_placed()?;",
              ("fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }",
@@ -8697,15 +8748,15 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)",
-             "let carries = giver.meta.moved_carries(|table, at| moved.holds_carry(table, at));", ("let carries = Default::default();",)),
+             "let replaced = giver.meta.moved_carries(replace);", ("let replaced = Default::default();",)),
             ("the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)",
-             "let meta = head.meta.with_handed_carries(|table, at| moved.holds_carry(table, at), &carries)?;",
-             ("let meta = head.meta.as_ref().clone();",)),
+             "let mut meta = head.meta.with_handed_carries(replace, &replaced)?;",
+             ("let mut meta = head.meta.as_ref().clone();",)),
             ("a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)",
-             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        // As the epoch sets: a kept-total carry moves with the whole place, never with a slice of it (R57 §3).\n        let carries",
-             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        // As the epoch sets: a kept-total carry moves with the whole place, never with a slice of it (R57 §3).\n        let carries",)),
+             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",
+             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",)),
             ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
-             "if head.meta.moved_carries(|table, at| moved.holds_carry(table, at)) == carries {\n            return Ok(carried);\n        }",
+             "if meta.moved_carries(both) == head.meta.moved_carries(both) {\n            return Ok(carried);\n        }",
              ("",)),
             ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
              "flush.flush(self, through).await?;", ("let _ = through;",)),
@@ -8716,9 +8767,9 @@ class ShellTests(unittest.TestCase):
              ".filter(|((section, place, _), _)| keep(&section.table, place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",
              (".map(|(key, rows)| (key.clone(), *rows)).collect()",)),
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
-             "for key in stale {\n            kept.remove(&key);\n        }", ("for key in stale {\n            drop(key);\n        }",)),
+             "for key in stale {\n            index.erasure.kept_counts.remove(&key);\n        }", ("for key in stale {\n            drop(key);\n        }",)),
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
-             "if keep(&key.0.table, &key.1) && *rows != 0 {", ("if *rows != 0 {",)),
+             "if keep(&key.0.table, &key.1) && *rows != 0 {\n                index.erasure.kept_counts.insert(", ("if *rows != 0 {\n                index.erasure.kept_counts.insert(",)),
             ("a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "    let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("    let carried = false;\n",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
@@ -8836,9 +8887,9 @@ class ShellTests(unittest.TestCase):
     def test_a_router_generation_is_its_place_s_and_its_owner_orders_it_and_every_holder_retires_its_copy(self):
         shell = "shard-routers"
         for law, original, replacements in (
-            ("only the place's current owner, at its own epoch, orders a router change (SHARD-v2 ix-routers I3)",
-             "owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch)",
-             ("true && owner.epoch.is_none_or(|epoch| epoch == self.epoch)", "owner.shard == self.shard && true")),
+            ("only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3)",
+             "owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch)",
+             ("true && owner.epoch.is_none_or(|held| held == epoch)", "owner.shard == shard && true")),
             ("a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)",
              "matches!(request.change, RouterChange::Retire { .. })", ("matches!(request.change, RouterChange::Stage { .. })",)),
             ("the owner is judged before the grant is asked (SHARD-v2 ix-routers I3)",
@@ -8855,12 +8906,12 @@ class ShellTests(unittest.TestCase):
              "tx.retaining_places_and_routers(&head, &owns, self.typed_places)?", ("tx.retaining_places(&head, &owns)?",)),
             ("a copied tail folds a router generation by its logical place (SHARD-v2 ix-routers I3)",
              "OwnedBy { placement: &placement, shard: own }, self.typed_places)?;", ("OwnedBy { placement: &placement, shard: own }, |_, _, _| Place::Home)?;",)),
-            ("a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)",
-             "if let Some((table, place)) = logical(effect) && owns.place(places(head, &table, &place))?", ("if let Some((table, _)) = logical(effect) && owns.place(Place::Home)?",)),
+            ("a router lifecycle row is kept by every owner of a cell of its scope's place, never at home (SHARD-v2 ix-routers I3, R57 §3)",
+             "owns.copy(places(head, &table, &place))", ("owns.copy(Place::Home)",)),
             ("the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)",
              "retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());", ("retained.effects.retain(|_| true);",)),
-            ("a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)",
-             "let owner = self.home.placement().require_sole_owner(located)?.shard;", ("let owner = ShardId::HOME;",)),
+            ("a router change goes to every shard that owns a cell of its place at home's placement map (SHARD-v2 ix-routers I3, R57 §3)",
+             "for owner in self.home.placement().owner_shards(located)", ("for owner in [ShardId::HOME]",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",
              ".typed_place(&table, &place);", (".typed_place(&table, &[]);",)),
             ("every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)",
@@ -8924,8 +8975,8 @@ class ShellTests(unittest.TestCase):
              ("retire_erased_routers(at, std::iter::once(db.0).collect(), models.into_keys().collect())",)),
             ("the purge status waits for the retirement of every shard database the erase reached (SHARD-v2 ix-routers I3)",
              "std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied())", ("std::iter::once(*issuer.as_bytes())",)),
-            ("a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)",
-             "self.placement.require_sole_owner_at(locate(&key.table, name), at.0)?.shard", ("self.placement.require_sole_owner_at(locate(&key.table, name), u64::MAX)?.shard",)),
+            ("a ranked read routes each place to every shard that owned a cell of it at the read's cut (SHARD-v2 ix-routers I4, R57 §3)",
+             "self.placement.owners_at(place, at.0)?", ("self.placement.owners_at(place, u64::MAX)?",)),
             ("a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)",
              "self.pin_cut(&routed.keys().copied().collect(), at)", ("self.pin_cut(&BTreeSet::from([ShardId::HOME]), at)",)),
             ("the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)",
@@ -9223,7 +9274,7 @@ class ShellTests(unittest.TestCase):
             ("staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)",
              "if foreign_deadlines.contains(&row) {\n                continue;\n            }", ("",)),
             (f"a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it ({v})",
-             "if let Some(place) = place && self.owner_of(&table, &place)? != *owner { continue; }",
+             "if let Some(place) = place && !self.owned_by(*owner, &table, &place)? { continue; }",
              ("if let Some(place) = place && false { continue; }",)),
             (f"a read of a placed table's index sections that is not ranked reads each owner's, never home's head alone (SHARD-v2 typed place_by, R30)",
              "let parts = self.placed_sections(key, range, budget).await?;", ("let parts = Vec::new();",)),
@@ -9259,8 +9310,8 @@ class ShellTests(unittest.TestCase):
              'parts.push(kept);',
              ('parts.push(sections);', '')),
             ("an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)",
-             "sections.retaining_places(|place| Ok(self.owner_of(&key.table, place)? == *owner))?",
-             ("sections.retaining_places(|_| Ok(true))?", "sections.retaining_places(|place| Ok(self.owner_of(&key.table, place)? != *owner))?")),
+             "sections.retaining_places(|place| self.owned_by(*owner, &key.table, place))?",
+             ("sections.retaining_places(|_| Ok(true))?", "sections.retaining_places(|place| Ok(!self.owned_by(*owner, &key.table, place)?))?")),
             ("owner authority decodes the place from the signed key and propagates errors",
              "match owns(&place) {", ("match Ok(true) {",)),
             ("owner authority decodes the place from the signed key and propagates errors",
@@ -9271,9 +9322,9 @@ class ShellTests(unittest.TestCase):
             ("a placed read's cursor binds the state of every owner it read (SHARD-v2 typed reads)",
              'erasures = source.bound_erasures(erasures);',
              ('', 'erasures = erasures;')),
-            ('the kept residue of a placed place lies in the head of its owner at the cut (SHARD-v2 typed reads)',
-             'let owner = self.owner_of(&key.table, place)?;\n            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;',
-             ('let head = placed.heads.values().next().ok_or_else(missing_rank_owner)?;',)),
+            ('the kept residue of a placed place is the sum of the partials in the heads of its owners at the cut (SHARD-v2 R57 §3.1)',
+             'for owner in self.owners_of(&key.table, place)? {\n                let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;',
+             ('for owner in [ShardId::HOME] {\n                let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;',)),
             ("a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)",
              'let partials: Vec<_> = reads.into_iter().map(|read| {',
              ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
@@ -9324,10 +9375,10 @@ class ShellTests(unittest.TestCase):
              "if !owns(&typed.table_ref(), &place) {", "if false {"),
             ("a shard's arming ends with the head and with the placement map it was found at, so a split or a merge inspects again (SHARD-v2 R11)",
              "if basis == checked && placement == seen => next_expiry,", "if basis == checked => next_expiry,"),
-            ("a shard owns a typed place when its placement map at the cut names the shard its sole owner (SHARD-v2 R11, R57)",
-             "owner.is_some_and(|owner| owner.shard == shard)", "owner.is_some_and(|_| true)"),
-            ("a shard owns a typed place when its placement map at the cut names the shard its sole owner (SHARD-v2 R11, R57)",
-             "owned.sole_owner_at(locator.place(table, name), basis)", "owned.sole_owner_at(Place::Home, basis)"),
+            ("a shard sweeps a typed place when its placement map at the cut names it an owner of a cell of it (SHARD-v2 R11, R57)",
+             "owners.contains(&shard)", "owners.contains(&ShardId::HOME)"),
+            ("a shard sweeps a typed place when its placement map at the cut names it an owner of a cell of it (SHARD-v2 R11, R57)",
+             "owned.owner_shards_at(locator.place(table, name), basis)", "owned.owner_shards_at(Place::Home, basis)"),
             ("a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)",
              "self.run(&[ShardRequest::Plain(write)]).await.remove(0)?", "Default::default()"),
             ("a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)",

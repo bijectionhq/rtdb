@@ -194,13 +194,18 @@ impl DurableSections<'_> {
         self.placed.is_some() && !self.head.row_iids(table).class().is_home()
     }
 
-    /// The shard that owned the logical place `name` of `table` at this read's cut.
-    fn owner_of(&self, table: &TableRef, name: &[u8]) -> Result<ShardId> {
+    /// The shards that owned a cell of the logical place `name` of `table` at this read's cut, in shard order (SHARD-v2 R57
+    /// §3): one for a place never split, every owner of it otherwise. A ranked or placed read reads each owner's sections
+    /// of the place, which hold the entries of the rows the owner owns.
+    fn owners_of(&self, table: &TableRef, name: &[u8]) -> Result<BTreeSet<ShardId>> {
         let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
         let place = self.head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-        // R57-L2: the sections of a place several shards own lie at each owner, and the ranked read merges them per owner; until
-        // it does, a split place is refused `PLACE_SPLIT`.
-        Ok(reads.placement.require_sole_owner_at(place, self.cut.basis.version().0)?.shard)
+        reads.placement.owner_shards_at(place, self.cut.basis.version().0)
+    }
+
+    /// Whether `owner` owned a cell of the logical place `name` of `table` at this read's cut.
+    fn owned_by(&self, owner: ShardId, table: &TableRef, name: &[u8]) -> Result<bool> {
+        Ok(self.owners_of(table, name)?.contains(&owner))
     }
 
     /// Pins every shard at this read's cut and holds each owner's head, for the reads of `tables`. The cut's system time
@@ -249,7 +254,7 @@ impl DurableSections<'_> {
         for (owner, head) in &placed.heads {
             let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
             let sections = captured.index_sections(key, range, &self.derivation, budget).await?;
-            let kept = sections.retaining_places(|place| Ok(self.owner_of(&key.table, place)? == *owner))?;
+            let kept = sections.retaining_places(|place| self.owned_by(*owner, &key.table, place))?;
             parts.push(kept);
         }
         Ok(parts)
@@ -269,7 +274,8 @@ impl std::fmt::Debug for RankedPin {
 struct RoutedRank {
     cut: Arc<RankedCut>,
     primary: SectionKey,
-    owners: BTreeMap<Vec<u8>, ShardId>,
+    /// Every owner of each place the read selected, at the cut.
+    owners: BTreeMap<Vec<u8>, BTreeSet<ShardId>>,
     heads: BTreeMap<ShardId, CapturedHead>,
 }
 
@@ -346,7 +352,9 @@ impl SectionSource for DurableSections<'_> {
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
         if let Some(ranked) = &self.ranked {
-            let Some(head) = ranked.owners.get(place).and_then(|owner| ranked.heads.get(owner)) else { return Ok(None) };
+            // A place several shards own has no published sum: the reader sums every owner's exact sections (SHARD-v2 R57 §3.1).
+            let Some(owners) = ranked.owners.get(place).filter(|owners| owners.len() == 1) else { return Ok(None) };
+            let Some(head) = owners.first().and_then(|owner| ranked.heads.get(owner)) else { return Ok(None) };
             let erasures = rtdb_fold_persisted::read::masks(head.fold());
             return text_statistics(head.fold(), &erasures, self.cut, key, place, terms, access, limit);
         }
@@ -359,10 +367,16 @@ impl SectionSource for DurableSections<'_> {
 
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
         if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
-            // The residue of a place lies in the head of the owner it had at the cut.
-            let owner = self.owner_of(&key.table, place)?;
-            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-            return head.fold().meta.kept_erased_total(key, place, self.cut.system_time, valid_until);
+            // The residue of a place is the sum of the partials of every owner it had at the cut (SHARD-v2 R57 §3.1): each
+            // owner's kept counts over time, own and absorbed, merged by admission time, never one owner's alone.
+            let mut merged: BTreeMap<Timestamp, u64> = BTreeMap::new();
+            for owner in self.owners_of(&key.table, place)? {
+                let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
+                for (at, count) in head.fold().meta.kept_count_timeline(key, place, self.cut.system_time) {
+                    *merged.entry(at).or_default() += count;
+                }
+            }
+            return rtdb_index::total::kept_total(merged.into_iter(), valid_until);
         }
         self.range.kept_erased_total(key, place, valid_until)
     }
@@ -372,7 +386,8 @@ impl SectionSource for DurableSections<'_> {
             let time = self.cut.system_time;
             let places = placed.heads.iter().flat_map(move |(owner, head)| {
                 head.fold().meta.kept_erased_places(key, time)
-                    .filter(move |place| self.owner_of(&key.table, place).is_ok_and(|shard| shard == *owner))
+                    // Listed once, at the first owner of the place: each owner of a split place holds a partial of it.
+                    .filter(move |place| self.owners_of(&key.table, place).is_ok_and(|owners| owners.first() == Some(owner)))
             });
             return Box::new(places) as Box<dyn Iterator<Item = &'a [u8]> + 'a>;
         }
@@ -430,7 +445,7 @@ impl SectionSource for DurableSections<'_> {
                         KeyIndex::Places => split_ordered_place(&bytes).map(|(place, _)| place),
                         KeyIndex::Units => rtdb_typed::seek::unit_row(&bytes).and_then(|row| split_key(&row).map(|(place, _)| place.to_vec())),
                     };
-                    if let Some(place) = place && self.owner_of(&table, &place)? != *owner { continue; }
+                    if let Some(place) = place && !self.owned_by(*owner, &table, &place)? { continue; }
                     found.push(bytes);
                 }
             }
@@ -464,7 +479,7 @@ impl SectionSource for DurableSections<'_> {
                 let mut mine = Vec::new();
                 for range in &ranges {
                     match split_key(&range.0) {
-                        Some((place, _)) if self.owner_of(&table, place)? != *owner => {}
+                        Some((place, _)) if !self.owned_by(*owner, &table, place)? => {}
                         _ => mine.push(range.clone()),
                     }
                 }
@@ -474,7 +489,7 @@ impl SectionSource for DurableSections<'_> {
                 for group in rows {
                     let mut kept = Vec::with_capacity(group.len());
                     for found_row in group {
-                        if self.owner_of(&table, &(found_row.1).0.place)? == *owner { kept.push(found_row); }
+                        if self.owned_by(*owner, &table, &(found_row.1).0.place)? { kept.push(found_row); }
                     }
                     found.push(kept);
                 }
@@ -484,8 +499,9 @@ impl SectionSource for DurableSections<'_> {
         let mut by_owner = BTreeMap::<_, Vec<_>>::new();
         for range in ranges {
             let (place, _) = split_key(&range.0).ok_or_else(missing_rank_owner)?;
-            let owner = ranked.owners.get(place).ok_or_else(missing_rank_owner)?;
-            by_owner.entry(*owner).or_default().push(range);
+            for owner in ranked.owners.get(place).ok_or_else(missing_rank_owner)? {
+                by_owner.entry(*owner).or_default().push(range.clone());
+            }
         }
         let tables = BTreeSet::from([def.def.table.table_ref()]);
         let mut found = Vec::new();
@@ -527,7 +543,8 @@ impl SectionSource for DurableSections<'_> {
         for (&owner, head) in &ranked.heads {
             let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &BTreeSet::new()).await?;
             let held = captured.vector_routers(budget).await?;
-            routers.extend(held.into_iter().filter(|router| ranked.owners.get(&router.generation.id().scope.place) == Some(&owner)));
+            // Each owner's router of a place is its own (SHARD-v2 R57 §3): the read routes through every owner's at the cut.
+            routers.extend(held.into_iter().filter(|router| ranked.owners.get(&router.generation.id().scope.place).is_some_and(|owners| owners.contains(&owner))));
         }
         Ok(routers)
     }
@@ -545,7 +562,7 @@ impl SectionSource for DurableSections<'_> {
         let locate = move |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
         let cut = reads.ranked_cut(places, &locate, self.cut.basis.version(), &storage, key, &range).await?;
         let mut heads = BTreeMap::new();
-        let mut owners = BTreeMap::new();
+        let mut owners: BTreeMap<Vec<u8>, BTreeSet<ShardId>> = BTreeMap::new();
         for part in cut.pinned().parts() {
             let owner = part.shard();
             let head = CapturedHead::from(part.head().clone());
@@ -556,7 +573,7 @@ impl SectionSource for DurableSections<'_> {
             ).await?;
             heads.insert(owner, head);
             for place in cut.places_of(owner).into_iter().flatten() {
-                owners.insert(place.clone(), owner);
+                owners.entry(place.clone()).or_insert_with(BTreeSet::new).insert(owner);
             }
         }
         self.ranked = Some(RoutedRank { cut: Arc::new(cut), primary: key.clone(), owners, heads });
@@ -576,8 +593,8 @@ impl SectionSource for DurableSections<'_> {
                 .map(|sections| RankedViews::Local(LocalRankedSections(sections)));
         };
         let additional = if rank.primary == *key { None } else {
-            let owners = places.iter().map(|place| rank.owners.get(place).copied().ok_or_else(missing_rank_owner))
-                .collect::<Result<BTreeSet<_>>>()?;
+            let owners = places.iter().map(|place| rank.owners.get(place).cloned().ok_or_else(missing_rank_owner))
+                .collect::<Result<Vec<_>>>()?.into_iter().flatten().collect::<BTreeSet<_>>();
             let storage = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
             let mut sections = BTreeMap::new();
             for owner in owners {

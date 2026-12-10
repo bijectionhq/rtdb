@@ -39,6 +39,17 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, Place}, tim
 use super::super::port::{Ask, FrameBatch, GrantAsk, Granted, ShardFrame, ShardGrant, is_definite, is_stale, stale};
 use super::{READMISSIONS, ShardWriter, cross};
 
+/// Whether `shard`, at `epoch`, owns a cell of `place` by `placement` (SHARD-v2 R57 §3): the shards that hold a router of it.
+fn owns_router_cell(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, place: Place, shard: rtdb_format::log_record::shard::ShardId, epoch: u64,
+) -> bool {
+    let ours = |owner: &rtdb_fold_persisted::history::PlaceOwner| owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch);
+    match place {
+        Place::Home => placement.sole_owner(place).is_some_and(|owner| ours(&owner)),
+        Place::At(_) => placement.owners(place).iter().any(|(_, owner)| ours(owner)),
+    }
+}
+
 /// The table and logical place bytes a router change is about.
 fn scope_place(request: &RouterCommit) -> (&rtdb_value::id::TableRef, &[u8]) {
     match &request.change {
@@ -99,10 +110,9 @@ impl ShardWriter {
     /// Whether this shard, at its epoch, owns the router place `place` of `table` at its placement map now: the one test the
     /// router port's authority and the calibration scheduler share, so a giver never orders or schedules what the receiver now owns.
     pub(crate) fn owns_router_place(&self, table: &rtdb_value::id::TableRef, place: &[u8]) -> bool {
-        // R57-L2: a router is per (table, place, owner), so a place several shards own has no one owner to order it: it is no
-        // shard's, and the change is refused stale until routers are written per owner.
-        self.head().meta.shard_placement().sole_owner(self.typed_place(table, place))
-            .is_some_and(|owner| owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch))
+        // A router is per (table, place, owner) (SHARD-v2 R57 §3): every shard that owns a cell of the place, at its epoch, holds
+        // and orders the router of the sections it owns.
+        owns_router_cell(self.head().meta.shard_placement(), self.typed_place(table, place), self.shard, self.epoch)
     }
 
     /// Orders `request`, a change of a router generation of a place this shard owns, planned against `planned`
@@ -150,11 +160,7 @@ impl ShardWriter {
         let memory = Arc::clone(self.pipeline.durable().memory());
         let (placement, locator, shard, epoch) =
             (self.head().meta.shard_placement().clone(), rtdb_tx::typed::placer::Locator::new(&head, self.typed_places), self.shard, self.epoch);
-        let owns = move |table: &rtdb_value::id::TableRef, place: &[u8]| {
-            // R57-L2: as `owns_router_place`, the sole owner of the place.
-            placement.sole_owner(locator.place(table, place))
-                .is_some_and(|owner| owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch))
-        };
+        let owns = move |table: &rtdb_value::id::TableRef, place: &[u8]| owns_router_cell(&placement, locator.place(table, place), shard, epoch);
         let buffers = Arc::clone(&self.buffers);
         let action = plan_router_maintenance_for(&head, &buffers, &memory, &owns, cancelled).await?;
         let Some(RouterMaintenance::Calibrate(target)) = action else {

@@ -251,8 +251,9 @@ fn captured_places(
     Ok(places)
 }
 
-// R57-L2: a partition that holds only some cells of a place keeps the sections of the whole place it touches (each owner holds the sections
-// of its own rows), and a read of the place merges every owner's; until that merge is written the place's owners are read as one.
+// A partition that holds only some cells of a place keeps the sections of the place it touches (SHARD-v2 R57 §3): each owner holds
+// the sections of its own rows, and a read of the place merges every owner's at the cut. A place is touched when its first four
+// cell bytes lie within the share's inclusive bounds, which is when the share's cells meet the place's window.
 fn owns_sql_place(partition: &Partition, table: &TableRef, place: &[u8]) -> bool {
     let snapshot = partition.snapshot();
     let class = snapshot.placement(table);

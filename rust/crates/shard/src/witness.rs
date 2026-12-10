@@ -63,7 +63,7 @@ pub(crate) async fn ordered_witness_part(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, scope: &ReaderScope, before: Version, locate: Locate<'_>,
 ) -> Result<WitnessPart> {
     let refused = Mutex::new(None);
-    let owns = owns_at(placement, shard, before, locate, &refused);
+    let owns = owns_at(placement, shard, head, before, locate, &refused);
     let part = witness_part_for_tables(head, buffers, witness, scope, Use::Unchanged, &owns).await?;
     match refused.into_inner().expect("the refusal lock is not poisoned") {
         Some(error) => Err(error),
@@ -71,18 +71,28 @@ pub(crate) async fn ordered_witness_part(
     }
 }
 
-/// Whether `shard` is the part of a place of a table at the cut `version`: its sole owner there. A place whose owner cannot be
-/// named (split between several shards until the cell-scoped witness lands, R57-L2, or below the placement trail) is kept by
-/// the part and recorded in `refused`, so a part never silently drops a place and the read is refused after the parts.
+/// Whether `shard` is the part of a place of a table at the cut `version` (SHARD-v2 R57 §3). Asked of a place name alone, whether it
+/// owns a cell of the place there: a place several shards own is observed at each of them, as a partial, and the owners' answers
+/// tile its cell space ([`ShardReads::require_cut_tiles`]). Asked of a row's key as well, whether it owns the row's cell there, so
+/// each owner reports only its own rows. A place whose owners cannot be named (below the placement trail) is kept by the part
+/// and recorded in `refused`, so a part never silently drops a place and the read is refused after the parts.
 fn owns_at<'a>(
-    placement: &'a ShardPlacement, shard: ShardId, version: Version, locate: Locate<'a>, refused: &'a Mutex<Option<Anomaly>>,
-) -> impl Fn(&TableRef, &[u8]) -> bool + Send + Sync + 'a {
-    move |table: &TableRef, place: &[u8]| match placement.require_sole_owner_at(locate(table, place), version.0) {
-        Ok(owner) => owner.shard == shard,
-        Err(error) => {
+    placement: &'a ShardPlacement, shard: ShardId, head: &'a HeadState, version: Version, locate: Locate<'a>,
+    refused: &'a Mutex<Option<Anomaly>>,
+) -> impl Fn(&TableRef, &[u8], Option<&[u8]>) -> bool + Send + Sync + 'a {
+    move |table: &TableRef, name: &[u8], row: Option<&[u8]>| {
+        let place = locate(table, name);
+        let decided = match row {
+            None => placement.owner_shards_at(place, version.0).map(|owners| owners.contains(&shard)),
+            Some(key) => {
+                let cell = rtdb_tx::typed::placer::cell_in(head.snapshot().lineage_keys(), table, place, key);
+                placement.owner_at(cell, version.0).map(|owner| owner.shard == shard)
+            }
+        };
+        decided.unwrap_or_else(|error| {
             refused.lock().expect("the refusal lock is not poisoned").get_or_insert(error);
             true
-        }
+        })
     }
 }
 
@@ -108,7 +118,7 @@ impl ShardReads {
         let mut parts = Vec::new();
         for part in cut.parts() {
             let shard = part.shard();
-            let owns = owns_at(&self.placement, shard, version, locate, &refused);
+            let owns = owns_at(&self.placement, shard, part.head(), version, locate, &refused);
             parts.push(witness_part_for_tables(part.head(), source.storage(), witness, scope, Use::Live, &owns).await?);
         }
         if let Some(error) = refused.into_inner().expect("the refusal lock is not poisoned") {

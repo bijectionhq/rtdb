@@ -171,6 +171,9 @@ impl ShardReads {
         };
         let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();
         futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;
+        // A receiver that folded a `Place` at or below the cut and has not yet adopted it does not hold the partials the giver
+        // moved: the cut waits, bounded, then refuses retryably (SHARD-v2 R57 §3.1).
+        futures::future::try_join_all(readers.iter().map(|reader| reader.await_adopted(at))).await?;
         // A lease that lapsed while the cut waited protects nothing: the cut is refused rather than read.
         if let Some(lease) = &lease {
             lease.require_held()?;
@@ -226,7 +229,11 @@ impl ShardReads {
         if shards.is_empty() {
             shards.insert(ShardId::HOME);
         }
-        self.pin_cut(&shards, at).await
+        let cut = self.pin_cut(&shards, at).await?;
+        for place in places {
+            crate::tiling::require_cut_tiling(&self.placement, &cut, *place)?;
+        }
+        Ok(cut)
     }
 
     /// The witness's own authenticated cut against the authoritative retention floor and the version line's time at the pinned

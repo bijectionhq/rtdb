@@ -29,12 +29,21 @@ struct OwnedOrMoved<'a> {
 impl Owns for OwnedOrMoved<'_> {
     fn cell(&self, cell: RowCell) -> bool { self.moved.iter().any(|range| range.holds(cell)) || self.owned.cell(cell) }
 
-    fn place(&self, place: Place) -> Result<bool> {
-        Ok(match place.cells() {
-            Some(window) => PlacedRange::coalesced(self.moved).iter().any(|run| run.cells().is_some_and(|run| run.covers(&window))) || self.owned.place(place)?,
-            None => self.moved.contains(&PlacedRange::Home) || self.owned.place(place)?,
-        })
+    /// The receiver keeps a copy of a place's router generations when the handoff moves any cell of it (it owns one now) or
+    /// it owned one already (SHARD-v2 R57 §3: a router is per owner).
+    fn copy(&self, place: Place) -> bool {
+        let moved = match place.cells() {
+            Some(window) => self.moved.iter().filter_map(PlacedRange::cells).any(|range| range.overlaps(&window)),
+            None => self.moved.contains(&PlacedRange::Home),
+        };
+        moved || self.owned.copy(place)
     }
+
+    /// A giver's aggregate deltas never replay from its tail (SHARD-v2 R57 §3.1): a partial moves whole, with the giver's last
+    /// cell of the place, by its carry ([`ShardWriter::carry_kept_totals`]), and a giver that keeps a cell keeps its partial.
+    fn partial_place(&self, _: Place) -> bool { false }
+
+    fn partial(&self, _: RowCell) -> bool { false }
 }
 
 /// How many snapshots of the giver's slots a handoff takes before it is refused retryably ([`ShardWriter::carry_slots`]).
@@ -272,37 +281,58 @@ impl ShardWriter {
     /// Carries the moved places' text statistics epoch sets, per (key, place), opaquely and whole: no label is picked,
     /// merged or summed here (SHARD-v2 ix-stats, R27, R36). Keyed by the `Place` like the counts: adopted, it does
     /// nothing, and repeated before the `Adopted` it replaces the receiver's sets with the same giver's sets.
+    ///
+    /// A set is the total of the place only while one shard owns the whole of it (SHARD-v2 R57 §3.1): the set of a place the
+    /// handoff moves whole is the giver's, and moves. A handoff that moves some cells of a place and not all of them leaves the
+    /// receiver's set of that place **dropped**, never merged, since a set cannot be summed here without relabelling its
+    /// epochs: a place several shards own is read from its sections at the cut, and its set is published again by its owner
+    /// once one shard owns it whole.
     fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
             return Ok(false);
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
-        // A handoff of part of a place moves no aggregate of it: `holds_carry` names whole places only (SHARD-v2 R57 §3).
-        let epochs = giver.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at));
+        let whole = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.holds_carry(table, at);
+        let touched = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.touches_place(table, at) && !moved.holds_carry(table, at);
+        let epochs = giver.meta.moved_text_epochs(whole);
         let head = self.pipeline.durable().head().clone();
-        if epochs.is_empty() && head.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at)).is_empty() {
+        if epochs.is_empty() && head.meta.moved_text_epochs(whole).is_empty() && head.meta.moved_text_epochs(touched).is_empty() {
             return Ok(false);
         }
-        let meta = head.meta.with_handed_text_epochs(|table, at| moved.holds_carry(table, at), &epochs);
+        let meta = head.meta.with_handed_text_epochs(whole, &epochs).with_handed_text_epochs(touched, &[]);
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(!epochs.is_empty())
     }
 
+    /// Carries the kept-total counts of the places a handoff moves, as the giver's partial of each (SHARD-v2 R57 §3.1): a
+    /// giver's partial moves only with its last cell of the place. A receiver that held no cell of the place takes it as its
+    /// own; one that did absorbs it beside its own under (giver shard, `Place` version), so a replayed handoff sets the same
+    /// entries and a later handoff of the same shards never overwrites this one.
     fn carry_kept_counts(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
             return Ok(false);
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
-        // As the epoch sets: a kept-total carry moves with the whole place, never with a slice of it (R57 §3).
-        let carries = giver.meta.moved_carries(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
-        let carried = !carries.is_empty();
-        if head.meta.moved_carries(|table, at| moved.holds_carry(table, at)) == carries {
+        let placement = head.meta.shard_placement().clone();
+        let handoff = moved.partials(&placement, self.shard, place.0)?;
+        let replace = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at);
+        let absorb = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.absorbs(table, at);
+        let both = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at) || handoff.absorbs(table, at);
+        let replaced = giver.meta.moved_carries(replace);
+        let absorbed = giver.meta.moved_carries(absorb);
+        handoff.finish()?;
+        let carried = !replaced.is_empty() || !absorbed.is_empty();
+        let mut meta = head.meta.with_handed_carries(replace, &replaced)?;
+        if let Some(origin) = handoff.origin() {
+            meta = meta.with_absorbed_carries(absorb, origin, &absorbed);
+        }
+        handoff.finish()?;
+        if meta.moved_carries(both) == head.meta.moved_carries(both) {
             return Ok(carried);
         }
-        let meta = head.meta.with_handed_carries(|table, at| moved.holds_carry(table, at), &carries)?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(carried)
     }

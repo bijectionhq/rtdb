@@ -115,10 +115,12 @@ impl ShardWriter {
             let memory = Arc::clone(self.pipeline.durable().memory());
             let (shard, locator) = (self.shard, Locator::new(&head, self.typed_places));
             let owned = head.meta.shard_placement().clone();
-            // `expiry_step` asks by a row's place name, the unit its pages are keyed by (SHARD-v2 R57 §3). R57-L2: a place
-            // several shards own is skipped whole until the pass asks by row, so no row is nominated by two shards.
-            let owns = move |table: &TableRef, name: &[u8]| owned.sole_owner_at(locator.place(table, name), basis)
-                .is_ok_and(|owner| owner.is_some_and(|owner| owner.shard == shard));
+            // `expiry_step` asks by a row's place name, the unit its pages are keyed by (SHARD-v2 R57 §3). A place several shards own
+            // is swept by each of them: a shard's expiry index holds the entries of its own rows (a derived entry lies at its base
+            // row's cell and moves with it), so no row is nominated by two shards, and each owner folds what it swept into its own
+            // partial of the place.
+            let owns = move |table: &TableRef, name: &[u8]| owned.owner_shards_at(locator.place(table, name), basis)
+                .is_ok_and(|owners| owners.contains(&shard));
             expiry_step(&head, &self.buffers, &memory, &scan, &owns).await?
         };
         let mut wrote = false;

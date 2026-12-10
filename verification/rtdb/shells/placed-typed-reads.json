@@ -9,10 +9,10 @@
       },
       "require": {
         "an owner's sections are kept to the places it owned at the cut before any merge (SHARD-v2 typed reads, R30)": "parts\\.push\\(kept\\);",
-        "an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)": "let kept = sections\\.retaining_places\\(\\|place\\| Ok\\(self\\.owner_of\\(&key\\.table, place\\)\\? == \\*owner\\)\\)\\?;",
+        "an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)": "let kept = sections\\.retaining_places\\(\\|place\\| self\\.owned_by\\(\\*owner, &key\\.table, place\\)\\)\\?;",
         "a placed read judges expiry and visibility at the pinned cut's own time, the same for every owner (SHARD-v2 typed reads, R36)": "self\\.cut\\.system_time\\s+=\\s+cut\\.time\\(\\&source\\)\\.await\\?;",
         "a placed read's cursor binds the state of every owner it read (SHARD-v2 typed reads)": "erasures\\s+=\\s+source\\.bound_erasures\\(erasures\\);",
-        "the kept residue of a placed place lies in the head of its owner at the cut (SHARD-v2 typed reads)": "let\\s+owner\\s+=\\s+self\\.owner_of\\(\\&key\\.table,\\s+place\\)\\?;\\s+let\\s+head\\s+=\\s+placed\\.heads\\.get\\(\\&owner\\)\\.ok_or_else\\(missing_rank_owner\\)\\?;"
+        "the kept residue of a placed place is the sum of the partials in the heads of its owners at the cut (SHARD-v2 R57 \u00a73.1)": "for\\s+owner\\s+in\\s+self\\.owners_of\\(&key\\.table,\\s*place\\)\\?\\s*\\{\\s*let\\s+head\\s+=\\s+placed\\.heads\\.get\\(&owner\\)\\.ok_or_else\\(missing_rank_owner\\)\\?;"
       }
     },
     {

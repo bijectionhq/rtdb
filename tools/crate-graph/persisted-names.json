@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID"
    ],
@@ -40,7 +40,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID"
    ],
@@ -49,7 +49,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_ERASURE_SNAPSHOT_ID"
    ],
@@ -65,7 +65,7 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID"
    ],
@@ -74,7 +74,7 @@
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID"
    ],
@@ -126,7 +126,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID"
    ],
@@ -156,7 +156,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
+   "schema_id": "proto:1d67aa44ac2c63122a1ca54be09d6c5fa86b6811fa83693074885c3d18ed6009",
    "ancestors": [
     "expr:crate::schemas::NAMED_RETENTION_SNAPSHOT_ID"
    ],
@@ -172,7 +172,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:5fc43e04086a763940733b7e4991d435b2b9a86a615b32e050f302d834ef2ba5",
+   "schema_id": "proto:1d655e278fd6a9fb9a5e5896a88eb842b6d9035e28f5b2a45f49d09b7213f8c4",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
@@ -213,7 +213,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:5fc43e04086a763940733b7e4991d435b2b9a86a615b32e050f302d834ef2ba5",
+   "schema_id": "proto:1d655e278fd6a9fb9a5e5896a88eb842b6d9035e28f5b2a45f49d09b7213f8c4",
    "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
@@ -3115,6 +3115,7 @@
    "rtdb.data.v1.Described.Stage.identity=2",
    "rtdb.data.v1.Described.Stage.name=1",
    "rtdb.data.v1.Described.Stage.owner=3",
+   "rtdb.data.v1.Described.Stage.stall_code=6",
    "rtdb.data.v1.Described.added=2",
    "rtdb.data.v1.Described.def=1",
    "rtdb.data.v1.Described.staged=3",
@@ -3972,6 +3973,8 @@
    "rtdb.fold.ErasedUnitEntry.digest=1",
    "rtdb.fold.ErasedUnitEntry.version=2",
    "rtdb.fold.ErasureSnapshot.KeptCount.generation=3",
+   "rtdb.fold.ErasureSnapshot.KeptCount.origin_shard=8",
+   "rtdb.fold.ErasureSnapshot.KeptCount.origin_version=9",
    "rtdb.fold.ErasureSnapshot.KeptCount.place=5",
    "rtdb.fold.ErasureSnapshot.KeptCount.projection=4",
    "rtdb.fold.ErasureSnapshot.KeptCount.rows=7",

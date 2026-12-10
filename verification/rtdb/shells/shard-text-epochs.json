@@ -27,7 +27,7 @@
         "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
-        "a place's statistics are read from the owner the cut routed it to, at the cut's version (SHARD-v2 ix-stats, R36)": "self\\.cut\\.part\\(\\*shard\\)\\.map\\(PinnedShard::head\\)",
+        "a place's statistics are read from the owner the cut routed it to, at the cut's version (SHARD-v2 ix-stats, R36)": "self\\.cut\\.part\\(shard\\)\\.map\\(PinnedShard::head\\)",
         "an owner's partitions are admitted and summed by the one function a single database's read uses (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\), self\\.time, limit,\\s*\\)\\?",
         "one partition budget spans every owner of the read (SHARD-v2 ix-stats, R36)": "let mut budget = PartitionBudget::new\\(access, places\\.len\\(\\)\\)\\?;(?s:.*?)self\\.text_statistics\\(key, place, terms, access, budget\\.remaining\\(\\)\\)\\?",
         "each place charges the epochs it admitted to the read's budget (SHARD-v2 ix-stats, R36)": "budget\\.spend\\(&local\\.epochs\\);",

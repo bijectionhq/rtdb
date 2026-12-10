@@ -11,11 +11,12 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::shard::PlaceRange;
-use rtdb_fold_persisted::history::PlacedRange;
+use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_history::row_deadline::Slots;
 use rtdb_tx::typed::placer::Locator;
-use rtdb_value::{cell::Cell, id::{Place, TableRef}};
+use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::{Place, TableRef}};
 
 /// The slots of some rows, as a head holds them.
 pub type DeadlineSlots = BTreeMap<RowAddress, Slots>;
@@ -53,6 +54,87 @@ impl MovedPlaces {
 
     /// Whether the handoff moves the row `row`: the cell its base row lies at.
     pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(self.places.cell(&row.table, &row.row_key)) }
+
+    /// Whether the handoff moves some cell of `place`, whole or in part: what makes the receiver's published statistics of the
+    /// place its owner's no longer (SHARD-v2 R57 §3.1).
+    pub fn touches_place(&self, table: &TableRef, name: &[u8]) -> bool {
+        match self.places.place(table, name).cells() {
+            None => self.ranges.contains(&PlacedRange::Home),
+            Some(window) => self.ranges.iter().filter_map(PlacedRange::cells).any(|range| range.overlaps(&window)),
+        }
+    }
+
+    /// The shard that gives the cells of this handoff, as the placement map left them just below the `Place` at `place`
+    /// (SHARD-v2 R57 §3.1): the owner of the first moved cell then. A handoff has one giver.
+    pub fn giver(&self, placement: &ShardPlacement, place: u64) -> Result<Option<ShardId>> {
+        let Some(first) = self.ranges.first() else { return Ok(None) };
+        let cell = first.bounds().map_or(Cell::Home, |(start, _)| Cell::At(start));
+        Ok(Some(placement.owner_at(cell, place.saturating_sub(1))?.shard))
+    }
+
+    /// Whether `shard` owned any cell of `place` just below the `Place` at `at`: the receiver that did holds a partial of the
+    /// place already and absorbs the giver's beside it; one that did not holds none, and takes the giver's as its own.
+    pub fn owned_before(&self, placement: &ShardPlacement, shard: ShardId, place: Place, at: u64) -> Result<bool> {
+        let Some(window) = place.cells() else { return Ok(false) };
+        Ok(placement.cells_of_at(shard, at.saturating_sub(1))?.iter().any(|held| held.overlaps(&window)))
+    }
+
+    /// Whether this handoff moves the giver's partial of `place` (SHARD-v2 R57 §3.1): only when the giver hands over the last
+    /// cell it held of the place, every cell it owned of the place just below the `Place` at `at` lying in the moved ranges.
+    /// A giver that keeps a cell of the place keeps its partial too, and its partial is summed at the cut as it stands.
+    pub fn gives_partial(&self, placement: &ShardPlacement, giver: ShardId, place: Place, at: u64) -> Result<bool> {
+        let Some(window) = place.cells() else { return Ok(self.ranges.contains(&PlacedRange::Home)) };
+        let held: Vec<CellRange> = placement.cells_of_at(giver, at.saturating_sub(1))?.iter().filter_map(|range| range.intersect(&window)).collect();
+        let moved: Vec<CellRange> = PlacedRange::coalesced(&self.ranges).iter().filter_map(PlacedRange::cells).collect();
+        Ok(!held.is_empty() && held.iter().all(|range| moved.iter().any(|run| run.covers(range))))
+    }
+
+    /// Decides, for each logical place a partial is named by, whether this handoff moves it and how the receiver takes it:
+    /// [`PartialHandoff::replaces`] for a receiver that held no cell of the place, [`PartialHandoff::absorbs`] for one that did.
+    /// A refusal of the placement map (a cut below its trail) is kept and reported once by [`PartialHandoff::finish`].
+    pub fn partials<'a>(&'a self, placement: &'a ShardPlacement, receiver: ShardId, at: u64) -> Result<PartialHandoff<'a>> {
+        Ok(PartialHandoff { moved: self, placement, receiver, at, giver: self.giver(placement, at)?, refused: std::cell::RefCell::new(None) })
+    }
+}
+
+/// How one handoff moves the giver's partials of the places it names ([`MovedPlaces::partials`]).
+pub struct PartialHandoff<'a> {
+    moved: &'a MovedPlaces,
+    placement: &'a ShardPlacement,
+    receiver: ShardId,
+    at: u64,
+    giver: Option<ShardId>,
+    refused: std::cell::RefCell<Option<Anomaly>>,
+}
+
+impl PartialHandoff<'_> {
+    /// The shard that gives up its partials, and the version of the `Place` that moves them: the key an absorbed partial is
+    /// kept under, never the shard alone.
+    pub fn origin(&self) -> Option<(u32, u64)> { self.giver.map(|giver| (giver.0, self.at)) }
+
+    fn decide(&self, table: &TableRef, name: &[u8]) -> Option<bool> {
+        let giver = self.giver?;
+        let place = self.moved.places.place(table, name);
+        let decided = self.moved.gives_partial(self.placement, giver, place, self.at)
+            .and_then(|gives| Ok(if gives { Some(self.moved.owned_before(self.placement, self.receiver, place, self.at)?) } else { None }));
+        match decided {
+            Ok(decided) => decided,
+            Err(error) => {
+                self.refused.borrow_mut().get_or_insert(error);
+                None
+            }
+        }
+    }
+
+    /// Whether the receiver takes the giver's partial of `name` as its own: the giver gives its last cell and the receiver held none.
+    pub fn replaces(&self, table: &TableRef, name: &[u8]) -> bool { self.decide(table, name) == Some(false) }
+
+    /// Whether the receiver absorbs the giver's partial of `name` beside its own: the giver gives its last cell and the receiver
+    /// holds other cells of the place.
+    pub fn absorbs(&self, table: &TableRef, name: &[u8]) -> bool { self.decide(table, name) == Some(true) }
+
+    /// Answers the refusal, if any, the placement map gave while the handoff decided.
+    pub fn finish(&self) -> Result<()> { self.refused.borrow_mut().take().map_or(Ok(()), Err) }
 }
 
 #[cfg(test)]
@@ -93,6 +175,47 @@ mod tests {
         assert!(!moved.holds_carry(&TableRef::new("app", "placed"), b"alpha"), "no aggregate of a place moves with a part of it");
         let whole = MovedPlaces::new(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }], locator(placed_alpha));
         assert!(whole.holds_place(ONE));
+    }
+
+    /// The placement after `Place` records at versions 10 and 20: shard 1 takes the cells from the middle of place 0x50 to the
+    /// end of place 0x51 from home, and shard 2 then takes the cells of place 0x51 from shard 1. Guessed fixture.
+    fn placement_with_a_split_place() -> ShardPlacement {
+        use rtdb_format::log_record::shard::ShardRecord;
+        let place = |start: u64, end: u64, shard: u32| ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
+            shard: ShardId(shard), epoch: 1, seat: None,
+        };
+        ShardPlacement::default()
+            .fold_record(&place(0x50 << 32 | 0x8000_0000, 0x52 << 32, 1), 10).unwrap()
+            .fold_record(&place(0x51 << 32, 0x52 << 32, 2), 20).unwrap()
+    }
+
+    #[test]
+    fn a_givers_partial_moves_only_with_its_last_cell_of_the_place() {
+        let placement = placement_with_a_split_place();
+        let (half, whole) = (Place::At([0x50, 0, 0, 0]), Place::At([0x51, 0, 0, 0]));
+        let to_two = MovedPlaces::new(&[PlaceRange::Cells { start: (0x51u64 << 32).to_be_bytes(), end: Some((0x52u64 << 32).to_be_bytes()) }], locator(placed_alpha));
+        assert_eq!(to_two.giver(&placement, 20).unwrap(), Some(ShardId(1)), "the owner of the first moved cell just below the Place");
+        assert!(to_two.gives_partial(&placement, ShardId(1), whole, 20).unwrap(), "every cell the giver held of place 0x51 moves");
+        assert!(!to_two.gives_partial(&placement, ShardId(1), half, 20).unwrap(), "the giver keeps the cells of place 0x50, and its partial of it");
+        assert!(!to_two.gives_partial(&placement, ShardId(3), whole, 20).unwrap(), "a shard that held none gives none");
+    }
+
+    #[test]
+    fn a_receiver_that_owned_a_cell_of_the_place_absorbs_and_one_that_did_not_takes_the_partial_as_its_own() {
+        let placement = placement_with_a_split_place();
+        let moved = MovedPlaces::new(&[PlaceRange::Cells { start: (0x51u64 << 32).to_be_bytes(), end: Some((0x52u64 << 32).to_be_bytes()) }], locator(placed_alpha));
+        let table = TableRef::new("app", "placed");
+        let as_two = moved.partials(&placement, ShardId(2), 20).unwrap();
+        assert_eq!(as_two.origin(), Some((1, 20)), "an absorbed partial is keyed by its giver and its Place version");
+        assert!(!as_two.replaces(&table, b"alpha") && !as_two.absorbs(&table, b"alpha"),
+            "alpha lies at place 0x50, whose cells the giver keeps, so no partial of it moves");
+        assert!(as_two.finish().is_ok());
+        let as_three = moved.partials(&placement, ShardId(3), 20).unwrap();
+        assert!(!as_three.absorbs(&table, b"alpha"));
+        let owned = moved.owned_before(&placement, ShardId(1), Place::At([0x50, 0, 0, 0]), 20).unwrap();
+        assert!(owned, "the giver owned cells of the half place just below the Place");
+        assert!(!moved.owned_before(&placement, ShardId(2), Place::At([0x51, 0, 0, 0]), 20).unwrap());
     }
 
     #[test]

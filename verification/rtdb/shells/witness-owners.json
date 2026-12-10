@@ -21,7 +21,7 @@
         "every owner's live part is collected with the table-aware predicate (SHARD-v2 R41)": "witness_part_for_tables\\(part\\.head\\(\\), source\\.storage\\(\\), witness, scope, Use::Live, &owns\\)",
         "the owners the cut holds tile every place the witness names": "self\\.require_cut_tiles\\(cut, &named_places\\(witness, locate\\)\\)\\?;",
         "an ordered guard's part is collected in the unchanged mode with the same predicate": "witness_part_for_tables\\(head, buffers, witness, scope, Use::Unchanged, &owns\\)",
-        "a place is routed under the table it is named in": "placement\\.require_sole_owner_at\\(locate\\(table, place\\), version\\.0\\)"
+        "a place is routed under the table it is named in": "let place = locate\\(table, name\\);"
       },
       "forbid": {
         "the single-table collection entry point is gone from the shard caller (SHARD-v2 R41)": "\\bwitness_part\\("

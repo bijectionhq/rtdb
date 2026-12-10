@@ -587,15 +587,22 @@ fn row_cell(
 }
 
 /// What a shard keeps of a transaction it re-applies (SHARD-v2 R57 §3): a row is kept by its cell, which one owner holds at
-/// a cut; state of a whole place (a kept-total carry, a router, a held copy, the receipt anchor) is kept by the place, which
-/// is asked of an owner only where one shard owns the whole place, and refused [`crate::errors::PLACE_SPLIT`] where several
-/// do, until the rule is written per owner.
+/// a cut; the aggregate deltas a row's erase counts follow the row's cell, into the partial of the shard that owns it; copies of
+/// a logical place's state (its router generations) are kept by every owner of the place, each its own (§3).
 pub trait Owns {
     /// Whether the row at `cell` is kept.
     fn cell(&self, cell: RowCell) -> bool;
 
-    /// Whether the state of the whole of `place` is kept; refused where several shards own cells of it.
-    fn place(&self, place: Place) -> Result<bool>;
+    /// Whether this shard keeps its copy of the state of `place`: it owns a cell of it. Every owner of a place keeps a copy
+    /// of each router generation of it (SHARD-v2 R57 §3: a router is per (table, place, owner)).
+    fn copy(&self, place: Place) -> bool;
+
+    /// Whether a delta of a place aggregate that names no row (an expiry fold) is this shard's partial of `place`.
+    fn partial_place(&self, place: Place) -> bool;
+
+    /// Whether the aggregate delta the row at `cell` counts (a kept count) is this shard's partial: the shard that owns the row's
+    /// cell, so an owner's delta is counted once, in its own partial (SHARD-v2 R57 §3.1).
+    fn partial(&self, cell: RowCell) -> bool { self.cell(cell) }
 }
 
 /// The cells `shard` owns by `placement` at its version.
@@ -607,7 +614,9 @@ pub struct OwnedBy<'a> {
 impl Owns for OwnedBy<'_> {
     fn cell(&self, cell: RowCell) -> bool { self.placement.owner(cell).shard == self.shard }
 
-    fn place(&self, place: Place) -> Result<bool> { self.placement.owns_place(self.shard, place) }
+    fn copy(&self, place: Place) -> bool { self.placement.owner_shards(place).contains(&self.shard) }
+
+    fn partial_place(&self, place: Place) -> bool { self.copy(place) }
 }
 
 /// An [`Owns`] over places alone, for a placement in which no place is split: a row is kept where its place is.
@@ -620,7 +629,9 @@ impl<F: Fn(Place) -> bool> ByPlace<F> {
 impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
     fn cell(&self, cell: RowCell) -> bool { (self.0)(cell.place()) }
 
-    fn place(&self, place: Place) -> Result<bool> { Ok((self.0)(place)) }
+    fn copy(&self, place: Place) -> bool { (self.0)(place) }
+
+    fn partial_place(&self, place: Place) -> bool { (self.0)(place) }
 }
 
 #[derive(Clone, Debug)]
@@ -693,7 +704,8 @@ impl ResolvedTransact {
     /// `head`, or from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor's
     /// cell: applied only where `owns` holds [`ResolvedTransact::anchor`]'s first cell, so a home-anchored receipt stays with home's
     /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
-    /// `owns` is unchanged. State of a whole place is refused [`crate::errors::PLACE_SPLIT`] where several shards own it.
+    /// `owns` is unchanged. The kept count an erase counts follows the row's cell and an expiry fold the shard that swept it, each
+    /// into that owner's partial of the place (SHARD-v2 R57 §3.1).
     pub fn retaining_places(&self, head: &HeadState, owns: &impl Owns) -> Result<Self> {
         if self.text_erase().is_some_and(|evidence| !evidence.has_sources()) {
             return Err(invalid_record());
@@ -721,8 +733,8 @@ impl ResolvedTransact {
                     RowCell::At(iid.cell())
                 }),
                 Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),
-                // R57-L2: a fold of the expired rows of a whole place is a place aggregate, kept by one owner of the whole place.
-                Effect::FoldExpired { table, place, .. } => owns.place(crate::typed::placer::declared_place(head, &table.table_ref(), place))?,
+                // A fold of the expired rows of a place counts into the partial of the owner that swept them (SHARD-v2 R57 §3.1).
+                Effect::FoldExpired { table, place, .. } => owns.partial_place(crate::typed::placer::declared_place(head, &table.table_ref(), place)),
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
                         if owns.cell(RowCell::Home) {
@@ -738,14 +750,28 @@ impl ResolvedTransact {
                 }
             };
             if keep {
-                effects.push(effect.clone());
+                effects.push(match effect {
+                    // The kept count an erase counts lies in the partial of the owner of the row's cell, which a shard that
+                    // re-applies the erase without owning that partial (it took the cell by handoff, and the giver's partial
+                    // moves only whole, by its carry) never counts again.
+                    Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts }
+                        if !kept_counts.is_empty() && !owns.partial(if class(table).is_home() { RowCell::Home } else { RowCell::At(iid.cell()) }) =>
+                    {
+                        Effect::EraseVersions {
+                            table: table.clone(), id: id.clone(), iid: *iid, versions: versions.clone(), ends_visible: *ends_visible,
+                            kept_counts: Default::default(),
+                        }
+                    }
+                    _ => effect.clone(),
+                });
             }
             if let Effect::Place { table, placement } = effect {
                 declared.insert(table.clone(), placement.clone());
             }
         }
         let keep_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
-            owns.place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place))
+            // The text deltas of a place count into the partial of the shard that applies them (SHARD-v2 R57 §3.1).
+            Ok(owns.partial_place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place)))
         };
         let text_writes = self.text_writes().map(|updates| updates.retaining_places(keep_text_place)).transpose()?.flatten();
         let text_erase = self.text_erase().map(|erase| erase.retaining_places(keep_text_place)).transpose()?.flatten();
@@ -766,17 +792,17 @@ impl ResolvedTransact {
     pub fn retaining_places_and_routers(
         &self, head: &HeadState, owns: &impl Owns, places: crate::typed::placer::TypedPlaces,
     ) -> Result<Self> {
-        use crate::typed::{carry_places::carry_place, hold_places::hold_source, router_places::router_place};
-        // A router row lies at its generation's place and a kept-total carry at its row's place (SHARD-v2 ix-guard, R28): each
-        // follows its logical place, never the key's iid prefix. A held copy lies at its source row's cell (SHARD-v2 R33, R57 §6):
-        // it is row-scoped, kept where `owns` holds the cell of its source row.
-        let logical = |effect: &Effect| router_place(effect).or_else(|| carry_place(effect));
+        use crate::typed::{hold_places::hold_source, router_places::router_place};
+        // A router row lies at its generation's place (SHARD-v2 ix-routers), never the key's iid prefix; every owner of a cell of
+        // the place keeps its own copy of it (R57 §3). A kept count follows its row's cell, in [`Self::retaining_places`]. A held
+        // copy lies at its source row's cell (SHARD-v2 R33, R57 §6): it is row-scoped, kept where `owns` holds the cell of its
+        // source row.
+        let logical = |effect: &Effect| router_place(effect);
         let locator = crate::typed::placer::Locator::new(head, places);
         let mut retained = self.retaining_places(head, owns)?;
         retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());
         for effect in &self.effects {
-            // R57-L2 (routers, kept-total carries): kept by one owner of the whole logical place.
-            if let Some((table, place)) = logical(effect) && owns.place(places(head, &table, &place))? {
+            if let Some((table, place)) = logical(effect) && owns.copy(places(head, &table, &place)) {
                 retained.effects.push(effect.clone());
             }
             if let Some((table, key)) = hold_source(effect) && owns.cell(locator.cell(&table, &key)) {

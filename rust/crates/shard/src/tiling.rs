@@ -52,6 +52,22 @@ pub fn require_tiling(placement: &ShardPlacement, at: u64, window: &CellRange, a
     })
 }
 
+/// Checks, for a read of `place` under the pinned cut `cut`, that every pinned owner's own placement map (the cells it answers for)
+/// together with the reader's map `reader` tile the place's cell space at the cut's version (SHARD-v2 R57 §4): what a ranked read,
+/// a pinned read and a witness check before they conjoin or sum the owners' answers. A place of home (no cell space) is whole.
+pub fn require_cut_tiling(reader: &ShardPlacement, cut: &crate::pinned::PinnedCut, place: rtdb_value::id::Place) -> Result<()> {
+    let Some(window) = place.cells() else { return Ok(()) };
+    let at = cut.version().0;
+    // An owner names its cells by the placement map of the head the cut published for it. A head that has not yet folded the
+    // newest `Place` the reader's map holds (an idle giver learns of a `Place` as it next catches up) is judged by the
+    // reader's map, so the check refuses an owner that names cells other than the pinned cut gives it, never one merely behind.
+    let answers = cut.parts().map(|part| {
+        let own = part.head().meta.shard_placement();
+        Answer::named_by(if own.version() < reader.version() { reader } else { own }, part.shard(), at)
+    }).collect::<Result<Vec<_>>>()?;
+    require_tiling(reader, at, &window, &answers)
+}
+
 fn incomplete(message: &str, shard: Option<ShardId>) -> Anomaly {
     let anomaly = Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, message.to_owned());
     match shard {

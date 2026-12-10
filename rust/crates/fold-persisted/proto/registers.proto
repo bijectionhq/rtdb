@@ -122,6 +122,9 @@ message ErasureSnapshot {
     optional bytes place = 5;
     optional sint64 time = 6;
     optional uint64 rows = 7;
+    // Set together on a partial absorbed from another owner (SHARD-v2 R57 §3.1): its origin shard and the version of the `Place` that moved it.
+    optional uint32 origin_shard = 8;
+    optional uint64 origin_version = 9;
   }
   repeated EraseDeadlineEntry deadlines = 1;
   optional uint64 closed_through = 2;

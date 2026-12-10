@@ -42,6 +42,10 @@ const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 struct Progress {
     /// The highest version the writer's state has applied: its acknowledged head.
     applied: Version,
+    /// The versions of the `Place` records this shard's writer folded that gave it cells another shard owned, whose `Adopted`
+    /// it has not yet appended (SHARD-v2 R57 §3.1): until it does, the partials of those cells are not yet the shard's, and a
+    /// read of a place it owns waits.
+    handoffs: BTreeSet<u64>,
     /// The number of grant requests issued so far; each request is numbered by the count before it.
     issued: u64,
     /// The requests issued and not yet settled: committed, released, refused or voided.
@@ -175,6 +179,20 @@ impl ShardProgress {
             progress.applied = progress.applied.max(applied);
             moved
         });
+    }
+
+    /// Records that the `Place` at `place` gave this shard cells another shard owned, and its `Adopted` is not appended yet.
+    pub fn handoff_pending(&self, place: Version) {
+        self.progress.send_modify(|progress| { progress.handoffs.insert(place.0); });
+    }
+
+    /// Waits until no handoff at or below `through` is pending: every partial a `Place` at or below the cut moved here is held.
+    pub async fn adopted_through(&self, through: Version) {
+        let mut progress = self.progress.subscribe();
+        // The sender lives as long as `self`, so the wait ends only once the predicate holds.
+        drop(progress.wait_for(|progress| progress.handoffs.iter().all(|place| {
+            *place > through.0 || progress.adopted.contains(place) || progress.rooted > Version(*place)
+        })).await);
     }
 
     /// Records a grant request about to be sent, before it leaves the writer, so a read that begins while it is on the
@@ -338,6 +356,23 @@ impl ShardReader {
     /// The state the shard's writer last published. Once [`ShardReader::fresh`] or [`ShardReader::await_complete`]
     /// answered a version, it holds every frame of the shard's stream at or below that version.
     pub fn head(&self) -> Option<HeadState> { self.progress.head() }
+
+    /// Waits, for no longer than the reader's patience, until every handoff at or below `through` that gave this shard cells has
+    /// been adopted (SHARD-v2 R57 §3.1): a read at a cut between a `Place` and its `Adopted` would sum a receiver that does not
+    /// yet hold the partials the giver moved. A wait that runs out refuses [`SHARD_INCOMPLETE`]'s code, retryably, and never
+    /// blocks indefinitely (the X9 liveness rule). A shard on another node is judged through its own database and is not waited on here.
+    pub async fn await_adopted(&self, through: Version) -> Result<()> {
+        if self.progress.is_remote() {
+            return Ok(());
+        }
+        match tokio::time::timeout(self.patience, self.progress.adopted_through(through)).await {
+            Ok(()) => Ok(()),
+            Err(_) => Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "A shard has not adopted the partials a handoff moved to it by the read's version")
+                .with_context("shard", self.shard.0.into())
+                .with_context("version", through.0.into())),
+        }
+    }
 
     /// V5: whether the shard is complete through `through`. The stream case is answered from the writer's own head;
     /// the grant case is one query to the sequencer.

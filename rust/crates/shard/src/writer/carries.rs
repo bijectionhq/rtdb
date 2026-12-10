@@ -1,10 +1,10 @@
 //! The place owner's carry confirmation (SHARD-v2 ix-guard, R28).
 //!
-//! An erase that kept payload-free totals (`keeps_erased`) leaves a count at each erased row's logical place. The count is
-//! the place's, not the shard's: it lies in the stream of the shard that owns the place and follows it through a split, a
-//! merge and a seat transfer ([`rtdb_tx::transact::ResolvedTransact::retaining_places_and_routers`], by
-//! [`rtdb_tx::typed::carry_places::carry_place`]). Each owner shard therefore confirms, for the erase, that it folded the
-//! erase and holds the carries of the places it owns, and names its own database; the purge receipt lists each shard's
+//! An erase that kept payload-free totals (`keeps_erased`) leaves a count at each erased row's logical place, in the partial of
+//! the shard that owns the row's cell (SHARD-v2 R57 §3.1): a place several shards own has one partial at each, summed at a cut,
+//! and a partial moves only with its owner's last cell of the place, by its carry
+//! ([`rtdb_tx::transact::ResolvedTransact::retaining_places`], [`crate::writer::adoption`]). Each owner shard therefore
+//! confirms, for the erase, that it folded the erase and holds the carries of the cells it owns, and names its own database; the purge receipt lists each shard's
 //! totals and settles only once every shard database confirmed ([`rtdb_erasure::progress::EraseEvidence::confirmed_kept_totals`]).
 
 use std::collections::BTreeSet;

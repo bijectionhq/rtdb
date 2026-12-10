@@ -27,6 +27,11 @@ pub(crate) struct Erasure {
     pub(crate) applied_lineage_erases: Map<[u8; 16], u64>,
     /// The signed summary residue, indexed by projection, logical place and admission time.
     pub(crate) kept_counts: Map<(SectionKey, Vec<u8>, Timestamp), u64>,
+    /// The kept-count partials this head absorbed from the owners that handed it their last cell of a place (SHARD-v2 R57 §3.1),
+    /// keyed by projection section, place, origin shard, the version of the `Place` that moved them, and admission time: the
+    /// key is never the origin alone, so a G to S to G to S round trip never overwrites, and a replayed handoff sets the same
+    /// entries. Summed with `kept_counts` at the place, never carried apart from it.
+    pub(crate) absorbed_counts: Map<(SectionKey, Vec<u8>, u32, u64, Timestamp), u64>,
 }
 
 impl DbHead {
@@ -68,51 +73,118 @@ impl DbHead {
         rtdb_index::total::kept_total(self.kept_count_timeline(section, place, through), valid_until)
     }
 
+    /// The kept counts of `place` up to `through`, own and absorbed, in time order: this owner's partial of the place, whole
+    /// (SHARD-v2 R57 §3.1). A reader sums the partials of every owner of the place at the cut, never one owner's alone.
     pub fn kept_count_timeline(&self, section: &SectionKey, place: &[u8], through: Timestamp) -> impl Iterator<Item = (Timestamp, u64)> + '_ {
         let lo = (section.clone(), place.to_vec(), Timestamp::MIN);
         let hi = (section.clone(), place.to_vec(), through);
-        self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count))
+        let mut merged: std::collections::BTreeMap<Timestamp, u64> = std::collections::BTreeMap::new();
+        for ((_, _, at), count) in self.index.erasure.kept_counts.range(lo..=hi) {
+            *merged.entry(*at).or_default() += count;
+        }
+        for ((_, _, _, _, at), count) in self.absorbed_in(section, place) {
+            if *at <= through {
+                *merged.entry(*at).or_default() += count;
+            }
+        }
+        merged.into_iter()
     }
 
-    /// The count that transferred to the carry at this commit's exact system time.
+    /// The partials absorbed at `place` of `section`, whatever their origin.
+    fn absorbed_in<'a>(&'a self, section: &SectionKey, place: &[u8]) -> impl Iterator<Item = (&'a (SectionKey, Vec<u8>, u32, u64, Timestamp), &'a u64)> + 'a {
+        let lo = (section.clone(), place.to_vec(), 0u32, 0u64, Timestamp::MIN);
+        let hi = (section.clone(), place.to_vec(), u32::MAX, u64::MAX, Timestamp::MAX);
+        self.index.erasure.absorbed_counts.range(lo..=hi)
+    }
+
+    /// The count that transferred to the carry at this commit's exact system time: own and absorbed.
     pub fn kept_count_at(&self, section: &SectionKey, place: &[u8], time: Timestamp) -> Option<u64> {
-        self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
+        let own = self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied();
+        let absorbed: u64 = self.absorbed_in(section, place).filter(|((_, _, _, _, at), _)| *at == time).map(|(_, count)| *count).sum();
+        match (own, absorbed) {
+            (None, 0) => None,
+            (own, absorbed) => Some(own.unwrap_or_default() + absorbed),
+        }
     }
 
     /// The kept counts at the logical places `keep` holds, as this head's root and tail hold them now (SHARD-v2 ix-guard,
     /// R28, SHARD-v1 V8): what a handoff of those places carries, whether the erase that counted them lies in the log tail
     /// or was trimmed below the giver's root. A logical place is named under its table, whose placement locates it.
     pub fn moved_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
-        self.index.erasure.kept_counts.iter()
+        let mut moved: KeptCarries = self.index.erasure.kept_counts.iter()
             .filter(|((section, place, _), _)| keep(&section.table, place))
-            .map(|(key, rows)| (key.clone(), *rows)).collect()
+            .map(|(key, rows)| (key.clone(), *rows)).collect();
+        for ((section, place, _, _, at), rows) in self.index.erasure.absorbed_counts.iter().filter(|((section, place, ..), _)| keep(&section.table, place)) {
+            *moved.entry((section.clone(), place.clone(), *at)).or_default() += rows;
+        }
+        moved
     }
 
     /// This head with the kept counts at the places `keep` holds made exactly `carries`, the giver's: the receiver's state for
-    /// the moved places equals the giver's. Idempotent: a handoff repeated changes nothing.
+    /// the moved places equals the giver's. For a receiver that held no cell of the place before its `Place`: its own and its
+    /// absorbed partials of the place, stale copies of an earlier ownership, are dropped. Idempotent: a handoff repeated
+    /// changes nothing. A receiver that already holds other cells of the place absorbs instead
+    /// ([`Self::with_absorbed_carries`]).
     pub fn with_handed_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, carries: &KeptCarries) -> Result<Self> {
         if self.moved_carries(&keep) == *carries {
             return Ok(self.clone());
         }
         let mut next = self.clone();
-        let kept = &mut next.index_mut().erasure.kept_counts;
-        let stale: Vec<_> = kept.iter().filter(|((section, place, _), _)| keep(&section.table, place)).map(|(key, _)| key.clone()).collect();
+        let index = next.index_mut();
+        let stale: Vec<_> = index.erasure.kept_counts.iter().filter(|((section, place, _), _)| keep(&section.table, place)).map(|(key, _)| key.clone()).collect();
         for key in stale {
-            kept.remove(&key);
+            index.erasure.kept_counts.remove(&key);
+        }
+        let absorbed: Vec<_> = index.erasure.absorbed_counts.iter().filter(|((section, place, ..), _)| keep(&section.table, place)).map(|(key, _)| key.clone()).collect();
+        for key in absorbed {
+            index.erasure.absorbed_counts.remove(&key);
         }
         for (key, rows) in carries {
             if keep(&key.0.table, &key.1) && *rows != 0 {
-                kept.insert(key.clone(), *rows);
+                index.erasure.kept_counts.insert(key.clone(), *rows);
             }
         }
         Ok(next)
     }
 
+    /// This head with the giver's partial at the places `keep` holds absorbed under `(origin, version)`, the giver's shard and
+    /// the version of the `Place` that moved it (SHARD-v2 R57 §3.1): added to the partial this head already holds at the place,
+    /// which is the receiver's own because it owns other cells of it. The entries under that key are **set** to `carries`, so a
+    /// replayed handoff changes nothing, and an absorption under another `Place` version never overwrites this one.
+    pub fn with_absorbed_carries(
+        &self, keep: impl Fn(&TableRef, &[u8]) -> bool, origin: (u32, u64), carries: &KeptCarries,
+    ) -> Self {
+        let held = |head: &Self| head.index.erasure.absorbed_counts.iter()
+            .filter(|((section, place, shard, version, _), _)| keep(&section.table, place) && (*shard, *version) == origin)
+            .map(|((section, place, _, _, at), rows)| ((section.clone(), place.clone(), *at), *rows)).collect::<KeptCarries>();
+        let carries: KeptCarries = carries.iter().filter(|(key, rows)| keep(&key.0.table, &key.1) && **rows != 0).map(|(key, rows)| (key.clone(), *rows)).collect();
+        if held(self) == carries {
+            return self.clone();
+        }
+        let mut next = self.clone();
+        let absorbed = &mut next.index_mut().erasure.absorbed_counts;
+        let stale: Vec<_> = absorbed.iter()
+            .filter(|((section, place, shard, version, _), _)| keep(&section.table, place) && (*shard, *version) == origin)
+            .map(|(key, _)| key.clone()).collect();
+        for key in stale {
+            absorbed.remove(&key);
+        }
+        for ((section, place, at), rows) in carries {
+            absorbed.insert((section, place, origin.0, origin.1, at), rows);
+        }
+        next
+    }
+
     pub fn kept_erased_places<'a>(&'a self, section: &'a SectionKey, through: Timestamp) -> impl Iterator<Item = &'a [u8]> {
         let lo = (section.clone(), Vec::new(), Timestamp::MIN);
-        self.index.erasure.kept_counts.range(lo..)
+        let absorbed_lo = (section.clone(), Vec::new(), 0u32, 0u64, Timestamp::MIN);
+        let own = self.index.erasure.kept_counts.range(lo..)
             .take_while(move |((key, _, _), _)| key == section)
-            .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()))
+            .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()));
+        let absorbed = self.index.erasure.absorbed_counts.range(absorbed_lo..)
+            .take_while(move |((key, ..), _)| key == section)
+            .filter_map(move |((_, place, _, _, time), _)| (*time <= through).then_some(place.as_slice()));
+        own.chain(absorbed)
     }
 
     /// Records an erase committed at the head: its deadline is the head's system time plus [`LEGAL_ERASURE_BOUND`].
@@ -238,6 +310,49 @@ mod tests {
         ] {
             assert_eq!(meta.kept_erased_total(&key, place, Timestamp(through), Timestamp(until)).unwrap().count, count);
         }
+    }
+
+    /// SHARD-v2 R57 §3.1: a receiver that owns other cells of a place absorbs the giver's partial beside its own, keyed by
+    /// (origin shard, Place version); a replayed absorption sets the same entries, and the owner's total is the sum of both.
+    #[test]
+    fn an_absorbed_partial_is_added_to_the_owners_own_and_is_set_not_added_by_a_replay() {
+        use rtdb_value::schema::Schema;
+        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
+        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), Timestamp(time));
+        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
+        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100), 2);
+        let everywhere = |_: &TableRef, _: &[u8]| true;
+        let giver = KeptCarries::from([(at(b"home", 100), 3), (at(b"home", 150), 1)]);
+
+        let absorbed = meta.with_absorbed_carries(everywhere, (1, 10), &giver);
+        let total = |head: &DbHead| head.kept_erased_total(&key, b"home", Timestamp(200), Timestamp::MAX).unwrap().count;
+        assert_eq!(total(&meta), 2);
+        assert_eq!(total(&absorbed), 2 + 3 + 1, "the owner's total is its own partial and the absorbed one");
+        assert_eq!(absorbed.kept_count_at(&key, b"home", Timestamp(100)), Some(5));
+        assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 10), &giver)), 6, "a replayed absorption sets the same entries");
+        assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 20), &giver)), 10, "another Place version of the same shards adds, never overwrites");
+        assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 10), &KeptCarries::new())), 2, "an absorption under its own key is set to what the giver holds");
+
+        let restored = Erasure::try_decode(&absorbed.erasure().encode().unwrap()).unwrap();
+        assert_eq!(restored.absorbed_counts, absorbed.erasure().absorbed_counts, "an absorbed partial is durable with its origin");
+        assert_eq!(absorbed.moved_carries(everywhere), KeptCarries::from([(at(b"home", 100), 5), (at(b"home", 150), 1)]),
+            "a head's carries of a place are its partial, absorbed included");
+    }
+
+    /// A receiver that held no cell of the place takes the giver's partial as its own and drops what it held of the place
+    /// before, absorbed copies included.
+    #[test]
+    fn a_handed_carry_replaces_the_own_and_absorbed_partials_of_the_moved_places() {
+        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
+        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), Timestamp(time));
+        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
+        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100), 2);
+        let everywhere = |_: &TableRef, _: &[u8]| true;
+        let stale = meta.with_absorbed_carries(everywhere, (4, 3), &KeptCarries::from([(at(b"home", 100), 7)]));
+        let giver = KeptCarries::from([(at(b"home", 100), 3)]);
+        let replaced = stale.with_handed_carries(everywhere, &giver).unwrap();
+        assert_eq!(replaced.moved_carries(everywhere), giver);
+        assert!(replaced.erasure().absorbed_counts.is_empty());
     }
 
     #[test]

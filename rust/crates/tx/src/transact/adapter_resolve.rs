@@ -467,7 +467,10 @@ impl Predecessor for ViewPredecessor {
 pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
 
 /// An owner's logical places at the judging cut, routed under each place's own table.
-pub type OwnsTablePlace<'a> = &'a (dyn Fn(&TableRef, &[u8]) -> bool + Send + Sync);
+/// A part's ownership has a cell dimension (SHARD-v2 R57 §3): asked of a place name alone it answers whether the part holds a partial
+/// of the place (it owns a cell of it); asked of a row's key as well it answers whether the part owns that row's cell, so a place
+/// several shards own is read at each of them, each over its own rows.
+pub type OwnsTablePlace<'a> = &'a (dyn Fn(&TableRef, &[u8], Option<&[u8]>) -> bool + Send + Sync);
 
 /// One owner's observation of a witness since its cut: the complete signed commits that touched the places it owns, with
 /// whether each wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
@@ -620,7 +623,8 @@ fn witness_part_at(
         return Ok(None);
     }
     let table = predicate.table.table_ref();
-    let owned = |place: &[u8]| owns.is_none_or(|owns| owns(&table, place));
+    let owned = |place: &[u8]| owns.is_none_or(|owns| owns(&table, place, None));
+    let owned_row = |key: &[u8]| rtdb_value::place::split_key(key).is_none_or(|(place, _)| owns.is_none_or(|owns| owns(&table, place, Some(key))));
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
@@ -658,7 +662,7 @@ fn witness_part_at(
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
-    keys.retain(|key| rtdb_value::place::split_key(key).is_none_or(|(place, _)| owned(place)));
+    keys.retain(|key| owned_row(key));
     let histories = points(view, &table, keys)?;
     if history_erased_since(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
         return stale(conflict);
@@ -699,7 +703,7 @@ fn witness_part_at(
         commits.retain(|_, writes| !writes.is_empty());
     }
     if let Some(membership) = membership.filter(|membership| {
-        owns.is_none_or(|owns| owns(&membership.section.table, &membership.place))
+        owns.is_none_or(|owns| owns(&membership.section.table, &membership.place, None))
     }) {
         let Some(changes) = membership_commits(view, definitions, witness, membership, scope)? else { return stale(conflict); };
         for (position, writes) in changes {
@@ -846,7 +850,7 @@ pub async fn witness_part(
         use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
         return Err(DerivedReadToken::invalid());
     }
-    witness_part_for_tables(head, buffers, witness, scope, Use::Live, &|_, place| owns(place)).await
+    witness_part_for_tables(head, buffers, witness, scope, Use::Live, &|_, place, _| owns(place)).await
 }
 
 /// Collects one owner's evidence for a live or ordered judgment.

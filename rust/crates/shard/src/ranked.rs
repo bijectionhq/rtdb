@@ -104,32 +104,39 @@ impl RankedCut {
         }).collect()
     }
 
-    /// The epoch set of `place`, from the owner the cut routed it to and as that owner's pinned head holds it (SHARD-v2
-    /// ix-stats, R27): statistics are read per owner under the one pinned cut, never from the shard that owns the place
-    /// now, and the set is handed on whole, so only the reader's per-clearance summing ([`RankedCut::text_statistics`], R36, through finish-rtdb's one function) reads a label.
-    pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<(ShardId, &rtdb_index::text::epochs::PlaceEpochs)> {
-        let (shard, _) = self.parts.iter().find(|(_, part)| part.places.contains(place))?;
-        let epochs = self.cut.part(*shard)?.head().meta.text_epochs(key, place)?;
-        Some((*shard, epochs))
+    /// The shards the read routed `place` to: every owner of the place at the cut (SHARD-v2 R57 §3), one for a place never split.
+    pub fn owners_of(&self, place: &[u8]) -> Vec<ShardId> {
+        self.parts.iter().filter(|(_, part)| part.places.contains(place)).map(|(shard, _)| *shard).collect()
     }
 
-    /// The published statistics of `place` under `key` at the cut, summed over the visibility labels `access` admits, from the
-    /// owner the cut routed the place to and as that owner's pinned head holds them (SHARD-v2 ix-stats, R36). The owner's
+    /// The epoch set of `place` at its owner `shard`, as that owner's pinned head holds it (SHARD-v2 ix-stats, R27): statistics
+    /// are read per owner under the one pinned cut, and the set is handed on whole, so only the reader's per-clearance summing
+    /// ([`RankedCut::text_statistics`], R36, through finish-rtdb's one function) reads a label.
+    pub fn text_epochs(&self, shard: ShardId, key: &SectionKey, place: &[u8]) -> Option<&rtdb_index::text::epochs::PlaceEpochs> {
+        self.parts.get(&shard).filter(|part| part.places.contains(place))?;
+        self.cut.part(shard)?.head().meta.text_epochs(key, place)
+    }
+
+    /// The published statistics of `place` under `key` at the cut, summed over the visibility labels `access` admits, from
+    /// the one owner of the place at the cut and as that owner's pinned head holds them (SHARD-v2 ix-stats, R36). The owner's
     /// head is read by the one function a single database's read sums through
-    /// ([`rtdb_fold_persisted::read::published_text_statistics`]), at the cut's version: a label epoch another owner holds
-    /// is never consulted. `limit` is what the whole read has left of its place-label epochs, so the cap spans owners.
-    /// `None` where the owner holds no statistics for the place (the reader sums the exact sections instead). The cut's system time ([`RankedCut`]'s
-    /// `time`), never an owner head's, decides a due expiry and the visibility declaration, so two reads at one cut agree.
+    /// ([`rtdb_fold_persisted::read::published_text_statistics`]), at the cut's version. `limit` is what the whole read has left
+    /// of its place-label epochs, so the cap spans owners. `None` where the place's owner holds no statistics for it, **and
+    /// where several shards own the place**: a published set is the total of its place only while one shard owns the whole of
+    /// it (SHARD-v2 R57 §3.1), and a text statistic is never recounted from one owner's rows, so the reader sums the exact
+    /// sections of every owner at the cut, as one database's does. The cut's system time ([`RankedCut`]'s `time`), never an
+    /// owner head's, decides a due expiry and the visibility declaration, so two reads at one cut agree.
     pub fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<(ShardId, PublishedStatistics)>, PartitionLimit> {
-        let Some((shard, _)) = self.parts.iter().find(|(_, part)| part.places.contains(place)) else { return Ok(None) };
-        let Some(head) = self.cut.part(*shard).map(PinnedShard::head) else { return Ok(None) };
+        let owners = self.owners_of(place);
+        let &[shard] = owners.as_slice() else { return Ok(None) };
+        let Some(head) = self.cut.part(shard).map(PinnedShard::head) else { return Ok(None) };
         let erasures = rtdb_fold_persisted::read::masks(head);
         let published = rtdb_fold_persisted::read::published_text_statistics(
             head, &erasures, key, place, terms, access, self.cut.version(), self.time, limit,
         )?;
-        Ok(published.map(|published| (*shard, published)))
+        Ok(published.map(|published| (shard, published)))
     }
 
     /// The published statistics of every place of the read under `key`, in shard then place order, each from its owner at
@@ -144,6 +151,10 @@ impl RankedCut {
         let mut budget = PartitionBudget::new(access, places.len())?;
         let mut published = Vec::new();
         for (_, place) in places {
+            if self.owners_of(place).len() > 1 {
+                // A place several shards own has no published sum (SHARD-v2 R57 §3.1): the read sums its exact sections.
+                return Ok(None);
+            }
             let Some((shard, local)) = self.text_statistics(key, place, terms, access, budget.remaining())? else {
                 return Ok(None);
             };
@@ -165,10 +176,15 @@ impl ShardReads {
         range: &KeyRange,
     ) -> Result<RankedCut> {
         let mut routed: BTreeMap<ShardId, BTreeSet<Vec<u8>>> = BTreeMap::new();
+        let mut located = BTreeSet::new();
         for name in places {
-            // R57-L2: a ranked read of a place several shards own reads each owner's sections and routes through each owner's
-            // router; until it does, the place's one owner is asked, and a split place is refused `PLACE_SPLIT`.
-            routed.entry(self.placement.require_sole_owner_at(locate(&key.table, name), at.0)?.shard).or_default().insert(name.clone());
+            // A place several shards own is read at every owner of it at the cut: each owner's sections and its router are its own
+            // (SHARD-v2 R57 §3), and the owners' answers tile the place's cell space (checked below).
+            let place = locate(&key.table, name);
+            for (_, owner) in self.placement.owners_at(place, at.0)? {
+                routed.entry(owner.shard).or_default().insert(name.clone());
+            }
+            located.insert(place);
         }
         if routed.is_empty() {
             routed.insert(ShardId::HOME, BTreeSet::new());
@@ -182,6 +198,9 @@ impl ShardReads {
             parts.insert(shard, RankedPart { sections: part.index(source, key, range).await?, places });
         }
         cut.require_held()?;
+        for place in located {
+            crate::tiling::require_cut_tiling(&self.placement, &cut, place)?;
+        }
         Ok(RankedCut { cut, time, parts })
     }
 }

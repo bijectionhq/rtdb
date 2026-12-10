@@ -1,0 +1,68 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/slots.rs"
+      ],
+      "require": {
+        "a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 \u00a73.1)": "Ok\\(!held\\.is_empty\\(\\) && held\\.iter\\(\\)\\.all\\(\\|range\\| moved\\.iter\\(\\)\\.any\\(\\|run\\| run\\.covers\\(range\\)\\)\\)\\)",
+        "the giver's cells are read from the placement map just below the Place, never at its head": "placement\\.cells_of_at\\(giver, at\\.saturating_sub\\(1\\)\\)\\?",
+        "a receiver that owned a cell of the place absorbs the giver's partial and one that did not takes it as its own": "Some\\(self\\.moved\\.owned_before\\(self\\.placement, self\\.receiver, place, self\\.at\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "an absorbed partial is keyed by (origin shard, Place version), never by the origin alone (SHARD-v2 R57 \u00a73.1)": "absorbed\\.insert\\(\\(section, place, origin\\.0, origin\\.1, at\\), rows\\);",
+        "an absorption sets the entries of its own (origin, version) and no other, so a replay changes nothing": "\\(\\*shard, \\*version\\) == origin\\)\\s*\\.map\\(\\|\\(key, _\\)\\| key\\.clone\\(\\)\\)\\.collect\\(\\);",
+        "a place's kept count at an owner is its own partial and its absorbed ones, merged by admission time": "for \\(\\(_, _, _, _, at\\), count\\) in self\\.absorbed_in\\(section, place\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/snapshots.rs"
+      ],
+      "require": {
+        "an absorbed partial is durable with its origin shard and its Place version": "origin_shard: Some\\(\\*shard\\), origin_version: Some\\(\\*version\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 \u00a73.1)": "for owner in self\\.owners_of\\(&key\\.table, place\\)\\? \\{[\\s\\S]*?kept_count_timeline\\(key, place, self\\.cut\\.system_time\\)",
+        "a text statistic of a place several owners hold is never read from one owner's partial (SHARD-v2 R57 \u00a73.1)": "\\.filter\\(\\|owners\\| owners\\.len\\(\\) == 1\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/ranked.rs"
+      ],
+      "require": {
+        "a text statistic of a place several owners hold is never read from one owner's partial, nor recounted from its rows (SHARD-v2 R57 \u00a73.1)": "let &\\[shard\\] = owners\\.as_slice\\(\\) else \\{ return Ok\\(None\\) \\};",
+        "no published sum is read of a place several shards own": "if self\\.owners_of\\(place\\)\\.len\\(\\) > 1 \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "an aggregate delta lies in the partial of the owner of its row's cell by default (SHARD-v2 R57 \u00a73.1)": "fn partial\\(&self, cell: RowCell\\) -> bool \\{ self\\.cell\\(cell\\) \\}",
+        "a fold of expired rows counts into the partial of the shard that swept them": "Effect::FoldExpired \\{ table, place, \\.\\. \\} => owns\\.partial_place\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a giver's aggregate deltas never replay from its tail: a partial moves whole, by its carry": "fn partial_place\\(&self, _: Place\\) -> bool \\{ false \\}\\s*fn partial\\(&self, _: RowCell\\) -> bool \\{ false \\}",
+        "a handoff absorbs the giver's partial under its (shard, Place version) where the receiver holds other cells": "meta = meta\\.with_absorbed_carries\\(absorb, origin, &absorbed\\);"
+      }
+    }
+  ]
+}

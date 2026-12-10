@@ -96,7 +96,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it (SHARD-v2 typed place_by)": "if\\s+let\\s+Some\\(placed\\)\\s+=\\s+self\\.placed\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+self\\.placed_read\\(&table\\)\\)\\s+\\{[\\s\\S]*?self\\.owner_of\\(&table,\\s+&place\\)\\?\\s+!=\\s+\\*owner",
+        "a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it (SHARD-v2 typed place_by)": "if\\s+let\\s+Some\\(placed\\)\\s+=\\s+self\\.placed\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+self\\.placed_read\\(&table\\)\\)\\s+\\{[\\s\\S]*?!self\\.owned_by\\(\\*owner,\\s+&table,\\s+&place\\)\\?",
         "a read of a placed table's index sections that is not ranked reads each owner's, never home's head alone (SHARD-v2 typed place_by, R30)": "if\\s+self\\.ranked\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.placed_read\\(\\&key\\.table\\)\\s+\\{\\s+let\\s+parts\\s+=\\s+self\\.placed_sections\\(key,\\s+range,\\s+budget\\)\\.await\\?;"
       }
     },

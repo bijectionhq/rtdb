@@ -965,6 +965,18 @@ impl ShardWriter {
                 self.pipeline.withdraw();
                 self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;
                 self.pipeline.withdraw();
+                // A `Place` that gives this shard cells another shard owned leaves its partials with the giver until the
+                // `Adopted` moves them (SHARD-v2 R57 §3.1): a read at a cut at or above this version waits for it. Only a handoff of
+                // cells inside a place can leave a place's partials with a giver that still owns other cells of it, so a handoff of
+                // whole places (every N = 1 handoff, and the earlier design's) leaves the read as it was.
+                let version = global.version.0;
+                let receives = !self.adopted.contains(&version) && self.pipeline.durable().head().meta.shard_placement()
+                    .changes(version.saturating_sub(1), version).iter()
+                    .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard)
+                        && change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned()));
+                if receives {
+                    self.progress.handoff_pending(global.version);
+                }
             }
             // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
             // every shard's placement map holds, as every replay of home's log folds them.

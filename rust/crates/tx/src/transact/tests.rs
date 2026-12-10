@@ -556,11 +556,12 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     Ok(())
 }
 
-/// A kept-total carry is retained where its row's logical place lies, so a split, a merge or a transfer that moves the
-/// place moves the carry with it, and the giver keeps none (SHARD-v2 ix-guard, R28).
+/// A kept-total carry counts into the partial of the owner of its erased row's cell (SHARD-v2 R57 §3.1, ix-guard R28): a shard
+/// keeps the count of the rows at the cells it owns, and one that re-applies the erase without owning that partial (it took
+/// the cell by handoff; the giver's partial moves only whole, by its carry) keeps the erase and never counts it again.
 #[test]
-fn a_kept_total_carry_is_retained_where_its_place_lies() -> Result<()> {
-    use crate::transact::db_writer::KeptCount;
+fn a_kept_total_carry_follows_its_row_s_cell_and_is_not_counted_again_by_a_shard_that_took_the_cell() -> Result<()> {
+    use crate::transact::{Owns, RowCell, db_writer::KeptCount};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
@@ -568,29 +569,62 @@ fn a_kept_total_carry_is_retained_where_its_place_lies() -> Result<()> {
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let erase = |place: &[u8]| Effect::EraseVersions {
+    let erase = |place: &[u8], iid: [u8; 16]| Effect::EraseVersions {
         table: TableRef::new("app", "items"), id: EntityId::Binary(rtdb_value::place::row_key(place, b"r1")),
-        iid: rtdb_value::id::Iid([2; 16]), versions: Vec::new(), ends_visible: true,
+        iid: rtdb_value::id::Iid(iid), versions: Vec::new(), ends_visible: true,
         kept_counts: std::collections::BTreeSet::from([KeptCount { index: "total".into(), projection: [1; 32] }]),
     };
-    let (alpha, beta) = (erase(b"alpha"), erase(b"beta"));
+    let (alpha, beta) = (erase(b"alpha", [2; 16]), erase(b"beta", [3; 16]));
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
     };
-    let (two, three) = (Place::At([2; 4]), Place::At([3; 4]));
-    let held = |owned: Place, places: crate::typed::placer::TypedPlaces| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)?.effects().to_vec())
+    let held = |owned: Place| -> Result<Vec<Effect>> {
+        Ok(tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == owned))?.effects().to_vec())
     };
-    let before: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
-    let (shard_two, home) = (held(two, before)?, held(Place::Home, before)?);
-    assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "the owner keeps the carry of its own place only");
-    assert!(home.contains(&beta) && !home.contains(&alpha), "home keeps the carries of the places it locates at Home only");
-    // After a split moves alpha's place from shard 2 to shard 3, its carry follows it.
-    let moved: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
-    assert!(held(three, moved)?.contains(&alpha), "the receiver holds the carry of the place it received");
-    assert!(!held(two, moved)?.contains(&alpha), "the giver keeps none");
+    let (shard_two, shard_three) = (held(Place::At([2; 4]))?, held(Place::At([3; 4]))?);
+    assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "the owner keeps the carry of its own cells only");
+    assert!(shard_three.contains(&beta) && !shard_three.contains(&alpha));
+
+    /// A receiver of a handoff: it owns the cells, and holds no partial of the giver's.
+    struct Took;
+    impl Owns for Took {
+        fn cell(&self, _: RowCell) -> bool { true }
+        fn copy(&self, _: Place) -> bool { true }
+        fn partial_place(&self, _: Place) -> bool { false }
+        fn partial(&self, _: RowCell) -> bool { false }
+    }
+    let took = tx.retaining_places(&head, &Took)?;
+    assert_eq!(took.effects().len(), 2, "the erase of each row is kept: a row is the cell owner's");
+    for effect in took.effects() {
+        let Effect::EraseVersions { kept_counts, .. } = effect else { panic!("an erase stays an erase") };
+        assert!(kept_counts.is_empty(), "its kept count lies in the giver's partial, which moves by its carry");
+    }
+    Ok(())
+}
+
+/// An expiry fold counts into the partial of the shard that swept the rows, and into no other owner's (SHARD-v2 R57 §3.1).
+#[test]
+fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver_of_its_cells() -> Result<()> {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let fold = Effect::FoldExpired { table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(), place: b"alpha".to_vec(), projection: [1; 32], count: 2 };
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![fold.clone()],
+        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+    };
+    // Guessed fixture: the declared place of the table's rows is `Home` at an empty head, so the owner of Home keeps the fold.
+    let at_home = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == Place::Home))?;
+    assert!(at_home.effects().contains(&fold));
+    let elsewhere = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place != Place::Home))?;
+    assert!(!elsewhere.effects().contains(&fold));
     Ok(())
 }
 

@@ -21,6 +21,30 @@
         "each owner names its cells by its own placement map, the shard's by the head it answered from": "crate::tiling::Answer::named_by\\(named, \\*shard, peers\\.before\\.0\\)\\?",
         "the owners asked a placed table's Coverage are the answers the tiling judges": "let coverage = coverage_owners\\(&head, &split\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/pinned.rs"
+      ],
+      "require": {
+        "a pinned read of places tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "crate::tiling::require_cut_tiling\\(&self\\.placement, &cut, \\*place\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/ranked.rs"
+      ],
+      "require": {
+        "a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "crate::tiling::require_cut_tiling\\(&self\\.placement, &cut, place\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/tiling.rs"
+      ],
+      "require": {
+        "a cut's owners name their cells by their own pinned head's placement map, judged against the reader's": "let own = part\\.head\\(\\)\\.meta\\.shard_placement\\(\\);"
+      }
     }
   ]
 }
