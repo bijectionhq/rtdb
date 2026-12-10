@@ -97,8 +97,6 @@ impl DeadlineHolder {
 pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
     async fn erase(&self, db: Db) -> Result<()>;
-    /// Drives the ordered resolution of one marked erase in its live family.
-    async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()>;
     /// Pool-level file collection pass, driving any writer work an explicit history raise still owes.
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
@@ -247,82 +245,6 @@ impl NodePoolDueWork {
     pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
         self.family_peers = Some(peers);
         self
-    }
-
-    /// Checks the durable erase intent before allowing a peer's request to take a member's turn.
-    pub(crate) async fn resolve_family_member(&self, member: Db, issuer: Db, position: u64) -> Result<()> {
-        use rtdb_fold_persisted::ledger::erase_ledger;
-        let opener = self.databases.opener();
-        let store = opener.store().as_ref();
-        let domain = opener.domain_name();
-        if !self.family_erase_marked(issuer, position).await? {
-            return Err(family_resolution_pending());
-        }
-        if opener.disposed(member.0).await? {
-            return Ok(());
-        }
-        if !rtdb_unit_store::crypt::lineage::descendants(store, issuer.0).await?.contains(&member.0) {
-            return Ok(());
-        }
-        if let Some(at) = erase_ledger::resolution(store, domain, member.0, issuer.0, position).await?
-            && self.erase_mark_covers(member, at).await?
-        {
-            return Ok(());
-        }
-        let log = self.log.database(member.0);
-        let head = log.head().await.map_err(log_error)?;
-        rtdb_log::checked_head(&log, &head.value)?;
-        if matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. }) {
-            return Err(family_resolution_pending());
-        }
-        if matches!(head.value, Head::End { .. }) {
-            return Ok(());
-        }
-        let peers = self.family_peers.as_ref().ok_or_else(family_resolution_pending)?;
-        peers.resolve_family_here(member).await?;
-        if let Some(at) = erase_ledger::resolution(store, domain, member.0, issuer.0, position).await?
-            && self.erase_mark_covers(member, at).await?
-        {
-            return Ok(());
-        }
-        Err(family_resolution_pending())
-    }
-
-    async fn family_erase_marked(&self, issuer: Db, position: u64) -> Result<bool> {
-        if !self.erase_mark_covers(issuer, position).await? {
-            return Ok(false);
-        }
-        let opener = self.databases.opener();
-        let entry = rtdb_fold_persisted::ledger::erase_ledger::written_entry(
-            opener.store().as_ref(), opener.domain_name(), issuer.0, position,
-        ).await?;
-        Ok(entry.is_some_and(|entry| !entry.units.is_empty() && entry.resolves.is_empty()))
-    }
-
-    async fn erase_mark_covers(&self, issuer: Db, position: u64) -> Result<bool> {
-        match self.databases.opener().masking_marks() {
-            Some(marks) => Ok(marks.fresh(issuer.0).await?.erase.is_some_and(|at| at >= position)),
-            None => Ok(true),
-        }
-    }
-
-    async fn member_pool(&self, member: Db) -> Result<Pool> {
-        let records = self.registers.control_records();
-        if let Some(route) = records.read_route(&self.cell, member).await? {
-            return Ok(route.value.pool);
-        }
-        if let Some(binding) = records.binding(&self.cell, member).await? {
-            if let Some(pool) = binding.birth.fork_reservation_pool {
-                if let Some(destination) = records.birth_pool(&self.cell, member).await? {
-                    return Ok(destination);
-                }
-                return Ok(pool);
-            }
-            if let Some(provisioned) = binding.birth.provisioned {
-                return Ok(provisioned.pool);
-            }
-        }
-        Ok(self.pool.clone())
     }
 
     fn decode_members(subject: &SegmentSubject) -> Result<Vec<Member>> {
@@ -565,10 +487,6 @@ fn carry_confirmation_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::KEPT_TOTAL_UNCONFIRMED, "The erase still needs its kept totals confirmed by every shard database")
 }
 
-fn family_resolution_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED, "A live fork-family member still owes its ordered erase resolution")
-}
-
 fn router_retirement_pending() -> Anomaly {
     Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
 }
@@ -694,41 +612,6 @@ impl PoolDueWork for NodePoolDueWork {
             (None, true) => ScopeJobLeft::Waiting,
             (None, false) => ScopeJobLeft::Nothing,
         })
-    }
-
-    async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()> {
-        let opener = self.databases.opener();
-        if opener.disposed(issuer.0).await? {
-            return Ok(());
-        }
-        if !self.family_erase_marked(issuer, position).await? {
-            return Err(family_resolution_pending());
-        }
-        let members = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(
-            opener.store().as_ref(), opener.domain_name(), issuer.0, position,
-        ).await?;
-        let mut failure = None;
-        for (database, at) in members {
-            let member = Db(database);
-            let resolved = async {
-                if let Some(at) = at && self.erase_mark_covers(member, at).await? {
-                    return Ok(());
-                }
-                let pool = self.member_pool(member).await?;
-                if pool == self.pool {
-                    let local = self.resolve_family_member(member, issuer, position).await;
-                    if local.is_ok() || self.family_peers.is_none() {
-                        return local;
-                    }
-                }
-                let peers = self.family_peers.as_ref().ok_or_else(family_resolution_pending)?;
-                peers.resolve_family_in_pool(&pool, member, issuer, position).await
-            }.await;
-            if let Err(error) = resolved {
-                failure.get_or_insert(error);
-            }
-        }
-        failure.map_or(Ok(()), Err)
     }
 
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
@@ -1124,10 +1007,6 @@ impl DueExecutor for NodeDueExecutor {
         match purpose {
             DuePurpose::Erase { .. } => {
                 self.work.erase(db).await?;
-                Ok(FireOutcome::Done)
-            }
-            DuePurpose::ResolveFamily { position } => {
-                self.work.resolve_family(db, *position).await?;
                 Ok(FireOutcome::Done)
             }
             DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,

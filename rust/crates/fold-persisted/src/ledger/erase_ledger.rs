@@ -450,19 +450,6 @@ pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: U
     Ok(None)
 }
 
-/// Every live member of `issuer`'s fork family other than itself, its forks at any depth and its restore-chain
-/// incarnations (a loss's successor is a fork of the lost id) alike, each with the position of its own entry resolving
-/// `issuer`'s erase at `position`, where it resolved it. A disposed member holds nothing to mask or purge.
-/// The hosted receipt uses these entries for physical evidence. The issuer's marked entry commits the family mask.
-pub async fn family_resolutions(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Vec<(Uuid, Option<u64>)>> {
-    let mut members = Vec::new();
-    for member in rtdb_unit_store::crypt::lineage::descendants(store, issuer).await? {
-        if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store).is_disposed(member).await? { continue; }
-        members.push((member, resolution(store, domain, member, issuer, position).await?));
-    }
-    Ok(members)
-}
-
 /// `issuer`'s entry at `position`, where it is written yet.
 pub async fn written_entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
     match store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await {

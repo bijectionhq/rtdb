@@ -317,11 +317,8 @@ rule MemberResolvesFamilyEraseInOrder {
     -- The unsharded sequence orders earlier decisions before the resolution and refuses later writes carrying a closed unit.
     -- The unsharded flush gate applies the resolution before freezing rows, including on park and on recovery of an open cut.
     -- Before admitting uploaded files it refreshes the family closure and uploads again under the new mask if a resolution tainted a table.
-    -- The single-log publisher still arms a due for an originating unit erase to obtain member-resolution evidence for the hosted receipt.
-    -- The due routes to the member's current pool and uses the erasure-only wake for a suspended member.
-    -- Stable due ownership rediscovers the invitation in one queue repair traversal at five seconds per page.
-    -- A failed attempt retries with delay bounded by the escalation ceiling, 60 seconds by default, which also bounds recovery of an outstanding claim.
-    -- The bound is on scheduling and retry under RTDB.Env, with queue service, writer admission, and storage and keeper availability required for completion.
+    -- Nothing wakes a member to resolve: the family wake due and the peer ResolveFamily request are deleted (SHARD-v2 R53), and the hosted receipt reads no member's resolution (FamilyEraseCompletesInTwoPhases).
+    -- A member resolves when it next writes or flushes.
     when: FamilyEraseResolved(member)
     requires: member.unresolved_family_erase
     ensures:

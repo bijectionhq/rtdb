@@ -396,13 +396,11 @@ A shard tenure asks whether its node still ranks first before every fire, not on
 Only a failed act counts toward escalation (`OnlyAFailedActCountsTowardEscalation`): an act that names its next time (`FireOutcome::Later`, disposal while storage remains) re-fires then, a not-yet or deferred item is re-checked at the escalation ceiling, and a control replica's `REGISTER_DISPOSAL_NOT_OWNER`, a `ForbiddenKind::NotOwner` refusal read by its leaf across the peer protocol (`Disposal::NotOwner`), re-routes the item one shard review ahead; an admitted drop whose head never seals answers `Failed` and escalates.
 A disposed database's cell-scope registers are deleted by the control process for the node holding the `register_disposal` claim (`DisposeRegistersOnlyForTheClaimingShardOwner`); since the claim is the node's own write, the control process also reads the database's head from the claim pool's head register (`HeadRegisters`) and disposes only a database whose head proves its drop (`LogEnded::read`), and only the registers of that pool and of pools the database has left.
 
-### Fork-family resolution due
+### Fork-family resolution due (deleted)
 
-A `resolve_family` item names an issuer and a committed erase position for the single-log publisher's member-resolution obligations.
-A node receiving an internal `ResolveFamily` request checks the durable erase and lineage before taking a member's writer seat.
-The request carries the order already committed by the issuer, without granting the peer write authority on the member.
-The hosted purge receipt still uses the local entry as evidence, while read admission uses the issuer's marked family prefix directly.
-The scoped publisher arms storage purge and owner follow-ups without arming a family resolution due.
+SHARD-v2 R53 deleted the family wake due and the internal `ResolveFamily` peer request: the hosted purge receipt settles over the family window from durable records alone, and read admission uses the issuer's marked family prefix directly.
+No publisher arms a family resolution due.
+`resolve_family` stays a reserved due kind: an item armed before the cutover still parses, and its fire drops it; a due report naming the reserved `ResolveFamily` purpose decodes with that entry dropped.
 
 ## Deployment roots
 

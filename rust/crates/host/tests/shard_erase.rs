@@ -621,9 +621,8 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
 
     let units = cell.storage().units();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap()[0];
-    let members = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(units, "test", DATABASE, position).await.unwrap();
-    assert!(members.iter().any(|(member, resolution)| *member == CHILD && resolution.is_some()),
-        "the member's derived erase is recorded as its resolution of the root's erase: {members:?}");
+    let resolution = rtdb_fold_persisted::ledger::erase_ledger::resolution(units, "test", CHILD, DATABASE, position).await.unwrap();
+    assert!(resolution.is_some(), "the member's derived erase is recorded as its resolution of the root's erase");
 
     let (late, _) = child.adapter_submit(
         child_epoch, [4; 32], child_submit(3, vec![put(b"late", &places[1], UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),

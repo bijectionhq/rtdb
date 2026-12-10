@@ -419,9 +419,6 @@ pub(crate) async fn report_due(
     }
     for purpose in &set.entries {
         match purpose {
-            DuePurpose::ResolveFamily { position } => {
-                timers.arm(&DueMarker::family_resolution(pool.clone(), db, *position), armed_by).await?;
-            }
             DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,
             DuePurpose::ScopeJob { due, at_micros } => arm_scope_job(registers, pool, db, due, *at_micros, armed_by).await?,
             DuePurpose::LeaseRelease(release) => {
@@ -1163,9 +1160,8 @@ impl DueRunner {
             DueKind::Awake => DuePurpose::Awake { at_micros },
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
-            DueKind::ResolveFamily => DuePurpose::ResolveFamily {
-                position: marker.family_erase_position().ok_or_else(|| malformed("family erase position"))?,
-            },
+            // Reserved (SHARD-v2 R53): a family wake armed before its deletion owes nothing; its fire drops it.
+            DueKind::ResolveFamily => return Ok(FireOutcome::Superseded),
             DueKind::AfterErase => {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
                 let after: crate::due::AfterErase = serde_json::from_str(&payload).map_err(|_| malformed("erase follow-up payload"))?;
@@ -1265,15 +1261,6 @@ impl DueReporter for CellDueReporter {
 
     fn arm_scope_job(&self, issuer: Uuid, due: crate::due::ScopeJobDue, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move { arm_scope_job(&self.registers, &self.pool, Db(issuer), &due, at_micros, &self.armed_by).await })
-    }
-
-    fn arm_family_resolution(
-        &self, issuer: Uuid, position: u64,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            let marker = DueMarker::family_resolution(self.pool.clone(), Db(issuer), position);
-            self.registers.timers().arm(&marker, &self.armed_by).await
-        })
     }
 
     fn report<'a>(

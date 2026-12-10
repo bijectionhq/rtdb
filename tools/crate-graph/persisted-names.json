@@ -8123,7 +8123,6 @@
    "DueKey::LeaseRelease",
    "DueKey::Orphan",
    "DueKey::PinExpiry",
-   "DueKey::ResolveFamily",
    "DueKey::RowDeadline",
    "DueKey::RowExpiry",
    "DueKey::ScopeJob",
@@ -8163,7 +8162,6 @@
    "DuePurpose::LeaseRelease",
    "DuePurpose::Orphan",
    "DuePurpose::PinExpiry",
-   "DuePurpose::ResolveFamily",
    "DuePurpose::RowDeadline",
    "DuePurpose::RowExpiry",
    "DuePurpose::ScopeJob",
@@ -8901,7 +8899,6 @@
    "Request::Drain",
    "Request::Move",
    "Request::Read",
-   "Request::ResolveFamily",
    "Request::RetirePool",
    "Request::RootsRotated",
    "Request::RotateGrantRoot",
@@ -8939,6 +8936,7 @@
    "RetiredObject::erasure_patch",
    "RetiredObject::published_object",
    "RetiredObject::root_object",
+   "RetiredPurpose::ResolveFamily",
    "RetryKey::Client",
    "RetryKey::Session",
    "Right::assert-reader-scope",
@@ -12846,6 +12844,14 @@
     "error.code rtdb/speculative-write-withdrawn"
    ],
    "reason": "ffd867fffd replaces the speculative-write-withdrawn code with the typed InterruptedKind::Withdrawn outcome; also record additive member account names"
+  },
+  {
+   "names": [
+    "serde.variant DueKey::ResolveFamily",
+    "serde.variant DuePurpose::ResolveFamily",
+    "serde.variant Request::ResolveFamily"
+   ],
+   "reason": "SHARD-v2 R53: the family wake due (DuePurpose::ResolveFamily, DueKey::ResolveFamily) and the peer Request::ResolveFamily are deleted; the purge receipt settles over the family window from durable records alone. DueKind::resolve_family and RetiredPurpose::ResolveFamily stay reserved so pre-cutover items and reports decode and are dropped."
   }
  ]
 }

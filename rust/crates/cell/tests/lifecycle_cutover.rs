@@ -873,7 +873,6 @@ struct RecordingPoolWork {
 impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
     async fn record_source_lease_release(&self, _db: Db, _generation: u64) -> Result<()> { Ok(()) }
 
-    async fn resolve_family(&self, _: Db, _: u64) -> rtdb_value::error::Result<()> { Ok(()) }
     async fn erase(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("erase:{db}"));
         Ok(())

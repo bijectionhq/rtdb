@@ -141,8 +141,6 @@ pub enum Request {
     /// The control process wakes a node's trust-root follower after publishing the cell's grant root set `version`.
     RootsRotated { version: u64 },
     DisposeRegisters { key: String },
-    /// A due owner asks the member's pool to resolve a durable, marked erase by unit.
-    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },
     /// The pool's due owner reports a superseded upstream lease that it released.
     SourceLeaseReleased { db_id: DatabaseId, generation: u64 },
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
@@ -202,7 +200,6 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
-        Request::ResolveFamily { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
         // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts

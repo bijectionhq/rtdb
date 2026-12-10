@@ -286,7 +286,6 @@ impl ErasureView<'_> {
         if !written.contains(&position) {
             self.write_ledger_entry(&ledger, position).await?;
         }
-        self.arm_family_resolution(position).await?;
         self.arm_after_erase(position).await?;
         ledger.publish_and_mark(position).await?;
         Ok(())
@@ -299,21 +298,8 @@ impl ErasureView<'_> {
         if self.database.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
             let ledger = self.database.erase_ledger();
             self.write_ledger_entry(&ledger, position).await?;
-            self.arm_family_resolution(position).await?;
             self.arm_after_erase(position).await?;
             ledger.publish_and_mark(position).await?;
-        }
-        Ok(())
-    }
-
-    async fn arm_family_resolution(&self, position: u64) -> Result<()> {
-        let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
-        let issuer = self.database.options.database;
-        let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(
-            self.database.store.as_ref(), &self.database.options.domain, issuer, position,
-        ).await?;
-        if !entry.units.is_empty() && entry.resolves.is_empty() {
-            reporter.arm_family_resolution(issuer, position).await?;
         }
         Ok(())
     }

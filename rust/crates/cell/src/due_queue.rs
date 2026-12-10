@@ -87,7 +87,9 @@ pub enum DueKind {
     Fence,
     /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
     Erasure,
-    /// An erase by unit whose family members owe ordered resolutions.
+    /// Reserved: the family wake due, deleted by SHARD-v2 R53 (the purge receipt settles over the family window from durable
+    /// records and reads no member's resolution). Nothing arms it; an item armed before the cutover still parses, so its
+    /// subject's index and its shard's queue stay readable, and its fire drops it.
     ResolveFamily,
     /// Collection of retired files (GC by reachability).
     Collect,
@@ -195,10 +197,6 @@ pub fn pacing_millis(at_micros: i64) -> Millis {
 impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
-
-    pub(crate) fn family_resolution(pool: Pool, issuer: Db, position: u64) -> Self {
-        Self { pool, at: 0, kind: DueKind::ResolveFamily, id: format!("{issuer}.{position:016x}") }
-    }
 
     pub(crate) fn family_erase_position(&self) -> Option<u64> {
         let (_, position) = self.id.split_once('.')?;
@@ -648,7 +646,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| armed.kind == marker.kind && (sole
-            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)
+            || (matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }
@@ -1563,7 +1561,7 @@ mod tests {
         let (home, shard, other) = (db(1), db(2), db(3));
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
         let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
-        let family = DueMarker::family_resolution(from.clone(), shard, 17);
+        let family = DueMarker::lease_release(from.clone(), shard, 17);
         let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::Sweep, other);
         for marker in [&collect, &awake, &family, &elsewhere] {
             timers.arm(marker, "source").await.unwrap();
@@ -1582,7 +1580,7 @@ mod tests {
             timers.stage_database_move(&from, &to, shard).await.unwrap();
         }
         assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap(), [destination_collect]);
-        assert_eq!(timers.markers_of(&to, family.subject()).await.unwrap(), [DueMarker::family_resolution(to.clone(), shard, 17)]);
+        assert_eq!(timers.markers_of(&to, family.subject()).await.unwrap(), [DueMarker::lease_release(to.clone(), shard, 17)]);
         assert!(timers.markers_of(&to, elsewhere.subject()).await.unwrap().is_empty());
         assert!(timers.armed(&retimed.work.marker).await.unwrap());
 
@@ -1657,21 +1655,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn family_resolution_retry_keeps_its_erase_position() {
+    async fn a_family_wake_armed_before_the_cutover_still_parses_and_lists() {
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let first = DueMarker::family_resolution(pool.clone(), db(4), 11);
-        let second = DueMarker::family_resolution(pool.clone(), db(4), 12);
-        timers.arm(&first, "n").await.unwrap();
-        let work = timers.due(&pool, &first.prefix(), 0, 1).await.unwrap().pop().unwrap();
-        let retry = timers.retime(&work, 100, Attempt::Retry).await.unwrap().unwrap().work.marker;
-        timers.arm(&first, "n").await.unwrap();
-        timers.arm(&second, "n").await.unwrap();
+        let leftover = DueMarker { pool: pool.clone(), at: 0, kind: DueKind::ResolveFamily, id: format!("{}.{:016x}", db(4), 11) };
+        timers.arm(&leftover, "n").await.unwrap();
+        let work = timers.due(&pool, &leftover.prefix(), 0, 1).await.unwrap().pop().unwrap();
 
-        assert_eq!(retry.family_erase_position(), Some(11));
-        assert_eq!(DueMarker::parse(&retry.key()).unwrap(), retry);
-        assert_eq!(timers.markers_of(&pool, first.subject()).await.unwrap(), [second, retry]);
+        assert_eq!(work.marker, leftover, "the reserved kind's queue entry reads back");
+        assert_eq!(leftover.family_erase_position(), Some(11));
+        assert_eq!(DueMarker::parse(&leftover.key()).unwrap(), leftover);
+        assert_eq!(timers.markers_of(&pool, leftover.subject()).await.unwrap(), [leftover]);
     }
 
     #[tokio::test]

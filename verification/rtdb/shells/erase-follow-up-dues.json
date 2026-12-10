@@ -7,8 +7,8 @@
       "require": {
         "the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)": "for after in AfterErase::owed\\(issuer,\\s*position,\\s*OwesAfterErase \\{ routers, kept_totals: !entry\\.kept_totals\\.is_empty\\(\\), fence: !entry\\.units\\.is_empty\\(\\) \\},\\s*&shards,\\s*&owners\\) \\{\\s*reporter\\.arm_after_erase\\(issuer,\\s*after\\)\\.await\\?;",
         "a follow-up's owners are read from home's placement, the one the entry's shard databases were read from (SHARD-v2 R52, R53)": "let owners = ErasureOwners::of\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\);",
-        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "\\}\\s*self\\.arm_family_resolution\\(position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
-        "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "self\\.write_ledger_entry\\(&ledger,\\s*position\\)\\.await\\?;\\s*self\\.arm_family_resolution\\(position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;"
+        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "\\}\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
+        "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "self\\.write_ledger_entry\\(&ledger,\\s*position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;"
       }
     },
     {
@@ -29,7 +29,7 @@
       ],
       "require": {
         "a follow-up's marker is keyed by the erase, what is owed, the owner and the placement version (SHARD-v2 R52, R53)": "id: format!\\(\"\\{issuer\\}\\.\\{:016x\\}-\\{owed\\}-\\{owner\\}-\\{:016x\\}\", after\\.position, after\\.placed\\)",
-        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::ResolveFamily \\| DueKind::LeaseRelease \\| DueKind::AfterErase \\| DueKind::ScopeJob\\) && armed\\.id == marker\\.id"
+        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::LeaseRelease \\| DueKind::AfterErase \\| DueKind::ScopeJob\\) && armed\\.id == marker\\.id"
       }
     },
     {

@@ -861,22 +861,18 @@ mod tests {
         records.bind_name(&cell_name, &from, orders.as_str(), db, RouteClaim::Claim).await.unwrap();
         records.reserve_route_move(&cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation).await.unwrap();
         assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
-        let family = DueMarker::family_resolution(from.clone(), db, 1);
         let after = crate::due::AfterErase {
             position: 1, owed: crate::due::OwedAfterErase::RouterRetirement,
             owner: crate::due::DueTarget::Unsharded, placed: 0, database: db.0,
         };
         let payload = serde_json::to_string(&after).unwrap();
         let follow_up = DueMarker::after_erase(from.clone(), db, &after);
-        timers.arm(&family, "test").await.unwrap();
         timers.arm_named(&follow_up, "test", Some(&payload)).await.unwrap();
         assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
         assert!(destination.adopt(db, Some(&orders), from.clone()).await.is_err());
         assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
         assert_eq!(records.read_route(&cell_name, db).await.unwrap().unwrap().value.pool, from);
-        let copied_family = DueMarker::family_resolution(to.clone(), db, 1);
         let copied_follow_up = DueMarker::after_erase(to.clone(), db, &after);
-        assert!(timers.armed(&copied_family).await.unwrap());
         assert_eq!(timers.marker_name(&copied_follow_up).await.unwrap(), Some(payload));
         assert!(timers.armed(&follow_up).await.unwrap());
         assert_eq!(
@@ -904,9 +900,9 @@ mod tests {
         assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap());
         assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
         let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
-            .filter(|marker| matches!(marker.kind, crate::due_queue::DueKind::AfterErase | crate::due_queue::DueKind::ResolveFamily))
+            .filter(|marker| matches!(marker.kind, crate::due_queue::DueKind::AfterErase))
             .collect::<Vec<_>>();
-        assert_eq!(copied, [copied_follow_up, copied_family]);
+        assert_eq!(copied, [copied_follow_up]);
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
             RowRange { table: None, start: b"", end: None }, None, 4);

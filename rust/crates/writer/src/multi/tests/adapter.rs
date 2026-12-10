@@ -3109,7 +3109,18 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
-    let family = || rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(root.store.as_ref(), &root.options.domain, DATABASE, position);
+    let (store, domain) = (std::sync::Arc::clone(&root.store), root.options.domain.clone());
+    let family = || {
+        let (store, domain) = (std::sync::Arc::clone(&store), domain.clone());
+        async move {
+            let mut resolved = Vec::new();
+            for member in [CHILD, OTHER] {
+                let at = rtdb_fold_persisted::ledger::erase_ledger::resolution(store.as_ref(), &domain, member, DATABASE, position).await?;
+                resolved.push((member, at));
+            }
+            Ok::<_, rtdb_value::error::Anomaly>(resolved)
+        }
+    };
 
     let unresolved = family().await.unwrap();
     assert_eq!(unresolved.len(), 2);

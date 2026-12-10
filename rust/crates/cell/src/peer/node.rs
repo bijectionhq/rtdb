@@ -115,7 +115,6 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
-            Request::ResolveFamily { member, issuer, position } => done(self.node.resolve_family_member(member, issuer, position).await),
             Request::SourceLeaseReleased { db_id, generation } if self.node.admits_pool_node(&peer).await => {
                 done(self.node.seats().record_source_lease_release(Db(db_id.uuid()), generation).await)
             }
@@ -260,7 +259,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::ResolveFamily { .. } | Request::SourceLeaseReleased { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::SourceLeaseReleased { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

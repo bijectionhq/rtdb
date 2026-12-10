@@ -3851,7 +3851,7 @@ class ShellTests(unittest.TestCase):
              "timers.arm_reported(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by, position)",
              "timers.arm(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by)"),
             ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
-             "timers.arm(&DueMarker::family_resolution(pool.clone(), db, *position), armed_by).await?;", ""),
+             "DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,", ""),
             ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
              "timers.arm_reported(&marker, armed_by, position).await?;", ""),
             ("an invitation awaits the report that offered its source act",
@@ -3896,11 +3896,11 @@ class ShellTests(unittest.TestCase):
             ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "false))"),
             ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
-             "armed.kind == marker.kind && (sole\n            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)\n            || (untokened && entry.body.deadline == body.deadline))", "armed == marker"),
+             "armed.kind == marker.kind && (sole\n            || (matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)\n            || (untokened && entry.body.deadline == body.deadline))", "armed == marker"),
             ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)))", "untokened))"),
             ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
-             "matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id", "matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob)"),
+             "matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id", "matches!(marker.kind, DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob)"),
             ("an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice",
              "if index.contains_key(item) {", "if false {"),
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
@@ -4377,10 +4377,10 @@ class ShellTests(unittest.TestCase):
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;\n                self.refresh_ledgers_now().await?;",
              "self.database.erasure().ensure_owed_ledger_entry(position).await?;"),
             ("new ledger entries are written before publishing and marking",
-             "self.write_ledger_entry(&ledger, position).await?;\n            self.arm_family_resolution(position).await?;\n            self.arm_after_erase(position).await?;\n            ledger.publish_and_mark(position).await?;",
-             "ledger.publish_and_mark(position).await?;\n            self.write_ledger_entry(&ledger, position).await?;\n            self.arm_family_resolution(position).await?;\n            self.arm_after_erase(position).await?;"),
+             "self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;\n            ledger.publish_and_mark(position).await?;",
+             "ledger.publish_and_mark(position).await?;\n            self.write_ledger_entry(&ledger, position).await?;\n            self.arm_after_erase(position).await?;"),
             ("new ledger entries are written before publishing and marking",
-             "            self.arm_family_resolution(position).await?;\n            self.arm_after_erase(position).await?;\n            ledger.publish_and_mark(position).await?;",
+             "            self.arm_after_erase(position).await?;\n            ledger.publish_and_mark(position).await?;",
              "            ledger.publish_and_mark(position).await?;"),
             ("a new or recovered ledger entry publishes keys before raising and reading its mark",
              "publish_entry_keys(&self.units, &self.domain, self.database, position).await?;", ""),
@@ -11302,8 +11302,8 @@ class ShellTests(unittest.TestCase):
              "let owners = ErasureOwners::of(self.database.state().transactions.head().meta.shard_placement());",
              ("let owners = ErasureOwners::default();",)),
             ("a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)",
-             "        }\n        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n",
-             ("        }\n        self.arm_family_resolution(position).await?;\n",)),
+             "        }\n        self.arm_after_erase(position).await?;\n",
+             ("        }\n",)),
             ("a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)",
              "            self.arm_after_erase(position).await?;\n            ledger", ("            ledger",)),
             ("a follow-up is owed by the shard whose stream lives in the database, else home, and is unsharded at N = 1 (SHARD-v2 R52, R53)",
@@ -11323,9 +11323,9 @@ class ShellTests(unittest.TestCase):
              ('id: format!("{issuer}.{:016x}-{owed}-u-{:016x}", after.position, after.placed)',
               'id: format!("{issuer}.{:016x}-{owed}-{owner}-{:016x}", after.position, 0)')),
             ("arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)",
-             "DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id",
-             ("DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::ScopeJob) && armed.id == marker.id",
-              "DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase) && armed.id == marker.id")),
+             "DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id",
+             ("DueKind::LeaseRelease | DueKind::ScopeJob) && armed.id == marker.id",
+              "DueKind::LeaseRelease | DueKind::AfterErase) && armed.id == marker.id")),
             ("a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)",
              "if !marker.names_after_erase(db()?, &after) {", ("if false {",)),
             ("a follow-up whose owner's witness is recorded is done without waking anything, so a replayed due is a no-op (SHARD-v2 R52, R53)",
@@ -11388,6 +11388,23 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(shell, never, "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();", (
             "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n    let _ = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await?;",
         ))
+
+    def test_the_family_wake_is_gone_and_its_reserved_leftovers_decode_and_drop(self):
+        shell = "purge-receipt"
+        self.check_rejected_replacements(shell, "a due report recorded before the cutover still decodes, its reserved family wake dropped (SHARD-v2 R53)",
+            '#[serde(deserialize_with = "live_entries")]', ("",))
+        self.check_rejected_replacements(shell, "a due report recorded before the cutover still decodes, its reserved family wake dropped (SHARD-v2 R53)",
+            "ReportedPurpose::Retired(_) => None,", ("ReportedPurpose::Retired(_) => unreachable!(),",))
+        self.check_rejected_replacements(shell, "a family wake armed before the cutover owes nothing, and its fire drops it (SHARD-v2 R53)",
+            "DueKind::ResolveFamily => return Ok(FireOutcome::Superseded),", ("DueKind::ResolveFamily => return Ok(FireOutcome::NotYet),",))
+        self.check_forbidden_replacements(shell, "the family wake due and the peer ResolveFamily are deleted: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)",
+            "    /// The pool's due owner reports a superseded upstream lease that it released.", (
+                "    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },\n    /// The pool's due owner reports a superseded upstream lease that it released.",
+            ))
+        self.check_forbidden_replacements(shell, "the family wake due and the peer ResolveFamily are deleted: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)",
+            "        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;", (
+                "        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
+            ))
 
     def test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites(self):
         shell = "owner-mask-fence"
@@ -13065,10 +13082,10 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("if !written.contains(&position) {\n            self.write_ledger_entry(&ledger, position).await?;\n        }",
              "if written.contains(&position) { return Ok(()); }"),
-            ("        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
-             "        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;"),
-            ("        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
-             "        ledger.publish_and_mark(position).await?;"),
+            ("        }\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
+             "        }\n        self.arm_after_erase(position).await?;"),
+            ("        }\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
+             "        }\n        ledger.publish_and_mark(position).await?;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
