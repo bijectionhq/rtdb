@@ -355,6 +355,7 @@ impl MemoryDatabase {
         turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
     ) -> Result<OrderedDecision, Refusal> {
         if self.member.is_none() { return Err(Refusal::UnknownTable); }
+        let fingerprint = fingerprint(request)?;
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
@@ -1301,6 +1302,72 @@ mod tests {
             assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
             apply(&mut db, 5, vec![put(1, "changed", b"replacement")]);
             assert_eq!(check(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+        }
+    }
+
+    #[test]
+    fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_erases() {
+        use crate::duty::{self, DutyAddress};
+        use rtdb_value::row_deadline::RowRange;
+
+        for fire_before_erase in [false, true] {
+            let table = TableName::new("app", "duties").unwrap();
+            let address = DutyAddress::new(table.clone(), b"custody".to_vec(), uuid::Uuid::from_u128(42)).unwrap();
+            let unit = b"source".to_vec();
+            let mut family = MemoryDatabase::create([1; 16], [9; 32]);
+            apply(&mut family, 1, vec![definition(), Mutation::Define(duty::definition(table.clone()))]);
+            let birth = family.cut().basis.position();
+            let mut source = family.fork([2; 16], birth, [8; 32], None).unwrap();
+            let mut custody = family.fork([3; 16], birth, [7; 32], None).unwrap();
+            apply(&mut source, 2, vec![put(1, "source", &unit)]);
+            let enrollment = address.enrollment(b"private work".to_vec(), [unit.clone()].into(), 5).unwrap();
+            let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put { table: table.clone(), row: PutRow {
+                id: row.id, place: row.place, units: row.units, valid_from: None, valid_to: None, expires: None,
+                columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
+            } }).collect::<Vec<_>>();
+            ops.push(Mutation::RowDeadline(enrollment.deadline));
+            let request = Submit { database_id: LogId::of(DatabaseId(custody.id)).bytes(), retry_key: vec![3; 16],
+                guards: vec![enrollment.guard], alternative: None, within: None, ops };
+            let visibility = DecisionVisibility::unrestricted();
+            let Evidence::Applied { row_deadlines, .. } = custody.submit(&request, [4; 32], &visibility, Timestamp(3)).unwrap()
+                else { panic!("expected an applied enrollment"); };
+            let event_id = row_deadlines[0].armed.unwrap().event_id;
+            let enrolled = custody.cut().basis.position();
+            let query = address.query();
+            let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(8))).unwrap();
+            let before = read(&custody, Some(enrolled));
+            let Answer::Rows { rows, .. } = &before.result.answers[0].answer else { panic!("expected duty rows"); };
+            assert_eq!(rows.len(), 2);
+            assert!(rows.iter().any(|(row, _)| row.columns.get(duty::PAYLOAD) == Some(&Value::Binary(b"private work".to_vec()))));
+
+            source.seal().unwrap();
+            let table_ref = table.table_ref();
+            let range = || RowRange { table: Some(&table_ref), start: b"", end: None };
+            if fire_before_erase {
+                custody.fire_due_deadlines(Timestamp(5)).unwrap();
+                assert_eq!(custody.fired_deadlines(range(), None, 1).unwrap()[0].slot.armed.event_id, event_id);
+            }
+            let Evidence::Applied { erasures, .. } = apply(&mut family, if fire_before_erase { 6 } else { 4 }, vec![
+                Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold: None }),
+            ]) else { panic!("expected an applied family erase"); };
+            assert_eq!(erasures.len(), 1);
+            let after = read(&custody, Some(enrolled));
+            let Answer::Rows { rows, .. } = &after.result.answers[0].answer else { panic!("expected the surviving wake"); };
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0.id, address.row_ids()[0]);
+
+            custody.fire_due_deadlines(Timestamp(7)).unwrap();
+            let pending = custody.fired_deadlines(range(), None, 1).unwrap();
+            assert_eq!(pending[0].slot.armed.event_id, event_id);
+            assert_eq!(DutyAddress::from_deadline(table.clone(), &pending[0].row.row_key, &pending[0].role), Some(address.clone()));
+            let mut finish = Submit { retry_key: vec![8; 16], guards: vec![address.completion_guard(&rows[0].0, enrolled).unwrap()],
+                ops: address.row_ids().into_iter().map(|id| Mutation::Delete { table: table.clone(), place: address.place().to_vec(), id }).collect(), ..request };
+            let Evidence::Applied { cancelled, .. } = custody.submit(&finish, [4; 32], &visibility, Timestamp(8)).unwrap()
+                else { panic!("expected an applied completion"); };
+            assert_eq!(cancelled[0].armed.event_id, event_id);
+            assert!(custody.fired_deadlines(range(), None, 0).unwrap().is_empty());
+            finish.retry_key = vec![9; 16];
+            assert_eq!(custody.submit(&finish, [4; 32], &visibility, Timestamp(9)), Err(Refusal::AssertFailed { guard: 0 }));
         }
     }
 

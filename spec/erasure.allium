@@ -278,6 +278,9 @@ rule EveryMemberResolvesTheFamilyErase {
     -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
     -- A read of a member that cannot resolve is refused retryably until its ledger holds the resolution.
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
+    -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
+    -- Physical purge removes those versions through the normal unit erase path.
+    -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
     -- A replica can mask an earlier applied cut with the member's durable resolution without folding its batch.
     -- A held answer is refused at delivery if it missed a family closure or the member's resolution.
     -- The HTTP/2 carriage installs the accepted connection's answer-egress fence on each request.

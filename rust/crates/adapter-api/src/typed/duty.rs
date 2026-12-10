@@ -1,0 +1,54 @@
+//! R63 custody duties over ordinary `rtdb.data.v1` rows and row deadlines.
+
+use std::collections::BTreeSet;
+
+use bytes::Bytes;
+use rtdb_typed::{duty::{self, DutyAddress}, model::Row};
+use tonic::Status;
+
+use super::{guard_to_wire, invalid, proto, rows, table_to_wire};
+
+/// A guarded submit arm and its Arrow rows. Append all three mutations in order.
+pub struct Enrollment {
+    pub guard: proto::Guard,
+    pub rows: proto::TableRows,
+    pub mutations: [proto::Mutation; 3],
+}
+
+pub fn enroll(address: &DutyAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>, at_micros: i64) -> Result<Enrollment, Status> {
+    use proto::mutation::Op;
+
+    let enrollment = address.enrollment(payload, units, at_micros)
+        .ok_or_else(|| invalid("a duty requires valid erasure units and due time"))?;
+    let table = Some(table_to_wire(address.table()));
+    let put = |row| proto::Mutation { op: Some(Op::Put(proto::Put { table: table.clone(), row, terms: vec![] })) };
+    let deadline = proto::Mutation { op: Some(Op::RowDeadline(proto::RowDeadlineEdit {
+        address: Some(proto::RowDeadlineAddress {
+            table: table.clone(), row_key: enrollment.deadline.address.key.bytes, purpose: enrollment.deadline.address.role,
+        }),
+        edit: Some(proto::row_deadline_edit::Edit::SetAtMicros(at_micros)),
+    })) };
+    let mutations = [put(0), put(1), deadline];
+    let arrow_ipc = rows::encode(&duty::definition(address.table().clone()), &enrollment.rows, None)?;
+    Ok(Enrollment { guard: guard_to_wire(&enrollment.guard), rows: proto::TableRows { table, arrow_ipc }, mutations })
+}
+
+/// Decode the address of an already admitted fired event. The event's `scope` supplies the custody database.
+pub fn fired_address(event: &proto::RowDueEvent) -> Result<DutyAddress, Status> {
+    let address = event.address.as_ref().ok_or_else(|| invalid("a fired duty requires a row address"))?;
+    let table = super::table(address.table.as_ref())?;
+    DutyAddress::from_deadline(table, &address.row_key, &address.purpose)
+        .ok_or_else(|| invalid("a fired duty requires a custody wake key"))
+}
+
+/// Append the returned guard and both deletes to the submit that records the duty's durable effects at custody.
+/// `wake` and `since` come from the same admitted duty read.
+pub fn complete(address: &DutyAddress, wake: &Row, since: u64) -> Result<(proto::Guard, [proto::Mutation; 2]), Status> {
+    let guard = address.completion_guard(wake, since).ok_or_else(|| invalid("a duty completion requires its observed wake row"))?;
+    let mutations = address.row_ids().map(|id| proto::Mutation {
+        op: Some(proto::mutation::Op::Delete(proto::RowId {
+            table: Some(table_to_wire(address.table())), id: Bytes::from(id), place: Bytes::copy_from_slice(address.place()),
+        })),
+    });
+    Ok((guard_to_wire(&guard), mutations))
+}

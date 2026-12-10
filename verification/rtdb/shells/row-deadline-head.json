@@ -2,6 +2,25 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/duty.rs"
+      ],
+      "require": {
+        "a custody duty's rows use its placed key and have no lifetime (R63)": "valid_time: false,\\s*expires: false,\\s*place_by: Some\\(PlaceBy::place\\(\\)\\),[\\s\\S]*?id, place: self\\.place\\.clone\\(\\), units, valid: ValidTime::ALWAYS, expires: None, columns,",
+        "only the duty wake owns the deadline and only the payload carries units and bytes (R63)": "bytes: row_key\\(&self\\.place, &wake\\)\\.into\\(\\)[\\s\\S]*?row\\(wake, BTreeSet::new\\(\\), BTreeMap::new\\(\\)\\),\\s*row\\(body, units, BTreeMap::from\\(\\[\\(PAYLOAD\\.into\\(\\), Value::Binary\\(payload\\)\\)\\]\\)\\),",
+        "a duty completion guards the observed wake at its read cut (R63)": "wake\\.place == self\\.place && wake\\.id == id && wake\\.units\\.is_empty\\(\\)[\\s\\S]*?Guard::Unchanged \\{ predicate: self\\.predicate\\(\\[id\\]\\), since \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/duty.rs"
+      ],
+      "require": {
+        "a duty enrollment arms in the same submission arm as both puts (R63)": "let mutations = \\[put\\(0\\), put\\(1\\), deadline\\];[\\s\\S]*?rows::encode\\([^;]*?&enrollment\\.rows, None\\)\\?;[\\s\\S]*?guard_to_wire\\(&enrollment\\.guard\\)",
+        "a duty completion deletes both rows under the observed wake guard (R63)": "let guard = address\\.completion_guard\\(wake, since\\)[\\s\\S]*?let mutations = address\\.row_ids\\(\\)\\.map\\([\\s\\S]*?mutation::Op::Delete\\([\\s\\S]*?Ok\\(\\(guard_to_wire\\(&guard\\), mutations\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/deadline.rs"
       ],
       "require": {

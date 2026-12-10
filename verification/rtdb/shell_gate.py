@@ -11587,6 +11587,28 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
+    def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
+        shell = "row-deadline-head"
+        placement = "a custody duty's rows use its placed key and have no lifetime (R63)"
+        separation = "only the duty wake owns the deadline and only the payload carries units and bytes (R63)"
+        completion = "a duty completion guards the observed wake at its read cut (R63)"
+        for law, original, mutants in (
+            (placement, "place_by: Some(PlaceBy::place()),", ("place_by: None,",)),
+            (placement, "id, place: self.place.clone(), units, valid: ValidTime::ALWAYS, expires: None, columns,",
+             ("id, place: vec![0], units, valid: ValidTime::ALWAYS, expires: None, columns,",
+              "id, place: self.place.clone(), units, valid: ValidTime::ALWAYS, expires: Some(0), columns,")),
+            (separation, "row_key(&self.place, &wake)", ("row_key(&self.place, &body)",)),
+            (separation, "row(wake, BTreeSet::new(), BTreeMap::new()),", ("row(wake, units.clone(), BTreeMap::new()),",)),
+            (separation, "row(body, units, BTreeMap::from", ("row(body, BTreeSet::new(), BTreeMap::from",)),
+            (completion, "Guard::Unchanged { predicate: self.predicate([id]), since }",
+             ("Guard::Absent { predicate: self.predicate([id]) }",)),
+            ("a duty enrollment arms in the same submission arm as both puts (R63)",
+             "[put(0), put(1), deadline]", ("[put(0), put(1)]", "[put(0), deadline]")),
+            ("a duty completion deletes both rows under the observed wake guard (R63)",
+             "let mutations = address.row_ids().map(", ("let mutations = [id].map(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
         judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"

@@ -1113,6 +1113,9 @@ entity ArmedDeadlinePage {
 
 value FiredIndexEntry {
     -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose, row key and event.
+    -- An owner-scoped duty's database and row key name its custody member and place (R63).
+    -- Fire and fired-index verification resolve that place at the custody member's current placement.
+    -- A source member's terminal seal cannot end the custody member's armed or fired slot.
     -- Its slot is the slot its database's head holds for that row and purpose.
     head_open: Boolean
     slot_fired_with_event: Boolean

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod derive;
+pub mod duty;
 pub mod errors;
 pub mod filter;
 pub mod index;

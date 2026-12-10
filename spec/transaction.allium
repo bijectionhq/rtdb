@@ -446,6 +446,11 @@ rule RefuseDeadlineOnAbsentRow {
 
 rule RecordDeadlinesCancelledByRowRemoval {
     -- See control-plane.NoDeadlineOutlivesItsRow.
+    -- An owner-scoped duty (R63) is enrolled by one guarded submit at custody, writing its wake row, opaque payload row and wake deadline.
+    -- Both rows name the same owner place and distinct keys of one dedicated placed table, with a fresh opaque duty id.
+    -- Its wake has no payload, erasure units or expiry, and its payload row carries every applicable source erasure unit and has no deadline.
+    -- A collector completes the duty and its durable effects in one guarded submit at custody, deleting both rows.
+    -- The guard depends on the wake observed at an admitted cut, so concurrent completions of that wake can apply at most once.
     -- A selected typed mutation that deletes a row, erases its visible version or drops its table cancels every prior slot of each affected row, including fired, unclaimed slots.
     -- A valid-time tombstone is a deadline removal only when it covers the batch's assigned commit instant.
     -- A remove followed by a recreation ends the prior row's slots before the batch's own deadline edits arm any new ones.

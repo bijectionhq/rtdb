@@ -250,6 +250,34 @@ An ordered lineage-mask advance uses the same reservation for the slot rows whos
 The reservation binds the replacement roots to the mask append's position and commitment.
 The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
 Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
+
+### Owner-scoped duties (R63)
+
+A duty lives at the survivor's custody place in a database member that remains admitted when the source member closes.
+The caller supplies the custody member, the opaque place and a fresh opaque UUID that contains no source data.
+The two ids are the raw UUID prefixed by `0x00` for the wake and `0x01` for the payload.
+`rtdb_typed::duty` declares the placed table and constructs a guarded enrollment with two ordinary puts and one `RowDeadlineEdit` with purpose `duty`, all in one selected arm.
+`rtdb_adapter_api::typed::duty` encodes that enrollment for `Data.Submit` and decodes the wake address from `RowDueEvent`.
+The payload is an opaque `Binary` column named `payload` and carries a nonempty set of the applicable source erasure units.
+The wake has no body, erasure units or row expiry, and the slot belongs only to it.
+An erase admitted through the custody member's family closure masks every payload version carrying the erased unit, even on a read of an earlier retained cut, and queues the ordinary physical purge.
+A row-scoped erase clears its selected source rows; the family unit erase covers copies in the duty table.
+A collector may therefore get a live wake and no payload row.
+A read refused by family admission must be retried before treating the payload as absent.
+If the payload is outside the source's erase family, the source's erase has no authority there and the placement is unsuitable for protected duty data.
+
+`Cell.FiredDeadlines` selects the duty table, purpose `duty`, and the prefix of the two-byte big-endian place length, the place bytes and `0x00`.
+The event's scope supplies the custody database, and its address supplies the exact place and id used to read both rows.
+After reading the wake, a collector adds the returned unchanged guard and deletes both rows in the submit recording its durable effects.
+The wake delete consumes the fired slot in that append, and the guard rejects another completion based on the same wake image.
+Any durable effect that depends on the protected payload also uses the read's answer guard.
+Each enrollment has a fresh id and one schedule, and completion takes place in the database that owns the duty.
+Selective forks from a custody member can exclude the duty table to keep a copied member from inheriting the custody rows.
+
+The SHARD seam is `ShardReads::deadline_owner` over the custody table and wake key, with the slot carried by `RowDeadlineIndex::moved_slots` and `stage_handed`.
+`DueTarget::Shard` is the arming-owner hint, and the custody member's home is the database named by the invitation and R7 index.
+The receiving owner must carry both rows and the slot, including its fired generation, while the family erase resolution reaches only the protected payload row.
+This composes `SubmitRequest.guards = 4`, `.mutations = 5` and `.rows = 10`, `Mutation.put = 3`, `.delete = 4`, `.row_deadline = 8`, `RowDeadlineEdit.set_at_micros = 5`, and the current `Cell.FiredDeadlines` and `Data.PendingRowDues` replies.
 Readers verify each admitted entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
 `rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.
 A typed table-name prefix seeks the family projection under purpose, schema and table-name prefix, and uses one cursor ordered by table name, row-key head, database and event.
