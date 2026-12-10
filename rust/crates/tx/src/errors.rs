@@ -18,7 +18,6 @@ pub const DEFINITION_AFTER_ROWS: Code =
     Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DOCUMENT_SCHEMA: Code = Code::new("rtdb.tx/document-schema", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
-pub const ENCODE_ANOMALY: Code = Code::new("rtdb.format/encode-anomaly", Kind::Fault(FaultKind::Internal));
 pub const ENTRY_METADATA: Code = Code::new("rtdb.tx/entry-metadata", Kind::Fault(FaultKind::Internal));
 pub const FEATURE_REQUIRED: Code = Code::new("rtdb/feature-required", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORK_DEPTH_MISMATCH: Code = Code::new("rtdb/fork-depth-mismatch", Kind::Fault(FaultKind::Internal));
@@ -37,7 +36,6 @@ pub const INCORRECT_SQL_ARG_COUNT: Code =
 pub const INDEX_EXISTS: Code = Code::new("rtdb/index-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const INDEX_IN_USE: Code = Code::new("rtdb/index-in-use", Kind::Conflict(ConflictKind::Conflict));
 pub const INDEX_KEY: Code = Code::new("rtdb/index-key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_ANOMALY: Code = Code::new("rtdb.format/invalid-anomaly", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_CONSTRAINT: Code = Code::new("rtdb/invalid-constraint", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_FAMILY_RECORD: Code = Code::new("rtdb.tx/invalid-family-record", Kind::Fault(FaultKind::Internal));
 pub const INVALID_IDEMPOTENCY_KEY: Code =

@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
+use rtdb_format::diagnostic::RetainedAnomaly;
+use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_database::transaction::OrderedReceipt;
 use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;

@@ -8,6 +8,7 @@ pub mod batch;
 pub mod cow_page;
 pub mod event;
 pub mod derived;
+pub mod diagnostic;
 pub mod entity_history;
 pub mod hll;
 pub mod ipc;
