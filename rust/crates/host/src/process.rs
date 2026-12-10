@@ -31,7 +31,6 @@ use rtdb_cell::erasure_bridge::{CollectionParts, DomainCollection};
 use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
-use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -768,18 +767,14 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         membership
     };
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.wall);
-    let client = peer.identity.client_config(admitted())?;
-    if peer.settings.enabled {
-        crate::peer_cache_server::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
-    }
     let server = peer.identity.server_config(admitted())?;
-    let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
-    let advertised = advertised(&listener.local_addr().map_err(peer_cache_io)?.into(), peer.advertise_host)?;
-    if advertised.parse::<SocketAddr>().is_err() {
-        tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
-    }
-    tasks.spawn(crate::peer_cache_server::serve_peer_cache(listener, server, peer.cache, cancellation));
+    let client = peer.identity.client_config(admitted())?;
+    let listener = peer.network.bind(peer.bind.into()).await?;
+    let advertised = advertised(&listener.local_addr(), peer.advertise_host)?;
+    crate::peer_cache_server::attach_peer_cache(
+        peer.network.clone(), peer.settings.timeout, &peer.cache,
+        zone_peers::peer_node(peer.lifetime), peers, client, peer.memory,
+    )?;
+    tasks.spawn(crate::peer_cache_server::serve_peer_cache(listener, server, peer.cache, peer.network.monotonic().clone(), cancellation));
     Ok(Some(advertised))
 }
-
-fn peer_cache_io(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_cell::errors::PEER_CACHE, error.to_string()) }

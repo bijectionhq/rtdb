@@ -379,6 +379,8 @@ entity PoolHeadReplayPage {
 -- The pool front refuses a ClientHello naming another pool before sending TLS handshake bytes.
 -- The front and the ingress bound concurrent connections, and a slow ClientHello does not block later accepts.
 
+-- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
+
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.

@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, ops::Range, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
+use std::{ops::Range, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_seal::layout::FIXED;
@@ -83,19 +83,19 @@ impl BlobStore for Provider {
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.inner.completed(token).await }
 }
 
-struct Zone(Vec<(NodeId, SocketAddr)>);
+struct Zone(Vec<(NodeId, String)>);
 impl ZonePeers for Zone {
-    fn peers(&self) -> Vec<(NodeId, SocketAddr)> { self.0.clone() }
+    fn peers(&self) -> Vec<(NodeId, String)> { self.0.clone() }
 }
 
 /// Dials one in-process peer serving its disk cache over the wire protocol.
 struct InProcess(Arc<DiskCache>);
 #[async_trait]
 impl PeerTransport for InProcess {
-    async fn fetch(&self, _peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+    async fn fetch(&self, _peer: &str, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
         Ok(self.0.cached(key, range))
     }
-    async fn fetch_object(&self, _peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>> {
+    async fn fetch_object(&self, _peer: &str, key: &ObjectKey) -> Result<Option<Bytes>> {
         Ok(self.0.cached_object(key))
     }
 }
@@ -104,10 +104,10 @@ impl PeerTransport for InProcess {
 struct Corrupting(Bytes);
 #[async_trait]
 impl PeerTransport for Corrupting {
-    async fn fetch(&self, _peer: SocketAddr, _key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+    async fn fetch(&self, _peer: &str, _key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
         Ok(Some(self.0[range.start as usize..range.end as usize].iter().map(|byte| !byte).collect()))
     }
-    async fn fetch_object(&self, _peer: SocketAddr, _key: &ObjectKey) -> Result<Option<Bytes>> {
+    async fn fetch_object(&self, _peer: &str, _key: &ObjectKey) -> Result<Option<Bytes>> {
         Ok(Some(self.0.iter().map(|byte| !byte).collect()))
     }
 }
@@ -164,7 +164,7 @@ impl Domain {
 
     /// Lets `node` ask its one zone peer through `transport`, charging what is in flight to `memory`.
     fn consult_within(&self, node: &Node, transport: Arc<dyn PeerTransport>, config: PeerCacheConfig, memory: Arc<MemoryBudget>) {
-        let zone = Zone(vec![(NodeId(1), "10.0.0.1:3003".parse().unwrap()), (NodeId(2), "10.0.0.2:3003".parse().unwrap())]);
+        let zone = Zone(vec![(NodeId(1), "10.0.0.1:3003".to_owned()), (NodeId(2), "10.0.0.2:3003".to_owned())]);
         node.cache.consult_peers(Arc::new(PeerFetch::new(NodeId(1), Arc::new(zone), transport, config, memory))).unwrap();
     }
 }

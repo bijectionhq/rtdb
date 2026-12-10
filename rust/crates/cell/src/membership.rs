@@ -13,7 +13,6 @@
 //!   A follower older than its peer's retained log reads the checkpoint from storage.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -167,7 +166,7 @@ pub struct PoolView {
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
-type CachePeers = BTreeMap<CacheId, (SocketAddr, Millis)>;
+type CachePeers = BTreeMap<CacheId, (String, Millis)>;
 
 // The maximum expiry in each subtree lets a node find its predecessor through expired runs.
 struct RingExpiry {
@@ -233,13 +232,13 @@ impl PoolView {
         let mut cache_zones = BTreeMap::<String, CachePeers>::new();
         for record in &records {
             if record.draining() { continue; }
-            let Some(addr) = record.peer_cache().and_then(|addr| addr.parse().ok()) else { continue; };
+            let Some(addr) = record.peer_cache() else { continue; };
             let Ok(id) = uuid::Uuid::try_parse(record.rank_id()) else { continue; };
             let expires_at = record.expires_at_millis;
             let peers = cache_zones.entry(record.zone.clone()).or_default();
             peers.entry(CacheId(id.as_u128())).and_modify(|entry| {
-                if entry.1 < expires_at { *entry = (addr, expires_at); }
-            }).or_insert((addr, expires_at));
+                if entry.1 < expires_at { *entry = (addr.to_owned(), expires_at); }
+            }).or_insert_with(|| (addr.to_owned(), expires_at));
         }
         let mut nodes = Vec::new();
         let mut workers = Vec::new();
@@ -377,9 +376,9 @@ impl PoolView {
             .take(REFRESHERS).cloned().collect()
     }
 
-    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(CacheId, SocketAddr)> {
+    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(CacheId, String)> {
         self.cache_zones.get(zone).into_iter().flatten()
-            .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, *addr)).collect()
+            .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, addr.clone())).collect()
     }
 
     pub(crate) fn schema_eligible(
@@ -888,7 +887,7 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Worker {
                 addr: "localhost:1".into(),
-                peer_cache: Some("127.0.0.1:3003".into()),
+                peer_cache: Some("mem://worker-cache".into()),
                 cache: None,
                 schemas: Default::default(),
                 draining,
@@ -900,7 +899,7 @@ mod tests {
         let draining = view(10, vec![worker(true)]);
         assert!(draining.cache_peers("a", 5).is_empty());
         let active = view(10, vec![worker(false)]);
-        assert_eq!(active.cache_peers("a", 5), vec![(CacheId(id.as_u128()), "127.0.0.1:3003".parse().unwrap())]);
+        assert_eq!(active.cache_peers("a", 5), vec![(CacheId(id.as_u128()), "mem://worker-cache".to_owned())]);
         assert!(active.cache_peers("b", 5).is_empty());
         assert!(active.cache_peers("a", 20).is_empty());
     }

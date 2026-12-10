@@ -6,7 +6,6 @@
 //! the object's published digests, so a stale roster, a wrong zone or a forged member record costs a slower read, never a
 //! wrong one.
 
-use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -73,7 +72,7 @@ impl RosterPeers {
 }
 
 impl ZonePeers for RosterPeers {
-    fn peers(&self) -> Vec<(NodeId, SocketAddr)> {
+    fn peers(&self) -> Vec<(NodeId, String)> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
             snapshot.cache_peers(&self.zone, crate::wall_millis(self.wall.as_ref()))
         })

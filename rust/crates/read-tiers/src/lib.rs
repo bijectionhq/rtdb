@@ -21,8 +21,7 @@ pub use read_tiers::ReadTiers;
 mod tests {
     use std::{
         collections::HashMap,
-        net::SocketAddr,
-        ops::Range,
+            ops::Range,
         sync::Arc,
         time::Duration,
     };
@@ -43,9 +42,9 @@ mod tests {
 
     use super::*;
 
-    struct StaticPeers(Vec<(NodeId, SocketAddr)>);
+    struct StaticPeers(Vec<(NodeId, String)>);
     impl ZonePeers for StaticPeers {
-        fn peers(&self) -> Vec<(NodeId, SocketAddr)> {
+        fn peers(&self) -> Vec<(NodeId, String)> {
             self.0.clone()
         }
     }
@@ -55,14 +54,14 @@ mod tests {
     }
     #[async_trait]
     impl PeerTransport for MapTransport {
-        async fn fetch(&self, _peer: SocketAddr, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
+        async fn fetch(&self, _peer: &str, key: &ObjectKey, range: Range<u64>) -> Result<Option<Bytes>> {
             Ok(self.objects.get(key).and_then(|b| {
                 let s = range.start as usize;
                 let e = range.end as usize;
                 (s <= e && e <= b.len()).then(|| b.slice(s..e))
             }))
         }
-        async fn fetch_object(&self, _peer: SocketAddr, key: &ObjectKey) -> Result<Option<Bytes>> {
+        async fn fetch_object(&self, _peer: &str, key: &ObjectKey) -> Result<Option<Bytes>> {
             Ok(self.objects.get(key).cloned())
         }
     }
@@ -88,7 +87,7 @@ mod tests {
 
         let peer = PeerFetch::new(
             NodeId(1),
-            Arc::new(StaticPeers(vec![(NodeId(2), "127.0.0.1:3003".parse().unwrap())])),
+            Arc::new(StaticPeers(vec![(NodeId(2), "127.0.0.1:3003".to_owned())])),
             Arc::new(MapTransport { objects: map }),
             PeerCacheConfig { timeout: Duration::from_secs(1), ..PeerCacheConfig::default() },
             Arc::clone(&memory),
