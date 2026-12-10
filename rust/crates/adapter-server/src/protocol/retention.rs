@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_cell::database_handle::history::{ReadFloorRefusal, check_read_floor};
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Hold, HoldId, HoldTarget}, rtdb_value::hash::Digest, rtdb_value::coord::HistoryFloor};
+use rtdb_value::{coord::{HistoryFloor, Version}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
@@ -13,7 +13,7 @@ use crate::protocol::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FeedHoldRequest {
     pub database: DatabaseId,
-    pub client_id: HoldId,
+    pub client_id: u64,
     pub after: Version,
     pub until: Timestamp,
 }
@@ -32,23 +32,6 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
             client_id: request.hold_id,
             after: Version(request.after),
             until: Timestamp(until),
-        })
-    }
-}
-
-impl FeedHoldRequest {
-    /// Build the hold for the admitted database with the authenticated client and ordered ID.
-    /// A request for another database refuses `Gone{REBOUND}`.
-    pub fn into_hold(self, admitted: DatabaseId, principal: Digest, id: HoldId) -> Outcome<Hold> {
-        admitted.admit(&self.database.0)?;
-        Ok(Hold {
-            id,
-            target: HoldTarget::FeedCursor {
-                principal,
-                client_id: self.client_id,
-                after: self.after,
-                until: self.until,
-            },
         })
     }
 }
@@ -134,33 +117,6 @@ mod tests {
             FeedHoldRequest::try_from(request).unwrap().until,
             Timestamp(-1)
         );
-    }
-
-    #[test]
-    fn adapter_feed_hold_records_the_cursor_and_retry_identity_in_the_admitted_database() {
-        let database = DatabaseId([5; 16]);
-        let request = FeedHoldRequest {
-            database,
-            client_id: 7,
-            after: Version(41),
-            until: Timestamp(-1),
-        };
-        assert_eq!(
-            request.into_hold(database, [11; 32], 13),
-            Ok(Hold {
-                id: 13,
-                target: HoldTarget::FeedCursor {
-                    principal: [11; 32],
-                    client_id: 7,
-                    after: Version(41),
-                    until: Timestamp(-1),
-                },
-            }),
-        );
-        assert!(matches!(
-            request.into_hold(DatabaseId([6; 16]), [11; 32], 13),
-            Err(refusal::Reason::Gone(_)),
-        ));
     }
 
     #[test]
