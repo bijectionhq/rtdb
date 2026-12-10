@@ -11,7 +11,8 @@
         "a change planned before a newer erase ledger entry is refused and planned again (SHARD-v2 ix-routers I3)": "if self\\.family\\.overtaken\\(planned\\) \\{\\s*return Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);",
         "a change is decided under the grant of this shard's epoch and seat (SHARD-v2 ix-routers I3)": "self\\.take_granted\\(granted\\)\\.await\\?;\\s*self\\.check_grant\\(&grant\\)\\?;",
         "a shard retires the copy it holds in its own stream, planned against the ledgers it read (SHARD-v2 ix-routers I3)": "self\\.commit_router\\(planned\\.clone\\(\\),\\s*request\\)\\.await\\?\\.basis\\.position\\(\\)",
-        "a shard that holds no copy reports only after it applied the erase (SHARD-v2 ix-routers I3)": "if applied <= erased_at \\{\\s*return Err"
+        "a shard that holds no copy reports only after it applied the erase (SHARD-v2 ix-routers I3)": "if applied <= erased_at \\{\\s*return Err",
+        "a shard reports its own witness under the database its stream lives in (SHARD-v2 ix-routers I3)": "RouterRetirement \\{ database: \\*database\\.as_bytes\\(\\),\\s*model,\\s*retired_at \\}"
       }
     },
     {
@@ -42,7 +43,8 @@
         "every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)": "\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.collect\\(\\);\\s*shards\\.insert\\(ShardId::HOME\\);",
         "each shard retires in its own stream (SHARD-v2 ix-routers I3)": "let retired = writer\\.retire_routers\\(erased_at,\\s*models\\)\\.await\\?;",
         "a database's witness is the version its last shard retired the model at (SHARD-v2 ix-routers I3)": "\\.and_modify\\(\\|held\\| \\*held = \\(\\*held\\)\\.max\\(at\\)\\)",
-        "a member no shard runs on any more is witnessed at home's version (SHARD-v2 ix-routers I3)": "if !databases\\.contains_key\\(member\\) \\{"
+        "a member no shard runs on any more is witnessed at home's version (SHARD-v2 ix-routers I3)": "if !databases\\.contains_key\\(member\\) && !remote\\.contains\\(member\\) \\{",
+        "a shard another node runs is neither retired from here nor witnessed for (SHARD-v2 ix-routers I3)": "if shard != ShardId::HOME && self\\.runs_elsewhere\\(&placement,\\s*shard\\) \\{\\s*remote\\.insert\\(database\\);\\s*continue;\\s*\\}"
       }
     },
     {
@@ -73,7 +75,10 @@
       "require": {
         "the erase job retires for the issuer and every shard database the ledger entry names (SHARD-v2 ix-routers I3)": "std::iter::once\\(db\\.0\\)\\.chain\\(entry\\.shards\\(\\)\\)",
         "the erase job waits until every member is covered (SHARD-v2 ix-routers I3)": "members\\.iter\\(\\)\\.any\\(\\|member\\| !evidence\\.covered\\.contains_key\\(member\\)\\)",
-        "the erase job asks the writer to retire for every member (SHARD-v2 ix-routers I3)": "retire_erased_routers\\(at,\\s*members,\\s*models\\.into_keys\\(\\)\\.collect\\(\\)\\)"
+        "the erase job asks the writer to retire for every member (SHARD-v2 ix-routers I3)": "retire_erased_routers\\(at,\\s*members,\\s*models\\.into_keys\\(\\)\\.collect\\(\\)\\)",
+        "the erase job stays pending until every member, a shard another node runs included, has a witness (SHARD-v2 ix-routers I3)": "\\.retired_routers\\(&member_bytes,\\s*at,\\s*model_ids\\.iter\\(\\)\\.copied\\(\\)\\)\\.is_none\\(\\)\\s*\\{\\s*return Err\\(router_retirement_pending\\(\\)\\);",
+        "a node that runs a shard retires its models in the shard's own stream (SHARD-v2 ix-routers I3)": "shard\\.router_witnesses\\(database,\\s*rtdb_value::coord::Version\\(position\\),\\s*models\\)\\.await\\?",
+        "a node that runs a shard records its witness among the erase's progress records, which the erase job reads (SHARD-v2 ix-routers I3)": "progress\\.write\\(issuer\\.0,\\s*position,\\s*&EraseProgress::RouterRetired\\(witness\\)\\)\\.await\\?"
       }
     },
     {

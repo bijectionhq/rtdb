@@ -39,7 +39,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
+        "a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME,\\s*home_place\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {

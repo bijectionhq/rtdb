@@ -289,6 +289,7 @@ impl NodePoolDueWork {
             if !entry.tables.iter().any(|(table, _)| *table == model_table) { continue; }
             let (_, subjects) = erase_ledger::subjects(store.as_ref(), domain, db.0, position).await?;
             let models = subjects.reach(&model_table).unwrap_or_default();
+            let model_ids: Vec<rtdb_value::id::Iid> = models.keys().copied().collect();
             let evidence = progress.evidence(db.0, position).await?;
             let at = Version(position);
             // The issuer and every shard database the entry names each retire the models they hold (SHARD-v2): the
@@ -328,9 +329,38 @@ impl NodePoolDueWork {
             } else {
                 result?;
             }
+            // A shard another node runs reports for itself ([`report_shard_routers`]): the purge waits for its witness,
+            // and this job is asked again until it is recorded.
+            if progress.evidence(db.0, position).await?.retired_routers(&member_bytes, at, model_ids.iter().copied()).is_none() {
+                return Err(router_retirement_pending());
+            }
         }
         Ok(())
     }
+}
+
+/// What a node that runs a shard of `issuer`'s database does for an erase at `position` that names router models
+/// (SHARD-v2 ix-routers): the shard retires the generations it holds in its own stream on this node, and records its
+/// witness, naming `database`, the one its stream lives in, among the erase's progress records, where the erase job reads
+/// every member's. No `rtdb.shard.v1` message carries it: the progress records are the delivery. Retryable while the shard
+/// has not applied the erase; recording the same witnesses again writes the same records.
+pub async fn report_shard_routers(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
+    models: &std::collections::BTreeSet<rtdb_value::id::Iid>,
+) -> Result<()> {
+    use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+    use rtdb_unit_store::{crypt::lineage_secrets, keyrings::PublicationKeys, publication::UploadTag};
+
+    let witnesses = shard.router_witnesses(database, rtdb_value::coord::Version(position), models).await?;
+    let store = opener.store();
+    let lineage = lineage_secrets::lineage_of(store.as_ref(), issuer.0).await?;
+    let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_budget::kernel::LineageId(*lineage.as_bytes())));
+    let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
+    let progress = EraseProgressRecords::new(&marking, opener.domain_name());
+    for witness in witnesses {
+        progress.write(issuer.0, position, &EraseProgress::RouterRetired(witness)).await?;
+    }
+    keys.publish().await
 }
 
 fn family_resolution_pending() -> Anomaly {

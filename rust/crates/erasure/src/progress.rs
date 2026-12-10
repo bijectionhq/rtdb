@@ -429,6 +429,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_purge_over_a_remote_shard_settles_once_that_shard_recorded_its_own_witness() {
+        let (_raw, units) = sealed_store().await;
+        let (issuer, remote) = (Uuid::from_u128(5), Uuid::from_u128(6));
+        let model = Iid([8; 16]);
+        let members = BTreeSet::from([*issuer.as_bytes(), *remote.as_bytes()]);
+        let retired = |database: [u8; 16]| RouterRetirement { database, model, retired_at: Version(30) };
+        let record = |database: [u8; 16]| {
+            let units = Arc::clone(&units);
+            async move {
+                let (keys, sealing) = sealing_handle(&units, issuer).await;
+                EraseProgressRecords::new(sealing.as_ref(), "test")
+                    .write(issuer, 9, &EraseProgress::RouterRetired(retired(database))).await.unwrap();
+                keys.publish().await.unwrap();
+            }
+        };
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        record(*issuer.as_bytes()).await;
+        let evidence = reader.evidence(issuer, 9).await.unwrap();
+        assert_eq!(evidence.retired_routers(&members, Version(20), [model]), None, "the purge waits for the remote shard");
+        record(*remote.as_bytes()).await;
+        let evidence = reader.evidence(issuer, 9).await.unwrap();
+        assert_eq!(
+            evidence.retired_routers(&members, Version(20), [model]),
+            Some(BTreeSet::from([retired(*issuer.as_bytes()), retired(*remote.as_bytes())])),
+            "the witness the remote node recorded settles it, with nothing sent over the shard protocol",
+        );
+    }
+
+    #[tokio::test]
     async fn progress_records_roundtrip_all_variants_through_sealed_units() {
         let (_raw, units) = sealed_store().await;
         let (issuer, child) = (Uuid::from_u128(1), Uuid::from_u128(2));

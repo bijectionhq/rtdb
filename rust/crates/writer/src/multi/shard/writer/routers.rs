@@ -239,4 +239,15 @@ impl ShardWriter {
         }
         Ok(retired)
     }
+
+    /// [`Self::retire_routers`] as witnesses of `database`, the one this shard's stream lives in: what a shard that runs on
+    /// another node reports for itself, on its own node, for the erase job to read (SHARD-v2 ix-routers). Home orders no
+    /// retirement in a stream it does not write, and the witness names this shard's database, which the purge waits on.
+    pub async fn router_witnesses(
+        &mut self, database: uuid::Uuid, erased_at: Version, models: &BTreeSet<Iid>,
+    ) -> Result<BTreeSet<rtdb_fold_core::index::generation::RouterRetirement>> {
+        Ok(self.retire_routers(erased_at, models).await?.into_iter().map(|(model, retired_at)| {
+            rtdb_fold_core::index::generation::RouterRetirement { database: *database.as_bytes(), model, retired_at }
+        }).collect())
+    }
 }

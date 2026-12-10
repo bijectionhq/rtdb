@@ -404,6 +404,50 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     Ok(())
 }
 
+/// `retaining_places_and_routers` keeps a router lifecycle row where the typed place its generation's scope names lies, the
+/// way a replay of an `Adopted` at home (home locating every typed place at `Home`) and the shards' tails retain it, and
+/// never where plain `retaining_places` would put it (SHARD-v2 ix-routers).
+#[test]
+fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
+    use rtdb_fold_core::index::generation::{RouterGenerationId, RouterScope};
+    use crate::typed::routers::{router_generations_table, router_row_id};
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let row = |place: &[u8]| {
+        let id = RouterGenerationId {
+            scope: RouterScope { table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: place.to_vec() },
+            staged_at: rtdb_value::coord::Version(3),
+        };
+        let EntityId::String(key) = router_row_id(&id).unwrap() else { panic!("a router row is keyed by a string") };
+        Effect::Put {
+            table: router_generations_table(), valid: Interval::ALL,
+            cells: StructFields::from([("_id".into(), Value::Utf8(key))]),
+        }
+    };
+    let (alpha, beta) = (row(b"alpha"), row(b"beta"));
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
+        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, appended: None,
+    };
+    let elsewhere = Place::At([1; 4]);
+    let places = |name: &[u8]| if name == b"alpha" { Place::At([1; 4]) } else { Place::Home };
+    let held = |owned: Place| -> Result<Vec<Effect>> {
+        Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
+    };
+    let kept = |effects: &[Effect], effect: &Effect| effects.iter().any(|held| held == effect);
+    let there = held(elsewhere)?;
+    assert!(kept(&there, &alpha) && !kept(&there, &beta), "the owner of alpha's place keeps alpha's row only");
+    let home = held(Place::Home)?;
+    assert!(kept(&home, &beta) && !kept(&home, &alpha), "home keeps the rows of the places it locates at Home only");
+    Ok(())
+}
+
 #[test]
 fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history_and_any_other_reads_nothing() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

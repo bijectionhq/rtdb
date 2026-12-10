@@ -743,3 +743,24 @@ async fn a_shard_reports_retirement_only_of_what_its_stream_ordered_and_a_shard_
     let pending = two.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
     assert_eq!(pending.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
 }
+
+fn two_places(_: &[u8]) -> Place { Place::At([0x80, 0, 0, 0]) }
+
+#[tokio::test]
+async fn a_shard_reports_its_own_witness_naming_the_database_its_stream_lives_in() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut two = database.writer(ShardId(2), 1).await.with_typed_places(two_places);
+    let (stream, model) = (uuid::Uuid::from_u128(0x77), rtdb_value::id::Iid([7; 16]));
+    let models = std::collections::BTreeSet::from([model]);
+    let erased_at = two.applied_through();
+    let pending = two.router_witnesses(stream, erased_at, &models).await.unwrap_err();
+    assert_eq!(pending.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
+
+    stage_router(&mut two, b"alpha").await.unwrap();
+    let applied = two.applied_through();
+    let witnesses = two.router_witnesses(stream, erased_at, &models).await.unwrap();
+    assert_eq!(witnesses, std::collections::BTreeSet::from([
+        rtdb_fold_core::index::generation::RouterRetirement { database: *stream.as_bytes(), model, retired_at: applied },
+    ]), "a shard holding no copy of the model witnesses its own database at the version it applied above the erase");
+}

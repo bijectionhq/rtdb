@@ -567,7 +567,7 @@ impl Sharded {
     /// (SHARD-v2 ix-routers), and answers one witness per database of `members` and model: the database the shard's
     /// stream lives in, or home's for a shard of stage 1, at the version its last shard retired the model at. A
     /// `member` no shard runs on any more, a shard merged away whose copy was disposed of with its database, is
-    /// witnessed at home's version. A shard another node runs refuses retryably: that node reports for it.
+    /// witnessed at home's version. A shard another node runs is skipped, and so is its database: that node reports for it.
     pub(crate) async fn retire_routers(
         &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<rtdb_fold_core::index::generation::RouterRetirement>> {
@@ -578,8 +578,15 @@ impl Sharded {
         let mut shards: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).collect();
         shards.insert(ShardId::HOME);
         let mut databases: BTreeMap<uuid::Uuid, BTreeMap<rtdb_value::id::Iid, Version>> = BTreeMap::new();
+        let mut remote: BTreeSet<uuid::Uuid> = BTreeSet::new();
         for shard in shards {
             let database = placement.stream_of(shard).map_or(home, |own| own.database());
+            // A shard another node runs retires in its own stream on its own node and records its witness there
+            // ([`ShardWriter::router_witnesses`]); this node neither orders it nor witnesses its database for it.
+            if shard != ShardId::HOME && self.runs_elsewhere(&placement, shard) {
+                remote.insert(database);
+                continue;
+            }
             let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE,
                 "No writer of a shard that may hold a router copy runs here").with_context("shard", shard.0.into()))?;
             let retired = writer.retire_routers(erased_at, models).await?;
@@ -590,7 +597,7 @@ impl Sharded {
         }
         let home_retired = databases.get(&home).cloned().unwrap_or_default();
         for member in members {
-            if !databases.contains_key(member) {
+            if !databases.contains_key(member) && !remote.contains(member) {
                 databases.insert(*member, home_retired.clone());
             }
         }
