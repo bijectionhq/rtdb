@@ -5,6 +5,7 @@ use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
+use rtdb_history::history_pin::FeedHoldRequest;
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
@@ -97,6 +98,48 @@ pub(crate) struct DecodedSealedRead {
     pub(crate) at: u64,
     pub(crate) queries: Vec<DecodedQuery>,
     pub(crate) report_work: bool,
+}
+
+pub struct DecodedHold {
+    pub(crate) name: String,
+    pub(crate) reply_id: Bytes,
+    pub(crate) order: HoldOrder,
+}
+
+pub(crate) enum HoldOrder {
+    Record(FeedHoldRequest),
+    MissingExpiry,
+    UnboundDatabase,
+}
+
+impl From<&proto::HoldRequest> for DecodedHold {
+    fn from(request: &proto::HoldRequest) -> Self {
+        let order = if request.until_micros.is_none() {
+            HoldOrder::MissingExpiry
+        } else {
+            // With an expiry, the codec can refuse only the database identifier.
+            FeedHoldRequest::try_from(request).map_or(HoldOrder::UnboundDatabase, HoldOrder::Record)
+        };
+        Self { name: request.database.clone(), reply_id: request.database_id.clone(), order }
+    }
+}
+
+pub struct DecodedUnhold {
+    pub(crate) name: String,
+    pub(crate) reply_id: Bytes,
+    pub(crate) database: Option<DatabaseId>,
+    pub(crate) hold_id: u64,
+}
+
+impl From<&proto::UnholdRequest> for DecodedUnhold {
+    fn from(request: &proto::UnholdRequest) -> Self {
+        Self {
+            name: request.database.clone(),
+            reply_id: request.database_id.clone(),
+            database: DatabaseId::from_slice(&request.database_id),
+            hold_id: request.hold_id,
+        }
+    }
 }
 
 /// One admitted live change feed's routing, starting position and page requirements.

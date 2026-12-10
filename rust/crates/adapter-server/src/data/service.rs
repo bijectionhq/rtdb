@@ -57,7 +57,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedRead};
+use super::decode::{DecodedChangesOpen, DecodedHold, DecodedRead, DecodedUnhold};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -807,7 +807,8 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, None, Right::Write, WriterPurpose::Serving).await? {
+        let request = DecodedHold::from(&body);
+        let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay(peer).await?;
@@ -815,7 +816,7 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let held = verbs::hold(bound, body, |request| call.hold(request));
+        let held = verbs::hold(bound, request, |request| call.hold(request));
         let answered = run(&admitted, held, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
@@ -826,7 +827,8 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let (call, _held) = match self.writer(&admitted, &body.database, None, Right::Write, WriterPurpose::Serving).await? {
+        let request = DecodedUnhold::from(&body);
+        let (call, _held) = match self.writer(&admitted, &request.name, None, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay(peer).await?;
@@ -834,7 +836,7 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let released = verbs::unhold(bound, body, |hold_id| call.unhold(hold_id));
+        let released = verbs::unhold(bound, request, |hold_id| call.unhold(hold_id));
         let answered = run(&admitted, released, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))

@@ -266,11 +266,11 @@ impl TestBackend {
     }
 
     async fn hold_verb(&self, request: proto::HoldRequest) -> Result<Answered<proto::HoldReply>, Status> {
-        verbs::hold(BOUND, request, |request| self.hold(request)).await
+        verbs::hold(BOUND, DecodedHold::from(&request), |request| self.hold(request)).await
     }
 
     async fn unhold_verb(&self, request: proto::UnholdRequest) -> Result<Answered<proto::UnholdReply>, Status> {
-        verbs::unhold(BOUND, request, |hold_id| self.unhold(hold_id)).await
+        verbs::unhold(BOUND, DecodedUnhold::from(&request), |hold_id| self.unhold(hold_id)).await
     }
 }
 
@@ -1748,6 +1748,28 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
             ..
         }))
     ));
+}
+
+#[tokio::test]
+async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
+    for database_id in [Bytes::from_static(&[8; 16]), Bytes::from_static(&[8; 15])] {
+        let hold = DecodedHold::from(&proto::HoldRequest {
+            database_id: database_id.clone(), until_micros: Some(23), ..Default::default()
+        });
+        let unhold = DecodedUnhold::from(&proto::UnholdRequest {
+            database_id: database_id.clone(), ..Default::default()
+        });
+        let held = verbs::hold(BOUND, hold, |_| async { panic!("dispatched a rebound hold") }).await.unwrap();
+        let released = verbs::unhold(BOUND, unhold, |_| async { panic!("dispatched a rebound unhold") }).await.unwrap();
+        assert!(!held.handed_off);
+        assert!(!released.handed_off);
+        assert_eq!(held.reply.database_id, database_id);
+        assert_eq!(released.reply.database_id, database_id);
+        let Some(proto::hold_reply::Outcome::Refusal(hold)) = held.reply.outcome else { panic!("expected Hold refusal") };
+        let Some(proto::unhold_reply::Outcome::Refusal(unhold)) = released.reply.outcome else { panic!("expected Unhold refusal") };
+        assert_eq!(hold.reason, Some(rebound(BOUND)));
+        assert_eq!(unhold.reason, Some(rebound(BOUND)));
+    }
 }
 
 #[test]

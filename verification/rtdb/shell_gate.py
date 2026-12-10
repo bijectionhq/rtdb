@@ -2830,6 +2830,18 @@ class ShellTests(unittest.TestCase):
             ("(database_id, self.footprint(default_database, grant).await)",),
         )
 
+    def test_named_hold_controls_bind_the_decoded_database_and_order(self):
+        for law, original, mutants in (
+            ("a named hold dispatches only for the decoded database and records after its cursor",
+             "HoldOrder::Record(hold) if hold.database == bound => Ok(hold),",
+             ("HoldOrder::Record(hold) => Ok(hold),",)),
+            ("a named hold dispatches only for the decoded database and records after its cursor",
+             "if cut.position <= after.0 {", ("if cut.position < after.0 {",)),
+            ("a named hold release dispatches only for the decoded database",
+             "let after_handoff = request.database == Some(bound);", ("let after_handoff = true;",)),
+        ):
+            self.check_rejected_replacements("history-evidence-requests", law, original, mutants)
+
     def test_pending_row_dues_decode_the_selection_before_lookup(self):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(

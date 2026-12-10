@@ -202,6 +202,8 @@ entity ReplayCursor {
 
 entity FeedHold {
     -- A hold (rtdb.data.v1 Hold, a client's Pin { after }): one named history pin on the one database it names, logged as its own control record, never as part of a submit.
+    -- Hosted Hold and Unhold dispatch only after the decoded database id matches the admitted writer route.
+    -- A Hold missing its expiry returns OutOfWindow before interpreting the database binding.
     -- The embedded database records the same principal-scoped hold, renewal and release on its own cut line and takes witnessed time from its caller.
     -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live holds and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.

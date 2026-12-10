@@ -6,10 +6,10 @@ use tonic::Status;
 
 use crate::{data::v1::HoldRequest, status::invalid_request_status};
 
-impl TryFrom<HoldRequest> for FeedHoldRequest {
+impl TryFrom<&HoldRequest> for FeedHoldRequest {
     type Error = Status;
 
-    fn try_from(request: HoldRequest) -> Result<Self, Self::Error> {
+    fn try_from(request: &HoldRequest) -> Result<Self, Self::Error> {
         let database = DatabaseId::from_slice(&request.database_id)
             .ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))?;
         let until = request
@@ -32,21 +32,21 @@ mod tests {
     fn adapter_feed_hold_requires_a_database_id_and_deadline() {
         let mut request = HoldRequest::default();
         assert_eq!(
-            FeedHoldRequest::try_from(request.clone())
+            FeedHoldRequest::try_from(&request)
                 .unwrap_err()
                 .message(),
             "adapter database id must be 16 bytes"
         );
         request.database_id = bytes::Bytes::from_static(&[5; 16]);
         assert_eq!(
-            FeedHoldRequest::try_from(request.clone())
+            FeedHoldRequest::try_from(&request)
                 .unwrap_err()
                 .message(),
             "missing adapter hold expiry"
         );
         request.until_micros = Some(-1);
         assert_eq!(
-            FeedHoldRequest::try_from(request).unwrap().until,
+            FeedHoldRequest::try_from(&request).unwrap().until,
             Timestamp(-1)
         );
     }

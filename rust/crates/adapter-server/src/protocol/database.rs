@@ -13,14 +13,18 @@ pub(crate) fn admit(bound: DatabaseId, requested: &[u8]) -> Result<(), Reason> {
     if requested == bound.0 {
         return Ok(());
     }
-    Err(Reason::Gone(Gone {
+    Err(rebound(bound))
+}
+
+pub(crate) fn rebound(bound: DatabaseId) -> Reason {
+    Reason::Gone(Gone {
         current_scope: None,
         cause: GoneCause::Rebound.into(),
         rescope: Some(Rescope {
             database_id: Some(to_wire(bound)),
             surviving_prefix: None,
         }),
-    }))
+    })
 }
 
 /// `Gone` with no rescope: the database ended and nothing names where it went.

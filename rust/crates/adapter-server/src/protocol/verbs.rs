@@ -9,7 +9,7 @@ use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
-use crate::protocol::database::{admit, to_wire};
+use crate::protocol::database::{admit, rebound, to_wire};
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -26,7 +26,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    SealedChangeRange, SealedReadDecodeError,
+    DecodedHold, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
@@ -828,30 +828,29 @@ where
 /// `until`.
 pub async fn hold<F>(
     bound: DatabaseId,
-    request: proto::HoldRequest,
+    request: DecodedHold,
     record: impl FnOnce(FeedHoldRequest) -> F,
 ) -> Result<Answered<proto::HoldReply>, Status>
 where
     F: Future<Output = Outcome<proto::Cut>>,
 {
     use proto::hold_reply::Outcome;
-    let database_id = request.database_id.clone();
-    let admitted = match request.until_micros {
-        None => Err(proto::refusal::Reason::OutOfWindow(
+    let admitted = match request.order {
+        HoldOrder::MissingExpiry => Err(proto::refusal::Reason::OutOfWindow(
             proto::refusal::OutOfWindow {
                 latest_until_micros: None,
             },
         )),
-        Some(_) => admit(bound, &request.database_id),
+        HoldOrder::Record(hold) if hold.database == bound => Ok(hold),
+        HoldOrder::Record(_) | HoldOrder::UnboundDatabase => Err(rebound(bound)),
     };
     let mut after_handoff = false;
     let post = |error| status_after_handoff(Verb::Hold, error);
     let outcome = match admitted {
-        Ok(()) => {
-            let request = FeedHoldRequest::try_from(request)?;
-            let after = request.after;
+        Ok(hold) => {
+            let after = hold.after;
             after_handoff = true;
-            match record(request).await {
+            match record(hold).await {
                 Ok(cut) => {
                     fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
                     if cut.position <= after.0 {
@@ -869,7 +868,7 @@ where
     };
     Ok(Answered {
         reply: proto::HoldReply {
-            database_id,
+            database_id: request.reply_id,
             outcome: Some(outcome),
         },
         handed_off: after_handoff,
@@ -879,27 +878,25 @@ where
 /// Releases the caller's hold `release` names in the bound database. An absent hold succeeds.
 pub async fn unhold<F>(
     bound: DatabaseId,
-    request: proto::UnholdRequest,
+    request: DecodedUnhold,
     release: impl FnOnce(u64) -> F,
 ) -> Result<Answered<proto::UnholdReply>, Status>
 where
     F: Future<Output = Outcome<()>>,
 {
     use proto::unhold_reply::Outcome;
-    let mut after_handoff = false;
-    let outcome = match admit(bound, &request.database_id) {
-        Ok(()) => {
-            after_handoff = true;
-            release(request.hold_id).await
-        }
-        Err(reason) => Err(reason),
+    let after_handoff = request.database == Some(bound);
+    let outcome = if after_handoff {
+        release(request.hold_id).await
+    } else {
+        Err(rebound(bound))
     };
     let outcome = match outcome {
         Ok(()) => Outcome::Released(proto::Empty {}),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Unhold, reason, after_handoff)),
     };
     Ok(Answered {
-        reply: proto::UnholdReply { database_id: request.database_id, outcome: Some(outcome) },
+        reply: proto::UnholdReply { database_id: request.reply_id, outcome: Some(outcome) },
         handed_off: after_handoff,
     })
 }
