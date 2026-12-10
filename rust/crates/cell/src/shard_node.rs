@@ -233,7 +233,7 @@ impl SeatedFollowers {
 
     async fn followed(&self, database: Uuid) -> Result<Arc<rtdb_database::DatabaseHandle>> {
         let db_id = DatabaseId::from_uuid(database);
-        self.followers.follow(db_id, || open_adapter_reader(&self.pool, &self.logs, &self.opener, db_id)).await
+        self.followers.follow(db_id, || open_adapter_reader(&self.pool, &self.logs, &self.opener, db_id, None)).await
     }
 }
 

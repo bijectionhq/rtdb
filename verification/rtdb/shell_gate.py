@@ -7443,6 +7443,16 @@ class ShellTests(unittest.TestCase):
              "self.cut.require_held()?;", ("",)),
             (f"a read across shards pins every owner it touches at the version it answers at ({v})",
              "cuts.pinned = reads.pin_cut(shards,", ("cuts.pinned = None; drop(reads.pin_cut(shards,",)),
+            ('a followed pool handle takes its port to home when it is opened (SHARD-v2 ix-interface 2)',
+             'attach_home_port(followed, db_id, home).await', ('Ok(followed)',)),
+            ('a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)',
+             'if !followed.current_head().await?.shard_placement().has_placed_owners() { return Ok(followed); }', ('',)),
+            ('a follower of a database with placed shards holds the port to home of its database (SHARD-v2 ix-interface 2)',
+             'Ok(followed.with_home_port(home.port_of(db_id)))', ('Ok(followed)',)),
+            ('a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)',
+             'max_followed, home: Some(home),', ('max_followed, home: None,',)),
+            ('a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)',
+             'PeerDial::new(self.dialer.clone(), addr, self.db_id, None).dial().await', ('PeerDial::new(self.dialer.clone(), addr, self.db_id, Some(ShardId(1))).dial().await',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

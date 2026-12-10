@@ -720,3 +720,43 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
         placed.stop().await;
     }).await.unwrap();
 }
+
+/// A read follower's port to home, as a follower process hands it: the stub dials the reads' own port in process.
+struct InProcessHome(Arc<dyn rtdb_writer::shard::ShardPort>);
+
+impl rtdb_cell::pool_reads::FollowerHome for InProcessHome {
+    fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { Arc::clone(&self.0) }
+}
+
+/// SHARD-v2 ix-interface 2 (unrun, guessed fixture): a follower of a database with placed shards, opened through
+/// `attach_home_port` as a read follower process opens it, holds a lease at home, and its placed scan succeeds.
+#[tokio::test]
+#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
+async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_scan_succeeds() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let node = &placed.node;
+        let (mut session, customers) = placed_orders(&placed, 2).await;
+        let index = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX orders_note ON orders (note)")], AutonomousTxOptions::default()).await.unwrap();
+        assert!(index.committed(), "{:?}", index.error());
+        for (id, customer, text) in [(1, customers[0], "fox den"), (2, customers[1], "fox hunt")] {
+            let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
+            assert!(written.committed(), "{text}: {:?}", written.error());
+        }
+        let writer = placed.serving("xtdb");
+        let cancellation = CancellationToken::new();
+        let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
+        let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
+        reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
+        let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
+        let id = placed.database_id("xtdb");
+        let handle = rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap();
+        let handle = rtdb_cell::pool_reads::attach_home_port(handle, rtdb_value::coord::DatabaseId::from(id), Some(&home)).await.unwrap();
+        assert!(handle.home_port().is_some(), "a database with placed shards gives its follower the port to home");
+        let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
+        let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
+        follower.follower().unwrap().query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await
+            .expect("the lease at home holds every owner's cut, and the scan reads it");
+        placed.stop().await;
+    }).await.unwrap();
+}

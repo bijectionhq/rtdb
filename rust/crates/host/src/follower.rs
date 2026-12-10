@@ -172,8 +172,13 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
+    // A follower reaches the home of a database with shards seated on other nodes through the peer front, as the follower its
+    // certificate names, so a placed read holds its cut by a read lease there (SHARD-v2 ix-interface 2).
+    let route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(pool.clone(), own_log.clone(), registers.control_records(), Arc::clone(effects.wall())));
+    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), HOME_DIAL_WITHIN, Arc::clone(effects.wall()))?;
+    let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(crate::shard_front::FollowerPorts::new(route, dialer));
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
-        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
+        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed, home: Some(home),
     }));
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;
@@ -254,6 +259,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
+
+/// How long a read follower waits to connect to the home of a database it reads.
+const HOME_DIAL_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long a displaced follower may take to stop admitting reads before it exits.
 const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);

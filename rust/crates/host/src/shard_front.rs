@@ -25,7 +25,7 @@ use rtdb_identity::{Certified, PoolRole};
 use rtdb_cell::shard_node::HomeDial;
 use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, remote_home, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
-use rtdb_writer::shard::{HomeEndpoint, HomeSide, ShardServing};
+use rtdb_writer::shard::{HomeEndpoint, HomeSide, RemoteShardPort, ShardPort, ShardServing};
 
 use crate::errors::{SHARD_FRONT_FORBIDDEN, SHARD_FRONT_NO_HOME};
 
@@ -216,6 +216,41 @@ impl HomeDial for PeerHome {
     fn home_of(&self, database: uuid::Uuid, shard: ShardId) -> Arc<dyn HomeSide> {
         let dial = RoutedDial { agent: self.agent.clone(), dialer: self.dialer.clone(), db_id: DatabaseId::from_uuid(database), shard };
         remote_home(Arc::new(dial), HOME_ATTEMPTS)
+    }
+}
+
+/// A read follower's dial to the home of one database, re-resolved at every dial by the member that writes it now: one connection
+/// of the follower's peer front with the follower certificate, which names no shard ([`PeerDial`]).
+struct FollowerDial {
+    route: Arc<rtdb_cell::pool_reads::HomeRoute>,
+    dialer: Dialer,
+    db_id: DatabaseId,
+}
+
+#[async_trait::async_trait]
+impl Dial for FollowerDial {
+    async fn dial(&self) -> io::Result<Box<dyn Duplex>> {
+        let addr = self.route.addr_of(self.db_id).await.map_err(|error| io::Error::other(error.to_string()))?
+            .ok_or_else(|| io::Error::other("No node advertises the home of the database"))?;
+        PeerDial::new(self.dialer.clone(), addr, self.db_id, None).dial().await
+    }
+}
+
+/// The ports to home of this read follower's followed databases (SHARD-v2 ix-interface 2): one [`RemoteShardPort`] per followed
+/// database, since the followed handle is shared by its reads, and nothing dialed until a read takes a lease.
+pub(crate) struct FollowerPorts {
+    route: Arc<rtdb_cell::pool_reads::HomeRoute>,
+    dialer: Dialer,
+}
+
+impl FollowerPorts {
+    pub(crate) fn new(route: Arc<rtdb_cell::pool_reads::HomeRoute>, dialer: Dialer) -> Self { Self { route, dialer } }
+}
+
+impl rtdb_cell::pool_reads::FollowerHome for FollowerPorts {
+    fn port_of(&self, database: DatabaseId) -> Arc<dyn ShardPort> {
+        let dial = FollowerDial { route: Arc::clone(&self.route), dialer: self.dialer.clone(), db_id: database };
+        Arc::new(RemoteShardPort::new(remote_home(Arc::new(dial), HOME_ATTEMPTS)))
     }
 }
 

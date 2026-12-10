@@ -105,6 +105,46 @@
       "require": {
         "a follower's read across shards takes its lease at home before it is admitted (SHARD-v2 ix-cut)": "Some\\(home\\)\\s+=>\\s+cuts\\.leased\\(\\&home\\)\\.await,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a followed pool handle takes its port to home when it is opened (SHARD-v2 ix-interface 2)": "attach_home_port\\(followed,\\s+db_id,\\s+home\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!followed\\.current_head\\(\\)\\.await\\?\\.shard_placement\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+Ok\\(followed\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a follower of a database with placed shards holds the port to home of its database (SHARD-v2 ix-interface 2)": "Ok\\(followed\\.with_home_port\\(home\\.port_of\\(db_id\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/follower.rs"
+      ],
+      "require": {
+        "a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)": "max_followed,\\s+home:\\s+Some\\(home\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/shard_front.rs"
+      ],
+      "require": {
+        "a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)": "PeerDial::new\\(self\\.dialer\\.clone\\(\\),\\s+addr,\\s+self\\.db_id,\\s+None\\)\\.dial\\(\\)\\.await"
+      }
     }
   ]
 }

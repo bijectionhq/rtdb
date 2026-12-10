@@ -32,6 +32,15 @@ pub struct PoolReadsParts {
     pub opener: DatabaseOpener,
     /// How many databases the member follows at once.
     pub max_followed: usize,
+    /// How a read follower process reaches home, `None` for a node, which dials home as a shard's writer and never as a follower.
+    pub home: Option<Arc<dyn FollowerHome>>,
+}
+
+/// How a read follower reaches the home of a database (SHARD-v2 ix-interface 2): the port a followed handle of a database with
+/// shards seated on other nodes holds its cut by a read lease through ([`attach_home_port`]).
+pub trait FollowerHome: Send + Sync {
+    /// The port to the home of `database`, dialed lazily and re-resolved at each dial, since home moves.
+    fn port_of(&self, database: DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort>;
 }
 
 pub struct PoolReads {
@@ -41,12 +50,13 @@ pub struct PoolReads {
     log: PoolLog,
     opener: DatabaseOpener,
     followers: Followers,
+    home: Option<Arc<dyn FollowerHome>>,
 }
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
-        let PoolReadsParts { cell, pool, registers, log, opener, max_followed } = parts;
-        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed) }
+        let PoolReadsParts { cell, pool, registers, log, opener, max_followed, home } = parts;
+        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), home }
     }
 
     pub fn pool(&self) -> &Pool { &self.pool }
@@ -75,7 +85,7 @@ impl PoolReads {
     /// followed databases. A linearizable read has no [`ReplicaRead`], so it never reaches a replica.
     pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {
         self.followers.follow(db_id, || {
-            open_adapter_reader(&self.pool, &self.log, &self.opener, db_id)
+            open_adapter_reader(&self.pool, &self.log, &self.opener, db_id, self.home.as_ref())
         }).await
     }
 
@@ -91,9 +101,9 @@ impl PoolReads {
 }
 
 /// Follows `db_id` of `pool` for adapter reads from its current head in `log`, opened through `opener`, with the scope
-/// check its reads run.
+/// check its reads run, and the port to home of a read follower ([`attach_home_port`]).
 pub(crate) async fn open_adapter_reader(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: rtdb_value::coord::DatabaseId,
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: rtdb_value::coord::DatabaseId, home: Option<&Arc<dyn FollowerHome>>,
 ) -> Result<DatabaseHandle> {
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
@@ -103,7 +113,43 @@ pub(crate) async fn open_adapter_reader(
     Standing::decode(&control)?.require_unquarantined(db)?;
     let buffers = opener.buffers();
     let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
-    DatabaseHandle::follow_pool(Arc::new(database), Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) })).await
+    let followed = DatabaseHandle::follow_pool(Arc::new(database), Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) })).await?;
+    attach_home_port(followed, db_id, home).await
+}
+
+/// Where a read follower finds the home of a database: the member the database's head names as its writer, by the member records
+/// the pool advertises. A follower runs no agent, so it reads what a node's presence reads.
+pub struct HomeRoute {
+    pool: Pool,
+    log: PoolLog,
+    records: crate::records::ControlRecords,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+}
+
+impl HomeRoute {
+    pub fn new(pool: Pool, log: PoolLog, records: crate::records::ControlRecords, wall: Arc<dyn rtdb_effects::WallClock>) -> Self {
+        Self { pool, log, records, wall }
+    }
+
+    /// The peer address of the node that writes `db_id` now, `None` where no live node advertises it.
+    pub async fn addr_of(&self, db_id: DatabaseId) -> Result<Option<String>> {
+        let head = self.log.database(db_id.uuid()).head().await.map_err(log_error)?;
+        let logkeeper_contract::Head::Hot { writer, .. } = head.value else { return Ok(None) };
+        let now = crate::wall_millis(self.wall.as_ref());
+        let record = self.records.member_by_writer(&self.pool, writer, now).await?;
+        Ok(record.filter(|record| record.is_node()).map(|record| record.addr().to_owned()))
+    }
+}
+
+/// Gives `followed` the port to home of a read follower, once, when it is opened: the handle is shared by every read of the database
+/// ([`Followers`]), so the port is one per database and dials only when a read first takes a lease. A database whose placement
+/// places no shard (N = 1), and a process with no `home`, get none and read as before.
+pub async fn attach_home_port(
+    followed: DatabaseHandle, db_id: DatabaseId, home: Option<&Arc<dyn FollowerHome>>,
+) -> Result<DatabaseHandle> {
+    let Some(home) = home else { return Ok(followed) };
+    if !followed.current_head().await?.shard_placement().has_placed_owners() { return Ok(followed); }
+    Ok(followed.with_home_port(home.port_of(db_id)))
 }
 
 #[cfg(test)]
@@ -114,6 +160,26 @@ mod tests {
     use super::*;
     use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
 
+    /// A home that no read of a database of one shard may dial.
+    struct NoHome;
+
+    impl FollowerHome for NoHome {
+        fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { panic!("a database with no placed shard asks for no port to home") }
+    }
+
+    #[tokio::test]
+    async fn a_follower_of_a_database_of_one_shard_holds_no_port_to_home() {
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(12);
+        cell.create(id).await;
+        let pool = Pool::new(CellLogs::scope().pool.to_string());
+        let log = cell.logs().observer_pool();
+        let home: Arc<dyn FollowerHome> = Arc::new(NoHome);
+        let reader = open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id), Some(&home)).await.unwrap();
+        assert!(reader.follows());
+        assert!(reader.home_port().is_none(), "N = 1: no port, and the stub home was never asked");
+    }
+
     #[tokio::test]
     async fn a_followed_reader_checks_its_scope_against_the_database_log_without_a_seat() {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
@@ -121,7 +187,7 @@ mod tests {
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());
         let log = cell.logs().observer_pool();
-        let reader = open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id)).await.unwrap();
+        let reader = open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id), None).await.unwrap();
         assert!(reader.follows());
         assert_eq!(
             reader.adapter_scope(1, Some("another-pool")).await.unwrap_err().code,

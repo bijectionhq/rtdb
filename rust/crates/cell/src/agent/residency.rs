@@ -303,6 +303,8 @@ impl Residency {
         let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
             cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
             log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
+            // A node dials home as a shard's writer, never as a follower: its certificate is a member's.
+            home: None,
         });
         Self {
             me, monotonic, acts, seats, presence, standing, databases, jobs, sources, attachments, reads,
