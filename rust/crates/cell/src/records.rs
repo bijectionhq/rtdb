@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::due::{DueKey, DueSet, ReportApplied, ReportPosition};
 use crate::standing::{SuspensionCut, SuspensionId};
+use crate::pool_envelope::PoolClass;
 
 mod names;
 mod routes;
@@ -64,6 +65,8 @@ pub enum ControlFamily {
     Route,
     /// Cell-scoped optional name binding independent of database placement.
     RouteName,
+    /// The immutable placement class declared when a pool opens.
+    PoolClass,
     /// Create-only route journal partitioned by pool, at consecutive positions within a partition.
     RouteJournal,
     /// Control-owned route journal CAS tip and retention floor for each pool.
@@ -133,9 +136,10 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::Route,
         Self::RouteName,
+        Self::PoolClass,
         Self::RouteJournal,
         Self::RouteJournalBounds,
         Self::RouteSeatHint,
@@ -193,6 +197,7 @@ impl ControlFamily {
             Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 5),
             Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route-name", 1),
             Self::RouteJournal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 4),
+            Self::PoolClass => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-class", 1),
             Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
@@ -1986,6 +1991,22 @@ impl ControlRecords {
     pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
         let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
         Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value.domain))
+    }
+
+    pub async fn pool_class(&self, pool: &Pool) -> Result<Option<PoolClass>> {
+        let key = ControlFamily::PoolClass.key(pool.as_str(), &["class"])?;
+        let family = self.store.family::<PoolClass>(ControlFamily::PoolClass.declaration());
+        Ok(family.read(&key).await?.map(|record| record.value))
+    }
+
+    pub async fn bind_pool_class(&self, pool: &Pool, class: &PoolClass) -> Result<()> {
+        let key = ControlFamily::PoolClass.key(pool.as_str(), &["class"])?;
+        let family = self.store.family::<PoolClass>(ControlFamily::PoolClass.declaration());
+        match family.create(&key, class).await? {
+            CasOutcome::Applied(_) => Ok(()),
+            CasOutcome::Conflict if family.read(&key).await?.is_some_and(|record| record.value == *class) => Ok(()),
+            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::CONFIGURATION, format!("Pool {pool} has another placement class"))),
+        }
     }
 
     /// Create-only pool -> storage domain binding.

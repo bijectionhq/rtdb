@@ -780,6 +780,8 @@ message CreateRequest {
   CensusRegister census_register = 9;
   // The database's class, fixed at birth and never changed. Unset creates a data database.
   DatabaseClass class = 10;
+  // The placement class of the serving pools. RTDB chooses an Open pool of this class.
+  string pool_class = 11;
 }
 
 // What a database is for, recorded immutably with its birth.

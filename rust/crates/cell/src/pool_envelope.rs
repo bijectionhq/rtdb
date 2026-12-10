@@ -10,9 +10,62 @@ use std::sync::Arc;
 
 use rtdb_effects::WallClock;
 use rtdb_log::append_capacity::SUBMITS_PER_BATCH_SCALE;
-use rtdb_store::register::{Millis, Pool};
+use rtdb_store::register::{Db, Millis, Pool};
+use rtdb_value::error::Result;
+use serde::{Deserialize, Serialize};
 
 use crate::membership::{Membership, PoolView};
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PoolClass(String);
+
+impl PoolClass {
+    pub fn parse(class: &str) -> Result<Self> { Self::try_from(class.to_owned()) }
+
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl TryFrom<String> for PoolClass {
+    type Error = rtdb_value::error::Anomaly;
+
+    fn try_from(class: String) -> Result<Self> {
+        rtdb_store::register::check_component(&class)?;
+        if class.len() > 64 {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CONFIGURATION, "A pool class is at most 64 bytes"));
+        }
+        Ok(Self(class))
+    }
+}
+
+impl From<PoolClass> for String {
+    fn from(class: PoolClass) -> Self { class.0 }
+}
+
+/// Protects room for rising load while distributing births across the eligible pools.
+const ADMISSION_FREE_SHARE: f64 = 0.15;
+
+impl PoolHeadroom {
+    pub(crate) fn placement_weight(&self, now: Millis) -> Option<f64> {
+        let available_nodes = f64::from(self.live_nodes.saturating_sub(self.draining_nodes));
+        (self.refresh_by_millis > now && available_nodes > 0.0
+            && self.free_node_capacity >= available_nodes * ADMISSION_FREE_SHARE)
+            .then_some(self.free_node_capacity)
+    }
+}
+
+pub(crate) fn placement_pool(database: Db, pools: Vec<(Pool, f64)>) -> Option<Pool> {
+    let id = database.to_string();
+    pools.into_iter().min_by(|(a, aw), (b, bw)| {
+        let rank = |pool: &Pool, weight: f64| {
+            let hash = rtdb_value::rendezvous::score(b"rtdb.cell.pool-placement.v1\0", &id, pool.as_str());
+            let bits = u64::from_be_bytes(hash[..8].try_into().expect("eight digest bytes")) >> 11;
+            let unit = (bits + 1) as f64 / ((1u64 << 53) as f64);
+            -unit.ln() / weight
+        };
+        rank(a, *aw).total_cmp(&rank(b, *bw)).then_with(|| a.cmp(b))
+    }).map(|(pool, _)| pool)
+}
 
 /// What a pool is configured to hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +195,29 @@ mod tests {
     use super::*;
     use crate::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
     use rtdb_store::register::NodeId;
+
+    #[test]
+    fn placement_excludes_stale_and_saturated_views_and_weights_the_rest_by_free_capacity() {
+        let pool_a = Pool::new("a");
+        let pool_b = Pool::new("b");
+        let now = 1_000;
+        let share = |free, refresh_by| PoolHeadroom {
+            summary_version: 1, updated_at_millis: 900, refresh_by_millis: refresh_by,
+            live_nodes: 4, draining_nodes: 0, free_node_capacity: free,
+        };
+        assert_eq!(share(2.0, now).placement_weight(now), None);
+        assert_eq!(share(0.5, now + 1).placement_weight(now), None);
+        let narrow = share(0.75, now + 1).placement_weight(now).unwrap();
+        let wide = share(3.0, now + 1).placement_weight(now).unwrap();
+        let mut wide_wins = 0;
+        for id in 1..=128 {
+            let database = Db(uuid::Uuid::from_u128(id));
+            let ordered = placement_pool(database, vec![(pool_a.clone(), narrow), (pool_b.clone(), wide)]);
+            assert_eq!(ordered, placement_pool(database, vec![(pool_b.clone(), wide), (pool_a.clone(), narrow)]));
+            wide_wins += usize::from(ordered == Some(pool_b.clone()));
+        }
+        assert!(wide_wins > 64);
+    }
 
     fn node(name: &str, expires_at_millis: Millis, utilization: f64, draining: bool) -> MemberRecord {
         MemberRecord {

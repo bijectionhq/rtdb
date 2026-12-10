@@ -27,6 +27,8 @@ pub(crate) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
         .map_err(|error| invalid_request_status(error.to_string()))?;
     require(proto::DatabaseClass::try_from(request.class).is_ok(), "adapter create names a known database class")?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
+    rtdb_cell::pool_envelope::PoolClass::parse(&request.pool_class)
+        .map_err(|error| invalid_request_status(error.to_string()))?;
     require(
         request.source.as_ref().is_none_or(|source| !source.kind.is_empty() && !source.credential.is_empty()),
         "adapter create's source names a kind and its credential",

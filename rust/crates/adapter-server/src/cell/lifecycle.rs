@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
+use rtdb_cell::control::CreatePlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell::records::Pool;
 use rtdb_effects::WallClock;
@@ -319,8 +320,8 @@ pub struct PoolLifecycle {
 }
 
 impl PoolLifecycle {
-    pub fn new(desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>) -> Self {
-        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall)), pool, wall }
+    pub fn new(desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn CreatePlacement>) -> Self {
+        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement), pool, wall }
     }
 }
 

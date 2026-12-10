@@ -119,6 +119,7 @@ locals {
           peerCachePort: ${local.cache_port}
           quotaBytes: ${local.limits.quota_bytes}
           maxRecordBytes: ${local.limits.max_record_bytes}
+          poolClass: ${var.class}
           maxHoldings: ${local.limits.max_open_per_node}
           maxNodes: ${local.units.node.size.max}
           followerReadTarget: ${local.sizing.followers.target}

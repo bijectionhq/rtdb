@@ -43,11 +43,14 @@ pub(super) struct LifecycleApi {
     desk: Arc<LifecycleDesk>,
     pool: Pool,
     wall: Arc<dyn WallClock>,
+    placement: Arc<dyn rtdb_cell::control::CreatePlacement>,
 }
 
 impl LifecycleApi {
-    pub(super) fn new(desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>) -> Arc<Self> {
-        Arc::new(Self { desk, pool, wall })
+    pub(super) fn new(
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::CreatePlacement>,
+    ) -> Arc<Self> {
+        Arc::new(Self { desk, pool, wall, placement })
     }
 
     fn now_millis(&self) -> i64 {
@@ -176,19 +179,22 @@ impl LifecycleApi {
                 let planned = chosen_id(&req.database_id).map_err(|e| refusal(&e))?;
                 let census = super::census_register(req.census_register.as_ref()).map_err(|e| refusal(&e))?;
                 let class = database_class(req.class).map_err(|e| refusal(&e))?;
+                let pool_class = rtdb_cell::pool_envelope::PoolClass::parse(&req.pool_class).map_err(|e| refusal(&e))?;
                 let source = req.source.as_ref().map(declaration).transpose().map_err(|e| refusal(&e))?;
                 let history_window = req.window_micros.map(Duration::from_micros);
-                let (now, key) = self.receipt_key(caller, &req.retry_key);
-                let cell_req = LifecycleRequest::Create {
+                let (_, key) = self.receipt_key(caller, &req.retry_key);
+                let cell_req = rtdb_cell::control::PlacedCreate {
                     name,
-                    pool: self.pool.clone(),
+                    pool_class,
                     history_window,
-                    planned,
+                    database: planned,
                     class,
                     census,
                     source,
+                    principals: req.grants.into_iter().collect(),
+                    feed_key: req.feed_key.to_vec(),
                 };
-                match self.desk.admit(caller, &key, now, cell_req).await {
+                match self.placement.create(&key, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }

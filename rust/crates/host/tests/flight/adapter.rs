@@ -806,6 +806,23 @@ mod pool_desk {
         }
     }
 
+    struct TestPlacement(Arc<LifecycleDesk>);
+
+    #[async_trait::async_trait]
+    impl rtdb_cell::control::CreatePlacement for TestPlacement {
+        async fn create(
+            &self, order: &rtdb_cell::records::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
+        ) -> Result<LifecycleOutcome> {
+            use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
+            let caller = CallerScope::Control { principal: order.principal.clone() };
+            let now = rtdb_effects::system::wall().now().as_millis();
+            self.0.admit(&caller, order, now, LifecycleRequest::Create {
+                name: request.name, pool: Pool::new("p"), history_window: request.history_window,
+                planned: request.database, class: request.class, census: request.census, source: request.source,
+            }).await
+        }
+    }
+
     /// The pool's lifecycle over a real desk, with the access record and the pool it dispatches to.
     pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
         let records = ControlRecords::on(RegisterStore::in_memory());
@@ -814,7 +831,8 @@ mod pool_desk {
         let desk = Arc::new(LifecycleDesk::new(
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
         ));
-        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall())), access, pool)
+        let placement = Arc::new(TestPlacement(desk.clone()));
+        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement)), access, pool)
     }
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
@@ -929,7 +947,7 @@ async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "tenant".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
     let request = client.request(create.clone());
     let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
     let proto::create_reply::Outcome::Created(created) = outcome.clone() else { panic!("expected Created: {outcome:?}") };
@@ -981,7 +999,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "tenant".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");

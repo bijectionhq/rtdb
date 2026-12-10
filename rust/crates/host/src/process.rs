@@ -265,6 +265,7 @@ struct NodeSettings {
     sources: Arc<dyn SourceRuntime>,
     agent: AgentOptions,
     history_policy: rtdb_cell::records::HistoryPolicy,
+    pool_class: Option<rtdb_cell::pool_envelope::PoolClass>,
     /// The pool's limits, published with its membership headroom as its envelope.
     pool_limits: rtdb_cell::pool_envelope::PoolLimits,
     follower_read_target: std::num::NonZeroU32,
@@ -403,7 +404,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy, max_nodes, follower_read_target, shard_home,
+        local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, shard_home,
     } = sections;
     let registers = Registers::new(store.clone());
     let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
@@ -428,7 +429,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let settings = NodeSettings {
         effects, network, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
-        pool_limits, follower_read_target, shard_home,
+        pool_limits, pool_class, follower_read_target, shard_home,
     };
     let (handle, mut driver) = node(settings, domain).await?;
     let cancellation = driver.cancellation();
@@ -479,6 +480,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
+    if let Some(class) = &settings.pool_class {
+        settings.registers.control_records().bind_pool_class(&pool, class).await?;
+    }
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
     let effects = settings.effects;
     settings.heads.attach_pool_envelope(rtdb_cell::pool_envelope::PoolEnvelopeSource::new(
@@ -493,8 +497,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Arc::new(AllowAuthorized),
         lifecycle_acts.clone(),
     ));
-    let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall())));
-    settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
     // one shard, and a node whose shards all run in process, builds none and listens on nothing for it. The databases'
     // writers open and close it as they wake and park; the wake path is attached once the agent exists.
@@ -518,6 +520,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
+    let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone()));
+    settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let placed = PlacedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), ..Default::default() };
     let session_state = session_state_keyring(&domain.session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(

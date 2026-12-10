@@ -361,8 +361,12 @@ impl Registers {
         {
             records.forget_route(cell, pool, db, route.value.stamp()).await?;
         }
-        if let Some(record) = records.named(cell, db).await?
-            && let Some(reserved_pool) = record.value.fork_reservation_pool.or_else(|| record.value.provisioned.map(|reservation| reservation.pool))
+        let birth = records.named(cell, db).await?.map(|record| record.value);
+        if let Some(name) = birth.as_ref().and_then(|birth| birth.name.as_deref()) {
+            records.forget_route_name(cell, name, db).await?;
+        }
+        if let Some(birth) = birth
+            && let Some(reserved_pool) = birth.fork_reservation_pool.or_else(|| birth.provisioned.map(|reservation| reservation.pool))
         {
             if records.fork_disposition(&reserved_pool, db).await?.is_some_and(|record| matches!(record.value,
                 crate::records::ForkDisposition::Discarding { .. }

@@ -116,6 +116,37 @@ impl ControlRecords {
         self.store().family(ControlFamily::RouteName.declaration())
     }
 
+    /// Picks one cell-wide name binding before any pool starts a placed birth.
+    pub(crate) async fn reserve_create_name(&self, cell: &Cell, pool: &Pool, name: &str, database: Db) -> Result<()> {
+        let key = self.route_name_key(cell, name)?;
+        for _ in 0..NAME_BIND_BUDGET {
+            let current = self.route_names().read(&key).await?;
+            let pending = match current.as_ref().map(|current| &current.value) {
+                None => RouteNameBinding::Claiming { database, pool: pool.clone() },
+                Some(RouteNameBinding::Claiming { database: chosen, pool: chosen_pool })
+                    if *chosen == database && chosen_pool == pool => return Ok(()),
+                Some(RouteNameBinding::Replacing { successor, pool: chosen_pool, .. })
+                    if *successor == database && chosen_pool == pool => return Ok(()),
+                Some(RouteNameBinding::Bound { database: chosen }) if *chosen == database => return Ok(()),
+                Some(RouteNameBinding::Bound { database: previous }) => {
+                    if let Some(route) = self.read_route(cell, *previous).await?
+                        && !self.name(&route.value.pool, name).await?.is_some_and(|held| {
+                            matches!(held.value, NameRecord::Dropped { db } if db == *previous)
+                        })
+                    {
+                        return Err(name_taken(name));
+                    }
+                    RouteNameBinding::Replacing { previous: *previous, successor: database, pool: pool.clone(), predecessor: Predecessor::Retained }
+                }
+                Some(_) => return Err(name_taken(name)),
+            };
+            if self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &pending).await?.applied().is_some() {
+                return Ok(());
+            }
+        }
+        Err(move_conflict(database))
+    }
+
     /// Resolves an optional name binding and then the identified database's route.
     pub async fn read_named_route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
         let key = self.route_name_key(cell, name)?;
@@ -238,10 +269,18 @@ impl ControlRecords {
     pub async fn forget_route_name(&self, cell: &Cell, name: &str, database: Db) -> Result<()> {
         let key = self.route_name_key(cell, name)?;
         let Some(binding) = self.route_names().read(&key).await? else { return Ok(()) };
-        if matches!(binding.value, RouteNameBinding::Bound { database: bound } if bound == database)
-            && self.read_route(cell, database).await?.is_none()
-        {
-            self.route_names().delete_tagged(&key, &binding.tag).await?;
+        if self.read_route(cell, database).await?.is_none() {
+            match binding.value {
+                RouteNameBinding::Bound { database: bound } | RouteNameBinding::Claiming { database: bound, .. }
+                    if bound == database =>
+                {
+                    self.route_names().delete_tagged(&key, &binding.tag).await?;
+                }
+                RouteNameBinding::Replacing { previous, successor, predecessor: Predecessor::Retained, .. } if successor == database => {
+                    self.route_names().cas(&key, Some(&binding.tag), &RouteNameBinding::Bound { database: previous }).await?;
+                }
+                _ => {}
+            }
         }
         Ok(())
     }

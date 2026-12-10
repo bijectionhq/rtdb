@@ -14,6 +14,8 @@ use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::admin::{Reply, Request};
@@ -24,10 +26,11 @@ use crate::lifecycle::desk::{
 };
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
+use crate::pool_envelope::{PoolClass, placement_pool};
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
-    JournalReply, JournalRequest, LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus,
-    ReceiptKey, RouteAppender, RouteAppends, RoutePosition,
+    JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
+    ReceiptKey, RetryId, RouteAppender, RouteAppends, RoutePosition,
     ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
@@ -45,6 +48,24 @@ const MAX_FUTURE_SKEW_MILLIS: i64 = 60_000;
 
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedCreate {
+    pub pool_class: PoolClass,
+    pub name: DatabaseName,
+    pub database: Db,
+    pub history_window: Option<Duration>,
+    pub class: DatabaseClass,
+    pub census: CensusRegister,
+    pub source: Option<crate::lifecycle::source_declaration::SourceDeclaration>,
+    pub principals: std::collections::BTreeSet<String>,
+    pub feed_key: Vec<u8>,
+}
+
+#[async_trait]
+pub trait CreatePlacement: Send + Sync {
+    async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome>;
+}
 
 /// Peer-protocol [`ActDispatcher`] sending `LifecycleAct` and `LifecycleRead` to pool nodes.
 struct ControlDispatcher {
@@ -201,6 +222,17 @@ impl ControlLifecycleClient {
     }
 }
 
+#[async_trait]
+impl CreatePlacement for ControlLifecycleClient {
+    async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+        let key = request.database.to_string();
+        match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request }).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+}
+
 fn unexpected_control_answer(answer: &Answer) -> Anomaly {
     Anomaly::from_code(crate::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
 }
@@ -217,6 +249,81 @@ pub struct ControlPlane {
 }
 
 impl ControlPlane {
+    async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&Domain>) -> Result<Pool> {
+        let records = self.desk.records();
+        let now = crate::wall_millis(self.wall.as_ref());
+        let mut candidates = Vec::new();
+        for (pool, view) in self.membership().pool_views() {
+            let Some(weight) = view.headroom(now).placement_weight(now) else { continue };
+            if records.pool_class(&pool).await?.as_ref() != Some(desired) {
+                continue;
+            }
+            if let Some(domain) = domain
+                && records.pool_domain(&pool).await?.as_ref() != Some(domain)
+            {
+                continue;
+            }
+            match records.require_open_route_pool(self.desk.cell(), &pool).await {
+                Ok(()) => candidates.push((pool, weight)),
+                Err(error) if error.code == crate::errors::POOL_CLOSED => {}
+                Err(error) => return Err(error),
+            }
+        }
+        placement_pool(db, candidates).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::NO_NODE, format!("No open pool of class {} has headroom", desired.as_str()))
+        })
+    }
+
+    async fn create_placed(&self, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+        let now = crate::wall_millis(self.wall.as_ref());
+        self.desk.policy().resolve(request.history_window)?;
+        let records = self.desk.records();
+        let cell = self.desk.cell();
+        let db = request.database;
+        if db.0.is_nil() {
+            return Err(Anomaly::from_code(crate::errors::DATABASE_ID, "A placed database needs a nonzero id"));
+        }
+        let canonical = serde_json::to_vec(&request)
+            .map_err(|error| Anomaly::from_code(crate::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+        let fingerprint = hex::encode(Sha256::digest(canonical));
+        let owner = RetryId::new(&order.principal, order.key.as_bytes());
+        if records.named(cell, db).await?.is_none() {
+            let pool = self.choose_pool(&request.pool_class, db, None).await?;
+            let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
+                .map_or(i64::MIN, |record| record.value);
+            order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
+            let record = NamedRecord {
+                class: request.class,
+                feed_key: request.feed_key,
+                provisioned: Some(Provisioned {
+                    owner: owner.clone(), request: fingerprint.clone(), pool,
+                    access: rtdb_database::attached::TenantAccess::Granted { principals: request.principals },
+                }),
+                ..NamedRecord::new(request.name.as_str())
+            };
+            records.create_named(cell, db, &record).await?;
+        }
+        let record = records.named(cell, db).await?;
+        let Some(reserved) = record.and_then(|record| record.value.provisioned)
+            .filter(|reserved| reserved.owner == owner && reserved.request == fingerprint)
+        else {
+            return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
+        };
+        let pool = reserved.pool;
+        let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
+            .map_or(i64::MIN, |record| record.value);
+        order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
+        if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
+            records.require_open_route_pool(cell, &pool).await?;
+            records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
+        }
+        let caller = CallerScope::Control { principal: order.principal.clone() };
+        self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
+            name: request.name, pool, history_window: request.history_window, planned: db,
+            class: request.class, census: request.census, source: request.source,
+        }).await
+    }
+
     /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts
     /// from any other pool.
     pub fn new(
@@ -835,6 +942,12 @@ pub struct ControlHandler {
 }
 
 impl ControlHandler {
+    async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+        let pool = peer::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        self.plane.create_placed(order, request).await
+    }
+
     async fn append_routes(&self, peer: Certified, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
         let records = self.plane.desk.records();
         let node = NodeId::new(peer.node.to_string());
@@ -917,6 +1030,10 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
         let answer = match request {
+            peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {
+                Ok(outcome) => Answer::Acted(outcome),
+                Err(error) => Answer::refused(&error),
+            },
             peer::Request::AppendRoutes { pool, request } => match boxed_send(self.append_routes(peer, pool, request)).await {
                 Ok(reply) => Answer::RoutesAppended(reply),
                 Err(error) => Answer::refused(&error),

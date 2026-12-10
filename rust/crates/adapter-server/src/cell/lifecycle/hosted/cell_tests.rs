@@ -88,8 +88,22 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
         Arc::new(AllowAuthorized),
         dispatcher.clone(),
     ));
-    let api = LifecycleApi::new(desk, Pool::new("pool-1"), rtdb_effects::system::wall());
+    let api = LifecycleApi::new(desk.clone(), Pool::new("pool-1"), rtdb_effects::system::wall(), Arc::new(PlaceInPool { desk }));
     (api, dispatcher, records)
+}
+
+struct PlaceInPool { desk: Arc<LifecycleDesk> }
+
+#[async_trait::async_trait]
+impl rtdb_cell::control::CreatePlacement for PlaceInPool {
+    async fn create(&self, order: &ReceiptKey, request: rtdb_cell::control::PlacedCreate) -> Result<LifecycleOutcome> {
+        let caller = CallerScope::Control { principal: order.principal.clone() };
+        let now = rtdb_effects::system::wall().now().as_millis();
+        self.desk.admit(&caller, order, now, LifecycleRequest::Create {
+            name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,
+            planned: request.database, class: request.class, census: request.census, source: request.source,
+        }).await
+    }
 }
 
 #[tokio::test]
@@ -99,6 +113,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let db = Uuid::from_u128(42);
     let req = proto::CreateRequest {
         name: "orders".into(),
+        pool_class: "tenant".into(),
         database_id: Bytes::copy_from_slice(db.as_bytes()),
         retry_key: Bytes::from(vec![7; 16]),
         ..Default::default()
@@ -106,6 +121,8 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let first = api.dispatch(&caller, Request::Create(req.clone())).await.unwrap();
     let second = api.dispatch(&caller, Request::Create(req)).await.unwrap();
     assert_eq!(first, second);
+    let Done::Created(created) = first else { panic!("expected birth") };
+    assert_eq!(created.scope.unwrap().pool, "chosen");
     assert_eq!(dispatcher.acts.lock().len(), 1, "idempotent replay does not re-dispatch");
 }
 

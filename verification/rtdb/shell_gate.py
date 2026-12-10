@@ -1196,6 +1196,19 @@ class ShellTests(unittest.TestCase):
             "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
         )
 
+    def test_create_places_one_birth_in_an_open_pool_of_the_requested_class(self):
+        for law, original, mutants in (
+            ("placement uses fresh headroom and the requested class of open pools",
+             "if records.pool_class(&pool).await?.as_ref() != Some(desired) {", ("if false {",)),
+            ("placement uses fresh headroom and the requested class of open pools",
+             "match records.require_open_route_pool(self.desk.cell(), &pool).await {", ("match Ok(()) {",)),
+            ("placed creation dispatches only through the reserved pool and name",
+             "let pool = reserved.pool;", ("let pool = self.choose_pool(&request.pool_class, db, None).await?;",)),
+            ("placed creation dispatches only through the reserved pool and name",
+             "records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;", ("let _ = db;",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
+
     def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
         for law, original, mutants in (
             ("fork attachment is owned by the original reservation",

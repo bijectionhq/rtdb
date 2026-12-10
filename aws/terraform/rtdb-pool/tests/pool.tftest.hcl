@@ -294,6 +294,7 @@ run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
   }
   assert {
     condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "poolClass: cell") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.quota_bytes}") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_record_bytes}") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxHoldings: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_open_per_node}") &&

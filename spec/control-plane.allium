@@ -667,6 +667,18 @@ rule AttachPublishesAReservedFork {
         child.route_generation = route_generation
 }
 
+rule CreateChoosesOnePoolInTheRequestedClass {
+    -- Hosted Create supplies a pool class and chooses an eligible Open pool by bounded-load rendezvous on the database id.
+    -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
+    -- The birth reservation records the chosen pool and the exact request before dispatching the birth.
+    -- A replay reads that reservation and settles the same pool receipt.
+    when: PlacedDatabaseBorn(db, chosen_pool, class_matches, admission_held)
+    requires: class_matches and admission_held
+
+    ensures:
+        db.pool = chosen_pool
+}
+
 entity RouteJournal {
     -- Wave 46 R21: each pool's journal has consecutive positions from 1.
     -- One control-owned partition CAS commits a page of at most 32 entries.

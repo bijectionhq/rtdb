@@ -124,6 +124,7 @@ impl MemoryMedia {
                 local_compaction: true,
                 agent: rtdb_cell::agent::AgentOptions::default(),
                 history_policy: rtdb_cell::records::HistoryPolicy::default(),
+                pool_class: None,
                 max_nodes: None,
                 follower_read_target: None,
                 shard_home: ShardHome::Local,

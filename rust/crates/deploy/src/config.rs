@@ -72,6 +72,9 @@ pub struct NodeProcess {
     /// Bounds on per-database retained bytes and on one record's size.
     pub quota_bytes: u64,
     pub max_record_bytes: usize,
+    /// The class used by hosted database placement. Standalone pools can omit it.
+    #[serde(default)]
+    pub pool_class: Option<rtdb_cell::pool_envelope::PoolClass>,
     /// The most nodes the node's pool scales to (its pool root's node service maximum), published in the pool's
     /// envelope; absent in a cell that bounds none.
     #[serde(default)]
@@ -349,6 +352,7 @@ impl NodeProcess {
             local_compaction: self.local_compaction,
             agent,
             history_policy: rtdb_cell::records::HistoryPolicy::default(),
+            pool_class: self.pool_class.clone(),
             max_nodes: self.max_nodes,
             follower_read_target: self.follower_read_target,
             shard_home: rtdb_host::spec::ShardHome::Local,

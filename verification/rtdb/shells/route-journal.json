@@ -114,6 +114,15 @@
       "require": {
         "unpublished forks do not yield an admission birth key": "pub async fn published_birth_feed_key\\([\\s\\S]*?let binding = self\\.registers\\.control_records\\(\\)\\.binding\\(&self\\.cell, Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(binding\\.filter\\(\\|binding\\| !matches!\\(binding\\.access, Some\\(TenantAccess::Hidden\\)\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "placement uses fresh headroom and the requested class of open pools": "let Some\\(weight\\) = view\\.headroom\\(now\\)\\.placement_weight\\(now\\) else \\{ continue \\};\\s+if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => candidates\\.push\\(\\(pool, weight\\)\\),",
+        "placed creation dispatches only through the reserved pool and name": "records\\.create_named\\(cell, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owner == owner && reserved\\.request == fingerprint\\)[\\s\\S]*?let pool = reserved\\.pool;[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+name: request\\.name, pool,"
+      }
     }
   ]
 }

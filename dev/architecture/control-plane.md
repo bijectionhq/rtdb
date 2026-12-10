@@ -135,6 +135,13 @@ A prepared fork holds its signed birth and reservation without a route.
 Attach claims that reservation for its original principal and retry key, then publishes one route for the child.
 Attach installs a name binding only if the caller supplied a name.
 A capability authorizes an unnamed database by its ID and immutable birth feed key.
+
+A hosted pool publishes the placement class from its deployment declaration.
+A client Create supplies that pool class and its planned database ID.
+Control chooses among Open pools of the class using weighted rendezvous on the ID.
+Placement admits fresh pool views with at least fifteen percent of their eligible node capacity free and uses the free capacity as the weight.
+Control pins the selected pool in the database's birth reservation before dispatch, so a replay uses the same pool.
+The cell-wide name reservation precedes the birth and keeps concurrent Creates from starting conflicting named databases.
 The feed can read the last committed page from the bounds and resume at any entry within a page.
 The snapshot uses the position before that page until it is archived.
 Retention drops a page after its last position falls below the committed floor.
