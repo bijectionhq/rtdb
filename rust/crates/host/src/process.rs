@@ -538,6 +538,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let cancellation = cancellation.clone();
         driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
+    {
+        let routes = settings.heads.route_view_follower();
+        let clock = Arc::clone(effects.monotonic());
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
+    }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {

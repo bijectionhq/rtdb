@@ -654,6 +654,18 @@ rule RouteFeedResumesWithoutGapOrRepeat {
         delivered_last <= journal.tip
 }
 
+rule HeldRouteFeedWakesOnAdvanceOrDeadline {
+    -- A caught-up read may hold for at most 30 seconds.
+    -- The node's shared route view is fed by one journal reader while there is interest.
+    -- Parked callers read that view and make no store requests.
+    -- The node bounds held callers, drops their interest on cancellation, and checks Read again before answering.
+    when: HeldRouteChangesRead(journal, after, delivered_last, deadline_reached)
+    requires: after <= journal.tip
+
+    ensures:
+        delivered_last > after or deadline_reached or after + 1 < journal.floor
+}
+
 rule RouteSnapshotThenFeedEqualsTheRegister {
     -- `Cell.RouteSnapshot` reports a settled position P and every page carries it.
     -- Routes and permanent pool closures carry their own positions; a pending CAS entry is readable from the journal tip even if control stopped before publication.

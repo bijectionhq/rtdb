@@ -2684,6 +2684,7 @@
    "rtdb.cell.v1.RouteChangesReply.refusal=2",
    "rtdb.cell.v1.RouteChangesRequest.after=1",
    "rtdb.cell.v1.RouteChangesRequest.limit=2",
+   "rtdb.cell.v1.RouteChangesRequest.wait_millis=3",
    "rtdb.cell.v1.RouteClaimed.to_pool=1",
    "rtdb.cell.v1.RouteCursorExpired.floor=1",
    "rtdb.cell.v1.RouteGone.from_pool=1",

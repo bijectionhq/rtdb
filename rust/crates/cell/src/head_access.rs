@@ -1,4 +1,6 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+use rtdb_effects::Monotonic;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
@@ -18,6 +20,9 @@ use crate::pool_feed::{PoolFeed, PoolFeedVerifier};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
+mod route_view;
+pub use route_view::RouteViewFollower;
+use route_view::RouteView;
 mod footprint;
 mod logical_census;
 mod floors;
@@ -42,6 +47,7 @@ pub struct HeadAccess {
     cell: Cell,
     /// Resolves a row's deadline slot to the database of the shard that owns its place now; unset, every slot is home's.
     owners: std::sync::OnceLock<Arc<dyn DeadlineOwners>>,
+    route_view: Arc<RouteView>,
 }
 
 pub struct ForkFilterReader {
@@ -188,7 +194,7 @@ impl HeadAccess {
         pool_feed: Option<(Pool, Arc<PoolFeed>)>,
         cell: Cell,
     ) -> Self {
-        Self { registers, logs, pool_feed, cell, owners: std::sync::OnceLock::new() }
+        Self { registers, logs, pool_feed, cell, owners: std::sync::OnceLock::new(), route_view: Arc::default() }
     }
 
     /// Installs the resolver the fired-index check reads a row's slot through (once; a second install is ignored).
@@ -215,9 +221,24 @@ impl HeadAccess {
         }))
     }
 
-    /// The cell's route journal after the exclusive cursor `after` (wave 46 R14), read on any node of the cell.
-    pub async fn route_changes(&self, after: crate::records::RoutePosition, limit: usize) -> Result<crate::records::RouteChanges> {
-        self.registers.control_records().route_changes(&self.cell, after, limit).await
+    pub fn route_view_follower(&self) -> RouteViewFollower {
+        RouteViewFollower {
+            records: self.registers.control_records(),
+            cell: self.cell.clone(),
+            view: Arc::clone(&self.route_view),
+        }
+    }
+
+    /// Replay from durable storage once. A caught-up read parks on the node's shared route view.
+    pub async fn route_changes(
+        &self, after: crate::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
+    ) -> Result<crate::records::RouteChanges> {
+        let deadline = clock.now() + wait;
+        let changes = self.registers.control_records().route_changes(&self.cell, after, limit).await?;
+        if clock.now() < deadline && matches!(&changes, crate::records::RouteChanges::Page(entries) if entries.is_empty()) {
+            return self.route_view.hold(after, limit, clock, deadline).await;
+        }
+        Ok(changes)
     }
 
     /// One page of the cell's route register; the first page (`start` absent) settles the journal's tip first.

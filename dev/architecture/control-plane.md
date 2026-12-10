@@ -148,7 +148,12 @@ Once closed, a pool name is permanently unavailable to new claims and moves in, 
 The latest committed entry can be read from the CAS register if control stopped before publishing it.
 The journal retains the newest 2^20 entries and advances its floor before trimming.
 `RouteSnapshot` starts from a settled journal position, then pages routes and permanent pool closures with their own positions so the reader can resume after the snapshot position.
-Both polls require Read on the whole cell.
+Both reads require Read on the whole cell.
+A nonzero `RouteChangesRequest.wait_millis` holds a caught-up request until the node's route view advances or the deadline passes.
+The node caps the wait at 30 seconds and admits up to 256 concurrent holders.
+One supervised journal reader feeds the in-memory view while there are held requests.
+The per-request store read establishes the initial page or the caught-up cursor, and parked callers share the in-memory page.
+The node checks the capability again before answering.
 
 ## Suspension, row deadlines, pool feed, and shards
 

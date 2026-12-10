@@ -29,7 +29,13 @@ impl BoundHeads {
         use proto::route_changes_reply::Outcome;
         self.reads_the_cell()?;
         let limit = if request.limit == 0 { DEFAULT_LIMIT } else { request.limit as usize };
-        match self.heads.access.route_changes(RoutePosition(request.after), limit).await.map_err(|error| refusal(&error))? {
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let wait = std::time::Duration::from_millis(u64::from(request.wait_millis))
+            .min(crate::protocol::verbs::MAX_READ_WAIT);
+        let changes = self.heads.access.route_changes(RoutePosition(request.after), limit, watch.monotonic.as_ref(), wait)
+            .await.map_err(|error| refusal(&error))?;
+        self.reads_the_cell()?;
+        match changes {
             RouteChanges::Page(changes) => Ok(Outcome::Page(proto::RouteChangesPage { changes: changes.iter().map(wire_change).collect() })),
             RouteChanges::Expired { floor } => Ok(Outcome::CursorExpired(proto::RouteCursorExpired { floor: floor.0 })),
             RouteChanges::Ahead { .. } => Err(Reason::InvalidRequest(Empty {})),

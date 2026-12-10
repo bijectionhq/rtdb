@@ -1394,6 +1394,9 @@ message RouteChangesRequest {
   uint64 after = 1;
   // Zero selects the default of 256. Maximum 1024.
   uint32 limit = 2;
+  // At the tip, hold until a change or this deadline. Zero returns immediately.
+  // The node caps the wait at 30000 ms.
+  uint32 wait_millis = 3;
 }
 
 message RouteChangesReply {

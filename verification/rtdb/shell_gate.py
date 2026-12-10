@@ -561,6 +561,10 @@ class ShellTests(unittest.TestCase):
             "use proto::route_changes_reply::Outcome;\n        self.reads_the_cell()?;", ("use proto::route_changes_reply::Outcome;",),
         )
         self.check_rejected_replacements(
+            "route-journal", "a held route read rechecks Read before returning the page",
+            "self.reads_the_cell()?;\n        match changes", ("match changes",),
+        )
+        self.check_rejected_replacements(
             "route-journal", "every route listing page is authorised",
             "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
         )

@@ -1379,7 +1379,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     }
 
     let backend = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
-    let Ok(proto::route_changes_reply::Outcome::Page(page)) = backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0 }).await else {
+    let Ok(proto::route_changes_reply::Outcome::Page(page)) = backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0 }).await else {
         panic!("Read on the cell reads the route feed");
     };
     assert_eq!(page.changes.iter().map(|change| change.position).collect::<Vec<_>>(), [1, 2]);
@@ -1392,14 +1392,14 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     assert_eq!(snapshot.routes.len(), 2);
     assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
 
-    assert_eq!(backend.route_changes(proto::RouteChangesRequest { after: 3, limit: 0 }).await, Err(Reason::InvalidRequest(Empty {})));
+    assert_eq!(backend.route_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0 }).await, Err(Reason::InvalidRequest(Empty {})));
     let records = fixture.registers.control_records();
     let key = records.route_bounds_key(&Cell::new("cell")).unwrap();
     let bounds = records.route_journal_bounds().read(&key).await.unwrap().unwrap();
     let raised = rtdb_cell::records::RouteJournalBounds { floor: rtdb_cell::records::RoutePosition(2), ..bounds.value };
     records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     assert_eq!(
-        backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0 }).await,
+        backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0 }).await,
         Ok(proto::route_changes_reply::Outcome::CursorExpired(proto::RouteCursorExpired { floor: 2 })),
     );
 }

@@ -191,6 +191,12 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
     {
+        let routes = heads.route_view_follower();
+        let clock = Arc::clone(effects.monotonic());
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
+    }
+    {
         let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
         driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
     }

@@ -34,7 +34,8 @@
       "require": {
         "the route feed reads only under Read on the whole cell": "capability\\.rights_on\\(AccessTarget::Cell,\\s+watch\\.wall\\.now\\(\\)\\)\\.is_ok_and\\(\\|rights\\|\\s+rights\\.contains\\(Right::Read\\)\\)",
         "every route feed poll is authorised": "use\\s+proto::route_changes_reply::Outcome;\\s+self\\.reads_the_cell\\(\\)\\?;",
-        "every route listing page is authorised": "pub\\s+async\\s+fn\\s+route_snapshot\\(\\&self,\\s+request:\\s+proto::RouteSnapshotRequest\\)\\s+\\->\\s+Reply<proto::RouteSnapshotPage>\\s+\\{\\s+self\\.reads_the_cell\\(\\)\\?;"
+        "every route listing page is authorised": "pub\\s+async\\s+fn\\s+route_snapshot\\(\\&self,\\s+request:\\s+proto::RouteSnapshotRequest\\)\\s+\\->\\s+Reply<proto::RouteSnapshotPage>\\s+\\{\\s+self\\.reads_the_cell\\(\\)\\?;",
+        "a held route read rechecks Read before returning the page": "let changes = self\\.heads\\.access\\.route_changes\\([\\s\\S]*?\\.await\\.map_err\\(\\|error\\| refusal\\(\\&error\\)\\)\\?;\\s*self\\.reads_the_cell\\(\\)\\?;\\s*match changes"
       }
     }
   ]
