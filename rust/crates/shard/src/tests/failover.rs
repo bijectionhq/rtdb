@@ -69,7 +69,6 @@ impl ShardPort for Zombie {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.inner.escrow(ask).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.inner.reopen(shard, epoch, home_epoch, after, owed).await

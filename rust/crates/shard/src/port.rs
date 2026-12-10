@@ -327,18 +327,6 @@ fn no_book() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reaches no reservation book")
 }
 
-/// A leased owner's call on the parent of the database's quota (SHARD-v2 R59): [`rtdb_budget::escrow::Ask`] from `shard`, which names
-/// the shard and its epochs so home refuses a fenced owner [`SHARD_STALE`], and the configured `U` that seeds the parent the first time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EscrowAsk {
-    pub shard: ShardId,
-    pub epoch: u64,
-    pub home_epoch: WriterEpoch,
-    /// The database's configured `U`, which home takes as the parent's maximum when it holds none yet.
-    pub limit: u64,
-    pub ask: rtdb_budget::escrow::Ask,
-}
-
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
@@ -418,31 +406,6 @@ pub trait ShardPort: Send + Sync {
     async fn release_read_lease(&self, id: u64) -> Result<()> {
         let _ = id;
         Ok(())
-    }
-
-    /// Borrows from, renews with, or folds back to the parent of the database's quota (SHARD-v2 R59), which home holds: the answer is a
-    /// lent block, a delay while other owners fold theirs back, or a refusal that means the whole database reached `U`. The call
-    /// states the owner's whole account, so a repeat after a lost reply changes nothing. Refused [`SHARD_STALE`] when `(shard, epoch)`
-    /// or `home_epoch` is no longer current. A port that holds no parent refuses [`SHARD_UNSUPPORTED`], and a placed owner then admits nothing.
-    async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> {
-        let _ = ask;
-        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no quota parent"))
-    }
-
-    /// Orders one decision that carries a reservation turn by home's book, the database's one FIFO sequence (SHARD-v2 R40): the
-    /// attempt is admitted (a lapsed one refused `Expired`), and a submission whose candidate changes would change an earlier
-    /// live turn it yields to is answered with the instant to order it again. Idempotent: a repeat after a lost reply answers
-    /// the same. A port that reaches no book refuses [`SHARD_UNSUPPORTED`], and a decision that carries a turn is refused.
-    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::home::TurnOrder> {
-        let _ = ask;
-        Err(no_book())
-    }
-
-    /// Ends the turn `ticket` names once its attempt settled (SHARD-v2 R40). Idempotent. A port that reaches no book refuses
-    /// [`SHARD_UNSUPPORTED`], and the turn ends when it lapses.
-    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
-        let _ = ticket;
-        Err(no_book())
     }
 
     /// The system time of the one version line at `cut` (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at

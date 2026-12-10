@@ -5,9 +5,9 @@
         "rust/crates/fold-persisted/src/catalog/pressure.rs"
       ],
       "require": {
-        "an owner's bound is the least of U and the block it holds, so a shard refuses on its own only while its block is full and home has not lent more (SHARD-v2 R59)": "pub\\s+fn\\s+bound_at\\(&self,\\s+now:\\s+Instant\\)\\s+->\\s+u64\\s+\\{\\s+self\\.limits\\.unpublished_bytes\\.min\\(self\\.quota\\.lock\\(\\)\\.capacity\\(now\\)\\)\\s+\\}",
+        "an owner's bound is the least of U and the block its row grants, so a shard refuses on its own only while its block is full (SHARD-v2 R59)": "Share::Block\\s+\\{\\s+granted,\\s+\\.\\.\\s+\\}\\s+=>\\s+self\\.limits\\.unpublished_bytes\\.min\\(granted\\),",
         "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R59)": "unpublished_bytes:\\s+self\\.bound\\(\\),\\s+\\.\\.self\\.limits\\s+\\}[\\s\\S]*?total\\s+>\\s+self\\.bound\\(\\)\\)\\s+\\{[\\s\\S]*?budget\\.bound\\(\\)\\.saturating_sub\\(budget\\.unpublished\\(\\)\\)",
-        "a spend within the block asks nobody: only an exhausted block of a leased owner calls home (SHARD-v2 R59)": "if\\s+quota\\.is_sovereign\\(\\)\\s+\\|\\|\\s+\\(!fold\\s+\\&\\&\\s+quota\\.admit\\(used,\\s+batch,\\s+now\\)\\.is_ok\\(\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+        "a spend within the block asks nobody: only a block short of room, or past its spend window, moves (SHARD-v2 R59)": "\\(now\\s+>=\\s+spend_until\\s+\\|\\|\\s+need\\s+>\\s+0\\)\\.then_some\\(Shortfall\\s+\\{\\s+held,\\s+need\\s+\\}\\)"
       }
     },
     {
@@ -15,61 +15,45 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "every admission of a shard writer goes through its block and refills it first (SHARD-v2 R59)": "self\\.refill\\(bytes\\)\\.await\\?;\\s+self\\.unpublished\\.admit\\(bytes,\\s+max_l0\\)",
-        "a shard refuses Overloaded only on home's refusal, which comes only after every block is back, and waits while others fold (SHARD-v2 R59)": "Reply::Pending\\s+\\{\\s+retry,\\s+fold:\\s+asked\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?tokio::time::sleep\\(retry\\)\\.await;[\\s\\S]*?Reply::Refused\\(_\\)\\s+=>\\s+return\\s+Err\\(WritePressure::UnpublishedBytes\\.into_anomaly\\(\\)\\)"
+        "a batch holds its spend of U in its owner's block before any of it is admitted (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.hold_quota_for\\(requests\\.iter\\(\\)\\.map\\(\\|ready\\|\\s+&\\*ready\\.transact\\)\\)\\.await\\s+\\{",
+        "only a system Xact, which moves the block itself, is admitted outside it (SHARD-v2 R59)": "if\\s+system::is_system\\(request\\)\\s+\\{\\s+return\\s+self\\.unpublished\\.admit_system\\("
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/writer/system.rs"
       ],
       "require": {
-        "home answers a quota call only to an owner whose epochs are current, and a resumed home lends nothing until old leases lapsed (SHARD-v2 R59)": "if\\s+!Self::current\\(\\&state,\\s+\\&state\\.meta,\\s+ask\\.shard,\\s+ask\\.epoch,\\s+ask\\.home_epoch\\)\\s+\\{\\s+return\\s+Err\\(stale\\(\"The\\s+quota\\s+call's\\s+shard\\s+epoch\\s+or\\s+home\\s+epoch\\s+is\\s+no\\s+longer\\s+current\"\\)\\);\\s+\\}",
-        "a home that took over lends nothing until the old home's leases lapsed (SHARD-v2 R59)": "Ok\\(Self::open\\(log,\\s+stream,\\s+home_epoch,\\s+meta,\\s+resume,\\s+true\\)\\)"
+        "a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)": "SystemOrigin::EscrowBorrow\\s+\\{\\s+bound:\\s+RuntimeBound::UnpublishedBytes,\\s+max,\\s+owner:\\s+u64::from\\(self\\.shard\\.0\\),\\s+held,\\s+need\\s+\\}",
+        "a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)": "Some\\(Evidence::Unrecorded\\(Refusal::CapacityExceeded\\)\\)\\s+=>\\s+return\\s+Err\\(WritePressure::UnpublishedBytes\\.into_anomaly\\(\\)\\),[\\s\\S]*?tokio::time::sleep\\(pause\\)\\.await;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/quota.rs"
+        "rust/crates/shard/src/topology.rs",
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
-        "the absolute limit is settable and lowering it reclaims every block (SHARD-v2 R59)": "pub\\(super\\)\\s+fn\\s+set_limit\\(\\&mut\\s+self,\\s+limit:\\s+u64\\)\\s+\\{\\s+self\\.parent\\(limit\\)\\.lower\\(limit\\);\\s+\\}"
+        "a merge folds the giver's block rows into the receiver's in the handoff, after the Place that left it owning nothing (SHARD-v2 R59, topology)": "receiver\\.fold_blocks_of\\(giver\\.shard\\(\\),\\s+bounds\\)\\.await\\?;",
+        "a remote merge folds the giver's blocks into home's before the giver is fenced (SHARD-v2 R59, topology)": "let\\s+bounds\\s+=\\s+home_writer\\.bounds_listing\\(giver\\)\\.await\\?;\\s+home_writer\\.fold_blocks_of\\(giver,\\s+bounds\\)\\.await\\?;\\s+let\\s+log\\s+=\\s+databases\\.take_over"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/fork.rs",
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "a handoff that leaves a shard owning no place folds its block into the receiver's in the same handoff, so no block is orphaned (SHARD-v2 R59, topology)": "\\.commit\\(\\)\\.await\\?;\\s+self\\.fold_ended_owners\\(&owning,\\s+shard\\);",
-        "every shard the handoff ended is folded, none skipped (SHARD-v2 R59, topology)": "state\\.quota\\.fold_into\\(owner,\\s+receiver,\\s+now\\);",
-        "a restore folds every block of the quota back at the restore cut (SHARD-v2 R59, fork and restore)": "pub\\s+fn\\s+fold_quota_at_restore\\(&self\\)\\s+->\\s+u64\\s+\\{\\s+self\\.lock\\(\\)\\.quota\\.fold_all\\(\\)\\s+\\}"
+        "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)": "writer\\.fold_own_headroom\\(\\)\\.await\\?;\\s+writer\\.fold_absent_owners\\(\\)\\.await\\?;",
+        "a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)": "home_writer\\.fold_absent_owners\\(\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/quota.rs"
+        "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "a shard folds into another only after its own folded call, so what the parent moves is what it spent (SHARD-v2 R59, topology)": "if\\s+!parent\\.is_folded\\(from\\)\\s+\\{\\s+return\\s+Folded\\s+\\{\\s+returned:\\s+0,\\s+moved:\\s+0\\s+\\};\\s+\\}\\s+let\\s+used\\s+=\\s+parent\\.granted\\(from\\);\\s+parent\\.fold_into\\(from,\\s+to,\\s+used,\\s+now\\)",
-        "a restore leaves every owner holding only what it spent at the cut: nothing is unpublished once the writers flushed (SHARD-v2 R59, fork and restore)": "parent\\.fold_all\\(\\|_\\|\\s+0\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/topology.rs"
-      ],
-      "require": {
-        "a merge's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)": "giver\\.catch_up\\(\\)\\.await\\?;\\s+//[^\\n]*\\n\\s+giver\\.fold_quota\\(\\)\\.await\\?;\\s+let\\s+places:",
-        "a split's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)": "giver\\.fold_quota\\(\\)\\.await\\?;\\s+let\\s+Bound\\s+\\{\\s+through"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/fork.rs"
-      ],
-      "require": {
-        "a restore returns every writer's block, then folds the parent's, before the new incarnation takes a write (SHARD-v2 R59, fork and restore)": "writer\\.fold_quota\\(\\)\\.await\\?;\\s+\\}\\s+home\\.fold_quota_at_restore\\(\\);"
+        "a fold deletes the ended owner's block row, so no block stays listed for a shard that no longer exists (SHARD-v2 R59)": "writes\\.push\\(Write::Delete\\s+\\{\\s+table:\\s+blocks,\\s+key:\\s+bound::block_key_of\\(id,\\s+from\\),\\s+valid:\\s+DeleteValidTime::All\\s+\\}\\);"
       }
     },
     {
@@ -80,6 +64,22 @@
       ],
       "forbid": {
         "no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)": "owner_count|admit_within|fn\\s+share_of\\(u:|share:\\s+AtomicU64"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/budget/src/escrow.rs",
+        "rust/crates/fold-persisted/src/catalog/pressure.rs",
+        "rust/crates/shard/src/home.rs",
+        "rust/crates/shard/src/home_side.rs",
+        "rust/crates/shard/src/port.rs",
+        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/writer/system.rs",
+        "rust/crates/shard-api/src/service.rs",
+        "rust/crates/shard-api/src/client.rs"
+      ],
+      "forbid": {
+        "one escrow mechanism: no in-memory parent of U and no call on one; the escrow's rows are the only account (SHARD-v2 R59)": "\\bParent<|quota::Quota|EscrowAsk|fn\\s+escrow\\(|paths::ESCROW|escrow::\\{?(Block|Ask|Reply|Lent)"
       }
     },
     {

@@ -6646,8 +6646,8 @@ class ShellTests(unittest.TestCase):
             ("self.place_record(places, shard, epoch, None, false)",))
         self.check_forbidden_replacements(
             shell, only,
-            "        self.admit_shard_schemas().await?;\n        // The shards that own a place before the handoff",
-            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        // The shards that own a place before the handoff",))
+            "        self.admit_shard_schemas().await?;\n        self.begin_waiting(Record::Shard(ShardRecord::Place",
+            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        self.begin_waiting(Record::Shard(ShardRecord::Place",))
         self.check_forbidden_replacements(
             shell, "place_record's wait flag is the literal true or false",
             "self.place_record(places, shard, epoch, None, true)",
@@ -10117,49 +10117,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_an_escrowed_bound_refuses_only_after_reclaim_and_its_leases_expire(self):
+    def test_escrow_lease_time_never_decides_an_ordering(self):
+        # SHARD-v2 R59: the in-memory parent of U is retired; every bound is held in the escrow's rows, whose laws the row test binds.
         shell = "escrow-bounds"
-        refuse = "a refusal is returned only once no other block is outstanding and the asker's own is folded back, so it means the whole bound is held and spent (SHARD-v2 R59)"
-        revoke = "a borrow short of room tells every other holder to fold its unspent balance back before it refuses (SHARD-v2 R59)"
-        lapse = "a lease lapses: the parent holds the whole block again and the owner stops spending (SHARD-v2 R59, the X9 liveness rule)"
-        expire = "every borrow expires the lapsed leases first, so a dead owner's block is lendable (SHARD-v2 R59)"
-        lend = "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)"
-        lower = "lowering the bound reclaims every block (SHARD-v2 R59)"
-        asym = "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)"
-        quiet = "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)"
-        refund = "a refund or a credit is a negative spend: it is never refused, asks nobody, and lowers the quantity (SHARD-v2 R59)"
-        spend = "a positive spend is the block's own bounded add: it borrows only when the block has no room (SHARD-v2 R59)"
-        conserve = "the blocks held plus the parent's free amount equal the maximum, plus the surplus of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)"
-        fold = "a fold returns the unspent balance to the parent and keeps what the owner spent (SHARD-v2 R59, topology)"
-        moved = "a handoff moves an ended owner's spent block to its receiver and leaves the ended owner nothing, so no block is orphaned (SHARD-v2 R59, topology)"
-        every = "a new incarnation folds every owner's block, not some (SHARD-v2 R59, fork and restore)"
-        for law, original, mutants in (
-            (refuse, "if outstanding || !asker_folded {", ("if outstanding {", "if false {")),
-            (revoke, "if other != owner && holding.state == State::Held {", ("if other != owner && holding.state == State::Folded {", "if false {")),
-            (lapse, "self.holdings.retain(|_, holding| holding.until > now)", ("self.holdings.retain(|_, _| true)",)),
-            (lapse, "Term::Until(until) if now < until => self.granted,", ("Term::Until(_) => self.granted,",)),
-            (expire, "self.expire(now);\n        if let Some(holding) = self.holdings.get_mut(&owner) {", ("if let Some(holding) = self.holdings.get_mut(&owner) {",)),
-            (lend, "let amount = ask.need.max(ask.want.min(free / 2)).min(free);", ("let amount = ask.need.max(ask.want).min(free);", "let amount = ask.want.min(free);")),
-            (lower, "if max < self.max {", ("if false {",)),
-            (quiet, "quiet_until: now + LEASE_TTL", ("quiet_until: now",)),
-            (asym, "Term::Until(sent + lent.ttl * 2 / 3)", ("Term::Until(sent + lent.ttl)", "Term::Until(sent + lent.ttl * 2)")),
-            (refund, "if delta <= 0 {", ("if delta < 0 {", "if false {")),
-            (refund, "return Ok(used.saturating_sub(delta.unsigned_abs()));", ("return self.admit(used, delta.unsigned_abs(), now).map(|()| used);",)),
-            (spend, "self.admit(used, add, now).map(|()| used.saturating_add(add))", ("Ok(used.saturating_add(add))",)),
-            (conserve, "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)",
-             ("self.blocks.saturating_add(self.free) <= self.max.saturating_add(self.debt)", "self.blocks.saturating_add(self.free) == self.max")),
-            (fold, "holding.granted = holding.granted.min(used);\n        holding.state = State::Folded;", ("holding.granted = holding.granted;\n        holding.state = State::Folded;",)),
-            (fold, "let back = holding.granted.saturating_sub(used);", ("let back = holding.granted;",)),
-            (moved, "receiver.granted = receiver.granted.saturating_add(moved);", ("receiver.granted = receiver.granted;",)),
-            (moved, "let Some(ended) = self.holdings.remove(&from) else", ("let Some(ended) = self.holdings.get(&from).copied() else",)),
-            (every, "owners.into_iter().fold(0u64, |back, owner| back.saturating_add(self.fold(owner, used(owner))))",
-             ("owners.into_iter().take(1).fold(0u64, |back, owner| back.saturating_add(self.fold(owner, used(owner))))",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
         slot_tail = "//! (the owner of a place is resolved at the placement head, never from which database holds a slot).\n"
         self.check_forbidden_replacements(
             shell, "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)",
-            slot_tail, (slot_tail + "use rtdb_budget::escrow::LEASE_TTL;\n", slot_tail + "const T: u64 = SPEND_TTL;\n"))
+            slot_tail, (slot_tail + "use rtdb_budget::escrow::bound::LEASE_MICROS;\n", slot_tail + "const T: i64 = SPEND_MICROS;\n"))
 
     def test_an_escrowed_bound_held_in_rows_conserves_and_refuses_only_after_a_reclaim_at_one_cut(self):
         shell = "escrow-bounds"
@@ -10172,6 +10136,21 @@ class ShellTests(unittest.TestCase):
         lower = "lowering the maximum takes what it can from free and owes the rest as debt (SHARD-v2 R59)"
         debt = "what comes back to the parent pays the debt first (SHARD-v2 R59)"
         half = "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)"
+        restate = "a volatile block is restated at what its owner holds: what it holds past its account is taken from free, the rest owed as debt, so the account stays conserved (SHARD-v2 R59, U)"
+        lapsed = "a reclaim of a volatile bound folds back only lapsed headroom: a live one may be spent in memory already (SHARD-v2 R59, U)"
+        asks = "a volatile borrow refuses only once no other owner holds headroom; it asks every live holder instead (SHARD-v2 R59, U)"
+        answers = "an owner asked for its headroom gives it back at its next movement (SHARD-v2 R59, U)"
+        window = "an owner spends a volatile block for only two thirds of its lease, so it stops before the parent may reclaim it (SHARD-v2 R59, asymmetric lease)"
+        for law, original, mutants in (
+            (restate, "self.debt = self.debt.saturating_add(excess - taken);", ("self.debt = self.debt;",)),
+            (restate, "self.credit(owner, excess);", ("let _ = excess;",)),
+            (lapsed, "if now >= block.lease_until {", ("if true {", "if now >= block.lease_until - LEASE_MICROS {")),
+            (asks, "if live.is_empty() {\n        return Borrowed::Refused", ("if true {\n        return Borrowed::Refused",)),
+            (asks, "parent.asked.extend(live);", ("let _ = live;",)),
+            (answers, "if parent.asked.contains(&owner) {\n        parent.give_back(owner, &mut block, held);", ("if false {\n        parent.give_back(owner, &mut block, held);",)),
+            (window, "pub const SPEND_MICROS: i64 = LEASE_MICROS / 3 * 2;", ("pub const SPEND_MICROS: i64 = LEASE_MICROS;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             (conserve, "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)",
              ("self.blocks.saturating_add(self.free) <= self.max.saturating_add(self.debt)", "self.blocks.saturating_add(self.free) == self.max")),
@@ -10266,7 +10245,7 @@ class ShellTests(unittest.TestCase):
             ("no client wire carries a movement of escrowed bounds (SHARD-v2 R59)",
              "Mutation::MoveBounds(_) => return Err(invalid(", ("Mutation::MoveBounds(_) => Op::Delete(return Err(invalid(",)),
             ("a system Xact runs through the client's path: the same judge, Xact and receipt key (SHARD-v2 R59)",
-             "self.run(&[ShardRequest::Plain(write)]).await", ("self.transact_batch_once(&[self.ready(&ShardRequest::Plain(write))]).await",)),
+             "Box::pin(self.run(requests))", ("Box::pin(self.transact(&[]))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -10333,54 +10312,50 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_a_shard_holds_a_leased_block_of_the_database_quota_and_refuses_only_at_u(self):
+    def test_u_is_held_in_the_escrow_rows_moved_by_system_xacts_and_folded_in_the_handoff(self):
         shell = "shard-quota"
-        bound = "an owner's bound is the least of U and the block it holds, so a shard refuses on its own only while its block is full and home has not lent more (SHARD-v2 R59)"
+        bound = "an owner's bound is the least of U and the block its row grants, so a shard refuses on its own only while its block is full (SHARD-v2 R59)"
         used = "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R59)"
-        single = 'a spend within the block asks nobody: only an exhausted block of a leased owner calls home (SHARD-v2 R59)'
-        through = 'every admission of a shard writer goes through its block and refills it first (SHARD-v2 R59)'
-        refuse = "a shard refuses Overloaded only on home's refusal, which comes only after every block is back, and waits while others fold (SHARD-v2 R59)"
-        epoch = 'home answers a quota call only to an owner whose epochs are current, and a resumed home lends nothing until old leases lapsed (SHARD-v2 R59)'
-        resumed = "a home that took over lends nothing until the old home's leases lapsed (SHARD-v2 R59)"
-        limit = 'the absolute limit is settable and lowering it reclaims every block (SHARD-v2 R59)'
-        handoff = "a handoff that leaves a shard owning no place folds its block into the receiver's in the same handoff, so no block is orphaned (SHARD-v2 R59, topology)"
-        ended = "every shard the handoff ended is folded, none skipped (SHARD-v2 R59, topology)"
-        at_restore = "a restore folds every block of the quota back at the restore cut (SHARD-v2 R59, fork and restore)"
-        own_fold = "a shard folds into another only after its own folded call, so what the parent moves is what it spent (SHARD-v2 R59, topology)"
-        flushed = "a restore leaves every owner holding only what it spent at the cut: nothing is unpublished once the writers flushed (SHARD-v2 R59, fork and restore)"
-        merge_back = "a merge's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)"
-        split_back = "a split's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)"
-        restore_back = "a restore returns every writer's block, then folds the parent's, before the new incarnation takes a write (SHARD-v2 R59, fork and restore)"
+        single = "a spend within the block asks nobody: only a block short of room, or past its spend window, moves (SHARD-v2 R59)"
+        held = "a batch holds its spend of U in its owner's block before any of it is admitted (SHARD-v2 R59)"
+        outside = "only a system Xact, which moves the block itself, is admitted outside it (SHARD-v2 R59)"
+        moves = "a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)"
+        refuse = "a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)"
+        merge = "a merge folds the giver's block rows into the receiver's in the handoff, after the Place that left it owning nothing (SHARD-v2 R59, topology)"
+        remote = "a remote merge folds the giver's blocks into home's before the giver is fenced (SHARD-v2 R59, topology)"
+        restore = "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)"
+        fork = "a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)"
+        delete = "a fold deletes the ended owner's block row, so no block stays listed for a shard that no longer exists (SHARD-v2 R59)"
         for law, original, mutants in (
-            (bound, "self.limits.unpublished_bytes.min(self.quota.lock().capacity(now))", ("self.limits.unpublished_bytes", "self.quota.lock().capacity(now)")),
+            (bound, "Share::Block { granted, .. } => self.limits.unpublished_bytes.min(granted),", ("Share::Block { .. } => self.limits.unpublished_bytes,",)),
             (used, "&Limits { unpublished_bytes: self.bound(), ..self.limits }", ("&self.limits",)),
             (used, "total > self.bound())", ("total > self.limits.unpublished_bytes)",)),
-            (used, "budget.bound().saturating_sub(budget.unpublished())", ("budget.limits.unpublished_bytes.saturating_sub(budget.unpublished())",)),
-            (single, "if quota.is_sovereign() || (!fold && quota.admit(used, batch, now).is_ok()) {", ("if quota.is_sovereign() {", "if quota.is_sovereign() || !fold {")),
-            (through, "self.refill(bytes).await?;\n        self.unpublished.admit(bytes, max_l0)", ("self.unpublished.admit(bytes, max_l0)",)),
-            (refuse, "Reply::Refused(_) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Reply::Refused(_) => {}",)),
-            (refuse, "tokio::time::sleep(retry).await;", ("",)),
-            (epoch, "if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {\n            return Err(stale(\"The quota call's", ("if false {\n            return Err(stale(\"The quota call's",)),
-            (resumed, "Ok(Self::open(log, stream, home_epoch, meta, resume, true))", ("Ok(Self::open(log, stream, home_epoch, meta, resume, false))",)),
-            (limit, "{ self.parent(limit).lower(limit); }", ("{ self.parent(limit); }",)),
-            (handoff, ".commit().await?;\n        self.fold_ended_owners(&owning, shard);", (".commit().await?;\n        let _ = &owning;",)),
-            (ended, "state.quota.fold_into(owner, receiver, now);", ("let _ = (owner, receiver, now);",)),
-            (at_restore, "pub fn fold_quota_at_restore(&self) -> u64 { self.lock().quota.fold_all() }", ("pub fn fold_quota_at_restore(&self) -> u64 { 0 }",)),
-            (own_fold, "if !parent.is_folded(from) {", ("if false {",)),
-            (own_fold, "parent.fold_into(from, to, used, now)", ("parent.fold_into(from, to, 0, now)",)),
-            (flushed, "parent.fold_all(|_| 0)", ("parent.fold_all(|owner| parent.granted(owner))",)),
-            (merge_back, "giver.fold_quota().await?;\n    let places:", ("let places:",)),
-            (split_back, "giver.fold_quota().await?;\n    let Bound { through, .. }", ("let Bound { through, .. }",)),
-            (restore_back, "writer.fold_quota().await?;\n    }\n    home.fold_quota_at_restore();", ("let _ = writer;\n    }\n    home.fold_quota_at_restore();", "writer.fold_quota().await?;\n    }")),
+            (single, "(now >= spend_until || need > 0).then_some(Shortfall { held, need })", ("(need > 0).then_some(Shortfall { held, need })", "None::<Shortfall>.filter(|_| now >= spend_until || need > 0)")),
+            (held, "if let Err(error) = self.hold_quota_for(requests.iter().map(|ready| &*ready.transact)).await {", ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
+            (outside, "if system::is_system(request) {\n            return self.unpublished.admit_system(", ("if true {\n            return self.unpublished.admit_system(",)),
+            (moves, "max, owner: u64::from(self.shard.0), held, need };", ("max, owner: u64::from(self.shard.0), held: 0, need };",)),
+            (refuse, "Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => {}",)),
+            (refuse, "tokio::time::sleep(pause).await;", ("",)),
+            (merge, "receiver.fold_blocks_of(giver.shard(), bounds).await?;", ("let _ = bounds;",)),
+            (remote, "home_writer.fold_blocks_of(giver, bounds).await?;\n            let log", ("let _ = bounds;\n            let log",)),
+            (restore, "writer.fold_own_headroom().await?;\n        writer.fold_absent_owners().await?;", ("writer.fold_own_headroom().await?;",)),
+            (fork, "home_writer.fold_absent_owners().await?;", ("let _ = home_writer;",)),
+            (delete, "writes.push(Write::Delete { table: blocks, key: bound::block_key_of(id, from), valid: DeleteValidTime::All });", ("let _ = (blocks, id);",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         nostatic = 'no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)'
         for original, mutants in (
-            ("quota: Mutex<Block>,", ("quota: Mutex<Block>,\n    share: AtomicU64,",)),
+            ("quota: Mutex<Share>,", ("quota: Mutex<Share>,\n    share: AtomicU64,",)),
             ("pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }", ("pub fn owner_count(&self) -> u32 { 1 }\n    pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }",)),
-            ("self.admit_quota(request.admission_bytes()?, max_l0).await\n    }\n\n    /// Admits `bytes`", ("self.unpublished.admit_within(request.admission_bytes()?, max_l0, 2)\n    }\n\n    /// Admits `bytes`",)),
         ):
             self.check_forbidden_replacements(shell, nostatic, original, mutants)
+        one = "one escrow mechanism: no in-memory parent of U and no call on one; the escrow's rows are the only account (SHARD-v2 R59)"
+        for original, mutants in (
+            ("pub mod bound;", ("pub mod bound;\npub struct Parent<K> { max: K }",)),
+            ("    quota: Mutex<Share>,", ("    quota: Mutex<Share>,\n    parent: rtdb_budget::escrow::Parent<u32>,",)),
+            ("pub trait ShardPort: Send + Sync {", ("pub trait ShardPort: Send + Sync {\n    async fn escrow(&self, ask: EscrowAsk) -> Result<()>;",)),
+        ):
+            self.check_forbidden_replacements(shell, one, original, mutants)
         nodirect = 'no admission of a shard writer bypasses its block (SHARD-v2 R59)'
         self.check_forbidden_replacements(
             shell, nodirect, "self.admit_quota(request.admission_bytes()?, max_l0).await",

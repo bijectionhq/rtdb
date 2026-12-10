@@ -40,7 +40,7 @@ use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 
 use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::{
-    catalog::{Admission, UnpublishedBudget, WritePressure}, head::HeadState, history::PlacedRange, persisted::ReadSet,
+    catalog::{Admission, UnpublishedBudget}, head::HeadState, history::PlacedRange, persisted::ReadSet,
 };
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
@@ -77,13 +77,9 @@ use super::family::FamilyClosure;
 use super::read::{ShardProgress, ShardReader};
 use rtdb_fold_core::erasure::LineageErasures;
 use super::port::{
-    AppendTerms, Ask, EscrowAsk, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
+    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
     home_only_anchor_elsewhere, misrouted, moved, stale,
 };
-
-/// How many times in a row a borrow is lent and the block is still short of the batch, before the admission is refused: home lends
-/// at least what a spend needs, so a second lend in a row means the lease is lapsing under the call.
-const REFILLS: u32 = 3;
 
 /// The most transactions one batch decides: the pipeline's speculative suffix.
 pub(super) const BATCH: usize = 64;
@@ -419,6 +415,10 @@ impl ShardWriter {
             return requests.iter().map(|_| Err(error.clone())).collect();
         }
         let mut readmissions = 0;
+        // The batch's spend of `U` is held in this owner's block before any of it is admitted (SHARD-v2 R59).
+        if let Err(error) = self.hold_quota_for(requests.iter().map(|ready| &*ready.transact)).await {
+            return requests.iter().map(|_| Err(error.clone())).collect();
+        }
         loop {
             match self.attempt(requests).await {
                 Ok(replies) => return replies,
@@ -810,14 +810,17 @@ impl ShardWriter {
     }
 
     /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the block of the database's `U` this shard holds
-    /// (SHARD-v2 R59). `U` is one escrowed bound: an unplaced database holds all of it, a placed one holds it as per-owner leased
-    /// blocks, an admission within the block is this shard's own bounded add, and only an exhausted block asks home to lend more
-    /// ([`ShardWriter::refill`]), which refuses only once every owner's unspent block is back.
+    /// (SHARD-v2 R59). `U` is one escrowed bound held in the escrow's rows: an unplaced database holds all of it, a placed one holds it
+    /// as per-owner blocks, and an admission within the block is this shard's own spend, asking nobody. The batch moved its block first
+    /// where it was short ([`ShardWriter::hold_quota`]). A system `Xact`, which moves the block itself, is admitted outside it.
     async fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
         self.route(request)?;
+        if system::is_system(request) {
+            return self.unpublished.admit_system(request.admission_bytes()?);
+        }
         let max_l0 = {
             let head = self.pipeline.durable().head();
             request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
@@ -825,72 +828,25 @@ impl ShardWriter {
         self.admit_quota(request.admission_bytes()?, max_l0).await
     }
 
-    /// Admits `bytes` against this shard's block of `U`: the block is leased once the placement this writer holds names owners, then
-    /// refilled when it has no room ([`ShardWriter::refill`]). Every admission of this writer, a read's included, goes through it.
+    /// Holds the room in this owner's block of `U` that `requests` need ([`ShardWriter::hold_quota`]): every one's admission bytes but
+    /// a system `Xact`'s, which moves the block itself. A batch of system `Xact`s alone holds nothing.
+    pub(super) async fn hold_quota_for<'r>(&mut self, requests: impl IntoIterator<Item = &'r GuardedWrite>) -> Result<()> {
+        let mut bytes = None::<u64>;
+        for request in requests.into_iter().filter(|request| !system::is_system(request)) {
+            bytes = Some(bytes.unwrap_or(0).saturating_add(request.admission_bytes()?));
+        }
+        match bytes {
+            Some(bytes) => self.hold_quota(bytes).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Admits `bytes` against this shard's block of `U`, asking nobody: the block is leased once the placement this writer holds names
+    /// owners, and a batch moves it before its admissions where it is short ([`ShardWriter::hold_quota`]). Every admission of this
+    /// writer but a system `Xact`'s goes through it.
     pub(super) async fn admit_quota(&self, bytes: u64, max_l0: u32) -> Result<Admission> {
-        if self.pipeline.durable().head().meta.shard_placement().has_placed_owners() {
-            self.unpublished.lease();
-        }
-        self.refill(bytes).await?;
+        self.lease_quota();
         self.unpublished.admit(bytes, max_l0)
-    }
-
-    /// Holds the room `bytes` need in this shard's block of `U` (SHARD-v2 R59). An owner of the whole of `U` holds it and calls nobody. A
-    /// leased owner first renews its lease, folding its unspent balance back when home asked, then, only when its block has no room,
-    /// borrows: home answers a lent block, a delay while other owners fold theirs back (this owner folds too when told, and asks again),
-    /// or a refusal, `Overloaded{UnpublishedBytes}`, that means every block is back and the database as a whole reached `U`. The delay
-    /// ends within the lease ttl, a silent owner's block lapsing, so the wait is bounded and ends in a refusal at the latest.
-    async fn refill(&self, bytes: u64) -> Result<()> {
-        use rtdb_budget::escrow::{LEASE_TTL, Reply};
-        let sent = std::time::Instant::now();
-        if let Some(ask) = self.unpublished.renewal(sent) {
-            self.escrow_call(ask, sent).await?;
-        }
-        let deadline = sent + LEASE_TTL * 2;
-        let (mut fold, mut lent) = (false, 0u32);
-        loop {
-            let sent = std::time::Instant::now();
-            let Some(ask) = self.unpublished.refill(bytes, fold, sent) else { return Ok(()) };
-            match self.escrow_call(ask, sent).await? {
-                Reply::Lent(_) => {
-                    fold = false;
-                    lent += 1;
-                    if lent > REFILLS {
-                        return Err(WritePressure::UnpublishedBytes.into_anomaly());
-                    }
-                }
-                Reply::Pending { retry, fold: asked } => {
-                    fold |= asked;
-                    if std::time::Instant::now() >= deadline {
-                        return Err(WritePressure::UnpublishedBytes.into_anomaly());
-                    }
-                    tokio::time::sleep(retry).await;
-                }
-                Reply::Refused(_) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),
-            }
-        }
-    }
-
-    /// One call on home's parent of the quota, stating this owner's whole account; a lent block is taken as of `sent`.
-    async fn escrow_call(&self, ask: rtdb_budget::escrow::Ask, sent: std::time::Instant) -> Result<rtdb_budget::escrow::Reply> {
-        let reply = self.port.escrow(EscrowAsk {
-            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, limit: self.unpublished.limits().unpublished_bytes, ask,
-        }).await?;
-        if let rtdb_budget::escrow::Reply::Lent(lent) = &reply {
-            self.unpublished.lent(lent, sent);
-        }
-        Ok(reply)
-    }
-
-    /// Folds this owner's unspent block of the database's quota back into home's parent (SHARD-v2 R59, topology): the call a shard makes
-    /// before a handoff that ends its ownership (a merge, a retirement), so home folds what it spent into the receiver's block in the
-    /// handoff itself and no block is orphaned. Idempotent: it states the owner's whole account. Nothing for the owner of the whole of `U`.
-    pub async fn fold_quota(&self) -> Result<()> {
-        let sent = std::time::Instant::now();
-        if let Some(ask) = self.unpublished.refill(0, true, sent) {
-            self.escrow_call(ask, sent).await?;
-        }
-        Ok(())
     }
 
     /// Admission of one request ready to decide: [`ShardWriter::admit`] and a granted serving write's grant current.

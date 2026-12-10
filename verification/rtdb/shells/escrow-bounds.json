@@ -13,28 +13,12 @@
         "a refund or a credit is never refused: it moves spent back into headroom (SHARD-v2 R59)": "if\\s+delta\\s+<=\\s+0\\s+\\{\\s+let\\s+back\\s+=\\s+self\\.spent\\.min\\(delta\\.unsigned_abs\\(\\)\\);",
         "lowering the maximum takes what it can from free and owes the rest as debt (SHARD-v2 R59)": "let\\s+taken\\s+=\\s+cut\\.min\\(self\\.free\\);\\s+self\\.free\\s+-=\\s+taken;\\s+self\\.debt\\s+=\\s+self\\.debt\\.saturating_add\\(cut\\s+-\\s+taken\\);",
         "what comes back to the parent pays the debt first (SHARD-v2 R59)": "let\\s+paid\\s+=\\s+amount\\.min\\(self\\.debt\\);\\s+self\\.debt\\s+-=\\s+paid;\\s+self\\.free\\s+=\\s+self\\.free\\.saturating_add\\(amount\\s+-\\s+paid\\);",
-        "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)": "let\\s+amount\\s+=\\s+need\\.max\\(parent\\.free\\s+/\\s+2\\)\\.min\\(parent\\.free\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/budget/src/escrow.rs"
-      ],
-      "require": {
-        "a refusal is returned only once no other block is outstanding and the asker's own is folded back, so it means the whole bound is held and spent (SHARD-v2 R59)": "if\\s+outstanding\\s+\\|\\|\\s+!asker_folded\\s+\\{\\s+return\\s+Reply::Pending\\s+\\{[^}]*\\}\\s*;\\s+\\}[\\s\\S]*?Reply::Refused\\(Refused",
-        "a borrow short of room tells every other holder to fold its unspent balance back before it refuses (SHARD-v2 R59)": "if\\s+other\\s+!=\\s+owner\\s+&&\\s+holding\\.state\\s+==\\s+State::Held\\s+\\{\\s+holding\\.state\\s+=\\s+State::Revoked",
-        "a lease lapses: the parent holds the whole block again and the owner stops spending (SHARD-v2 R59, the X9 liveness rule)": "Term::Until\\(until\\)\\s+if\\s+now\\s+<\\s+until\\s+=>\\s+self\\.granted[\\s\\S]*?self\\.holdings\\.retain\\(\\|_,\\s+holding\\|\\s+holding\\.until\\s+>\\s+now\\)",
-        "every borrow expires the lapsed leases first, so a dead owner's block is lendable (SHARD-v2 R59)": "self\\.expire\\(now\\);\\s+if\\s+let\\s+Some\\(holding\\)\\s+=\\s+self\\.holdings\\.get_mut\\(&owner\\)",
-        "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)": "let\\s+amount\\s+=\\s+ask\\.need\\.max\\(ask\\.want\\.min\\(free\\s+/\\s+2\\)\\)\\.min\\(free\\);",
-        "lowering the bound reclaims every block (SHARD-v2 R59)": "if\\s+max\\s+<\\s+self\\.max\\s+\\{\\s+for\\s+holding\\s+in\\s+self\\.holdings\\.values_mut\\(\\)\\s+\\{\\s+holding\\.state\\s+=\\s+State::Revoked",
-        "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)": "quiet_until:\\s+now\\s+\\+\\s+LEASE_TTL",
-        "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)": "Term::Until\\(sent\\s+\\+\\s+lent\\.ttl\\s+\\*\\s+2\\s+/\\s+3\\)",
-        "the blocks held plus the parent's free amount equal the maximum, plus the surplus of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)": "self\\.blocks\\.saturating_add\\(self\\.free\\)\\s+==\\s+self\\.max\\.saturating_add\\(self\\.debt\\)",
-        "a refund or a credit is a negative spend: it is never refused, asks nobody, and lowers the quantity (SHARD-v2 R59)": "if\\s+delta\\s+<=\\s+0\\s+\\{\\s+return\\s+Ok\\(used\\.saturating_sub\\(delta\\.unsigned_abs\\(\\)\\)\\);\\s+\\}",
-        "a positive spend is the block's own bounded add: it borrows only when the block has no room (SHARD-v2 R59)": "self\\.admit\\(used,\\s+add,\\s+now\\)\\.map\\(\\|\\(\\)\\|\\s+used\\.saturating_add\\(add\\)\\)",
-        "a fold returns the unspent balance to the parent and keeps what the owner spent (SHARD-v2 R59, topology)": "let\\s+back\\s+=\\s+holding\\.granted\\.saturating_sub\\(used\\);\\s+holding\\.granted\\s+=\\s+holding\\.granted\\.min\\(used\\);",
-        "a handoff moves an ended owner's spent block to its receiver and leaves the ended owner nothing, so no block is orphaned (SHARD-v2 R59, topology)": "self\\.holdings\\.remove\\(&from\\)[\\s\\S]*?receiver\\.granted\\s+=\\s+receiver\\.granted\\.saturating_add\\(moved\\)",
-        "a new incarnation folds every owner's block, not some (SHARD-v2 R59, fork and restore)": "owners\\.into_iter\\(\\)\\.fold\\(0u64,\\s+\\|back,\\s+owner\\|\\s+back\\.saturating_add\\(self\\.fold\\(owner,\\s+used\\(owner\\)\\)\\)\\)"
+        "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)": "let\\s+amount\\s+=\\s+need\\.max\\(parent\\.free\\s+/\\s+2\\)\\.min\\(parent\\.free\\);",
+        "a volatile block is restated at what its owner holds: what it holds past its account is taken from free, the rest owed as debt, so the account stays conserved (SHARD-v2 R59, U)": "let\\s+taken\\s+=\\s+excess\\.min\\(self\\.free\\);\\s+self\\.free\\s+-=\\s+taken;\\s+self\\.debt\\s+=\\s+self\\.debt\\.saturating_add\\(excess\\s+-\\s+taken\\);\\s+self\\.credit\\(owner,\\s+excess\\);",
+        "a reclaim of a volatile bound folds back only lapsed headroom: a live one may be spent in memory already (SHARD-v2 R59, U)": "seen\\.insert\\(other\\);\\s+if\\s+now\\s+>=\\s+block\\.lease_until\\s+\\{\\s+back\\s+=\\s+back\\.saturating_add\\(self\\.fold\\(other,\\s+block\\)\\);",
+        "a volatile borrow refuses only once no other owner holds headroom; it asks every live holder instead (SHARD-v2 R59, U)": "if\\s+live\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Borrowed::Refused\\(refusal\\(&parent,\\s+&block,\\s+need\\)\\);\\s+\\}\\s+parent\\.asked\\.extend\\(live\\);",
+        "an owner asked for its headroom gives it back at its next movement (SHARD-v2 R59, U)": "if\\s+parent\\.asked\\.contains\\(&owner\\)\\s+\\{\\s+parent\\.give_back\\(owner,\\s+&mut\\s+block,\\s+held\\);",
+        "an owner spends a volatile block for only two thirds of its lease, so it stops before the parent may reclaim it (SHARD-v2 R59, asymmetric lease)": "pub\\s+const\\s+SPEND_MICROS:\\s+i64\\s+=\\s+LEASE_MICROS\\s+/\\s+3\\s+\\*\\s+2;"
       }
     },
     {
@@ -48,7 +32,7 @@
         "rust/crates/shard/src/home/times.rs"
       ],
       "forbid": {
-        "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)": "rtdb_budget::escrow|\\bLEASE_TTL\\b|\\bSPEND_TTL\\b"
+        "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)": "rtdb_budget::escrow|\\bLEASE_MICROS\\b|\\bSPEND_MICROS\\b"
       }
     }
   ]

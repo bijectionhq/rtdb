@@ -29,6 +29,13 @@ pub fn block_shard(effect: &Effect) -> Option<ShardId> {
     Some(ShardId(u32::try_from(block_owner_of_key(&key)?).ok()?))
 }
 
+/// The shard that holds the block rows `owner`'s key names by `placement`: `owner` itself while the placement names it, else
+/// `Home`, which holds what no shard it names holds: a fork's child or a declared loss inherits the blocks of owners that do not
+/// exist there, and home folds them into its own (SHARD-v2 R59).
+pub fn block_holder(placement: &ShardPlacement, owner: ShardId) -> ShardId {
+    if owner == ShardId::HOME || placement.epoch(owner).is_some() { owner } else { ShardId::HOME }
+}
+
 /// Whether `effect` writes a bound's parent row.
 pub fn writes_parent(effect: &Effect) -> bool {
     matches!(effect, Effect::Put { table, .. } | Effect::Delete { table, .. } if *table == bounds_table().table.table_ref())
@@ -37,7 +44,7 @@ pub fn writes_parent(effect: &Effect) -> bool {
 /// The shards other than `own` that the bound rows of `effects` lie at by `placement`: the parent's owner for a borrow, a refill
 /// or a reclaim, and each other owner whose block a reclaim folded. Empty for a spend within its owner's own block.
 pub fn bound_shards(effects: &[Effect], placement: &ShardPlacement, own: ShardId) -> BTreeSet<ShardId> {
-    let mut shards: BTreeSet<ShardId> = effects.iter().filter_map(block_shard).collect();
+    let mut shards: BTreeSet<ShardId> = effects.iter().filter_map(block_shard).map(|owner| block_holder(placement, owner)).collect();
     if effects.iter().any(writes_parent) {
         shards.insert(placement.owner(Cell::Home).shard);
     }
@@ -74,25 +81,44 @@ mod tests {
         Effect::Put { table: table.table.table_ref(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), Value::Binary(key))]) }
     }
 
+    /// Shards 3 and 5 placed, each on its own range.
+    fn placed() -> ShardPlacement {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        [(3u32, 0x40u8), (5, 0x80)].into_iter().enumerate().fold(ShardPlacement::default(), |placement, (n, (shard, start))| {
+            let place = PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([start + 0x20, 0, 0, 0]) };
+            let record = ShardRecord::Place { places: vec![place], shard: ShardId(shard), epoch: 1, seat: None };
+            placement.fold_record(&record, 1 + n as u64).expect("a Place folds")
+        })
+    }
+
     #[test]
     fn a_block_lies_at_the_shard_its_key_names_and_the_parent_at_homes_owner() {
-        let placement = ShardPlacement::default();
+        let placement = placed();
         let own_block = put(&bound_blocks_table(), key().block_key(3));
         assert_eq!(block_shard(&own_block), Some(ShardId(3)));
         assert!(bound_shards(std::slice::from_ref(&own_block), &placement, ShardId(3)).is_empty(), "a spend within its own block stays local");
         let borrow = [own_block.clone(), put(&bounds_table(), key().parent_key())];
         assert_eq!(bound_shards(&borrow, &placement, ShardId(3)), BTreeSet::from([ShardId::HOME]), "a borrow is an Xact with the parent's owner");
-        assert!(bound_shards(&borrow, &placement, ShardId::HOME).is_empty(), "at one owner the parent and the block are home's");
         let reclaim = [own_block, put(&bound_blocks_table(), key().block_key(5))];
         assert_eq!(bound_shards(&reclaim, &placement, ShardId(3)), BTreeSet::from([ShardId(5)]), "a reclaim writes the other owner's block");
     }
 
     #[test]
     fn each_shard_keeps_its_own_block_of_a_shared_decision() {
-        let placement = ShardPlacement::default();
+        let placement = placed();
         let block = put(&bound_blocks_table(), key().block_key(5));
         let shard = |id| block_shard(&block).is_some_and(|owner| OwnedBy { placement: &placement, shard: ShardId(id) }.shard_local(owner));
         assert!(shard(5) && !shard(3) && !shard(0), "only the shard the block's key names keeps it");
         assert!(ByPlace::new(|_| true).shard_local(ShardId(5)), "one owner of every place holds every block");
+    }
+
+    #[test]
+    fn a_block_of_an_owner_the_placement_does_not_name_lies_at_home() {
+        let unplaced = ShardPlacement::default();
+        assert_eq!(block_holder(&unplaced, ShardId(7)), ShardId::HOME, "a fork's child inherits blocks of owners that do not exist there");
+        let inherited = put(&bound_blocks_table(), key().block_key(7));
+        assert!(bound_shards(&[inherited, put(&bounds_table(), key().parent_key())], &unplaced, ShardId::HOME).is_empty(),
+            "home folds an absent owner's block by its own write");
+        assert_eq!(block_holder(&placed(), ShardId(5)), ShardId(5));
     }
 }

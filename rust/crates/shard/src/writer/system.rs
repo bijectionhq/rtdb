@@ -12,20 +12,48 @@
 //!   other principal or beside any other operation.
 //! - **Only the escrow's rows.** It writes `sys.bounds` and `sys.bound_blocks` alone, which no label reads: a client sees a system
 //!   `Xact` only through its ordinary reads of the totals the bounds govern, which it leaves unchanged.
+//!
+//! **The database's quota `U`** is one such bound, a runtime bound ([`RuntimeBound::UnpublishedBytes`]), and there is no other
+//! mechanism for it. Its spends are admissions (a read's included) and its refunds are publishes, so neither is committed: an
+//! admission spends the block this owner holds ([`UnpublishedBudget`](rtdb_fold_persisted::catalog::UnpublishedBudget), the owner's
+//! mirror of its block row), and a publish refunds it there. Only a block that runs out, or whose lease's spend window ended, moves:
+//! a system borrow stating what the owner holds ([`ShardWriter::hold_quota`]). An unplaced database's one owner holds the whole of
+//! `U` and moves nothing (N = 1 unchanged).
+//!
+//! **Folds in the handoff.** A merge folds the giver's blocks into the receiver's, a restore folds every owner's headroom back, and a
+//! home that finds blocks listed for an owner its placement no longer names (a fork's child, a declared loss, a retired shard) folds
+//! them into its own, each by a system `Xact` in the step that ends the ownership, so no block stays listed for a shard that no longer
+//! exists.
 
-use rtdb_budget::escrow::bound::BlockRow;
-use rtdb_fold_persisted::{history::PlacedRange, persisted::{ReadKey, prefetch}};
+use std::{collections::BTreeSet, time::{Duration, Instant}};
+
+use futures::future::BoxFuture;
+use rtdb_budget::escrow::bound::{BlockRow, LEASE_MICROS, SPEND_MICROS};
+use rtdb_fold_persisted::{catalog::{Admission, Shortfall, WritePressure}, history::PlacedRange, persisted::{ReadKey, prefetch}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::{GuardedWrite, Receipt};
 use rtdb_typed::{
-    bound,
+    bound::{self, RuntimeBound},
     model::{Row, TableDef},
-    submit::{SYSTEM_PRINCIPAL, Submit, SystemOrigin},
+    submit::{Evidence, Refusal, SYSTEM_PRINCIPAL, Submit, SystemOrigin},
 };
-use rtdb_value::{coord::{DatabaseId, LogId}, error::Result, id::Place};
+use rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Result}, id::Place};
 use sha2::{Digest as _, Sha256};
 
 use super::{ShardRequest, ShardWriter};
+
+/// How long a borrow of `U` waits for the owners it asked to give their headroom back before it is refused: each gives it back at
+/// its next movement or its lease lapses, within [`LEASE_MICROS`] of history time; twice that bounds the wait in elapsed time.
+const QUOTA_PATIENCE: Duration = Duration::from_micros(2 * LEASE_MICROS as u64);
+
+/// The first and the longest pause between two borrows that found their headroom asked for, not yet given back.
+const FIRST_PAUSE: Duration = Duration::from_millis(5);
+const LONGEST_PAUSE: Duration = Duration::from_millis(500);
+
+/// Whether `request` is a system `Xact`: the runtime's movement of bounds, which moves the block of `U` itself.
+pub(super) fn is_system(request: &GuardedWrite) -> bool {
+    request.adapter_submit().is_some_and(|(principal, _)| *principal == SYSTEM_PRINCIPAL)
+}
 
 /// One block of a bound as the shard holding it reads its row: the bound's identity, its owner and the block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +71,12 @@ impl ShardWriter {
         let retry_key = self.system_retry_key();
         let mut write = GuardedWrite::adapter(SYSTEM_PRINCIPAL, Submit::system(database, retry_key, origin));
         write.anchor = self.own_anchor();
-        self.run(&[ShardRequest::Plain(write)]).await.remove(0)
+        let requests = [ShardRequest::Plain(write)];
+        self.run_boxed(&requests).await.remove(0)
     }
+
+    /// [`ShardWriter::run`], boxed: a batch's movement of `U` runs a system `Xact` through `run` again, so the recursion is named here.
+    fn run_boxed<'a>(&'a mut self, requests: &'a [ShardRequest]) -> BoxFuture<'a, Vec<Result<Receipt>>> { Box::pin(self.run(requests)) }
 
     /// A fresh receipt key for this writer's next movement: its writer instance and its sequence, so no two movements share one, and
     /// a movement resolved after a lost outcome is the one transaction it was.
@@ -72,12 +104,13 @@ impl ShardWriter {
         }).find(|place| placement.owner(place.anchor_cell()).shard == self.shard).unwrap_or(Place::Home)
     }
 
-    /// The rows of `table`, `sys.bounds` or `sys.bound_blocks`, this shard's head holds.
+    /// The rows of `table`, `sys.bounds` or `sys.bound_blocks`, this shard's head holds. A read of the runtime's own: charged to the
+    /// node's memory, never to `U`, which the movement it serves may be refilling.
     pub(crate) async fn stored_bound_rows(&mut self, table: &TableDef) -> Result<Vec<Row>> {
         let head = self.pipeline.durable().head().clone();
         let reference = table.table.table_ref();
-        let keys = std::collections::BTreeSet::from([ReadKey::Range { table: reference.clone(), lo: Vec::new(), hi: Vec::new() }]);
-        let mut admission = self.admit_quota(0, 0).await?;
+        let keys = BTreeSet::from([ReadKey::Range { table: reference.clone(), lo: Vec::new(), hi: Vec::new() }]);
+        let mut admission = Admission::read(self.pipeline.durable().memory())?;
         let stored = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
         let rows: Vec<_> = stored.range(&reference, &[], &[])?.iter().map(|(_, events)| events.clone()).collect();
         rtdb_tx::typed::bound_places::stored_bound_rows(table, &rows)
@@ -89,6 +122,151 @@ impl ShardWriter {
         Ok(rows.iter().filter_map(|row| Some(HeldBlock {
             bound: bound::block_bound(row)?, owner: bound::block_owner(row)?, block: bound::read_block(row)?,
         })).collect())
+    }
+
+    /// Every bound whose parent this shard's head holds that lists a block of `owner`: home's, which holds every parent.
+    pub(crate) async fn bounds_listing(&mut self, owner: ShardId) -> Result<Vec<[u8; 32]>> {
+        let rows = self.stored_bound_rows(&bound::bounds_table()).await?;
+        Ok(rows.iter().filter_map(|row| {
+            let (key, parent) = (bound::read_parent_key(row)?, bound::read_parent(row)?);
+            let owner = u64::from(owner.0);
+            (parent.blocks.contains_key(&owner) || parent.asked.contains(&owner)).then(|| key.id())
+        }).collect())
+    }
+
+    /// Leases this owner's share of `U` once the placement it holds names owners (SHARD-v2 R59): from then on it holds a block.
+    pub(super) fn lease_quota(&self) {
+        if self.pipeline.durable().head().meta.shard_placement().has_placed_owners() {
+            self.unpublished.lease();
+        }
+    }
+
+    /// The history time this owner judges its lease's spend window by: the newest it holds, its ordering clock's or its head's. It
+    /// only ever lags the history time, so an idle owner may spend past its window: at most its one block, over-admitted for a
+    /// moment and charged back at its next movement (`spec/shard.allium`), never a wrong refusal.
+    fn history_now(&self) -> i64 { (self.clock)().0.max(self.head().cut().system_time.0) }
+
+    /// Holds the room `bytes` more need in this owner's block of `U` before a batch is admitted (SHARD-v2 R59). The owner of the whole
+    /// of `U`, and a block with the room inside its spend window, ask nobody. Otherwise the owner borrows by a system `Xact` that
+    /// states what it holds: lent, or waiting while the owners it asked give their headroom back (it asks again, within
+    /// [`QUOTA_PATIENCE`]), or refused `Overloaded{UnpublishedBytes}`, which means no other owner holds any headroom and the database
+    /// as a whole holds `U`. A shard that owns no place admits nothing and moves nothing.
+    pub(super) async fn hold_quota(&mut self, bytes: u64) -> Result<()> {
+        self.lease_quota();
+        if self.shard != ShardId::HOME && self.places().is_empty() {
+            return Ok(());
+        }
+        let deadline = Instant::now() + QUOTA_PATIENCE;
+        let mut pause = FIRST_PAUSE;
+        loop {
+            let now = self.history_now();
+            let Some(Shortfall { held, need }) = self.unpublished.shortfall(bytes, now) else { return Ok(()) };
+            let max = self.unpublished.limits().unpublished_bytes;
+            let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max, owner: u64::from(self.shard.0), held, need };
+            let receipt = self.system_xact(borrow).await?;
+            match receipt.adapter {
+                Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {}
+                Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),
+                other => return Err(Anomaly::from_code(crate::errors::SYSTEM_XACT_ANSWER, format!("A borrow of U answered {other:?}"))),
+            }
+            self.take_quota_block().await?;
+            if self.unpublished.shortfall(bytes, receipt.system_time.0).is_none() {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(WritePressure::UnpublishedBytes.into_anomaly());
+            }
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(LONGEST_PAUSE);
+        }
+    }
+
+    /// Takes this owner's block of `U` from its row as the last movement left it: what it held then and its headroom, spendable until
+    /// two thirds into its lease, before the parent may take a lapsed headroom back.
+    async fn take_quota_block(&mut self) -> Result<()> {
+        let (id, owner) = (RuntimeBound::UnpublishedBytes.key().id(), u64::from(self.shard.0));
+        let block = self.held_blocks().await?.into_iter().find(|held| held.bound == id && held.owner == owner).map(|held| held.block);
+        let block = block.unwrap_or_default();
+        let spend_until = block.lease_until.saturating_sub(LEASE_MICROS).saturating_add(SPEND_MICROS);
+        self.unpublished.lent(block.granted(), spend_until);
+        Ok(())
+    }
+
+    /// Folds the blocks `from` holds of `bounds` into this shard's (SHARD-v2 R59, topology): the receiver's step of a merge, after the
+    /// `Place` that left `from` owning nothing, so `from` spends nothing more, and before it is retired. What `from` spent becomes this
+    /// shard's, its headroom goes back to the parent, and its block rows are deleted. Nothing for an empty `bounds`.
+    pub async fn fold_blocks_of(&mut self, from: ShardId, bounds: Vec<[u8; 32]>) -> Result<()> {
+        if bounds.is_empty() || from == self.shard {
+            return Ok(());
+        }
+        let fold = SystemOrigin::Fold { from: u64::from(from.0), to: u64::from(self.shard.0), bounds };
+        self.moved(self.system_xact(fold).await?)
+    }
+
+    /// The bounds this shard holds a block of: what a merge names for the receiver to fold, read before the `Place` ends it.
+    pub async fn own_bounds(&mut self) -> Result<Vec<[u8; 32]>> {
+        let owner = u64::from(self.shard.0);
+        let ids: BTreeSet<[u8; 32]> = self.held_blocks().await?.into_iter().filter(|held| held.owner == owner).map(|held| held.bound).collect();
+        Ok(ids.into_iter().collect())
+    }
+
+    /// Folds this shard's own headroom back into every parent (SHARD-v2 R59, restore): a restored database is a new incarnation, which
+    /// holds of each bound only what its rows spent. A declared total keeps what it spent; `U` is given back at what this owner holds
+    /// now, which the restore's flush left at the rows it has not published.
+    pub async fn fold_own_headroom(&mut self) -> Result<()> {
+        let owner = u64::from(self.shard.0);
+        let quota = RuntimeBound::UnpublishedBytes.key().id();
+        let held = self.held_blocks().await?;
+        let declared: Vec<[u8; 32]> = held.iter().filter(|block| block.owner == owner && block.bound != quota)
+            .map(|block| block.bound).collect::<BTreeSet<_>>().into_iter().collect();
+        if !declared.is_empty() {
+            let fold = SystemOrigin::Fold { from: owner, to: owner, bounds: declared };
+            self.moved(self.system_xact(fold).await?)?;
+        }
+        if held.iter().any(|block| block.owner == owner && block.bound == quota) {
+            let max = self.unpublished.limits().unpublished_bytes;
+            let reclaim = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max, owner, held: self.unpublished.unpublished() };
+            self.moved(self.system_xact(reclaim).await?)?;
+            self.take_quota_block().await?;
+        }
+        Ok(())
+    }
+
+    /// Folds into home's every block listed for an owner its placement no longer names (SHARD-v2 R59: a fork's child and a declared
+    /// loss inherit their ancestor's rows, whose other owners do not exist here; a shard retired without its fold). Home's own step
+    /// when it opens over such rows: what they spent is home's, their headroom goes back, and no block stays listed for them.
+    pub async fn fold_absent_owners(&mut self) -> Result<()> {
+        if self.shard != ShardId::HOME {
+            return Ok(());
+        }
+        let placement = self.head().meta.shard_placement().clone();
+        let rows = self.stored_bound_rows(&bound::bounds_table()).await?;
+        let mut absent: std::collections::BTreeMap<u64, Vec<[u8; 32]>> = Default::default();
+        for row in &rows {
+            let (Some(key), Some(parent)) = (bound::read_parent_key(row), bound::read_parent(row)) else { continue };
+            for owner in parent.owners().chain(parent.asked.iter().copied()) {
+                let live = owner == u64::from(ShardId::HOME.0)
+                    || u32::try_from(owner).is_ok_and(|shard| placement.epoch(ShardId(shard)).is_some());
+                if !live {
+                    absent.entry(owner).or_default().push(key.id());
+                }
+            }
+        }
+        for (owner, mut bounds) in absent {
+            bounds.sort();
+            bounds.dedup();
+            let fold = SystemOrigin::Fold { from: owner, to: u64::from(ShardId::HOME.0), bounds };
+            self.moved(self.system_xact(fold).await?)?;
+        }
+        Ok(())
+    }
+
+    /// A fold or a reclaim's receipt: applied, or validated where there was nothing to move.
+    fn moved(&self, receipt: Receipt) -> Result<()> {
+        match receipt.adapter {
+            Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => Ok(()),
+            other => Err(Anomaly::from_code(crate::errors::SYSTEM_XACT_ANSWER, format!("A fold of escrowed bounds answered {other:?}"))),
+        }
     }
 }
 

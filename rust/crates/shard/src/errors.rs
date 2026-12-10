@@ -31,6 +31,9 @@ pub const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind
 pub const INVALID_CLAIM: Code = Code::new("rtdb/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultKind::Internal));
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));
+/// A system `Xact` (SHARD-v2 R59) answered what the escrow's judge never answers a movement of bounds: neither applied, validated
+/// nor refused for capacity.
+pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", Kind::Fault(FaultKind::Internal));
 /// The shard runtime was started twice.
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported(UnsupportedKind::Unsupported));

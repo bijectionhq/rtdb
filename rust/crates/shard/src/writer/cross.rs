@@ -649,6 +649,10 @@ impl ShardWriter {
     pub(super) async fn transact_cross_from(&mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, misses: usize) -> Result<Receipt> {
         self.hold_family().await?;
         let mut participants = participants;
+        // A write's spend of `U` is held in this owner's block before it is admitted (SHARD-v2 R59); a router change holds its own.
+        if let CrossWork::Write(ready) = &work {
+            self.hold_quota_for([&*ready.transact]).await?;
+        }
         let mut readmissions = 0;
         let mut misses = misses;
         let mut alone = Joined { writes: &[], replies: Vec::new() };
@@ -691,6 +695,10 @@ impl ShardWriter {
     pub(super) async fn transact_cross_after(
         &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, participants: BTreeSet<ShardId>,
     ) -> Vec<Result<Receipt>> {
+        // The spend of `U` of the transaction and the writes that may share its append is held in this owner's block first (SHARD-v2 R59).
+        if let Err(error) = self.hold_quota_for(neighbours.iter().map(|neighbour| &*neighbour.transact).chain([&*ready.transact])).await {
+            return neighbours.iter().map(|_| Err(error.clone())).chain([Err(error)]).collect();
+        }
         let mut replies = self.transact_cross_after_once(neighbours, ready, participants).await;
         // A neighbour decided in the shared append whose spend of an escrowed bound moved a row another shard holds runs again
         // as an `Xact` with it (SHARD-v2 R59); the transaction's own reply is its own.
@@ -769,6 +777,10 @@ impl ShardWriter {
         } else if home_only(request) {
             return Err(Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD,
                 "A definition, custody change or other operation only home runs is a global record, never a cross-shard transaction"));
+        }
+        // A system `Xact` moves this owner's block of `U` itself, so it is admitted outside it (SHARD-v2 R59).
+        if super::system::is_system(request) {
+            return self.unpublished.admit_system(request.admission_bytes()?);
         }
         // SHARD-v2 §6 lifts SHARD-v1's A3: a timed write is admitted across shards, its window judged once at the
         // coordinator ([`ShardWriter::cross_attempt`]).

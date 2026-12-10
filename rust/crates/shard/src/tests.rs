@@ -615,7 +615,6 @@ impl ShardPort for LoseBatch {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
@@ -681,7 +680,6 @@ impl ShardPort for Together {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -889,7 +887,6 @@ impl ShardPort for LoseFirst {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await

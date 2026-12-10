@@ -131,7 +131,6 @@ impl ShardPort for UnpublishedGate {
 
     async fn renew_read_lease(&self, id: u64) -> Result<super::port::ReadLeaseGrant> { self.port.renew_read_lease(id).await }
 
-    async fn escrow(&self, ask: super::port::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
 
     async fn order_turn(&self, ask: super::port::TurnAsk<'_>) -> Result<super::TurnOrder> { self.port.order_turn(ask).await }
 

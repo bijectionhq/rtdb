@@ -163,6 +163,7 @@ impl ShardWriter {
         }
         self.fold_witnessed()?;
         self.require_router_authority(kernel)?;
+        self.hold_quota(kernel.admission_bytes()?).await?;
         let max_l0 = {
             let head = self.pipeline.durable().head();
             kernel.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)

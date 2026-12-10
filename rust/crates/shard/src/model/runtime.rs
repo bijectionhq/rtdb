@@ -346,7 +346,6 @@ impl ShardPort for Link {
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.inner.escrow(ask).await }
 
     fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
 }

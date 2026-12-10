@@ -1321,6 +1321,11 @@ impl ShardedCore for WriterCore {
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;
         }
+        // A fork's child and a declared loss inherit escrow rows listing owners this placement does not name (SHARD-v2 R59): home folds
+        // them into its own before it serves, so no block stays listed for a shard that does not exist here.
+        if let Some(home_writer) = sharded.writers.get_mut(&ShardId::HOME) {
+            home_writer.fold_absent_owners().await?;
+        }
         // SHARD-v2 §4 X9, §7: home's writer drives the failover of a seat that stays silent or unregistered. Only above one
         // shard, which is the only place a runtime exists, and only where a node is named and the pool's live nodes are known
         // to seat a successor on.

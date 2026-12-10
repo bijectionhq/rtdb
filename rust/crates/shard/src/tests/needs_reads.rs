@@ -33,7 +33,6 @@ impl ShardPort for Counting {
         self.port.stream_round(shard, epoch, home_epoch).await
     }
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
     async fn certify_cut(&self) -> Result<Version> {
         self.certified.fetch_add(1, Ordering::SeqCst);
         tokio::task::yield_now().await;
@@ -55,7 +54,6 @@ impl ShardPort for Mute {
         self.0.stream_round(shard, epoch, home_epoch).await
     }
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.0.completeness(shard, through).await }
-    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.0.escrow(ask).await }
 }
 
 async fn two_placed_shards(database: &Database) {

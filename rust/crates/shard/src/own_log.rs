@@ -475,7 +475,6 @@ impl ShardPort for OwnLogPort {
         self.home().take_read_lease(shards, at).await
     }
 
-    async fn escrow(&self, ask: super::port::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.home().escrow(ask).await }
 
     async fn order_turn(&self, ask: super::port::TurnAsk<'_>) -> Result<super::TurnOrder> { self.home().order_turn(ask).await }
 

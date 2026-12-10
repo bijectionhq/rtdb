@@ -760,7 +760,9 @@ impl Owns for OwnedBy<'_> {
 
     fn partial_place(&self, place: Place) -> bool { self.copy(place) }
 
-    fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool { shard == self.shard }
+    fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool {
+        crate::typed::bound_places::block_holder(self.placement, shard) == self.shard
+    }
 }
 
 /// An [`Owns`] over places alone, for a placement in which no place is split: a row is kept where its place is.

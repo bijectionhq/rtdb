@@ -299,6 +299,10 @@ pub async fn merge_remote(
                 "The giver holds a version below the Place it has not written; merge once it is complete"));
         }
         if !home_writer.adopted(handoff.place) {
+            // In the same handoff (SHARD-v2 R59), before the giver is fenced: it owns nothing from the `Place` on, so it spends nothing
+            // more, and home folds every block the parents list for it into its own by a system `Xact`. A repeat finds none listed.
+            let bounds = home_writer.bounds_listing(giver).await?;
+            home_writer.fold_blocks_of(giver, bounds).await?;
             let log = databases.take_over(database).await?;
             let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);

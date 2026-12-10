@@ -284,9 +284,13 @@ entity OwnerReads {
 }
 
 -- SHARD-v2 R59: the database's quota U is one escrowed bound whose maximum is the absolute limit, never a static share per owner.
--- Each owner holds a leased block of it; a spend within the block asks nobody, and an exhausted block borrows from home's parent.
--- The parent refuses only after every other owner's unspent block is back in it (each folds at its next call, or its lease lapses), so a refusal means the database as a whole holds the limit.
--- Implemented in rtdb-budget escrow and the shard writer's admission; the shell is shard-quota.
+-- It is a runtime bound held in the escrow's rows (sys.bounds, sys.bound_blocks), the one mechanism every bound uses: no home holds a parent of it in memory, and no owner calls one.
+-- An unplaced database's one owner holds the whole of U and moves nothing (N = 1 unchanged).
+-- A placed owner's admission (a read's included) spends its block in memory and a publish refunds it there; neither is committed.
+-- Only a block short of room, or past its spend window, moves: a system Xact (an escrow borrow) that states what the owner holds, judged at one cut.
+-- The parent refuses only once no other owner holds headroom (lapsed headroom reclaimed at the cut, live headroom asked for and given back at its owner's next movement), so a refusal means the database as a whole holds the limit.
+-- Merge, retire, fork, restore and declared loss fold the ended owner's block rows into the parent and the receiver's by system Xact in the step that ends the ownership, so no block stays listed for a shard that no longer exists.
+-- Implemented in rtdb-budget escrow::bound, the typed judge's system movements and the shard writer (writer::system); the shells are shard-quota and system-xact.
 invariant AQuotaRefusesOnlyWhenTheDatabaseReachedTheLimit {
     for bound in EscrowedBoundAtCut:
         bound.refused implies bound.unspent_outside_parent = 0
@@ -322,10 +326,10 @@ entity EscrowedBoundAtCut {
     largest_block: Integer
 }
 
--- SHARD-v2 R59, the asymmetric lease: an owner may spend its block for two thirds of the lease ttl after its last contact unless it renewed, and the parent holds the block for the full ttl and re-lends it only after.
--- The owner's term is counted from before its ask was sent, on a monotonic elapsed duration (the effects port's Instant), never the ambient wall clock.
--- Drift bound: the owner's and the parent's clocks may differ by at most one third of the ttl, the gap between the two ends.
--- A breach of that bound is at most a transient over-admission bounded by one lease's block: never a wrong refusal, never a correctness effect.
+-- SHARD-v2 R59, the asymmetric lease: an owner may spend a volatile block (U's) for two thirds of its lease past the commit that lent it, and the parent reclaims a lapsed headroom only at the full lease.
+-- Both ends are judged in history time: the parent at the commit of the movement, the owner by the newest history time it holds, which only lags.
+-- Drift bound: the owner's view may lag by at most one third of the lease, the gap between the two ends.
+-- A breach of that bound is at most a transient over-admission bounded by one lease's block, which the owner's next restatement charges back: never a wrong refusal, never a correctness effect.
 -- No ordering, grant or serializability decision reads lease time; the shell escrow-bounds keeps rtdb_budget::escrow out of those paths.
 invariant AnEscrowLeaseNeverDecidesCorrectness {
     for bound in EscrowedBoundAtCut:
