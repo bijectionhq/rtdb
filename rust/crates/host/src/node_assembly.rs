@@ -89,7 +89,7 @@ mod tests {
         let plugins = default_side_indexes().expect("default side-index plug-ins assemble cleanly");
         assert!(plugins.get(&rtdb_fold_persisted::index::sql::SEARCH_KIND).is_some());
         assert!(plugins.get(&rtdb_format::vector_index_spec::VECTOR_KIND).is_some());
-        assert!(plugins.get(&rtdb_spatial::SPATIAL_KIND).is_some());
+        assert!(plugins.get(&rtdb_format::spatial_index_spec::SPATIAL_KIND).is_some());
         assert!(plugins.get(&rtdb_format::ordered_index_key::ORDERED_KIND).is_some());
 
         let catalog = default_function_catalog().expect("default function catalog assembles cleanly");

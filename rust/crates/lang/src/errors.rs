@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
 
 /// A `DATE_TRUNC` time zone that does not parse.
 pub const INVALID_TIMEZONE: Code = Code::new(
@@ -176,17 +176,9 @@ pub const REQUIRES_INDEX: Code = Code::new(
     "rtdb.search/requires-index",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID: Code = Code::new(
-    "rtdb.spatial/invalid",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const UNSUPPORTED: Code = Code::new(
     "rtdb.spatial/unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
-);
-pub const WORK_LIMIT: Code = Code::new(
-    "rtdb.spatial/work-limit",
-    Kind::Unavailable(UnavailableKind::Unavailable),
 );
 pub const COMPONENT: Code = Code::new(
     "rtdb.vector/component",

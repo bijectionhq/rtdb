@@ -5,9 +5,12 @@ use rtdb_fold_persisted::{
     cow_tree::ResidencyPageReader,
     derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
-use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
+use rtdb_format::{
+    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
+};
 use rtdb_geometry::GeometryWork;
-use rtdb_lang::spatial::{Location, Predicate, WORK_BYTES, WORK_STEPS};
+use rtdb_typed::index::spatial::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
@@ -15,9 +18,7 @@ use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{Iid, TableRef}, 
 
 use crate::postings::{self, Keys, SpatialReceipt};
 
-pub const SPATIAL_KIND: KindId = KindId::literal("spatial");
 pub const SPATIAL_FORMAT: FormatGeneration = FormatGeneration::new(postings::FORMAT_VERSION).unwrap();
-pub const TAGGED_WKB_V1: &str = "tagged-wkb-v1";
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: SPATIAL_KIND,
@@ -47,36 +48,6 @@ impl GeometryEncodings {
         }
         self.names.insert(name);
         Ok(())
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpatialSpec {
-    pub encoding: String,
-}
-
-impl SpatialSpec {
-    pub fn encode(&self) -> Vec<u8> {
-        let bytes = self.encoding.as_bytes();
-        let mut out = Vec::with_capacity(2 + bytes.len());
-        out.push(1);
-        out.push(bytes.len() as u8);
-        out.extend_from_slice(bytes);
-        out
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 2 || bytes[0] != 1 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed spatial index specification"));
-        }
-        let len = usize::from(bytes[1]);
-        if bytes.len() != 2 + len {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated spatial encoding specification"));
-        }
-        let encoding = std::str::from_utf8(&bytes[2..])
-            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_SPEC, "Spatial encoding is not UTF-8"))?
-            .to_owned();
-        Ok(Self { encoding })
     }
 }
 

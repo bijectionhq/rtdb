@@ -26,10 +26,6 @@ pub const INVALID_OPTION: Code = Code::new(
     "rtdb.spatial/invalid-option",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_SPEC: Code = Code::new(
-    "rtdb.spatial/invalid-spec",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const MISSING_DECLARATION: Code = Code::new(
     "rtdb.spatial/missing-declaration",
     Kind::Incorrect(IncorrectKind::Invalid),

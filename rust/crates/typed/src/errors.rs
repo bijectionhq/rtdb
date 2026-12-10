@@ -30,3 +30,12 @@ pub const ORDERED_SUMMARY: Code = Code::new(
 );
 pub const INVALID_PREDICATE: Code = Code::new("rtdb.adapter/invalid-predicate", Kind::Incorrect(IncorrectKind::InvalidPredicate));
 pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(rtdb_value::error::NotFoundKind::Table));
+
+pub const INVALID_SPATIAL: Code = Code::new(
+    "rtdb.spatial/invalid",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const SPATIAL_WORK_LIMIT: Code = Code::new(
+    "rtdb.spatial/work-limit",
+    Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable),
+);

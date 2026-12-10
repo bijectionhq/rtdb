@@ -1,0 +1,53 @@
+//! The persisted SQL spatial declaration.
+
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
+
+use crate::derived::KindId;
+
+pub const SPATIAL_KIND: KindId = KindId::literal("spatial");
+pub const TAGGED_WKB_V1: &str = "tagged-wkb-v1";
+
+const INVALID_SPEC: Code = Code::new("rtdb.spatial/invalid-spec", Kind::Incorrect(IncorrectKind::Invalid));
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpatialSpec {
+    pub encoding: String,
+}
+
+impl SpatialSpec {
+    pub fn encode(&self) -> Vec<u8> {
+        let bytes = self.encoding.as_bytes();
+        let mut out = Vec::with_capacity(2 + bytes.len());
+        out.push(1);
+        out.push(bytes.len() as u8);
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() < 2 || bytes[0] != 1 {
+            return Err(Anomaly::from_code(INVALID_SPEC, "Malformed spatial index specification"));
+        }
+        let len = usize::from(bytes[1]);
+        if bytes.len() != 2 + len {
+            return Err(Anomaly::from_code(INVALID_SPEC, "Truncated spatial encoding specification"));
+        }
+        let encoding = std::str::from_utf8(&bytes[2..])
+            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "Spatial encoding is not UTF-8"))?
+            .to_owned();
+        Ok(Self { encoding })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sql_spatial_spec_preserves_catalog_bytes() {
+        let bytes = b"\x01\x0dtagged-wkb-v1";
+        let spec = SpatialSpec::decode(bytes).unwrap();
+        assert_eq!(spec.encoding, TAGGED_WKB_V1);
+        assert_eq!(spec.encode(), bytes);
+    }
+}

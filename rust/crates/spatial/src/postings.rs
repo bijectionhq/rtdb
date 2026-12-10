@@ -2,7 +2,7 @@
 //!
 //! A build reads one owner's put events and writes one self-contained packed `CowTree` keyed
 //! `posting key ‖ iid ‖ system_from ‖ valid_from ‖ valid_to`, one row per covering key of each put's location, the
-//! keys `rtdb_lang::spatial::Location::keys` assigns. A null location has no posting: `spatial_match` over it is
+//! keys `rtdb_typed::index::spatial::Location::keys` assigns. A null location has no posting: `spatial_match` over it is
 //! null, never true. A put whose location the kernel refuses is counted in the receipt instead; a reader then
 //! declines, so the exact route reports the refusal.
 
@@ -16,7 +16,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::{batch::EventBatch, cow_page::{RootRef, Row}, event::EventRef};
 use rtdb_geometry::{GeometryWork, KeyRange};
-use rtdb_lang::spatial::{Location, WORK_BYTES, WORK_STEPS};
+use rtdb_typed::index::spatial::{Location, WORK_BYTES, WORK_STEPS};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
@@ -259,7 +259,7 @@ mod tests {
     use futures::executor::block_on;
     use rtdb_format::{batch::owned_event_batch, event::{StoredEvent, StoredOperation}};
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind as GeometryKind};
-    use rtdb_lang::spatial::Predicate;
+    use rtdb_typed::index::spatial::Predicate;
     use rtdb_value::{ordered::StructFields, spatial_geometry::SpatialValue, time::Interval, timestamp::Timestamp};
 
     fn point(x: f64, y: f64) -> Vec<u8> {

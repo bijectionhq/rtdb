@@ -13,4 +13,5 @@ pub mod kept_total;
 pub mod projection;
 pub mod router;
 pub mod section;
+pub mod spatial;
 pub mod witness;

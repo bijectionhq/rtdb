@@ -23,7 +23,6 @@ pub mod kernel;
 pub mod lift;
 pub mod pg_catalog;
 pub mod regex;
-pub mod spatial;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;
