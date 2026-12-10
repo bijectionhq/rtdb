@@ -659,7 +659,9 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None,
     };
     let principal = reader(&["orders"]).await;
-    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+    let backend = route().bind(principal.clone(), None);
+    let response = rtdb_adapter_server::protocol::verbs::pending_row_dues(&backend, request.clone()).await.unwrap();
+    let Some(proto::pending_row_dues_reply::Outcome::Page(open)) = response.outcome else {
         panic!("expected pending row dues page");
     };
     assert!(!open.terminal);
@@ -688,7 +690,9 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
     }).await.unwrap();
     cell.logs().set_time(500_000_000);
-    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+    let backend = route().bind(principal.clone(), None);
+    let response = rtdb_adapter_server::protocol::verbs::pending_row_dues(&backend, request.clone()).await.unwrap();
+    let Some(proto::pending_row_dues_reply::Outcome::Page(frozen)) = response.outcome else {
         panic!("expected frozen pending row dues page");
     };
     assert!(frozen.terminal);
@@ -698,7 +702,10 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     assert_eq!(frozen.dues[0].event_id.as_ref(), fired_event.as_bytes());
 
     cell.logs().set_time(retain_until.0 + 1_000_000);
-    assert!(matches!(route().bind(principal, None).pending_row_dues(request).await, Err(Reason::Gone(_))));
+    let backend = route().bind(principal, None);
+    let response = rtdb_adapter_server::protocol::verbs::pending_row_dues(&backend, request).await.unwrap();
+    assert!(matches!(response.outcome, Some(proto::pending_row_dues_reply::Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::Gone(_)))));
 }
 
 #[tokio::test]

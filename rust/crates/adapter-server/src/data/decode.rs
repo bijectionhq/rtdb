@@ -2,11 +2,12 @@
 
 use std::{collections::BTreeSet, num::NonZeroU64};
 
+use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
 
-use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit}};
+use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
 use rtdb_adapter_api::data::v1 as proto;
 
 const INVALID_DATA_REQUEST: Code = Code::new(
@@ -118,6 +119,49 @@ impl TryFrom<&proto::LogicalCensusRequest> for DecodedCensusRequest {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct PendingDueRange {
+    pub(crate) table: Option<TableRef>,
+    pub(crate) start: Bytes,
+    pub(crate) end: Option<Bytes>,
+}
+
+impl TryFrom<proto::KeyRange> for PendingDueRange {
+    type Error = Status;
+
+    fn try_from(range: proto::KeyRange) -> std::result::Result<Self, Status> {
+        let table = range.table.map(|wire| -> std::result::Result<_, Status> {
+            table(Some(&wire))?;
+            Ok(TableRef::new(wire.schema, wire.name))
+        }).transpose()?;
+        require(range.end.as_ref().is_none_or(|end| range.start < *end),
+            "adapter key range must have increasing endpoints")?;
+        Ok(Self { table, start: range.start, end: range.end })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct DecodedPendingRowDues {
+    pub(crate) database: DatabaseId,
+    pub(crate) range: Option<PendingDueRange>,
+    pub(crate) continuation: Option<Bytes>,
+    pub(crate) limit: usize,
+}
+
+impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
+    type Error = Status;
+
+    fn try_from(request: proto::PendingRowDuesRequest) -> std::result::Result<Self, Status> {
+        let database = database(&request.database_id)?;
+        let range = request.range.map(PendingDueRange::try_from).transpose()?;
+        require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid pending row due page size")?;
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
+            "invalid pending row due continuation")?;
+        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
+        Ok(Self { database, range, continuation: request.continuation, limit })
+    }
+}
+
 fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
@@ -142,5 +186,27 @@ mod tests {
         assert_eq!(DecodedFloorRequest::try_from(retained).unwrap().0, DatabaseId([11; 16]));
         let restorable = proto::RestorableFloorsRequest { database_id: vec![7; 15].into(), ..Default::default() };
         assert_eq!(DecodedFloorRequest::try_from(restorable).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn pending_dues_decode_the_table_and_half_open_range() {
+        let mut request = proto::PendingRowDuesRequest {
+            database_id: Bytes::from_static(&[8; 16]),
+            range: Some(proto::KeyRange {
+                table: Some(proto::Table { schema: "app".into(), name: "leases".into() }),
+                start: Bytes::from_static(b"a"),
+                end: Some(Bytes::from_static(b"c")),
+            }),
+            ..Default::default()
+        };
+        let decoded = DecodedPendingRowDues::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.database, DatabaseId([8; 16]));
+        assert_eq!(decoded.limit, 64);
+        let range = decoded.range.unwrap();
+        assert_eq!(range.table, Some(TableRef::new("app", "leases")));
+        assert_eq!(range.start.as_ref(), b"a");
+        assert_eq!(range.end.as_deref(), Some(b"c".as_slice()));
+        request.range.as_mut().unwrap().end = Some(Bytes::from_static(b"a"));
+        assert_eq!(DecodedPendingRowDues::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 }

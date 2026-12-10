@@ -392,7 +392,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     // Limit checks across the verbs' checks emit LimitExceeded with closed LimitKind (never Unsupported strings).
     assert_refusal(
-        directory::pending_row_dues(&proto::PendingRowDuesRequest {
+        crate::data::decode::DecodedPendingRowDues::try_from(proto::PendingRowDuesRequest {
             database_id: Bytes::from_static(&[1; 16]),
             range: None,
             continuation: None,

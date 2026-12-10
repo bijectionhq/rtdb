@@ -24,7 +24,7 @@ use crate::cell::decode::{
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
-use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest};
+use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues};
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
@@ -1150,9 +1150,9 @@ pub async fn restore_chain(
 pub async fn pending_row_dues(
     backend: &BoundHeads, request: proto::PendingRowDuesRequest,
 ) -> Result<proto::PendingRowDuesReply, Status> {
-    directory::pending_row_dues(&request)?;
-    let database_id = request.database_id.clone();
-    Ok(pending_row_dues_reply(database_id, backend.pending_row_dues(request).await))
+    let decoded = DecodedPendingRowDues::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&decoded.database.0);
+    Ok(pending_row_dues_reply(database_id, backend.pending_row_dues(decoded).await))
 }
 
 /// A pending row-dues answer as its reply: a page, the marker of the restore a continuation predated, or a refusal.

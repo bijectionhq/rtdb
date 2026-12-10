@@ -13,7 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
-use crate::data::decode::CensusQuery;
+use crate::data::decode::{CensusQuery, DecodedPendingRowDues};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -187,7 +187,7 @@ impl BoundHeads {
         self.restore_chain_page(request).await
     }
 
-    pub async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<crate::protocol::PendingRowDuesResponse> {
+    pub(crate) async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<crate::protocol::PendingRowDuesResponse> {
         self.read_pending_row_dues(request).await
     }
 

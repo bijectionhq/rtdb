@@ -1237,6 +1237,7 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- Bijection audit 7 S10: a pending-dues page reads only the fired index range of the rows its selection names, never the whole index.
     -- A selection naming a table reads that table's [start, end) part; a selection naming no table names those keys of every table.
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
+    -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
     when: PendingRowDuesRead(db, page)
 
     ensures:

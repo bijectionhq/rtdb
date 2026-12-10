@@ -15,29 +15,6 @@ use crate::protocol::{
 };
 use super::fields::*;
 
-pub(crate) fn byte_range(start: &[u8], end: Option<&[u8]>) -> Result<(), Status> {
-    require(
-        end.is_none_or(|end| start < end),
-        "adapter key range must have increasing endpoints",
-    )
-}
-
-pub(crate) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    if let Some(range) = &request.range {
-        if range.table.is_some() { table(range.table.as_ref())?; }
-        byte_range(&range.start, range.end.as_deref())?;
-    }
-    require_limit(
-        request.limit <= 128,
-        proto::refusal::LimitKind::PageSize,
-        128,
-        "invalid pending row due page size",
-    )?;
-    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
-        "invalid pending row due continuation")
-}
-
 pub(crate) fn armed_deadlines(request: &proto::ArmedDeadlinesRequest) -> Result<(), Status> {
     require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
     table(request.table.as_ref())?;

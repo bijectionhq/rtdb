@@ -43,22 +43,21 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub(super) async fn read_pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<PendingRowDuesResponse> {
-        let database = Uuid::from_slice(&request.database_id).map_err(|_| invalid_cursor())?;
+    pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<PendingRowDuesResponse> {
+        let database = Uuid::from_bytes(request.database.0);
         let pool = self.sealed_changes_pool(database).await?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let table = request.range.as_ref().and_then(|range| range.table.as_ref()).map(|table| TableRef::new(&table.schema, &table.name));
         let selection = RowRange {
-            table: table.as_ref(),
+            table: request.range.as_ref().and_then(|range| range.table.as_ref()),
             start: request.range.as_ref().map_or(&[], |range| range.start.as_ref()),
             end: request.range.as_ref().and_then(|range| range.end.as_deref()),
         };
         let binding = selection_binding(&request, &pool, self.heads.access.cell());
         let resume = request.continuation.as_deref().map(|bytes| decode_cursor(bytes, &binding)).transpose()?;
         let resumed_cut = resume.as_ref().map_or(0, |resume| resume.cut);
-        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
-        let page = match self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, limit).await {
+        let database_id = Bytes::copy_from_slice(&request.database.0);
+        let page = match self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, request.limit).await {
             Ok(page) => page,
             Err(PendingRowDuesError::Restored(mark)) => {
                 if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
@@ -68,7 +67,7 @@ impl BoundHeads {
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => return Err(cursor_expired(
                 proto::Cut {
-                    database_id: request.database_id.clone(), position: resumed_cut, time_micros: None,
+                    database_id, position: resumed_cut, time_micros: None,
                 },
                 last_restore.map(|mark| ExpiredRestore {
                     cap: mark.cap, at: mark.at, cap_time: mark.cap_time_micros.map(Timestamp),
@@ -79,7 +78,7 @@ impl BoundHeads {
             }
             Err(PendingRowDuesError::Read(error)) => return Err(sealed_changes::sealed_error(error)),
         };
-        let through = proto::Cut { database_id: request.database_id, position: page.cut, time_micros: page.time_micros };
+        let through = proto::Cut { database_id, position: page.cut, time_micros: page.time_micros };
         let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
         let mut dues = Vec::with_capacity(page.rows.len());
         for row in page.rows {
@@ -278,15 +277,21 @@ fn decode_armed_cursor(bytes: &[u8], binding: &Bytes, pool: &str) -> Reply<Armed
     ArmedDeadlinePosition::from_parts(&Pool::new(pool), cursor.shard, &cursor.after).ok_or_else(invalid_cursor)
 }
 
-fn selection_binding(request: &proto::PendingRowDuesRequest, pool: &str, cell: &str) -> Bytes {
+fn selection_binding(request: &DecodedPendingRowDues, pool: &str, cell: &str) -> Bytes {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.adapter.v1/pending-row-dues\0");
     digest.update(cell.as_bytes());
     digest.update(b"\0");
     digest.update(pool.as_bytes());
     digest.update(b"\0");
-    digest.update(&request.database_id);
-    if let Some(range) = &request.range { digest.update(range.encode_to_vec()); }
+    digest.update(request.database.0);
+    if let Some(range) = &request.range {
+        let wire_range = proto::KeyRange {
+            table: range.table.as_ref().map(|table| proto::Table { schema: table.schema.clone(), name: table.table.clone() }),
+            start: range.start.clone(), end: range.end.clone(),
+        };
+        digest.update(wire_range.encode_to_vec());
+    }
     Bytes::copy_from_slice(&digest.finalize())
 }
 
@@ -330,14 +335,19 @@ mod tests {
             root: [2; 32], cut: 7, writer_epoch: 3, terminal: true,
             after: FiredKey::from_bytes(b"seats-row-then-firing".to_vec()),
         };
-        let binding = selection_binding(&request, "pool", "cell");
+        let selection = |request| DecodedPendingRowDues::try_from(request).unwrap();
+        let binding = selection_binding(&selection(request.clone()), "pool", "cell");
+        assert_eq!(binding.as_ref(), [
+            110, 156, 73, 115, 146, 117, 250, 38, 32, 217, 233, 205, 138, 131, 209, 30,
+            16, 250, 58, 63, 35, 169, 241, 250, 228, 64, 75, 139, 133, 142, 252, 93,
+        ]);
         let opaque = encode_cursor(resume.clone(), binding.clone());
         assert_eq!(decode_cursor(&opaque, &binding), Ok(resume));
         let other_database = proto::PendingRowDuesRequest { database_id: Bytes::from_static(&[2; 16]), ..request.clone() };
         let other_range = proto::PendingRowDuesRequest { range: None, ..request.clone() };
-        assert!(decode_cursor(&opaque, &selection_binding(&other_database, "pool", "cell")).is_err());
-        assert!(decode_cursor(&opaque, &selection_binding(&other_range, "pool", "cell")).is_err());
-        assert!(decode_cursor(&opaque, &selection_binding(&request, "elsewhere", "cell")).is_err());
+        assert!(decode_cursor(&opaque, &selection_binding(&selection(other_database), "pool", "cell")).is_err());
+        assert!(decode_cursor(&opaque, &selection_binding(&selection(other_range), "pool", "cell")).is_err());
+        assert!(decode_cursor(&opaque, &selection_binding(&selection(request), "elsewhere", "cell")).is_err());
     }
     #[test]
     fn fired_deadline_continuations_bind_the_cell_pool_and_selection() {

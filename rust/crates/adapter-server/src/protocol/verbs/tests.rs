@@ -3188,7 +3188,7 @@ fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
         limit: 4,
         ..Default::default()
     };
-    assert!(directory::pending_row_dues(&request).is_ok());
+    assert!(DecodedPendingRowDues::try_from(request.clone()).is_ok());
     let restored = Ok(PendingRowDuesResponse::Restored { cap: 3, at: 7, cap_time_micros: Some(10_000) });
     let reply = pending_row_dues_reply(request.database_id.clone(), restored);
     assert_eq!(reply.database_id, request.database_id);

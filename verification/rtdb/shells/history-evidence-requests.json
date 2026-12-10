@@ -1,10 +1,21 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
       "require": {
         "history evidence directory calls pass decoded database identities": "let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.restorable_floors\\(database\\)\\.await[\\s\\S]*?let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.retained_floor\\(database\\)\\.await",
-        "logical census dispatches decoded identities and versions and retains its batch evidence checks": "let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(\\&request\\)\\?;\\s*let outcome = match backend\\.logical_census\\(queries\\)\\.await \\{\\s*Ok\\(databases\\) => \\{\\s*directory::logical_census_batch_reply\\(\\&request, \\&databases\\)\\?;"
+        "logical census dispatches decoded identities and versions and retains its batch evidence checks": "let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(\\&request\\)\\?;\\s*let outcome = match backend\\.logical_census\\(queries\\)\\.await \\{\\s*Ok\\(databases\\) => \\{\\s*directory::logical_census_batch_reply\\(\\&request, \\&databases\\)\\?;",
+        "pending row dues dispatches the decoded request": "let decoded = DecodedPendingRowDues::try_from\\(request\\)\\?;\\s*let database_id = Bytes::copy_from_slice\\(\\&decoded\\.database\\.0\\);\\s*Ok\\(pending_row_dues_reply\\(database_id, backend\\.pending_row_dues\\(decoded\\)\\.await\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending row due continuation is admitted against the typed selection of the same pool and cell": "let binding = selection_binding\\(\\&request, \\&pool, self\\.heads\\.access\\.cell\\(\\)\\);\\s*let resume = request\\.continuation\\.as_deref\\(\\)\\.map\\(\\|bytes\\| decode_cursor\\(bytes, \\&binding\\)\\)\\.transpose\\(\\)\\?;"
       }
     }
   ]

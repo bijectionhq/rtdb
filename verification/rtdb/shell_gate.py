@@ -2545,6 +2545,19 @@ class ShellTests(unittest.TestCase):
             ("let _ = &request;",),
         )
 
+    def test_pending_row_dues_decode_the_selection_before_lookup(self):
+        shell = "history-evidence-requests"
+        self.check_rejected_replacements(
+            shell, "pending row dues dispatches the decoded request",
+            "backend.pending_row_dues(decoded).await",
+            ("backend.pending_row_dues(request).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "a pending row due continuation is admitted against the typed selection of the same pool and cell",
+            "selection_binding(&request, &pool, self.heads.access.cell())",
+            ('selection_binding(&request, &pool, "")',),
+        )
+
     def test_point_directory_calls_pass_decoded_database_identities(self):
         shell = "route-journal"
         self.check_rejected_replacements(
