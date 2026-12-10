@@ -1,6 +1,7 @@
 use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
+use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
 use crate::catalog::publish::Publication;
@@ -8,7 +9,7 @@ use crate::catalog::proto::{self, publication};
 use rtdb_columnar::object_keys::TrieKey;
 
 /// The record of what a unit's stored bytes are sealed under, if they are sealed.
-pub fn sealed_under(seal: Option<(kernel::UnitSeal, u32)>) -> Option<publication::SealedUnder> {
+pub fn sealed_under(seal: Option<(UnitSeal, u32)>) -> Option<publication::SealedUnder> {
     seal.map(|(seal, pages)| publication::SealedUnder {
         lineage: Some(seal.lineage.0.to_vec()), keyring: Some(seal.keyring.to_vec()), object: Some(u32::from(seal.object)),
         pages: Some(pages), overlay: None,
@@ -44,7 +45,7 @@ impl publication::File {
     }
 
     /// Every object the descriptor names, with what its stored bytes are sealed under, if they are sealed.
-    pub fn sealed_objects(&self) -> impl Iterator<Item = (kernel::ObjectName, Option<kernel::UnitSeal>)> + '_ {
+    pub fn sealed_objects(&self) -> impl Iterator<Item = (kernel::ObjectName, Option<UnitSeal>)> + '_ {
         self.objects().filter_map(|object| {
             let name = kernel::ObjectName::try_from(object.name.clone()?).ok()?;
             Some((name, object.sealed.as_ref().and_then(publication::SealedUnder::seal)))
@@ -116,9 +117,9 @@ impl publication::PhysicalObject {
 
 impl publication::SealedUnder {
     /// The seal this records, where it is well formed.
-    pub fn seal(&self) -> Option<kernel::UnitSeal> {
-        Some(kernel::UnitSeal {
-            lineage: kernel::LineageId(self.lineage.as_deref()?.try_into().ok()?),
+    pub fn seal(&self) -> Option<UnitSeal> {
+        Some(UnitSeal {
+            lineage: LineageId(self.lineage.as_deref()?.try_into().ok()?),
             keyring: self.keyring.as_deref()?.try_into().ok()?,
             object: u16::try_from(self.object?).ok()?,
         })

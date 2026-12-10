@@ -16,7 +16,7 @@ use rtdb_blob::{
     error::{Error, Result},
     file_sha256, sha256,
 };
-use rtdb_budget::kernel::KeyringId;
+use rtdb_keys::names::KeyringId;
 use rtdb_store::{
     UploadStaging,
     fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging},

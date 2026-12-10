@@ -10,7 +10,7 @@ use rtdb_blob::error::Result;
 use rtdb_columnar::page_layout::ObjectForm;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
-use rtdb_budget::kernel::LineageId;
+use rtdb_keys::names::LineageId;
 
 use crate::{
     StoredUnit,

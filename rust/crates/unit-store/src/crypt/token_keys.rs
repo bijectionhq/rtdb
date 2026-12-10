@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use crate::passthrough::Passthrough;
-use {rtdb_value::{error::{Anomaly, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::{DatabaseId, KeyName}};
+use {rtdb_value::{error::{Anomaly, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::DatabaseId, rtdb_keys::names::KeyName};
 
 pub struct StoredTokenKeys {
     store: Arc<UnitStore>,

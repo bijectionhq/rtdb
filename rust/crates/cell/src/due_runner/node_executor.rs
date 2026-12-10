@@ -354,7 +354,7 @@ pub async fn report_shard_routers(
     let witnesses = shard.router_witnesses(database, rtdb_value::coord::Version(position), models).await?;
     let store = opener.store();
     let lineage = lineage_secrets::lineage_of(store.as_ref(), issuer.0).await?;
-    let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_budget::kernel::LineageId(*lineage.as_bytes())));
+    let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_keys::names::LineageId(*lineage.as_bytes())));
     let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
     let progress = EraseProgressRecords::new(&marking, opener.domain_name());
     for witness in witnesses {

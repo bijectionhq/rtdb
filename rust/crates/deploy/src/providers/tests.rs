@@ -1,4 +1,4 @@
-use rtdb_budget::kernel::{DatabaseId, KeyName};
+use {rtdb_budget::kernel::DatabaseId, rtdb_keys::names::KeyName};
 use rtdb_keys::GenerationState;
 
 use super::*;

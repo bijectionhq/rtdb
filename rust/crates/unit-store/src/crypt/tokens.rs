@@ -14,7 +14,7 @@ use {
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use {crate::crypt::{KeyService, aead, record_key_failure}, rtdb_budget::kernel::KeyName as ServiceGeneration};
+use {crate::crypt::{KeyService, aead, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
 
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";

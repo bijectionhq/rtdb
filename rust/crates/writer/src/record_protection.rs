@@ -30,7 +30,7 @@ impl DomainRecordKeys {
     }
 
     fn log_record_keys(&self, db: uuid::Uuid, founder: uuid::Uuid) -> RecordKeys {
-        RecordKeys::new(Arc::clone(&self.keyrings), rtdb_budget::kernel::LineageId(founder.into_bytes()), db)
+        RecordKeys::new(Arc::clone(&self.keyrings), rtdb_keys::names::LineageId(founder.into_bytes()), db)
     }
 
     /// The protection of `db`'s log records, under its founder `founder`'s fork family.
@@ -187,7 +187,7 @@ impl RecordProtection for LogRecordProtection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_budget::kernel::LineageId;
+    use rtdb_keys::names::LineageId;
     use rtdb_format::log_record::Record;
     use rtdb_log::frame_header::RestoredControlFields;
     use rtdb_value::coord::{Lsn as PosLsn, Version};

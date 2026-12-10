@@ -858,7 +858,7 @@ mod tests {
         units: &Arc<rtdb_unit_store::unit_store::UnitStore>,
         issuer: Uuid,
     ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<UnitStore>) {
-        let lineage = rtdb_budget::kernel::LineageId(*issuer.as_bytes());
+        let lineage = rtdb_keys::names::LineageId(*issuer.as_bytes());
         let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
         let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(units) as Arc<UnitStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);

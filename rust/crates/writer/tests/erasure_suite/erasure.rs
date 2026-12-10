@@ -545,7 +545,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let key = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
-    let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
+    let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
@@ -598,7 +598,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let (cell, _parent, _child) = erased_in_a_family().await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
-    let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())));
+    let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
     let raw: Arc<UnitStore> = cell.store.clone();
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
         rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
@@ -852,7 +852,7 @@ fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> GuardedWrite {
 /// A sealed data object a root publishes, as stored: its key, its seal and its pages.
 struct Stored {
     key: rtdb_blob::key::ObjectKey,
-    seal: rtdb_budget::kernel::UnitSeal,
+    seal: rtdb_keys::names::UnitSeal,
     pages: u32,
 }
 
@@ -1611,7 +1611,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let patch = rtdb_blob::key::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
     let raw: Arc<UnitStore> = cell.store.clone();
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position);
-    let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_budget::kernel::LineageId(*DATABASE.as_bytes())).publication(uploads);
+    let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads);
     let replacement = rtdb_fold_persisted::catalog::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
     };
@@ -1838,7 +1838,7 @@ struct Rival {
     keyrings: Arc<UnitKeyrings>,
     ring: String,
     object: rtdb_blob::key::ObjectKey,
-    seal: rtdb_budget::kernel::UnitSeal,
+    seal: rtdb_keys::names::UnitSeal,
     pages: u32,
     position: u64,
 }

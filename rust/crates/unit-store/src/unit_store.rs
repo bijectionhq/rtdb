@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_columnar::page_layout::{self, ObjectForm};
-use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
+use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
 pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
@@ -355,7 +355,7 @@ impl UnitStore {
 
     /// An untagged writer under a new publication keyring of the fork family `lineage`.
     #[cfg(test)]
-    pub(crate) fn untagged_publication(&self, lineage: rtdb_budget::kernel::LineageId) -> Arc<UnitStore> {
+    pub(crate) fn untagged_publication(&self, lineage: rtdb_keys::names::LineageId) -> Arc<UnitStore> {
         self.untagged_sealing(Arc::new(PublicationKeys::new(Arc::clone(&self.keys), lineage)))
     }
 
@@ -1348,7 +1348,7 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
 mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
-    use rtdb_budget::kernel::LineageId;
+    use rtdb_keys::names::LineageId;
 
     use super::*;
     use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};

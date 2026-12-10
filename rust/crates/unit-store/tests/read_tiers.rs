@@ -21,7 +21,7 @@ use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
 
-const LINEAGE: rtdb_budget::kernel::LineageId = rtdb_budget::kernel::LineageId([6; 16]);
+const LINEAGE: rtdb_keys::names::LineageId = rtdb_keys::names::LineageId([6; 16]);
 
 /// The domain's disk-cache namespace on every node.
 fn cache_namespace() -> ObjectKey { ObjectKey::new("domain/test").unwrap() }

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_budget::kernel::{KeyringId, LineageId};
+use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_typed::index::generation::RouterRetirement;
 use rtdb_typed::index::kept_total::KeptTotalIdentity;
@@ -329,7 +329,7 @@ fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_budget::kernel::LineageId;
+    use rtdb_keys::names::LineageId;
     use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag, unit_store::UnitStore};
 
     use super::*;

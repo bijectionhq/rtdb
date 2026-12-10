@@ -2,7 +2,7 @@
 
 mod support;
 
-use rtdb_budget::kernel::{DatabaseId, KeyName};
+use {rtdb_budget::kernel::DatabaseId, rtdb_keys::names::KeyName};
 use rtdb_effects::deterministic::{CallFault, CallRule, FaultPlan, Occurrence, ProcessIdentity, Seed, TraceOutcome};
 use rtdb_keys::KeyService;
 use rtdb_host::providers::Providers;

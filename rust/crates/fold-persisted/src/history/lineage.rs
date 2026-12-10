@@ -2,7 +2,7 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_history::lineage::RestoreMark;
-use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{ForkEdge as KernelEdge, LineageId}};
+use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ForkEdge as KernelEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 

@@ -40,7 +40,7 @@ use {
             RetirementBackend, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
         },
     },
-    rtdb_budget::kernel::KeyName as ServiceGeneration,
+    crate::names::KeyName as ServiceGeneration,
 };
 
 mod file;

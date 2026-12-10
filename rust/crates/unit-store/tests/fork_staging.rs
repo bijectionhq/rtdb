@@ -8,7 +8,7 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
     sha256,
 };
-use rtdb_budget::kernel::LineageId;
+use rtdb_keys::names::LineageId;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{

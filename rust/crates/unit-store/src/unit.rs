@@ -23,8 +23,8 @@ use std::{
 use bytes::Bytes;
 use keyhome::{Keyring, Leaf};
 use sha2::{Digest, Sha256};
+use rtdb_keys::names::{LineageId, UnitSeal};
 use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout};
-use rtdb_budget::kernel::{LineageId, UnitSeal};
 
 use rtdb_keys::keyrings::key_error;
 pub use rtdb_keys::keyrings::SealingKeyring;

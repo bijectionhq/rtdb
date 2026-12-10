@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use prost::Message;
-use rtdb_budget::kernel::LineageId;
+use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_format::schema::{Schema, SchemaId};
 use rtdb_history::lineage::{RestoreMark, fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};

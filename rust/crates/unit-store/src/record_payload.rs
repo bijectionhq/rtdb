@@ -5,7 +5,7 @@ use keyhome::Keyring;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_history::lineage::{ForkFilter, ForkFilterOpening, fork_filter_digest, fork_filter_salt};
 use rtdb_log::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
-use rtdb_budget::kernel::UnitSeal;
+use rtdb_keys::names::UnitSeal;
 use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
@@ -110,7 +110,7 @@ mod tests {
         BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
         PlainBatch, PoolId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root,
     };
-    use rtdb_budget::kernel::LineageId;
+    use rtdb_keys::names::LineageId;
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
     use rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameOpening};
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
@@ -380,12 +380,12 @@ struct StagedForkFilter {
 
 pub struct RecordKeys {
     keys: std::sync::Arc<crate::keyrings::UnitKeyrings>,
-    lineage: rtdb_budget::kernel::LineageId,
+    lineage: rtdb_keys::names::LineageId,
     database: uuid::Uuid,
 }
 
 impl RecordKeys {
-    pub fn new(keys: std::sync::Arc<crate::keyrings::UnitKeyrings>, lineage: rtdb_budget::kernel::LineageId, database: uuid::Uuid) -> Self {
+    pub fn new(keys: std::sync::Arc<crate::keyrings::UnitKeyrings>, lineage: rtdb_keys::names::LineageId, database: uuid::Uuid) -> Self {
         Self { keys, lineage, database }
     }
 

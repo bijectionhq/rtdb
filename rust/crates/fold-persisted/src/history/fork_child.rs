@@ -161,7 +161,7 @@ pub fn fork_depth_overflow() -> Anomaly {
 mod tests {
     use {
         rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version},
-        rtdb_budget::kernel::{Cut as KernelCut, DatabaseId, LineageId},
+        rtdb_budget::kernel::{Cut as KernelCut, DatabaseId}, rtdb_keys::names::LineageId,
     };
 
     use super::*;

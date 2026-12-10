@@ -25,7 +25,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, KeyringRegions, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::KeeperTime;
 use uuid::Uuid;
 

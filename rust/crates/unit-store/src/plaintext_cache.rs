@@ -15,7 +15,7 @@
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_budget::{memory::MemoryBudget, memory::MemoryReservation, kernel::LineageId};
+use {rtdb_budget::memory::MemoryBudget, rtdb_budget::memory::MemoryReservation, rtdb_keys::names::LineageId};
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 
 use rtdb_store::sha256;

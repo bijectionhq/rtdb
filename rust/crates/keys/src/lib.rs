@@ -16,6 +16,7 @@ pub mod key_state;
 pub mod keyrings;
 pub mod lineage;
 pub mod memory;
+pub mod names;
 pub mod pool_lineage;
 pub mod secret_vault;
 pub mod service;

@@ -13,7 +13,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
-use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::UnitSeal};
+use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_keys::names::UnitSeal};
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 use uuid::Uuid;

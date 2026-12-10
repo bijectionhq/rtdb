@@ -10,7 +10,7 @@ use rtdb_store::ObjectRead;
 use {
     rtdb_value::error::Result,
     rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrame, SealedFrames}, writer_seal::WriterSeal},
-    rtdb_budget::kernel::UnitSeal,
+    rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
 use uuid::Uuid;

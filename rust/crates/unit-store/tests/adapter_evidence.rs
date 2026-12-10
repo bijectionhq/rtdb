@@ -5,7 +5,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{reclaim_ledger::{Claimant, CollectionRecords}, publication::{UploadTag, WriterEpoch}, receipt_seals, unit_store::UnitStore};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
-use {rtdb_budget::kernel::LineageId, rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, error::Error, key::ObjectKey, memory::MemoryBlobStore}};
+use {rtdb_keys::names::LineageId, rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, error::Error, key::ObjectKey, memory::MemoryBlobStore}};
 use uuid::Uuid;
 
 #[tokio::test]

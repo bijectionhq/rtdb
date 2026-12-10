@@ -1,7 +1,8 @@
 use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_budget::kernel::{ErasureProfile, KeyName as ServiceGeneration, RetirementGrant};
+use crate::names::{ErasureProfile, KeyName as ServiceGeneration};
+use rtdb_budget::kernel::RetirementGrant;
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -224,7 +225,7 @@ impl KeyService for FaultyKeyService {
 ///
 /// ```compile_fail
 /// use rtdb_keys::KeyService;
-/// use rtdb_budget::kernel::KeyName;
+/// use rtdb_keys::names::KeyName;
 ///
 /// async fn destroy_without_retirement(service: &dyn KeyService, generation: KeyName) {
 ///     service.destroy(&generation).await.unwrap();

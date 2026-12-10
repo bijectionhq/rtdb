@@ -502,7 +502,7 @@ async fn a_fork_at_a_position_no_root_publishes_refuses_as_basis_retired() {
 async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reaches_their_files() {
     const GRANDCHILD: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let cell = Cell::new();
-    let live = |cell: &Cell, rings: std::collections::BTreeSet<rtdb_budget::kernel::KeyringId>| {
+    let live = |cell: &Cell, rings: std::collections::BTreeSet<rtdb_keys::names::KeyringId>| {
         let keyrings = Arc::clone(&cell.keyrings);
         async move {
             let mut live = 0;
@@ -850,7 +850,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
 }
 
 /// The keyring each unit in `cell`'s store is sealed under, read from its header.
-async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_budget::kernel::KeyringId> {
+async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_keys::names::KeyringId> {
     let mut rings = std::collections::BTreeMap::new();
     for name in unit_names(cell).await {
         let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();

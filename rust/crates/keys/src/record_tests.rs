@@ -2,7 +2,7 @@ use super::{
     BucketKeyService, Context, KeyService, StorageDomain, open, seal_record,
     sealed_record_size_bound, stored_frame_digest,
 };
-use rtdb_budget::kernel::{DatabaseId, KeyName as ServiceGeneration};
+use {rtdb_budget::kernel::DatabaseId, crate::names::KeyName as ServiceGeneration};
 use sha2::{Digest, Sha256};
 
 #[tokio::test]

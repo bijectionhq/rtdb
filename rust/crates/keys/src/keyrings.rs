@@ -15,7 +15,7 @@ use std::{
 
 use keyhome::{BootClock, Keyring, KeyringName, Keyrings, Leaf, LineageSecrets};
 pub use keyhome::{L_KEY, LeaseClock, Successor};
-use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
+use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 

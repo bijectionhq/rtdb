@@ -238,7 +238,7 @@ impl DatabaseOpener {
             flush_max_age: self.settings.flush_max_age,
             memory: Arc::clone(&self.settings.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
-            units: self.units.clone().confined_to(rtdb_budget::kernel::LineageId(founder.into_bytes())),
+            units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
             due_reporter: self.ports.due_reporter.clone(),
             page_cache: Arc::clone(&self.page_cache),

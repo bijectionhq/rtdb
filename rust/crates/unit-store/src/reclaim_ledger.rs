@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_budget::kernel::{KeyringId, LineageId};
+use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome};
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

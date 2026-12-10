@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?.lineage().kept_name(&[7; 16]), Some("orders-before"));
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
-        assert_eq!(restored.lineage().id(), rtdb_budget::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
+        assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code.name, "rtdb/restore-past-head");
         Ok(())
     }

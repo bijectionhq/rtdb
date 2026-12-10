@@ -1,4 +1,4 @@
-use rtdb_budget::kernel::{DatabaseId, KeyName as ServiceGeneration};
+use {rtdb_budget::kernel::DatabaseId, crate::names::KeyName as ServiceGeneration};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

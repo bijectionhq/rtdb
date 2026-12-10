@@ -1546,10 +1546,10 @@ async fn rtdb_v1_remote_consumer() {
 
 struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
-fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_budget::kernel::KeyName {
+fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_keys::names::KeyName {
     let mut domain = [0; 32];
     domain[16..].copy_from_slice(database.as_bytes());
-    rtdb_budget::kernel::KeyName { domain: rtdb_budget::kernel::DatabaseId(domain), generation }
+    rtdb_keys::names::KeyName { domain: rtdb_budget::kernel::DatabaseId(domain), generation }
 }
 
 struct TestSeriesGrant(rtdb_budget::kernel::DatabaseId);
@@ -1560,7 +1560,7 @@ impl rtdb_budget::kernel::RetirementGrant for TestSeriesGrant {
     }
 }
 
-fn condemn(generation: rtdb_budget::kernel::KeyName) -> TestSeriesGrant {
+fn condemn(generation: rtdb_keys::names::KeyName) -> TestSeriesGrant {
     TestSeriesGrant(generation.domain)
 }
 

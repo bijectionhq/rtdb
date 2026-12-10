@@ -51,7 +51,7 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
 #[test]
 fn collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctures() {
     use super::{KeyringCollection, KeyringRegions, require_regional_collection};
-    use rtdb_budget::kernel::{KeyringId, LineageId};
+    use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
 
     let ring = KeyringId { lineage: LineageId([1; 16]), keyring: [2; 16] };
     for collection in [KeyringCollection::RecordedRetirement, KeyringCollection::PuncturedObjects] {
@@ -216,7 +216,7 @@ impl keyhome::KeyBucket for RecoveryBucket {
 async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     use std::sync::atomic::Ordering;
     use rtdb_keys::keyrings::{KeyringRegions, PublicationKeys, UnitKeyrings};
-    use rtdb_budget::kernel::LineageId;
+    use rtdb_keys::names::LineageId;
 
     let recovery = Arc::new(RecoveryBucket {
         objects: keyhome::MemoryKeyBucket::new("recovery"),

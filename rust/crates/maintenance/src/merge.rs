@@ -1254,7 +1254,7 @@ mod tests {
     /// A store of the sealed units of a memory leaf read through `cache`, holding `bytes` published as the unit `key`.
     async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<UnitStore>> {
         let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);
-        rtdb_unit_store::memory::publisher(&units, rtdb_budget::kernel::LineageId([4; 16]))
+        rtdb_unit_store::memory::publisher(&units, rtdb_keys::names::LineageId([4; 16]))
             .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
         Ok(Arc::new(units))
     }

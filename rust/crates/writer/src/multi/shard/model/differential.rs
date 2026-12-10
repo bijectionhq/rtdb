@@ -22,6 +22,7 @@
 //! fixture the capture tool (`dev/differential/shard-n1/capture_n1.rs`) records on a checkout of [`BASELINE`].
 //! The fixtures live in [`fixture_dir`].
 
+use rtdb_keys::names::LineageId;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -375,7 +376,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
     let (cell, requests) = run(workload).await?;
     let logs = cell.logs();
     let committed = logs.committed(DATABASE).await?;
-    let keys = RecordKeys::new(Arc::clone(cell.storage().units().keys()), rtdb_budget::kernel::LineageId(DATABASE.into_bytes()), DATABASE);
+    let keys = RecordKeys::new(Arc::clone(cell.storage().units().keys()), LineageId(DATABASE.into_bytes()), DATABASE);
     let mut frames = Vec::new();
     for position in 1..=committed.0 {
         let lsn = Lsn(position);
@@ -641,7 +642,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     let (cell, _) = run(workload).await?;
     let logs = cell.logs();
     let committed = logs.committed(DATABASE).await?;
-    let keys = RecordKeys::new(Arc::clone(cell.storage().units().keys()), rtdb_budget::kernel::LineageId(DATABASE.into_bytes()), DATABASE);
+    let keys = RecordKeys::new(Arc::clone(cell.storage().units().keys()), LineageId(DATABASE.into_bytes()), DATABASE);
     let storage = cell.storage();
     let lineage_keys = storage.lineage_keys(DATABASE).await?;
     let mut broken = Vec::new();

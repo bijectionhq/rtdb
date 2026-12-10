@@ -14,7 +14,7 @@ pub struct StoredUnit {
 /// The keyring object a unit is sealed as, and its page count: page `p` is that object's leaf `p`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealedPages {
-    pub seal: rtdb_budget::kernel::UnitSeal,
+    pub seal: rtdb_keys::names::UnitSeal,
     pub pages: u32,
 }
 

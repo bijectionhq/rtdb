@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_budget::kernel::{DatabaseId, KeyName, RetirementGrant};
+use {rtdb_budget::kernel::{DatabaseId, RetirementGrant}, crate::names::KeyName};
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;

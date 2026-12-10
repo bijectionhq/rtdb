@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
-use rtdb_budget::kernel::{KeyName as ServiceGeneration, RetirementGrant};
+use {rtdb_budget::kernel::RetirementGrant, crate::names::KeyName as ServiceGeneration};
 use rtdb_value::error::Result;
 
 use crate::{

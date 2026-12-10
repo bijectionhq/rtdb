@@ -292,7 +292,7 @@ impl IndexHead {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.side_indexes.is_empty())
     }
 
-    pub fn lineage_id(&self) -> rtdb_budget::kernel::LineageId { self.lineage.id() }
+    pub fn lineage_id(&self) -> rtdb_keys::names::LineageId { self.lineage.id() }
 
     pub fn ancestors(&self) -> &[rtdb_fold_core::ancestry::Ancestor] { self.lineage.ancestors() }
 
