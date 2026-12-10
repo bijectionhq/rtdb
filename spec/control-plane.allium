@@ -428,6 +428,8 @@ entity PoolFeedShardHorizon {
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
 -- The lifecycle actions require a named principal; a capability admits only grant roots, under any grant of its pool, and the other directory reads but the restore chain, and the watch session, under its read right.
+-- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
+-- The drop record binds the caller label and the decoded writer epoch.
 
 -- Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool joins the home cell's network and storage domain while its tasks and compute quotas belong to its own account.

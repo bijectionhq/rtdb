@@ -60,30 +60,6 @@ pub(crate) fn created(created: &proto::Created, request: &proto::CreateRequest) 
     Ok(())
 }
 
-pub(crate) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
-    scope(request.scope.as_ref())?;
-    require_limit(
-        request.caller_label.len() <= rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES,
-        proto::refusal::LimitKind::CallerLabelBytes,
-        rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES as u64,
-        "drop caller label exceeds 256 bytes",
-    )?;
-    retry_key(&request.retry_key)
-}
-
-#[cfg(test)]
-#[test]
-fn legacy_drop_without_a_scope_is_refused() {
-    use prost::Message as _;
-
-    let mut legacy = vec![0x0a, 16];
-    legacy.extend_from_slice(&[1; 16]);
-    legacy.extend_from_slice(&[0x12, 16]);
-    legacy.extend_from_slice(&[2; 16]);
-    let request = proto::DropRequest::decode(legacy.as_slice()).unwrap();
-    assert_eq!(drop_database(&request).unwrap_err().code(), tonic::Code::InvalidArgument);
-}
-
 pub(crate) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
     use proto::seal_terminal_request::Cause;
     database(&request.database_id)?;

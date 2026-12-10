@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedBindSource, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedBindSource, DecodedDrop, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -125,7 +125,7 @@ enum Verb {
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
     Create(proto::CreateRequest),
-    Drop(proto::DropRequest),
+    Drop(DecodedDrop),
     Fork(proto::ForkRequest),
     DiscardFork(proto::ForkRequest),
     Attach(proto::AttachRequest),
@@ -235,7 +235,7 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
+    pub(crate) async fn drop_database(&self, request: DecodedDrop) -> Reply<proto::Dropped> {
         match self.run(Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
             _ => Err(unavailable()),

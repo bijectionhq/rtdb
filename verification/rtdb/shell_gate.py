@@ -2554,6 +2554,19 @@ class ShellTests(unittest.TestCase):
             ("let _ = &request;",),
         )
 
+    def test_drop_carries_its_admitted_scope_into_the_lifecycle_record(self):
+        shell = "cell-lifecycle-requests"
+        self.check_rejected_replacements(
+            shell, "drop dispatches the decoded serving scope",
+            "backend.drop_database(decoded).await",
+            ("backend.drop_database(request).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "drop records the caller label and admitted writer epoch",
+            "scope_epoch: Some(scope.writer_epoch),",
+            ("scope_epoch: None,",),
+        )
+
     def test_retained_footprint_decodes_each_query_and_rejects_malformed_identities(self):
         shell = "history-evidence-requests"
         self.check_rejected_replacements(

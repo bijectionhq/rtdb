@@ -200,7 +200,7 @@ impl LifecycleApi {
                 }
             }
             Request::Drop(req) => {
-                let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
+                let scope = req.scope;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
                 let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);

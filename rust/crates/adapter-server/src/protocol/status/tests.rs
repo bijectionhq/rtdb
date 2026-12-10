@@ -459,7 +459,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     let max_caller_label =
         rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES;
     assert_refusal(
-        lifecycle::drop_database(&proto::DropRequest {
+        crate::cell::decode::DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef {
                 database_id: Bytes::from_static(&[1; 16]),
                 writer_epoch: 1,

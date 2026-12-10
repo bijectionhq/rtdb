@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "drop dispatches the decoded serving scope": "let decoded = DecodedDrop::try_from\\(request\\)\\?;\\s*let database = Bytes::copy_from_slice\\(decoded\\.scope\\.database_id\\.0\\.as_bytes\\(\\)\\);\\s*let outcome = match backend\\.drop_database\\(decoded\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "drop records the caller label and admitted writer epoch": "Request::Drop\\(req\\) => \\{\\s*let scope = req\\.scope;[\\s\\S]*?caller_label: req\\.caller_label\\.to_vec\\(\\),\\s*retry: None,\\s*scope_epoch: Some\\(scope\\.writer_epoch\\)"
+      }
+    }
+  ]
+}

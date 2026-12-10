@@ -18,7 +18,7 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::cell::decode::{
-    BindSourceDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedDirectoryDatabase,
+    BindSourceDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedDirectoryDatabase, DecodedDrop,
     DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
     DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource,
 };
@@ -1353,9 +1353,9 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
 pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest) -> Result<proto::DropReply, Status> {
     use proto::drop_reply::Outcome;
     let verb = Verb::Drop;
-    lifecycle::drop_database(&request)?;
-    let database = request.scope.as_ref().expect("validated scope").database_id.clone();
-    let outcome = match backend.drop_database(request).await {
+    let decoded = DecodedDrop::try_from(request)?;
+    let database = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
+    let outcome = match backend.drop_database(decoded).await {
         Ok(dropped) => {
             if dropped.database_id != database {
                 return Err(internal_status("adapter drop ended another database", post_effect(verb)));

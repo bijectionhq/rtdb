@@ -102,6 +102,26 @@ impl TryFrom<proto::ConfirmScopesRequest> for DecodedConfirmScopes {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedDrop {
+    pub(crate) scope: ScopeRef,
+    pub(super) retry_key: Bytes,
+    pub(super) caller_label: Bytes,
+}
+
+impl TryFrom<proto::DropRequest> for DecodedDrop {
+    type Error = Status;
+
+    fn try_from(request: proto::DropRequest) -> Result<Self, Status> {
+        let scope = decode_scope(request.scope.as_ref())?;
+        let bound = rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES;
+        require_limit(request.caller_label.len() <= bound,
+            proto::refusal::LimitKind::CallerLabelBytes, bound as u64, "drop caller label exceeds 256 bytes")?;
+        retry_key(&request.retry_key)?;
+        Ok(Self { scope, retry_key: request.retry_key, caller_label: request.caller_label })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedSuspend {
     pub(crate) scope: ScopeRef,
     pub(super) retry_key: Bytes,
@@ -268,6 +288,34 @@ fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef
 mod tests {
     use super::*;
     use rtdb_adapter_api::data::v1::HeadQuery;
+
+    #[test]
+    fn legacy_drop_without_a_scope_is_refused() {
+        use prost::Message as _;
+
+        let mut legacy = vec![0x0a, 16];
+        legacy.extend_from_slice(&[1; 16]);
+        legacy.extend_from_slice(&[0x12, 16]);
+        legacy.extend_from_slice(&[2; 16]);
+        let request = proto::DropRequest::decode(legacy.as_slice()).unwrap();
+        assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn drop_carries_the_admitted_writer_epoch_and_exact_caller_label() {
+        let label = Bytes::from_static(&[0, 255]);
+        let mut request = proto::DropRequest {
+            scope: Some(proto::ScopeRef { database_id: Bytes::from_static(&[3; 16]), writer_epoch: 7 }),
+            retry_key: Bytes::from_static(&[9; 16]),
+            caller_label: label.clone(),
+        };
+        let decoded = DecodedDrop::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
+        assert_eq!(decoded.retry_key, request.retry_key);
+        assert_eq!(decoded.caller_label, label);
+        request.scope.as_mut().unwrap().writer_epoch = 0;
+        assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
 
     fn head_query(id: u8) -> HeadQuery {
         HeadQuery { database_id: Bytes::from(vec![id; 16]) }
