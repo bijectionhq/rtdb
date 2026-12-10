@@ -164,9 +164,11 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections the schema translation bound (`rtdb_columnar::ipc::schema_translation_bound`), and the one document normaliser (`rtdb_columnar::documents`: the row and Arrow document values `Documents` and `ArrowDocuments`, their admission, layout, canonical floats and struct backfill), `rtdb-format` owns batch IPC framing and Arrow IPC page layout, `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors, and `rtdb-query-scan` owns scan planning and row visibility resolution.
 `rtdb-query-scan::side_index` owns the passive plug-in contract.
-`rtdb-query` owns registry assembly and decline policy.
+`rtdb-query` assembles the registry and opens claims against the active declarations of the captured SQL partition.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
 `rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
+Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
+Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.
 
 **Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL and XTQL syntax confined to binding and request resolution.

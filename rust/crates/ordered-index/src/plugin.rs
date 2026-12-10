@@ -15,7 +15,7 @@ use rtdb_format::{
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
 use rtdb_query_scan::side_index::{
-    Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin,
+    IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin,
 };
 use rtdb_query_scan::CandidateIids;
 use rtdb_typed::{derive::sliced_entry_key, index::section::{ScanDirection, SignedEntry}};
@@ -30,7 +30,6 @@ use rtdb_value::{
 use crate::section::build_packed_ordered_section;
 
 pub const ORDERED_FORMAT: FormatGeneration = FormatGeneration::new(16).unwrap();
-const MAX_CANDIDATES: usize = 100_000;
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: ORDERED_KIND,
@@ -322,25 +321,18 @@ impl IndexReader for OrderedReader {
         claim: &AccessClaim,
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
-    ) -> Result<ReadOutcome> {
+    ) -> Result<IndexAnswer> {
         let _ = OrderedSpecCodec.render(&declaration.spec)?;
         let payload = OrderedClaimPayload::decode(&claim.payload)?;
         let resolved_predicate = match &payload {
             OrderedClaimPayload::FullOrder => None,
             OrderedClaimPayload::Predicate { op, bound } => {
                 let atom = match bound {
-                    ClaimBoundValue::Literal(atom) => atom.clone(),
-                    ClaimBoundValue::Parameter(idx) => {
-                        let Some(atom) = Atom::of(partition.parameters.get(*idx)?) else {
-                            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-                        };
-                        if !atom.borrowed().is_bound() {
-                            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-                        }
-                        atom
-                    }
+                    ClaimBoundValue::Literal(atom) => Some(atom.clone()),
+                    ClaimBoundValue::Parameter(idx) => Atom::of(partition.parameters.get(*idx)?)
+                        .filter(|atom| atom.borrowed().is_bound()),
                 };
-                Some((*op, atom))
+                atom.map(|atom| (*op, atom))
             }
         };
 
@@ -362,19 +354,16 @@ impl IndexReader for OrderedReader {
                 return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
             }
             let iid = Iid(entry.version.iid);
+            let charge = Arc::get_mut(&mut order_memory).expect("the reader owns the reservation");
             match &claim.shape {
                 ClaimShape::Narrow => {
-                    narrow_iids.insert(iid);
-                    if narrow_iids.len() > MAX_CANDIDATES {
-                        return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                    if !narrow_iids.contains(&iid) {
+                        charge.grow_to(charge.bytes().saturating_add(64))?;
+                        narrow_iids.insert(iid);
                     }
                 }
                 ClaimShape::Ordered { .. } => {
-                    if ordered_rows.len() >= MAX_CANDIDATES {
-                        return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                    }
                     let lead = section_lead(entry)?;
-                    let charge = Arc::get_mut(&mut order_memory).expect("the order stream owns the reservation");
                     charge.grow_to(charge.bytes().saturating_add(128).saturating_add(entry.key.len()))?;
                     ordered_rows.push((lead.to_order_key(), iid));
                 }
@@ -382,9 +371,9 @@ impl IndexReader for OrderedReader {
         }
 
         match &claim.shape {
-            ClaimShape::Narrow => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(
+            ClaimShape::Narrow => Ok(IndexAnswer::Candidates(
                 CandidateIids::from_set(narrow_iids, partition.memory)?,
-            ))),
+            )),
             ClaimShape::Ordered {
                 descending,
                 nulls_first,
@@ -401,7 +390,7 @@ impl IndexReader for OrderedReader {
                         bound: OrderBound::new(key, Some(iid), direction),
                     })
                 }));
-                Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(stream))))
+                Ok(IndexAnswer::Ordered(Box::pin(stream)))
             }
         }
     }

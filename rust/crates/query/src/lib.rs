@@ -24,7 +24,7 @@ mod analysis;
 mod join_statistics;
 mod query_cpu;
 
-pub use side_indexes::{DeclineCounts, DeclinePolicy, PartitionRoute, SIDE_INDEX_DECLINE_METRIC, SideIndexes};
+pub use side_indexes::SideIndexes;
 mod entity_history;
 pub use context::{CatalogSnapshot, DatabaseSnapshot, MemoryDatabase, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};

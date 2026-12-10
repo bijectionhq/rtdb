@@ -91,8 +91,6 @@ pub trait ScanObservation: Send + Sync {
     fn record_scan(&self, delta: ScanCounts);
 
     fn record_join_filter_build(&self, build: JoinFilterBuild) -> Option<Arc<dyn JoinFilterObservation>>;
-
-    fn record_restoring_indexes(&self, _count: u64) {}
 }
 
 /// Stateless discarding [`ScanObservation`] used when nothing observes the scan.

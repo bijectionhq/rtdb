@@ -1319,21 +1319,6 @@ mod accelerator_tests {
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries, Timestamp(10)).unwrap())
     }
 
-    #[test]
-    fn a_partitions_side_indexes_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
-        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
-        let (first, second) = (empty.clone().with_trie_catalog(view(&[true, false])), empty.with_trie_catalog(view(&[true, true])));
-        let side_indexes = crate::scan::open::side_indexes_apply;
-        assert!(!side_indexes(&first), "a capped partition reads without its indexes");
-        assert_eq!(first.trie_catalog().restoring_indexes().table(&docs()), 1);
-
-        let first = first.with_trie_catalog(view(&[false, false]));
-        assert!(side_indexes(&first), "the rewritten partition has its indexes back");
-        assert!(!side_indexes(&second), "the other partition waits for its own rewrites");
-        assert!(first.trie_catalog().restoring_indexes().is_empty());
-        assert_eq!(second.trie_catalog().restoring_indexes().remaining(), 2);
-    }
-
     /// Home's state read as two shares beside shard 1's (SHARD-v1 §4): a listing reads each shard's state once.
     #[test]
     fn a_read_across_shards_lists_each_shard_s_state_once_and_one_shard_lists_every_partition() {

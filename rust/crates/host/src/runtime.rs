@@ -163,7 +163,7 @@ impl ServerDriver {
             // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
             services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
         }
-        let derived_repairs = Arc::clone(services.side_indexes.decline_policy().repairs());
+        let derived_repairs = Arc::new(rtdb_fold_persisted::derived::DerivedRepairs::default());
         let (node, driver) = match crate::node_assembly::open_with_memory(options, services, memory).await {
             Ok(opened) => opened,
             Err(error) => {

@@ -79,7 +79,7 @@ entity TrieCatalog {
 }
 
 entity DerivedRepairs {
-    -- Artefacts a side-index reader declined as damaged (missing or corrupt object) that no rebuild has been planned for.
+    -- Artefacts with pending repairs that have no scheduled rebuild.
     -- Keyed by artefact: the object of one build, which two databases share only through a record their fork inherited.
     pending: Set<Bytes>
 }
@@ -159,15 +159,6 @@ rule RetireSupersededArtefacts {
 
     ensures:
         cat.artefacts[index].state = retired
-}
-
-rule PostDamagedArtefact {
-    -- Pass K K-18: a reader declines a partition as damaged naming the artefact it could not read;
-    -- the one host decline policy counts the decline, records an incident and posts the artefact for repair.
-    when: SideIndexDeclinedDamaged(repairs, artefact)
-
-    ensures:
-        repairs.pending = repairs.pending.add(artefact)
 }
 
 rule PlanRepairOfDamagedArtefact {

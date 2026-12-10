@@ -52,7 +52,6 @@ struct ScanState {
     source: String,
     counts: ScanCounts,
     scan_path: OpenedScanPath,
-    restoring_indexes: u64,
     join_filter: Option<JoinFilterTotals>,
 }
 
@@ -63,7 +62,6 @@ impl ScanState {
             source,
             counts: ScanCounts::default(),
             scan_path: OpenedScanPath::Unopened,
-            restoring_indexes: 0,
             join_filter: None,
         }
     }
@@ -226,9 +224,6 @@ impl AnalysisNode {
             NodeKind::Scan(scan) => {
                 span.attribute("scan_db", TraceValue::Text(&scan.database));
                 span.attribute("scan_source", TraceValue::Text(&scan.source));
-                if scan.restoring_indexes != 0 {
-                    span.attribute("scan_restoring_indexes", TraceValue::Unsigned(scan.restoring_indexes));
-                }
                 if self.observe_trace {
                     span.attribute("cursor.scan.decoded_bytes", TraceValue::Unsigned(scan.counts.decoded_bytes));
                     span.attribute("cursor.scan.gathered_bytes", TraceValue::Unsigned(scan.counts.gathered_bytes));
@@ -355,13 +350,6 @@ impl ScanObservation for AnalysisNode {
         }
         drop(counts);
         (build.admitted != 0).then(|| Arc::new(NodeJoinFilterObservation { counts: Arc::clone(&self.counts) }) as Arc<dyn JoinFilterObservation>)
-    }
-
-    fn record_restoring_indexes(&self, count: u64) {
-        let Ok(mut counts) = self.counts.lock() else { return };
-        if let NodeKind::Scan(scan) = &mut counts.kind {
-            scan.restoring_indexes = scan.restoring_indexes.saturating_add(count);
-        }
     }
 }
 

@@ -5,7 +5,7 @@ use rtdb_fold_persisted::derived::{BuiltDerived, CancelCheck, DerivedBuilder, De
 use rtdb_fold_persisted::index::sql::{SEARCH_KIND, captured_sections};
 use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
-use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
 use rtdb_typed::index::{
     projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId},
@@ -262,6 +262,29 @@ fn term_entries<'read, 'section>(
     read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
 }
 
+fn document_entries<'read, 'section>(
+    read: &'read IndexRead<'section>, bounds: TemporalBounds, now: i64,
+) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
+    let mut prefix = ordered_place(b"");
+    prefix.push(TEXT_DOCUMENT);
+    read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+}
+
+fn document_candidates(read: &IndexRead<'_>, partition: &PartitionReadContext<'_>, now: i64) -> Result<IndexAnswer> {
+    let mut charge = partition.memory.reserve(0)?;
+    let admission = Arc::get_mut(&mut charge).expect("the reader owns the document reservation");
+    let mut iids = BTreeSet::new();
+    for entry in document_entries(read, partition.bounds, now) {
+        check_cancellation(partition)?;
+        let iid = Iid(entry.version.iid);
+        if !iids.contains(&iid) {
+            admission.grow_to(admission.bytes().saturating_add(64))?;
+            iids.insert(iid);
+        }
+    }
+    Ok(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?))
+}
+
 fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
     let ([frequency, length, _, _], []) = entry.payload.as_chunks::<4>() else {
         return Err(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL search section payload"));
@@ -285,15 +308,12 @@ impl IndexReader for SearchReader {
         claim: &AccessClaim,
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
-    ) -> Result<ReadOutcome> {
+    ) -> Result<IndexAnswer> {
         let spec = SearchSpec::decode(&declaration.spec)?;
         let payload = SearchClaimPayload::decode(&claim.payload)?;
         let ordinal = declaration.columns.iter().position(|column| column == &payload.column)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
         let text = partition.parameters.resolve_fixed_text(&payload.query)?;
-        let Ok(query) = Query::analyzed(spec.analyzer, text) else { return Ok(ReadOutcome::Decline(Decline::NotCovered)); };
-        if !query.supports_postings_intersection() { return Ok(ReadOutcome::Decline(Decline::NotCovered)); }
-
         check_cancellation(partition)?;
         let range = prefix_range(ordered_place(b""));
         let held = captured_sections(
@@ -301,6 +321,8 @@ impl IndexReader for SearchReader {
         ).await?;
         let read = held.read();
         let now = partition.partition.read().cut().system_time.0;
+        let query = Query::analyzed(spec.analyzer, text).ok().filter(Query::supports_postings_intersection);
+        let Some(query) = query else { return document_candidates(&read, partition, now); };
         let mut charge = partition.memory.reserve(0)?;
         let allocation = Arc::get_mut(&mut charge).expect("the reader owns the posting reservation");
         match &claim.shape {
@@ -319,12 +341,12 @@ impl IndexReader for SearchReader {
                 }
                 let iids = hits.into_iter().filter(|(_, hits)| *hits == query.terms().len())
                     .map(|(version, _)| Iid(version.iid)).collect();
-                Ok(ReadOutcome::Answer(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?)))
+                Ok(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?))
             }
             ClaimShape::Ordered { descending: true, nulls_first, .. } => {
                 // SQL's scalar has the same row-local weights as the bound.
                 let scorer = Arc::new(Scorer::new(query, Statistics::Unit));
-                let Some(rank) = scorer.for_ranking() else { return Ok(ReadOutcome::Decline(Decline::NotCovered)); };
+                let Some(rank) = scorer.for_ranking() else { return document_candidates(&read, partition, now); };
                 let direction = Direction::new(true, *nulls_first);
                 let mut scores = BTreeMap::<VersionId, f64>::new();
                 for (offset, term) in scorer.query().terms().iter().enumerate() {
@@ -339,10 +361,8 @@ impl IndexReader for SearchReader {
                     }
                 }
 
-                let mut documents = ordered_place(b"");
-                documents.push(TEXT_DOCUMENT);
                 let mut leading = BTreeMap::<Iid, OwnedOrderKey>::new();
-                for document in read.entries_bitemporal(&prefix_range(documents), ScanDirection::Forward, partition.bounds, now) {
+                for document in document_entries(&read, partition.bounds, now) {
                     check_cancellation(partition)?;
                     let key = document_bound(
                         scores.remove(&document.version).unwrap_or_default(),
@@ -363,7 +383,7 @@ impl IndexReader for SearchReader {
                     let _held = &charge;
                     Ok(OrderedEntry { iid, bound: OrderBound::new(key, Some(iid), direction) })
                 }));
-                Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(stream))))
+                Ok(IndexAnswer::Ordered(Box::pin(stream)))
             }
             ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Search bounds require descending scores")),
         }
@@ -467,6 +487,8 @@ mod tests {
         };
         assert_eq!(term_entries(&read, "fox", at(10), 20).map(|entry| term_counts(entry).unwrap()).collect::<Vec<_>>(), [(2, 3)]);
         assert!(term_entries(&read, "fox", at(20), 20).next().is_none());
+        assert!(!Query::analyzed(Analyzer::Simple, "NOT fox").unwrap().supports_postings_intersection());
+        assert_eq!(document_entries(&read, at(20), 20).map(|entry| (entry.version.system_from, entry.summary.length)).collect::<Vec<_>>(), [(20, 0)]);
         assert_eq!(document_bound(0.0, 0, true), OrderKey::Null);
         assert_eq!(document_bound(0.0, 0, false), OrderKey::Float(TotalF64::new(0.0)));
     }

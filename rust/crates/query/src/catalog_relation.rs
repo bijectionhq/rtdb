@@ -1348,8 +1348,8 @@ mod tests {
         #[async_trait]
         impl rtdb_query_scan::side_index::IndexReader for Reader {
             fn kind(&self) -> KindId { KindId::literal("search") }
-            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &rtdb_query_scan::side_index::PartitionReadContext<'_>) -> Result<rtdb_query_scan::side_index::ReadOutcome> {
-                Ok(rtdb_query_scan::side_index::ReadOutcome::Decline(rtdb_query_scan::side_index::Decline::NotCovered))
+            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &rtdb_query_scan::side_index::PartitionReadContext<'_>) -> Result<rtdb_query_scan::side_index::IndexAnswer> {
+                unreachable!("catalog tests do not execute scans")
             }
         }
         struct Builder;

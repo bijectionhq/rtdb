@@ -989,11 +989,8 @@ fn collect_index_declarations(
     let mut seen = std::collections::BTreeMap::new();
     for (db, database) in catalog.database_snapshots() {
         for partition in database.partitions() {
-            use crate::side_indexes::reads_signed_sections;
-            let legacy = partition.snapshot().index_declarations().filter(|decl| !reads_signed_sections(&decl.kind));
-            let sections = partition.read().definitions().flat_map(|(_, definition)| definition.side_indexes.values())
-                .filter(|decl| reads_signed_sections(&decl.kind));
-            for decl in legacy.chain(sections) {
+            let sections = partition.read().definitions().flat_map(|(_, definition)| definition.side_indexes.values());
+            for decl in sections {
                 seen.entry((db.as_str(), decl.table.clone(), decl.name.clone()))
                     .or_insert_with(|| decl.clone());
             }

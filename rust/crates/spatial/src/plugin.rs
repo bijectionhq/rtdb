@@ -19,7 +19,7 @@ use rtdb_typed::{
     },
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
 use rtdb_value::{
     error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{ordered_place, prefix_range, split_ordered_place},
@@ -328,7 +328,7 @@ impl IndexReader for SpatialReader {
         claim: &AccessClaim,
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
-    ) -> Result<ReadOutcome> {
+    ) -> Result<IndexAnswer> {
         let payload = SpatialClaimPayload::decode(&claim.payload)?;
         if partition.cancellation.is_cancelled() { return Err(cancelled()); }
         let cover = cover(&payload, partition)?;
@@ -349,7 +349,7 @@ impl IndexReader for SpatialReader {
                 candidates.insert(iid);
             }
         }
-        Ok(ReadOutcome::Answer(IndexAnswer::Candidates(CandidateIids::from_set(candidates, partition.memory)?)))
+        Ok(IndexAnswer::Candidates(CandidateIids::from_set(candidates, partition.memory)?))
     }
 }
 

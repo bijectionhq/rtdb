@@ -7,7 +7,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext};
 use rtdb_typed::{
     index::{
         projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix},
@@ -38,7 +38,7 @@ impl IndexReader for VectorReader {
 
     async fn read(
         &self, claim: &AccessClaim, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
-    ) -> Result<ReadOutcome> {
+    ) -> Result<IndexAnswer> {
         let invalid_claim = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed SQL vector claim");
         let ClaimShape::Ordered { order_key: Expr::Call { args, .. }, descending: false, nulls_first } = &claim.shape
         else { return Err(invalid_claim()); };
@@ -163,14 +163,14 @@ impl Candidates {
         Ok(())
     }
 
-    fn finish(self) -> ReadOutcome {
+    fn finish(self) -> IndexAnswer {
         let Self { direction, admission, keys } = self;
         let mut ordered: Vec<_> = keys.into_iter().map(|(iid, key)| OrderedEntry {
             iid, bound: OrderBound::new(key, Some(iid), direction),
         }).collect();
         ordered.sort_unstable_by(|a, b| direction.compare_row(a.bound.key(), a.iid, b.bound.key(), b.iid));
         let entries = ordered.into_iter().map(move |entry| { let _held = &admission; Ok(entry) });
-        ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(futures::stream::iter(entries))))
+        IndexAnswer::Ordered(Box::pin(futures::stream::iter(entries)))
     }
 }
 

@@ -3,7 +3,6 @@ use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
-use crate::side_indexes::reads_signed_sections;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
@@ -11,9 +10,9 @@ use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
-use rtdb_query_scan::side_index::{Decline, IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext, ReadOutcome};
+use rtdb_query_scan::side_index::{IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext};
 
-use crate::{PartitionRoute,
+use crate::{
     point_read::{
         PointOutcome, PointRead,
         access_path::{AccessPathSelection, PrimaryAccess},
@@ -97,7 +96,7 @@ impl ScanCursor {
             scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
         }).collect();
         let active_claim = scan.access.claim()
-            .filter(|claim| accelerate || (scan.nullness.is_empty() && !restricted && reads_signed_sections(&claim.kind)))
+            .filter(|_| scan.nullness.is_empty() && !restricted)
             .and_then(|claim| {
                 execution
                     .context
@@ -109,7 +108,6 @@ impl ScanCursor {
             .as_ref()
             .map(|_| plan_bound_parameters(&execution.parameters))
             .transpose()?;
-        let decline_policy = execution.context.side_indexes().decline_policy();
         let mut parts = VecDeque::new();
         let mut ordered_heads: Vec<Box<dyn OrderedHeadSource>> = Vec::new();
         let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
@@ -120,33 +118,20 @@ impl ScanCursor {
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
-                let declaration = if reads_signed_sections(&claim.kind) {
-                    partition.read().definition(&scan.table.name.table)
-                        .and_then(|definition| definition.side_indexes.get(&claim.declaration_name))
-                } else {
-                    snapshot.table_catalog().index_declaration(&scan.table.name.table, &claim.declaration_name)
-                }.filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation);
-                let outcome = match declaration {
-                    Some(_) if !reads_signed_sections(&claim.kind) && !side_indexes_apply(snapshot) => Ok(ReadOutcome::Decline(Decline::NotCovered)),
-                    Some(declaration) => {
-                        let read_context = PartitionReadContext {
-                            database: &scan.table.name.database,
-                            partition,
-                            storage,
-                            bounds,
-                            parameters,
-                            memory: &execution.context.memory,
-                            cancellation: &execution.context.cancellation,
-                        };
-                        reader.read(claim, declaration, &read_context).await
-                    }
-                    None if reads_signed_sections(&claim.kind) => Err(rtdb_fold_persisted::index::section_missing(&scan.table.name.table)),
-                    None => Ok(ReadOutcome::Decline(Decline::NotCovered)),
+                let declaration = partition.read().definition(&scan.table.name.table)
+                    .and_then(|definition| definition.side_indexes.get(&claim.declaration_name))
+                    .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
+                    .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
+                let read_context = PartitionReadContext {
+                    partition,
+                    storage,
+                    bounds,
+                    parameters,
+                    memory: &execution.context.memory,
+                    cancellation: &execution.context.cancellation,
                 };
-                match decline_policy.decide(&scan.table.name.database, &claim.kind, &scan.table.name.table, outcome)? {
-                    PartitionRoute::Indexed(IndexAnswer::Ordered(stream))
-                        if matches!(claim.shape, ClaimShape::Ordered { .. }) =>
-                    {
+                match reader.read(claim, declaration, &read_context).await? {
+                    IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) => {
                         if let Some(analysis) = &execution.analysis {
                             analysis.record_scan_path(ScanPath::Claimed)?;
                         }
@@ -170,7 +155,7 @@ impl ScanCursor {
                         }));
                         continue;
                     }
-                    PartitionRoute::Indexed(IndexAnswer::Candidates(candidates)) => {
+                    IndexAnswer::Candidates(candidates) => {
                         if let Some(analysis) = &execution.analysis {
                             analysis.record_scan_path(ScanPath::Claimed)?;
                         }
@@ -197,31 +182,9 @@ impl ScanCursor {
                         }
                         continue;
                     }
-                    PartitionRoute::Exact(_) if matches!(claim.shape, ClaimShape::Ordered { .. }) => {
-                        if let Some(analysis) = &execution.analysis {
-                            analysis.record_scan_path(AccessPathSelection::primary_path(&scan))?;
-                        }
-                        let primary = projection.plain();
-                        let mut read = partition_read(
-                            scan.clone(),
-                            &execution,
-                            snapshot,
-                            storage,
-                            bounds,
-                            &primary,
-                            pushdowns.clone(),
-                            canonical_entity_iids,
-                        )?;
-                        read.confined = confined;
-                        exact_scans.push_back(projection.open(
-                            read,
-                            primary,
-                            Arc::clone(&observation),
-                            join_filter.clone(),
-                        ));
-                        continue;
+                    IndexAnswer::Ordered(_) => {
+                        return Err(invalid(crate::errors::KIND_MISMATCH, "A narrow claim returned ordered bounds"));
                     }
-                    PartitionRoute::Exact(_) | PartitionRoute::Indexed(IndexAnswer::Ordered(_)) => {}
                 }
             }
             let (path, opened) = if accelerate {
@@ -260,13 +223,6 @@ impl ScanCursor {
                 None => parts.push_back(ScanPart::Local(projection.open(read, primary, Arc::clone(&observation), join_filter.clone()))),
             }
         }
-        let restoring_indexes = if accelerate && !execution.context.side_indexes().is_empty() {
-            database.snapshots().filter(|partition| partition.trie_catalog().fork_capped())
-                .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
-        } else { 0 };
-        if restoring_indexes != 0 {
-            observation.record_restoring_indexes(restoring_indexes);
-        }
         if !ordered_heads.is_empty()
             && let Some(ClaimShape::Ordered { descending, nulls_first, .. }) = scan.access.claim().map(|claim| &claim.shape)
         {
@@ -284,12 +240,6 @@ impl ScanCursor {
         let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
         Ok(Self { parts, _reservation: reservation })
     }
-}
-
-/// Whether a partition's scans read through its side indexes: a fork-capped partition reads without them, exactly,
-/// until its capped files are rewritten, and each partition regains them on its own rewrites.
-pub(crate) fn side_indexes_apply(partition: &Snapshot) -> bool {
-    !partition.trie_catalog().fork_capped()
 }
 
 fn plan_bound_parameters(

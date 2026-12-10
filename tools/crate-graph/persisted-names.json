@@ -1466,7 +1466,6 @@
    "rtdb.shard/topology-invalid",
    "rtdb.shard/unrouted",
    "rtdb.shard/unsupported",
-   "rtdb.side-index/damaged",
    "rtdb.side-index/duplicate-kind",
    "rtdb.side-index/kind-mismatch",
    "rtdb.side-index/reserved-kind",
@@ -11605,6 +11604,12 @@
     "error.code rtdb.shard/hold-off-home"
    ],
    "reason": "SHARD-v2 \u00a75, R33: the hold owner port replaces rtdb.shard/hold-off-home (Busy, retryable) with rtdb.shard/global-mixed (Unsupported): an erase is a global record decided at home, and one that holds a copy at a place another shard owns is a global mixed with placed writes, refused definitely"
+  },
+  {
+   "names": [
+    "error.code rtdb.side-index/damaged"
+   ],
+   "reason": "Wave 46 I9 retires the SQL side-index decline path and its damaged-pack incident; signed repair and resolved candidates replace decline."
   }
  ]
 }
