@@ -120,6 +120,10 @@ use "./read.allium" as read
 -- Otherwise the writer's next due time is the earliest future expiry found across all places, and none when no future entry exists.
 -- A successor writer reconstructs the schedule from its admitted head.
 -- Embedded ordering can reserve one attempt on the guard footprint after a caller guard conflict.
+-- The single-log writer orders a hosted conflict's redemption in its own reservation journal.
+-- The live turn and its first grant survive replay and checkpointing independently of placement.
+-- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
+-- A grant is disclosed only after its redemption record is durable.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A submission that would invalidate an earlier intersecting turn defers only if it yields to that turn's opaque class token.
 -- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.

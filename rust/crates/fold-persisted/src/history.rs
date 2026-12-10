@@ -1167,11 +1167,49 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let snapshots = head.snapshots().unwrap();
-        assert!(snapshots.section(ShardPlacement::NAME).is_none(), "a database of one shard records no placement snapshot");
+        assert!(snapshots.section(ShardPlacement::NAME).is_none(), "an empty ordering register records no placement snapshot");
         assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().2.is_absent());
         let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
             .chain([Framed::encode(&ShardPlacement::default()).unwrap().into_untyped()]).collect()).unwrap();
         assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code.name, "rtdb.history/absent-snapshot");
+    }
+
+    #[test]
+    fn a_single_log_checkpoints_a_reservation_without_a_placement() {
+        use rtdb_format::log_record::shard::{ReservationEvent, ShardRecord};
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Ticket}};
+
+        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
+        let footprint = Footprint::encode_all(&[Footprint::Predicate(Predicate {
+            table: TableName::new("app", "events").unwrap(),
+            places: [b"one".to_vec()].into(),
+            families: Default::default(),
+            valid: ValidSelect::All,
+            filter: None,
+        })]).unwrap();
+        let redeemed = ShardRecord::Reservation { sequence: 12, event: ReservationEvent::Redeemed {
+            principal: [1; 32], class: [2; 32], lapse: 90, footprint,
+            predecessor: 8, attempt: [3; 32], lease_micros: 80,
+        } };
+        let held = head.fold_shard_record(&redeemed, 9).unwrap();
+        let inventory = crate::catalog::roots::host_inventory();
+        let reopened = DbHead::restore(&held.snapshots().unwrap(), &inventory).unwrap();
+        let placement = reopened.shard_placement();
+        assert!(placement.is_absent());
+        let ticket = Ticket::new([1; 16], 12, Timestamp(90));
+        assert_eq!(placement.reservation_book(Timestamp(20)).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
+        let forged = Ticket::new([1; 16], 12, Timestamp(91));
+        assert!(placement.reservation_book(Timestamp(20)).unwrap().admit([1; 16], [1; 32], Some(&forged), Timestamp(20)).is_err());
+
+        let ended = reopened.fold_shard_record(
+            &ShardRecord::Reservation { sequence: 12, event: ReservationEvent::Ended }, 10,
+        ).unwrap();
+        let restored = DbHead::restore(&ended.snapshots().unwrap(), &inventory).unwrap();
+        let placement = restored.shard_placement();
+        let book = placement.reservation_book(Timestamp(90)).unwrap();
+        assert_eq!(book.sequence(), 12);
+        assert!(book.is_empty());
+        assert_eq!(placement.reservation_redemption(ConflictId { predecessor: 8, attempt: [3; 32] }).unwrap().lease_micros, 80);
     }
 
     #[test]

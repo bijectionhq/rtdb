@@ -115,7 +115,19 @@ pub(super) enum WriterControl {
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
+pub(super) enum ConflictAuthority {
+    Local(rtdb_typed::reservation::Grant),
+    Home(Arc<dyn super::super::turns::TurnAuthority>),
+}
+
 pub(super) enum AfterCutControl {
+    RedeemConflict {
+        epoch: u64,
+        conflict: rtdb_typed::reservation::AfterConflict,
+        class: rtdb_typed::reservation::ClassToken,
+        deadline: Timestamp,
+        reply: Reply<ConflictAuthority>,
+    },
     StagePart {
         admission: PublicationAdmission,
         id: PublicationId,
@@ -525,6 +537,17 @@ impl WriterControl {
 impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
+            Self::RedeemConflict { epoch, conflict, class, deadline, reply } => {
+                let result = if db.is_sharded() {
+                    match db.write_view().require_adapter_epoch(epoch) {
+                        Ok(()) => db.plane().turns(db).await.map(ConflictAuthority::Home),
+                        Err(error) => Err(error),
+                    }
+                } else {
+                    db.redeem_local_conflict(epoch, conflict, class, deadline).await.map(ConflictAuthority::Local)
+                };
+                finish(db, status, reply, result);
+            }
             Self::StagePart { admission, id, key, expected, part, reply } => {
                 let staging_limit = db.options.staging_stock_bytes;
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
@@ -622,6 +645,19 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
         self.call_after_cut(|reply| AfterCutControl::AbandonParts { admission, id, manifest, reply }).await
+    }
+
+    /// Redeem a deciding conflict under the same writer binding that returned it.
+    pub async fn redeem_reservation_conflict(
+        &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
+        class: rtdb_typed::reservation::ClassToken, deadline: Timestamp,
+    ) -> Result<rtdb_typed::reservation::Grant> {
+        match self.call_after_cut(|reply| AfterCutControl::RedeemConflict {
+            epoch, conflict: conflict.clone(), class, deadline, reply,
+        }).await? {
+            ConflictAuthority::Local(grant) => Ok(grant),
+            ConflictAuthority::Home(home) => home.redeem_conflict(conflict, class, deadline).await,
+        }
     }
 
     /// The authority over the database's one reservation book (SHARD-v2 R40): home's durable book at N > 1, this writer's own at

@@ -17,6 +17,9 @@ A reserved attempt defers only to an earlier turn whose footprint its writes wou
 Lapse is the earlier of the caller deadline and the configured attempt lease.
 Deferred work has no effects, and lapse settles the attempt as `Expired`.
 The grant reports the reservation count and admitted lease duration for charging.
+The single-log authority appends a conflict redemption before returning a grant.
+Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
+On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.
 A dominating writer may wait up to the number of queued reservations on its footprint times the attempt lease.
 
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.

@@ -4418,12 +4418,12 @@ class ShellTests(unittest.TestCase):
 
     def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
         shell = "shard-records"
-        reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
+        reserve = "reserve_control refuses every shard record but Place, Adopted and Reservation before reserving a position"
         group = "append_group refuses a group holding such a record before reserving any position"
         fold = "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind"
         for law, original, replacement in (
-            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
-             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();"),
+            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
+             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();"),
             (reserve, "let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
              "let at = writer.reserve()?;"),
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
@@ -4494,6 +4494,9 @@ class ShellTests(unittest.TestCase):
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
              "if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard",
              "if cross_shard"),
+            ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
+             "ShardRecord::Adoption { .. })\n        || scope_control(record)",
+             "ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })\n        || scope_control(record)"),
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
             ("a replay folds a frame's witness into its fold metadata",
@@ -10454,7 +10457,7 @@ class ShellTests(unittest.TestCase):
              "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n            && !(self.sharded"
+        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })\n            && !(self.sharded"
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
@@ -11194,7 +11197,7 @@ class ShellTests(unittest.TestCase):
             ("attach", "                if let Err(error) = home.reconcile_adoptions().await {", "                if let Err(error) = Ok::<(), Anomaly>(()) {"),
             ("stage1_landed", "                home.adopted_places_landed(shard, vec![place]);", "            let _ = (shard, place);"),
             ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
-            ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
+            ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
             ("wire_tag", "#[prost(message, tag = \"58\")]\n    Adoption(shard::Adoption),", "#[prost(message, tag = \"57\")]\n    Adoption(shard::Adoption),"),
             ("snap", "if giver.moved_slots(&moved).await? == slots {", "if true {"),
             ("snap", "self.port.adopt_slots(&moved, slots.clone()).await?;", "self.port.adopt_slots(&moved, Default::default()).await?;"),
@@ -14578,7 +14581,7 @@ class ShellTests(unittest.TestCase):
         shell = "shard-placement"
         own = "an image records no placement snapshot of an absent placement map and restores a missing one absent"
         for original, replacement in (
-            ("    fn is_absent(&self) -> bool { ShardPlacement::is_absent(self) }", "    fn is_absent(&self) -> bool { false }"),
+            ("        ShardPlacement::is_absent(self) && self.reservations.is_empty() && self.reservation_redemptions.is_empty()", "    fn is_absent(&self) -> bool { false }"),
             ("    fn absent() -> Option<Self> { Some(Self::default()) }", "    fn absent() -> Option<Self> { None }"),
         ):
             self.check_rejected_replacements(shell, own, original, (replacement,))
@@ -17047,6 +17050,14 @@ class ShellTests(unittest.TestCase):
     def test_hosted_reservation_evidence_comes_from_the_deciding_conflict(self):
         shell = "reservation-order"
         for law, original, replacement in (
+            ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
+             "self.writes().append_group(writer, records).await?;", "let _ = records;"),
+            ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
+             "if let Some(grant) = placement.reservation_redemption(deciding)", "if let Some(grant) = None::<ReservationRedemption>"),
+            ("a local ordering snapshot is kept when its book or redemptions are present even without placement",
+             "&& self.reservation_redemptions.is_empty()", ""),
+            ("a ticket must carry the authority issued lapse",
+             "&& turn.lapse == ticket.lapse", ""),
             ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
              "guards.get(*guard)?", "guards.first()?"),
             ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",

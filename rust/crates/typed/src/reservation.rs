@@ -321,7 +321,7 @@ impl Book {
         if ticket.database != database { return Err(Refusal::InvalidTicket); }
         if ticket.lapse <= now { return Err(Refusal::Expired); }
         match self.entries.get(&ticket.sequence) {
-            Some(turn) if turn.principal == principal => Ok(Some(ticket.sequence)),
+            Some(turn) if turn.principal == principal && turn.lapse == ticket.lapse => Ok(Some(ticket.sequence)),
             _ => Err(Refusal::InvalidTicket),
         }
     }

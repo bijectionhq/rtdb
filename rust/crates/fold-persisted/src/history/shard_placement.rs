@@ -1,7 +1,7 @@
 //! The versioned placement map of a database of more than one shard (SHARD-v1 §1, V3, V9): the shard that owns each
 //! place, and each shard's current epoch.
-//! Only the reserved `Place` record writes it. A database of one shard folds none, and its fold metadata encodes no byte
-//! of it.
+//! Only a reserved `Place` changes the topology. The register also carries the ordering authority's reservation journal,
+//! which a database of one shard can hold without a placement.
 //!
 //! Stage 2 (SHARD-v1 §9 "Moving a shard to stage 2", V7) adds three of home's global records to it: `Prepare`, the
 //! database home is about to create for a shard; `Stream`, the database whose log holds a shard's versions above the
@@ -15,7 +15,7 @@ use prost::Message;
 use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ReservationEvent, ShardId, ShardRecord};
 use rtdb_value::schema::{Ancestor, Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
-use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place};
+use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
@@ -321,7 +321,7 @@ impl ShardPlacement {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
-            && self.seats.is_empty() && self.retired.is_empty() && self.adoptions.is_empty() && self.reservations.is_empty()
+            && self.seats.is_empty() && self.retired.is_empty() && self.adoptions.is_empty()
             && self.scopes.is_empty()
     }
 
@@ -614,6 +614,31 @@ impl ShardPlacement {
     /// The original grant of a conflict, even if its turn has finished or lapsed.
     pub fn reservation_redemption(&self, conflict: rtdb_typed::reservation::ConflictId) -> Option<ReservationRedemption> {
         self.reservation_redemptions.get(&conflict).copied()
+    }
+
+    /// Reopens the durable reservation book independently of the placement topology.
+    pub fn reservation_book(&self, now: Timestamp) -> Result<rtdb_typed::reservation::Book> {
+        use rtdb_typed::reservation::{Book, ClassToken, Footprint, Reservation};
+
+        let mut book = Book::default();
+        for receipt in self.reservation_redemptions.values() {
+            book.resume_above(receipt.sequence);
+        }
+        if let Some(lease) = self.lease {
+            book.resume_above(lease.through_reservation);
+        }
+        for (sequence, live) in self.reservations() {
+            book.resume_above(sequence);
+            if live.lapse > now.0 {
+                let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
+                    Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A live reservation has an invalid footprint")
+                })?;
+                book.restore(sequence, Reservation {
+                    principal: live.principal, class: ClassToken(live.class), footprint, lapse: Timestamp(live.lapse),
+                });
+            }
+        }
+        Ok(book)
     }
 
     fn leased(&mut self, lease: VersionLease) {
@@ -1010,11 +1035,12 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 
     fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
 
-    /// A database of one shard has folded no shard record, so its root images carry no placement snapshot and no shard
-    /// byte; the family is admitted only at a database's first shard.
+    /// Empty topology and an empty reservation journal need no snapshot.
     fn absent() -> Option<Self> { Some(Self::default()) }
 
-    fn is_absent(&self) -> bool { ShardPlacement::is_absent(self) }
+    fn is_absent(&self) -> bool {
+        ShardPlacement::is_absent(self) && self.reservations.is_empty() && self.reservation_redemptions.is_empty()
+    }
 }
 
 impl Schema for ShardPlacement {

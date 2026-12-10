@@ -3578,11 +3578,9 @@ impl Writes<'_> {
 
     fn reserve_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Append> {
         self.database.authority()?;
-        // Refused before a position is reserved for it: a database of one stream writes no reserved shard record but
-        // home's `Place`, which a split or a shard's failover appends, and the `Adopted` home appends when a shard
-        // merges into it (SHARD-v1 §8, §9).
+        // Placement changes come from Home (SHARD-v1 §8, §9). The single-log writer also holds its own reservations.
         if let Record::Shard(record) = &record
-            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
+            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })
         {
             return Err(record.unsupported());
         }
@@ -3637,7 +3635,7 @@ impl Writes<'_> {
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
         if let Some(Record::Shard(record)) = records.iter()
-            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })))
+            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })))
         {
             return Err(record.unsupported());
         }
@@ -3769,7 +3767,7 @@ pub fn pipeline_closed() -> Anomaly {
 enum Anchor {
     Witnessed(Timestamp),
     Control { section: rtdb_history::Section, version: u64 },
-    Place { record: ShardRecord, version: u64 },
+    Ordering { record: ShardRecord, version: u64 },
 }
 
 impl Anchor {
@@ -3777,7 +3775,7 @@ impl Anchor {
         match self {
             Self::Witnessed(lo) => pipeline.fold_witness(lo),
             Self::Control { section, version } => pipeline.fold_control(|meta| meta.fold_control(&section, version)),
-            Self::Place { record, version } => pipeline.fold_control(|meta| meta.fold_shard_record(&record, version)),
+            Self::Ordering { record, version } => pipeline.fold_control(|meta| meta.fold_shard_record(&record, version)),
         }
     }
 }
@@ -3786,8 +3784,9 @@ impl Anchor {
 /// and their release and materialization, history pins and their release, the history window).
 fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
     use rtdb_value::schema::Schema;
-    let place = match record {
-        Record::Shard(place @ ShardRecord::Place { .. }) => Some(Anchor::Place { record: place.clone(), version }),
+    let ordering = match record {
+        Record::Shard(ordering @ (ShardRecord::Place { .. } | ShardRecord::Reservation { .. })) =>
+            Some(Anchor::Ordering { record: ordering.clone(), version }),
         _ => None,
     };
     let controls = sections.sections().iter()
@@ -3795,7 +3794,7 @@ fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64
         .filter(|section| section.family() != rtdb_fold_persisted::history::StagingRootEdit::NAME
             || sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_none())
         .map(|section| Anchor::Control { section: section.clone(), version });
-    place.into_iter().chain(controls).collect()
+    ordering.into_iter().chain(controls).collect()
 }
 
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a

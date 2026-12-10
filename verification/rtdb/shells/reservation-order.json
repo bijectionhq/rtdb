@@ -1,6 +1,30 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/typed/src/reservation.rs"
+      ],
+      "require": {
+        "a ticket must carry the authority issued lapse": "Some\\(turn\\) if turn\\.principal == principal && turn\\.lapse == ticket\\.lapse => Ok\\(Some\\(ticket\\.sequence\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a local ordering snapshot is kept when its book or redemptions are present even without placement": "ShardPlacement::is_absent\\(self\\) && self\\.reservations\\.is_empty\\(\\) && self\\.reservation_redemptions\\.is_empty\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/turns.rs"
+      ],
+      "require": {
+        "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?if let Some\\(grant\\) = placement\\.reservation_redemption\\(deciding\\).*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
         "a reservation opens the deciding conflict only under its original authority and a retained predecessor": "(?s)pub async fn open_reservation_conflict\\(.*?open_read_token::<ReservationConflictToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;.*?evidence\\.principal != principal.*?evidence\\.scope != scope\\.read_fingerprint\\(\\) \\|\\| evidence\\.incarnation != incarnation.*?!retained\\.contains\\(&evidence\\.position\\).*?AfterConflict::admitted\\(evidence, footprint\\)"

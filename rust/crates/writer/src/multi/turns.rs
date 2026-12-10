@@ -34,6 +34,12 @@ pub trait TurnAuthority: Send + Sync {
     /// `deadline` only shortens the turn; the instant the book judges is the authority's own.
     async fn reserve(&self, conflict: AfterConflict, class: ClassToken, deadline: Timestamp) -> Result<Grant>;
 
+    /// Issues or replays the one durable grant of a deciding conflict. A Home implementation must append a
+    /// redemption and settle stock under the same authority before answering.
+    async fn redeem_conflict(&self, _conflict: AfterConflict, _class: ClassToken, _deadline: Timestamp) -> Result<Grant> {
+        Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled))
+    }
+
     /// What the book answers one decision of `principal` that carries `turn` (`CheckTurn`): the attempt it holds, admitted (a
     /// lapsed one is refused `Expired`, a ticket the book holds no live turn for `InvalidTicket`), and every earlier live turn
     /// whose class it yields to, with its footprint.
@@ -104,6 +110,64 @@ impl TurnAuthority for LocalAuthority {
 }
 
 impl super::WriterCore {
+    /// Judges one hosted conflict at the current, durable single-log authority.
+    pub(super) async fn redeem_local_conflict(
+        &mut self, epoch: u64, conflict: AfterConflict, class: ClassToken, deadline: Timestamp,
+    ) -> Result<Grant> {
+        use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
+        use rtdb_typed::reservation::Footprint;
+
+        self.refresh_for_write().await?;
+        self.write_view().require_adapter_epoch(epoch)?;
+        self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
+        let deciding = conflict.deciding().ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket))?;
+        let head = self.head();
+        let basis = head.cut().basis;
+        let incarnation = head.meta.incarnation_at(basis.position());
+        if self.is_sharded() || conflict.database() != basis.database_id() || conflict.incarnation() != incarnation
+            || deciding.predecessor > basis.position()
+            || deciding.predecessor < head.meta.raised_floor().map_or(0, |floor| floor.position)
+            || head.meta.incarnation_at(deciding.predecessor) != incarnation
+        {
+            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+        }
+        let placement = head.meta.shard_placement();
+        if let Some(grant) = placement.reservation_redemption(deciding) {
+            let lapse = Timestamp(grant.lapse);
+            return Ok(Grant { ticket: Ticket::new(basis.database_id(), grant.sequence, lapse), lapse, count: 1, lease_micros: grant.lease_micros });
+        }
+
+        let limits = self.turns.lock().limits.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
+        let now = self.reservation_now();
+        let mut book = placement.reservation_book(now)?;
+        book.resume_above(basis.position());
+        let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
+            .map_err(rtdb_tx::transact::reservation_refused)?;
+        let principal = conflict.principal();
+        let grant = book.reserve(basis.database_id(), incarnation, conflict, class, now, deadline, limits)
+            .map_err(rtdb_tx::transact::reservation_refused)?;
+
+        let mut records = Vec::new();
+        if let Some((sequence, _)) = placement.reservations().find(|(_, turn)| turn.lapse <= now.0) {
+            records.push(Record::Shard(ShardRecord::Reservation { sequence, event: ReservationEvent::Lapsed }));
+        }
+        records.push(Record::Shard(ShardRecord::Reservation {
+            sequence: grant.ticket.sequence(),
+            event: ReservationEvent::Redeemed {
+                principal, class: class.0, lapse: grant.lapse.0, footprint, predecessor: deciding.predecessor,
+                attempt: deciding.attempt, lease_micros: grant.lease_micros,
+            },
+        }));
+        let writer = self.authority()?;
+        self.writes().append_group(writer, records).await?;
+        Ok(grant)
+    }
+
+    pub(super) fn reservation_now(&self) -> Timestamp {
+        let lower = self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo));
+        Timestamp(self.options.wall.now().as_micros()).max(lower)
+    }
+
     /// The reservation authority of a database of one shard: this writer's own book, judged on its effects port's wall clock
     /// floored at the newest instant the keepers witnessed at its appends (SHARD-v2 R40; N = 1). The runtime of a database of
     /// shards answers [`Plane::turns`](super::plane::Plane::turns) with home's book instead.

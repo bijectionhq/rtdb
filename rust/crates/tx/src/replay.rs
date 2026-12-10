@@ -963,10 +963,10 @@ impl Committed {
         }
         // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
         // into the placement map and an `Adopted` carries a copied tail, neither of which a database of one shard ever
-        // writes (SHARD-v1 §8, §9). The cross-shard protocol's records (§6) are read only from home's log of a database
-        // of shards.
+        // writes before a topology change (SHARD-v1 §8, §9). A reservation belongs to the ordering authority in either
+        // topology. The cross-shard protocol's records (§6) are read only from home's log of a database of shards.
         if let Record::Shard(record) = &entry.record
-            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
+            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })
             && !(self.sharded && (cross_shard(record) || stage_2(record)))
         {
             return Err(record.unsupported());
@@ -1311,7 +1311,7 @@ fn only_shards_hold(entry: &Entry<Record>) -> bool {
 /// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
 /// database of shards holds.
 fn stage_2(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })
+    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })
         || scope_control(record)
 }
 
@@ -1361,6 +1361,19 @@ mod schema_admission_tests {
 #[cfg(test)]
 mod stage_2_tests {
     use super::*;
+
+    #[test]
+    fn a_single_log_reservation_does_not_switch_aligned_replay() {
+        let reservation = Record::Shard(ShardRecord::Reservation {
+            sequence: 2,
+            event: rtdb_format::log_record::shard::ReservationEvent::Lapsed,
+        });
+        let entry = Entry {
+            record: reservation, epoch: WriterEpoch(1), fork: None, sections: Default::default(),
+            witnessed: Vec::new(), coordinates: Default::default(),
+        };
+        assert!(!only_shards_hold(&entry));
+    }
 
     #[test]
     fn stage_2_s_records_fold_into_the_placement_map() {
