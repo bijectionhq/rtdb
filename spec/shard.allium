@@ -280,4 +280,16 @@ entity EscrowedBoundAtCut {
     need: Integer
     unspent_outside_parent: Integer
     refused: Boolean
+    over_admitted: Integer
+    largest_block: Integer
+}
+
+-- SHARD-v2 R59, the asymmetric lease: an owner may spend its block for two thirds of the lease ttl after its last contact unless it renewed, and the parent holds the block for the full ttl and re-lends it only after.
+-- The owner's term is counted from before its ask was sent, on a monotonic elapsed duration (the effects port's Instant), never the ambient wall clock.
+-- Drift bound: the owner's and the parent's clocks may differ by at most one third of the ttl, the gap between the two ends.
+-- A breach of that bound is at most a transient over-admission bounded by one lease's block: never a wrong refusal, never a correctness effect.
+-- No ordering, grant or serializability decision reads lease time; the shell escrow-bounds keeps rtdb_budget::escrow out of those paths.
+invariant AnEscrowLeaseNeverDecidesCorrectness {
+    for bound in EscrowedBoundAtCut:
+        bound.over_admitted <= bound.largest_block
 }

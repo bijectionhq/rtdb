@@ -21,8 +21,18 @@
 
 use std::{collections::BTreeMap, time::{Duration, Instant}};
 
+pub mod record;
+
 /// How long a block lives past the last call its owner made on the parent.
 pub const LEASE_TTL: Duration = Duration::from_secs(30);
+
+/// How long an owner may spend a block after its last contact: two thirds of [`LEASE_TTL`]. The parent holds the block for the full
+/// [`LEASE_TTL`] and re-lends it only after, so the owner stops before the parent can lend its block to another and no byte is
+/// admitted twice while clocks differ by up to a third of a lease. A breach of that drift bound is at most a transient over-admission
+/// bounded by one lease's block: never a wrong refusal, and no ordering or serializability decision reads any of this.
+/// Time is the caller's monotonic `Instant`, never the wall clock.
+pub const SPEND_TTL: Duration = Duration::from_secs(20);
+const _: () = assert!(LEASE_TTL.as_secs() * 2 == SPEND_TTL.as_secs() * 3);
 
 /// How long a refused-for-now borrower waits before it asks again while the other blocks fold back.
 pub const RETRY_AFTER: Duration = Duration::from_millis(25);
@@ -38,7 +48,7 @@ pub struct Short {
 enum Term {
     /// The whole bound, held by the one owner of an unplaced database.
     Forever,
-    /// Until this instant, counted from before the owner's ask was sent, so it never outlives the parent's lease.
+    /// Until this instant, counted from before the owner's ask was sent and lasting [`SPEND_TTL`], so it ends a third of a lease before the parent's.
     Until(Instant),
     /// Lapsed or never lent.
     Lapsed,
@@ -85,10 +95,10 @@ impl Block {
         if need <= capacity { Ok(()) } else { Err(Short { missing: need - capacity }) }
     }
 
-    /// Whether the parent told the owner to fold its unspent balance back, or the lease is in its last third and wants renewing.
+    /// Whether the parent told the owner to fold its unspent balance back, or the spendable term is in its last half and wants renewing.
     pub fn wants_contact(&self, now: Instant) -> bool {
         self.revoked
-            || matches!(self.term, Term::Until(until) if until.saturating_duration_since(now) <= LEASE_TTL / 3)
+            || matches!(self.term, Term::Until(until) if until.saturating_duration_since(now) <= SPEND_TTL / 2)
             || (matches!(self.term, Term::Lapsed) && self.granted > 0)
     }
 
@@ -112,10 +122,10 @@ impl Block {
     pub fn renewal(&mut self, used: u64, now: Instant) -> Ask { self.ask(used, 0, 0, false, now) }
 
     /// Takes the parent's [`Lent`] answer to an ask sent at `sent`: the block is now exactly what the parent says it holds,
-    /// leased from `sent` (the owner's clock before the parent's, so its lease ends first).
+    /// spendable for two thirds of the ttl from `sent` (the owner's clock before the parent's, and a third of a lease short of it).
     pub fn lent(&mut self, lent: &Lent, sent: Instant) {
         self.granted = lent.granted;
-        self.term = if lent.granted == 0 { Term::Lapsed } else { Term::Until(sent + lent.ttl) };
+        self.term = if lent.granted == 0 { Term::Lapsed } else { Term::Until(sent + lent.ttl * 2 / 3) };
         self.revoked = lent.revoke;
         self.folded = lent.folded;
     }
@@ -401,6 +411,21 @@ mod tests {
         assert_eq!(block.capacity(lapsed), 0, "the owner stops at its own end, which is no later than the parent's");
         parent.expire(lapsed + SEC);
         assert_eq!(parent.free(), 100);
+    }
+
+    #[test]
+    fn an_owner_stops_at_two_thirds_of_the_lease_and_the_parent_re_lends_only_after_the_full_ttl() {
+        let (mut parent, now) = parent(100);
+        let (mut a, mut b) = (Block::empty(), Block::empty());
+        ask(&mut a, &mut parent, 1, 0, 10, false, now);
+        assert_eq!(a.admit(0, 10, now + SPEND_TTL - SEC), Ok(()));
+        assert_eq!(a.capacity(now + SPEND_TTL), 0, "the owner stops spending at two thirds of the lease unless it renewed");
+        assert!(a.wants_contact(now + SPEND_TTL - SEC), "it renews before it stops");
+        let mid = now + SPEND_TTL + SEC;
+        assert!(matches!(ask(&mut b, &mut parent, 2, 0, 60, false, mid), Reply::Pending { .. }), "A's block is not lent before the full ttl");
+        assert_eq!(parent.granted(1), 50, "the parent still holds A's block");
+        let after = now + LEASE_TTL + SEC;
+        assert!(matches!(ask(&mut b, &mut parent, 2, 0, 60, false, after), Reply::Lent(_)), "it is re-lent only after the full ttl");
     }
 
     #[test]

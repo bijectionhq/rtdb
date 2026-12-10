@@ -8707,6 +8707,7 @@ class ShellTests(unittest.TestCase):
         expire = "every borrow expires the lapsed leases first, so a dead owner's block is lendable (SHARD-v2 R59)"
         lend = "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)"
         lower = "lowering the bound reclaims every block (SHARD-v2 R59)"
+        asym = "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)"
         quiet = "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)"
         for law, original, mutants in (
             (refuse, "if outstanding || !asker_folded {", ("if outstanding {", "if false {")),
@@ -8717,8 +8718,13 @@ class ShellTests(unittest.TestCase):
             (lend, "let amount = ask.need.max(ask.want.min(free / 2)).min(free);", ("let amount = ask.need.max(ask.want).min(free);", "let amount = ask.want.min(free);")),
             (lower, "if max < self.max {", ("if false {",)),
             (quiet, "quiet_until: now + LEASE_TTL", ("quiet_until: now",)),
+            (asym, "Term::Until(sent + lent.ttl * 2 / 3)", ("Term::Until(sent + lent.ttl)", "Term::Until(sent + lent.ttl * 2)")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+        slot_tail = "//! (the owner of a place is resolved at the placement head, never from which database holds a slot).\n"
+        self.check_forbidden_replacements(
+            shell, "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)",
+            slot_tail, (slot_tail + "use rtdb_budget::escrow::LEASE_TTL;\n", slot_tail + "const T: u64 = SPEND_TTL;\n"))
 
     def test_a_shard_holds_a_leased_block_of_the_database_quota_and_refuses_only_at_u(self):
         shell = "shard-quota"

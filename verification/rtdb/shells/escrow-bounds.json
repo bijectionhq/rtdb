@@ -11,7 +11,22 @@
         "every borrow expires the lapsed leases first, so a dead owner's block is lendable (SHARD-v2 R59)": "self\\.expire\\(now\\);\\s+if\\s+let\\s+Some\\(holding\\)\\s+=\\s+self\\.holdings\\.get_mut\\(&owner\\)",
         "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)": "let\\s+amount\\s+=\\s+ask\\.need\\.max\\(ask\\.want\\.min\\(free\\s+/\\s+2\\)\\)\\.min\\(free\\);",
         "lowering the bound reclaims every block (SHARD-v2 R59)": "if\\s+max\\s+<\\s+self\\.max\\s+\\{\\s+for\\s+holding\\s+in\\s+self\\.holdings\\.values_mut\\(\\)\\s+\\{\\s+holding\\.state\\s+=\\s+State::Revoked",
-        "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)": "quiet_until:\\s+now\\s+\\+\\s+LEASE_TTL"
+        "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)": "quiet_until:\\s+now\\s+\\+\\s+LEASE_TTL",
+        "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)": "Term::Until\\(sent\\s+\\+\\s+lent\\.ttl\\s+\\*\\s+2\\s+/\\s+3\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/slots.rs",
+        "rust/crates/shard/src/claims.rs",
+        "rust/crates/shard/src/gate.rs",
+        "rust/crates/shard/src/xacts.rs",
+        "rust/crates/shard/src/marks.rs",
+        "rust/crates/shard/src/home/mark.rs",
+        "rust/crates/shard/src/home/times.rs"
+      ],
+      "forbid": {
+        "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)": "rtdb_budget::escrow|\\bLEASE_TTL\\b|\\bSPEND_TTL\\b"
       }
     }
   ]
