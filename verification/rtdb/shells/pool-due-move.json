@@ -66,6 +66,38 @@
       "require": {
         "a source EndMoved and an unpublished incoming route hold due fires": "if self\\.registers\\.control_records\\(\\)\\.holds_incoming_dues\\(&self\\.cell, &self\\.pool, db\\)\\.await\\? \\{\\s*return Ok\\(true\\);\\s*\\}\\s*match self\\.log\\.database\\(db\\.0\\)\\.head\\(\\)\\.await \\{\\s*Ok\\(head\\) => Ok\\(matches!\\(head\\.value, Head::End \\{ cause: EndCause::Moved \\{ \\.\\. \\}, \\.\\. \\}\\)\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "a pool move seals only a parked head with no independent streams": "let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;[\\s\\S]*?if let TerminalDecision::Moved \\{ to_pool, \\.\\. \\} = &decision \\{\\s*self\\.seats\\.require_moved_shards\\(db, version, &Pool::new\\(to_pool\\)\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.heads\\.end_parked\\(db, version, &decision\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a pool move seals only a parked head with no independent streams: the fence reads the parked version it seals": "if head\\.version\\.0 != version \\{\\s*return Err\\(head_moved\\(db, \\\"the move's parked cut changed\\\"\\)\\);\\s*\\}\\s*let \\(members, owners\\) = self\\.move_membership"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "a pool move seals only a parked head with no independent streams: the End names its successor and no checkpoint": "pub fn moved_out\\(to: \\(PoolId, DbId\\)\\) -> Next \\{\\s*Next::End\\(Ending::Moved \\{ to, checkpoint: None \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a sharded database parks only through merge_for_park, which checks it parks as one": "merged\\.push\\(self\\.merge\\(shard\\)\\.await\\?\\);\\s*\\}\\s*let home_writer = [^\\n]*;\\s*parks_as_one\\(&self\\.home, home_writer\\)\\?;"
+      }
     }
   ]
 }
