@@ -4254,19 +4254,22 @@ class ShellTests(unittest.TestCase):
         shell = "shard-disposal"
         trim = "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, trim, "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await?;",
-            ("",))
+            shell, trim, "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
+            ("}).await.map_err",))
         self.check_rejected_replacements(
-            shell, trim, "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log).await?;",
-            ("let dropped = Vec::<uuid::Uuid>::new(); let _ = &seat.log;",))
+            shell, trim, "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log, Some(&checkpoint)).await?;",
+            ("let dropped = Vec::<uuid::Uuid>::new(); let _ = &seat.log;", "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log, None).await?;"))
         self.check_forbidden_replacements(
             shell, "a shard's trim never drops a segment without its journal entry (SHARD-v2 R1)",
             "db_log.drop_covered_with(&checkpoint, &fetch, through, |segment, end| async move {",
             ("db_log.drop_covered(&checkpoint, &fetch, through, |segment, end| async move {",))
         journal = "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, journal, "records.record_segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;",
-            ("let retirement = SegmentRetirement::default();",))
+            shell, journal, "records.begin_segment_drop(log.database(), segment_id, extent)",
+            ("SegmentRetirement::default()",))
+        self.check_rejected_replacements(
+            shell, journal, "records.withdraw_segment_drop(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)?;",
+            ("",))
         self.check_rejected_replacements(
             shell, journal, "records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)",
             ("Ok(())",))
@@ -4771,8 +4774,8 @@ class ShellTests(unittest.TestCase):
             ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => *self.trimmed",))
         self.check_rejected_replacements(
             shell, "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)",
-            "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await?;",
-            ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))?;", ""))
+            "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
+            ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))\n        }).await.map_err", "}).await.map_err"))
 
     def test_a_seated_shard_publishes_its_root_and_takes_its_givers_base_by_reference(self):
         shell = "seated-root"

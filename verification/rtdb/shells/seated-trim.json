@@ -17,7 +17,7 @@
         "rust/crates/writer/src/multi/shard/own_db.rs"
       ],
       "require": {
-        "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)": "super::super::cut_evidence::drop_journalled_segment\\(store,\\s*log,\\s*&segment,\\s*end,\\s*covering\\)\\.await\\?;"
+        "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)": "super::super::cut_evidence::drop_journalled_segment\\(store,\\s*log,\\s*&segment,\\s*end,\\s*covering\\)\\.await\\s*\\}\\)"
       }
     }
   ]
