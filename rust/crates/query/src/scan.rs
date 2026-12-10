@@ -174,9 +174,9 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
         bypass_temporal_pruning: context.options.bypass_temporal_pruning,
     };
     let source = context.catalog.database(database)?.source_for(&storage);
-    let scope = context.reader_scope().clone();
+    let visibility = context.visibility().clone();
     Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
-        pushdowns: None, canonical_entity_iids: false, scope, confined: None })
+        pushdowns: None, canonical_entity_iids: false, visibility, confined: None })
 }
 
 /// `scan` of one partition's `snapshot` alone, its temporal filters evaluated here.

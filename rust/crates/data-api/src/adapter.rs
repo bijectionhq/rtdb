@@ -1220,7 +1220,7 @@ mod tests {
             let declaration = writer.write().transact(declared.into(), &cancellation).await.unwrap();
             assert_eq!(declaration.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
             let put = submit(23, typed::Mutation::Put {
-                table,
+                table: table.clone(),
                 row: typed::PutRow {
                     id: b"k".to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
@@ -1229,6 +1229,20 @@ mod tests {
             });
             let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             let at = receipt.basis.position();
+            let guarded = typed::Submit {
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                retry_key: vec![24; 16],
+                guards: vec![typed::Guard::Absent { predicate: rtdb_tx::typed::filter::Predicate {
+                    table, places: [b"home".to_vec()].into(), families: Default::default(),
+                    valid: rtdb_tx::typed::filter::ValidSelect::All, filter: None,
+                } }],
+                ops: vec![], alternative: None, within: None,
+            };
+            let refused = writer.adapter_submit(
+                epoch, [7; 32], guarded, typed::SubmitSeal::ReceiptOnly, None,
+                ReaderScope::PublicOnly.for_decision(), &cancellation,
+            ).await.err().expect("unreadable winner refuses the guard");
+            assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
             let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };

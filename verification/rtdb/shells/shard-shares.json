@@ -41,8 +41,8 @@
         "rust/crates/query/src/scan/open.rs"
       ],
       "require": {
-        "a shared read takes no index acceleration": "let\\s+accelerate\\s*=\\s*scan\\.nullness\\.is_empty\\(\\)\\s*&&\\s*!database\\.is_shared\\(\\);",
-        "an unaccelerated scan has no fragmenter": "let\\s+fragmenter\\s*=\\s*if\\s+governed_scoped\\s*\\|\\|\\s*!accelerate\\s*\\{\\s*None\\s*\\}",
+        "a shared read takes no index acceleration": "let\\s+accelerate\\s*=\\s*scan\\.nullness\\.is_empty\\(\\)\\s*&&\\s*!database\\.is_shared\\(\\)\\s*&&\\s*!restricted;",
+        "an unaccelerated scan has no fragmenter": "let\\s+fragmenter\\s*=\\s*accelerate\\.then\\(\\|\\| execution\\.context\\.catalog\\.fragmenter\\.clone\\(\\)\\)\\.flatten\\(\\);",
         "a partition whose share reads none of the table is skipped, and every other keeps its confinement": "let\\s+Some\\(confined\\)\\s*=\\s*database\\.share\\(partition\\)\\.of_table\\(snapshot\\.placement\\(&scan\\.table\\.name\\.table\\)\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
         "the primary path confines the partition read to its share": "let\\s+mut\\s+read\\s*=\\s*partition_read\\(scan\\.clone\\(\\),\\s*&execution,\\s*snapshot,\\s*storage,\\s*bounds,\\s*&primary,\\s*pushdowns\\.clone\\(\\),\\s*canonical_entity_iids\\)\\?;\\s*read\\.confined\\s*=\\s*confined;",
         "only a database of one partition splits into fragments": "\\(Some\\(fragmenter\\),\\s*Some\\(basis\\)\\)\\s+if\\s+split_allowed\\s*&&\\s*database_partitions\\.len\\(\\)\\s*==\\s*1\\s*&&"

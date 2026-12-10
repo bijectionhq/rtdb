@@ -223,8 +223,8 @@ impl ViewPredecessor {
         }
         predecessor.definitions = definitions(view)?;
         predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
-            let column = view.head.snapshot().label_column(&table.table_ref())?;
-            Some((table.clone(), column.to_owned()))
+            let visibility = view.meta().table(&table.table_ref())?.visibility.as_ref()?;
+            Some((table.clone(), visibility.column.clone()))
         }).collect();
         predecessor.covered = covered(view, &predecessor.definitions, submit);
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();

@@ -7,7 +7,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_value::{coord::TimedCut as Cut, error::Result, timestamp::Timestamp};
-use rtdb_value::{error::Anomaly, id::TableRef};
+use rtdb_value::{error::Anomaly, id::TableRef, labels::DecisionVisibility};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -154,10 +154,10 @@ impl IntentDigest {
 enum IntentVerb { Sql, Put, Insert, Patch, Delete, Erase }
 
 pub trait Resolver: Send + Sync {
-    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>>;
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>>;
     /// [`Self::open`] against a read across shards, which the batch reads as one: each operation reads every part with
     /// the writes of the operations before it.
-    fn open_across(self: Arc<Self>, base: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>>;
+    fn open_across(self: Arc<Self>, base: ShardBase, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>>;
 }
 
 /// Funded batches from the same statement execution that staged a mutation.

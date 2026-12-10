@@ -23,7 +23,7 @@ use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
-use rtdb_value::{error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, labels::DecisionVisibility, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use super::placed_route::operation_places_in;
@@ -85,10 +85,10 @@ impl Across {
     }
 }
 
-pub async fn open_placed_write(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite> {
+pub async fn open_placed_write(database: &Arc<Database>, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite> {
     let driver = database.serving();
     let options = SubmitOptions { user_metadata: None, ..options };
-    let staged = open_batch(database.as_ref(), driver, options, now, cancellation).await?;
+    let staged = open_batch(database.as_ref(), driver, options, visibility, now, cancellation).await?;
     Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), staged }))
 }
 
@@ -137,7 +137,7 @@ impl PlacedWrite {
 #[allow(clippy::too_many_arguments)]
 pub async fn submit_placed_write(
     database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
-    mut submitting: Submitting, clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync,
+    visibility: DecisionVisibility, mut submitting: Submitting, clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync,
     cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving();
@@ -155,7 +155,7 @@ pub async fn submit_placed_write(
         }).await?,
         None => FirstAttempt::None,
     };
-    let mut fresh = FreshRead { database, driver, intent: &intent, now: &now, cancellation };
+    let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation };
     complete_write(&writer, &mut submitting, user.as_deref(), fingerprint, first, &mut fresh, clocks, memory, cancellation).await
 }
 
@@ -163,6 +163,7 @@ struct FreshRead<'a, F> {
     database: &'a Arc<Database>,
     driver: &'a Attachment,
     intent: &'a WriteIntent,
+    visibility: DecisionVisibility,
     now: &'a F,
     cancellation: &'a CancellationToken,
 }
@@ -170,7 +171,7 @@ struct FreshRead<'a, F> {
 #[async_trait]
 impl<F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, F> {
     async fn resolve(&mut self) -> Result<ClaimedWrite> {
-        let mut staged = open_batch(self.database.as_ref(), self.driver, self.intent.options.clone(), (self.now)(), self.cancellation).await?;
+        let mut staged = open_batch(self.database.as_ref(), self.driver, self.intent.options.clone(), self.visibility.clone(), (self.now)(), self.cancellation).await?;
         for operation in &self.intent.operations {
             apply_staged(self.database.as_ref(), &mut staged, operation.clone()).await?;
         }
@@ -181,22 +182,22 @@ impl<F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, F> {
 /// Opens the write's batch at a linearizable read: at N > 1 one across every shard at one version, which the batch
 /// reads as one.
 async fn open_batch(
-    database: &Database, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
+    database: &Database, driver: &Attachment, options: SubmitOptions, visibility: DecisionVisibility, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<Staged> {
     let read = driver.query().write_read(cancellation).await?;
     let across = read.shard_parts().is_some()
         .then(|| Across { view: read.clone(), places: Some(BTreeSet::new()) });
-    let batch = batch_at(database, read, now, options)?;
+    let batch = batch_at(database, read, now, options, visibility)?;
     Ok(Staged { batch, across })
 }
 
 /// The batch resolving against `read`: at one shard against it, and across shards against every part of it as
 /// one read.
-fn batch_at(database: &Database, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
+fn batch_at(database: &Database, read: DatabaseRead, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
     if let Some(shards) = read.shard_base() {
-        return database.open_across(shards, now, options);
+        return database.open_across(shards, now, options, visibility);
     }
-    database.open_batch(read, now, options)
+    database.open_batch(read, now, options, visibility)
 }
 
 /// Applies `operation` to the write's batch; across shards, once the places it names are added to the write's.

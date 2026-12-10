@@ -2713,7 +2713,7 @@ async fn a_chain_from_a_registered_root_logs_in_on_a_node_with_no_authn_rules() 
 }
 
 #[tokio::test]
-async fn pgwire_filters_protected_rows_when_a_delegated_leaf_omits_read_protected() {
+async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omits_read_protected() {
     use rtdb_tx::{
         transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect},
         transaction_api::settlement::Outcome,
@@ -2763,12 +2763,14 @@ async fn pgwire_filters_protected_rows_when_a_delegated_leaf_omits_read_protecte
     let protected = read.with(Right::ReadProtected);
     let parent = Delegation {
         cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
-        delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected,
+        delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected.with(Right::Write),
         expires_at, access: None,
     };
     let parent_digest = Chain::link_digest(&parent);
     let parent = Signed::sign(&parent, &issuer).unwrap();
-    for (rights, expected) in [(read, Vec::new()), (protected, vec![vec![Some(b"13".to_vec())]])] {
+    for rights in [read, protected, read.with(Right::Write), protected.with(Right::Write)] {
+        let expected = rights.contains(Right::ReadProtected)
+            .then(|| vec![vec![Some(b"13".to_vec())]]).unwrap_or_default();
         let mut client = chain_client(&running.server, certificate.clone(), ClientKey::Bound, |subject_key| {
             let leaf = Leaf {
                 cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key,
@@ -2780,7 +2782,7 @@ async fn pgwire_filters_protected_rows_when_a_delegated_leaf_omits_read_protecte
         let frames = client.query("SELECT n FROM public_rows").await;
         assert_eq!(rows(&frames), vec![vec![Some(b"21".to_vec())]]);
 
-        let sql = "SELECT n FROM protected_rows";
+        let sql = "SELECT n FROM protected_rows WHERE _id = 1";
         let simple = client.query(sql).await;
         assert!(!tags(&simple).contains(&b'E'), "{simple:?}");
         assert!(tags(&simple).contains(&b'C'), "{simple:?}");
@@ -2794,6 +2796,26 @@ async fn pgwire_filters_protected_rows_when_a_delegated_leaf_omits_read_protecte
         assert!(!tags(&extended).contains(&b'E'), "{extended:?}");
         assert!(tags(&extended).contains(&b'C'), "{extended:?}");
         assert_eq!(rows(&extended), expected);
+
+        if rights.contains(Right::Write) {
+            let update = client.query("UPDATE protected_rows SET n = n + 1 WHERE n = 13 RETURNING n").await;
+            if rights.contains(Right::ReadProtected) {
+                assert!(!tags(&update).contains(&b'E'), "{update:?}");
+                assert_eq!(rows(&update), vec![vec![Some(b"14".to_vec())]]);
+            } else {
+                let (_, body) = update.iter().find(|frame| frame.0 == b'E').expect("protected update refused");
+                let (state, _, detail) = error_fields(body);
+                assert_eq!(state, "42501");
+                assert_eq!(detail["code"], "rtdb.error/forbidden-protected-row-unreadable");
+                assert!(rows(&update).is_empty());
+
+                assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+                let read = client.query(sql).await;
+                let (_, body) = read.iter().find(|frame| frame.0 == b'E').expect("protected OCC basis refused");
+                assert_eq!(error_fields(body).2["code"], "rtdb.error/forbidden-protected-row-unreadable");
+                assert_eq!(tags(&client.query("ROLLBACK").await), b"CZ");
+            }
+        }
     }
     running.stop().await;
 }

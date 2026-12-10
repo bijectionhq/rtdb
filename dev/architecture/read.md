@@ -103,6 +103,9 @@ The one visibility rule in `rtdb_value::labels` combines the reader scope with t
 Queries without ReadProtected filter the rows of governed tables.
 A decision uses the same visibility rule through `DecisionVisibility`, which returns a typed refusal when it encounters an unreadable version.
 The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.
+SQL mutation resolution and reads recorded in a read-write transaction's OCC claim use decision visibility.
+A restricted decision examines stored winners before content or join filters can affect its answer.
+Restricted SQL table reads use the partition resolver, which applies visibility while resolving winning versions.
 A label-coverage restriction also filters governed winners whose nonempty binary label is outside its read set.
 Typed reads and the SQL partition resolver apply visibility before projections, predicates, limits or aggregates.
 For label-restricted typed totals and text scoring, index entries name candidate rows for the same visibility resolver.

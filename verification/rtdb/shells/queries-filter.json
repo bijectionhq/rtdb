@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/value/src/labels.rs"
+      ],
+      "require": {
+        "a plain query filters a hidden winning version": "Self::Query\\(scope\\) => Ok\\(scope\\.for_table\\(governed\\)\\.admits\\(label\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/partition.rs"
+      ],
+      "require": {
+        "a plain query skips a hidden winner before emitting its row": "let visible = visibility\\.admits_winner\\(batch\\.as_ref\\(\\), row as usize\\)\\?;\\s*winner_visible = Some\\(visible\\);\\s*visible\\s*\\}\\s*\\};\\s*if !visible \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan/open.rs"
+      ],
+      "require": {
+        "restricted table reads use the partition visibility resolver": "let accelerate = scan\\.nullness\\.is_empty\\(\\) && !database\\.is_shared\\(\\) && !restricted;[\\s\\S]*?let \\(path, opened\\) = if accelerate \\{\\s*let selector = AccessPathSelection"
+      }
+    }
+  ]
+}

@@ -108,13 +108,13 @@ impl ServingAttachment for Database {
 /// SQL resolution of a session's write on this database (`crate::connection::placed_write`).
 impl Database {
     /// A batch resolving against `read`, a read of one shard.
-    pub(crate) fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
-        Arc::clone(&self.resolve).open(read.into_engine_read(), now, options)
+    pub(crate) fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions, visibility: rtdb_value::labels::DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
+        Arc::clone(&self.resolve).open(read.into_engine_read(), now, options, visibility)
     }
 
     /// The batch reads every part of `shards` as one read (SHARD-v1 §4, §6.2).
-    pub(crate) fn open_across(&self, shards: rtdb_tx::resolution::ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
-        Arc::clone(&self.resolve).open_across(shards, now, options)
+    pub(crate) fn open_across(&self, shards: rtdb_tx::resolution::ShardBase, now: Timestamp, options: SubmitOptions, visibility: rtdb_value::labels::DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
+        Arc::clone(&self.resolve).open_across(shards, now, options, visibility)
     }
 
     /// What a read inside the write reads: across shards, every part with the batch's writes over it.

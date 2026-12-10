@@ -6,7 +6,7 @@ use rtdb_observe::SpanContext;
 use rtdb_query::{OverlaidCapture, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::resolution::ShardBase;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::DecisionVisibility, time::Interval, timestamp::Timestamp, value::Value};
 
 use super::{ResolveContext, TransactionWrites, open_read_query, time_value};
 
@@ -18,13 +18,14 @@ pub(super) struct TransactionReads<'a> {
     pub(super) shards: Option<ShardBase>,
     pub(super) options: &'a SubmitOptions,
     pub(super) context: &'a ResolveContext,
+    visibility: DecisionVisibility,
     pub(super) trace_parent: Option<SpanContext>,
     pub(super) claim_reads: Option<Arc<ClaimReads>>,
 }
 
 impl<'a> TransactionReads<'a> {
-    pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
-        Self { base, shards: None, options, context, trace_parent: None, claim_reads: None }
+    pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext, visibility: DecisionVisibility) -> Self {
+        Self { base, shards: None, options, context, visibility, trace_parent: None, claim_reads: None }
     }
 
     pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
@@ -49,7 +50,7 @@ impl<'a> TransactionReads<'a> {
             }
         };
         let capture = OverlaidCapture::new(self.context.database.clone(), capture);
-        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, side_indexes)
+        self.context.query_context_over(&capture, time, &self.options.default_tz, self.trace_parent, side_indexes, &self.visibility)
     }
 
     /// Whether the read with the transaction's own writes holds `table`: across shards, whether any part does, since a

@@ -31,7 +31,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
             execution_observer: None, tracer: None,
         };
         let resolver = Arc::new(SqlResolve::new(context.clone()));
-        let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(100), SubmitOptions::default()).unwrap();
+        let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(100), SubmitOptions::default(), rtdb_value::labels::DecisionVisibility::unrestricted()).unwrap();
         let text = |value: &str| Value::Utf8(value.into());
         let cases = [
             ("INSERT INTO docs (_id,foo) VALUES (1,'bar') RETURNING * EXCLUDE foo",

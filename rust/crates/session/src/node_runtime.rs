@@ -177,7 +177,7 @@ impl Node {
     /// A query context over `snapshot` reading under `settings`, with the node's configured runtime and query options,
     /// observed through the node's configured observation; a session's statement also carries its `application_name`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings, include_virtual_providers: bool,
+    pub(crate) fn build_query_context(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, include_virtual_providers: bool,
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);

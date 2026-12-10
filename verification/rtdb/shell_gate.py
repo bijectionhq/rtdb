@@ -3633,7 +3633,10 @@ class ShellTests(unittest.TestCase):
              "shares: vec![self.share(index).clone()]", "shares: vec![PartitionShare::Whole]"),
             ("a statement cap lowers each partition to the cap, and a shared one also to its own head",
              "if shared { next.min(head.system_time) } else { next }", "if shared { head.system_time } else { next }"),
-            ("a shared read takes no index acceleration", "&& !database.is_shared();", ";"),
+            ("a shared read takes no index acceleration", "&& !database.is_shared() && !restricted;", "&& !restricted;"),
+            ("an unaccelerated scan has no fragmenter",
+             "accelerate.then(|| execution.context.catalog.fragmenter.clone()).flatten();",
+             "execution.context.catalog.fragmenter.clone();"),
             ("the primary path confines the partition read to its share",
              "canonical_entity_iids)?;\n            read.confined = confined;", "canonical_entity_iids)?;"),
             ("only a database of one partition splits into fragments",
@@ -5439,8 +5442,8 @@ class ShellTests(unittest.TestCase):
         fresh = "driver.query().write_read(cancellation).await?"
         for law, original, replacement in (
             ("the attachment seals its recorded reads at the original linearizable cut",
-             "let batch = batch_at(database, read, now, options)?;",
-             f"let batch = batch_at(database, {fresh}, now, options)?;"),
+             "let batch = batch_at(database, read, now, options, visibility)?;",
+             f"let batch = batch_at(database, {fresh}, now, options, visibility)?;"),
             ("a session write resolves at a linearizable read with every table resident, across shards every part at one version",
              "let at = ReadSelector::linearizable();\n                if let Some(reads)",
              "let at = ReadSelector::latest();\n                if let Some(reads)"),
@@ -8125,6 +8128,28 @@ class ShellTests(unittest.TestCase):
              "ReaderScope::Unrestricted.for_decision(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
+
+    def test_sql_queries_filter_and_decisions_refuse_unreadable_versions(self):
+        for shell, law, original, replacement in (
+            ("queries-filter", "a plain query filters a hidden winning version",
+             "Self::Query(scope) => Ok(scope.for_table(governed).admits(label)),",
+             "Self::Query(_) => Ok(true),"),
+            ("queries-filter", "a plain query skips a hidden winner before emitting its row",
+             "if !visible {\n                    return Ok(());\n                }", ""),
+            ("queries-filter", "restricted table reads use the partition visibility resolver",
+             "let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;",
+             "let accelerate = scan.nullness.is_empty() && !database.is_shared();"),
+            ("decisions-refuse", "a decision refuses a hidden winning version",
+             "Self::Decision(visibility) => visibility.require(governed, label).map(|()| true),",
+             "Self::Decision(_) => Ok(false),"),
+            ("decisions-refuse", "SQL mutation resolution opens decision reads",
+             "ReadSettings::at(time, timezone).for_decision(visibility.clone()),", "ReadSettings::at(time, timezone),"),
+            ("decisions-refuse", "a restricted decision inspects winners before content pruning",
+             "self.visibility.requires_inspection() || columns.has_redacted_assertions()", "columns.has_redacted_assertions()"),
+            ("decisions-refuse", "a SQL read recorded in an OCC claim uses decision visibility",
+             "let settings = settings.for_decision(scope.for_decision());", "let settings = ReadSettings { reader_scope: scope, ..settings };"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (

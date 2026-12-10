@@ -3,7 +3,6 @@ use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_value::labels::RowAccess;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
@@ -62,9 +61,14 @@ impl ScanCursor {
         let scan = ScanAdmission::normalize(
             scan, &context.catalog, database_partitions, execution.parameters.as_parameters(),
         )?;
-        // A read across shards keeps each partition's scan to the rows its shard owns, which no index narrowing knows;
-        // without acceleration no fragmenter splits it either.
-        let accelerate = scan.nullness.is_empty() && !database.is_shared();
+        let visibility = execution.context.visibility();
+        let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
+        let restricted = database_partitions.iter().any(|snapshot| visibility.restricts_table(governed(snapshot)));
+        let decision = database_partitions.iter().any(|snapshot| visibility.requires_inspection(governed(snapshot)));
+        // A restricted decision must see the stored winners before content or join filters can affect its answer.
+        let pushdowns = if decision { None } else { pushdowns };
+        // A read across shards keeps each partition's scan to the rows its shard owns.
+        let accelerate = scan.nullness.is_empty() && !database.is_shared() && !restricted;
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.access.points().is_none()
@@ -84,11 +88,7 @@ impl ScanCursor {
         }
         let name = scan.table.name.database.clone();
         let projection = ScanProjection;
-        let access = |snapshot: &Snapshot| {
-            execution.context.reader_scope().for_table(snapshot.label_column(&scan.table.name.table).is_some())
-        };
-        let governed_scoped = database_partitions.iter().any(|snapshot| access(snapshot) != RowAccess::All);
-        let fragmenter = if governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
+        let fragmenter = accelerate.then(|| execution.context.catalog.fragmenter.clone()).flatten();
         let _gatherer_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<PointGatherer<'_>>()))?;
         let gatherers: Vec<_> = database_partitions.iter().map(|partition| PointGatherer {
             scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
@@ -113,7 +113,7 @@ impl ScanCursor {
         let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
         for (partition, gatherer) in gatherers.iter().enumerate() {
             let snapshot = gatherer.partition;
-            if access(snapshot) == RowAccess::Hidden { continue; }
+            if visibility.filters_table(governed(snapshot)) { continue; }
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = database.share(partition).of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;

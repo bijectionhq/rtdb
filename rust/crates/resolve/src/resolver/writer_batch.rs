@@ -11,6 +11,7 @@ use rtdb_keys::claims::{ClaimBinding, ClaimEvidence};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
+    labels::DecisionVisibility,
     position::{TransactionKey, TxId},
     timestamp::Timestamp,
 };
@@ -38,12 +39,13 @@ struct WriterBatch {
     /// Taken while an operation applies, and left empty by one that fails.
     buffer: Option<TransactionBuffer<Snapshot>>,
     options: SubmitOptions,
+    visibility: DecisionVisibility,
     resolve: Arc<SqlResolve>,
     reads: Arc<ClaimReads>,
 }
 
 impl WriterBatch {
-    fn open(base: Read, shards: Option<ShardBase>, clock: Timestamp, options: SubmitOptions, resolve: Arc<SqlResolve>) -> Result<Self> {
+    fn open(base: Read, shards: Option<ShardBase>, clock: Timestamp, options: SubmitOptions, visibility: DecisionVisibility, resolve: Arc<SqlResolve>) -> Result<Self> {
         if options.system_time.is_some() {
             return Err(Anomaly::from_code(crate::errors::SYSTEM_TIME, "A database's writer assigns every transaction's system time"));
         }
@@ -55,7 +57,7 @@ impl WriterBatch {
         let system_time = assign(Some(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(clock.0))
             .map(Timestamp).map_err(time_refusal)?;
         let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&resolve.context.memory))?;
-        Ok(Self { base, shards, buffer: Some(buffer), options, resolve, reads: Arc::default() })
+        Ok(Self { base, shards, buffer: Some(buffer), options, visibility, resolve, reads: Arc::default() })
     }
 }
 
@@ -75,14 +77,14 @@ fn peers<'r>(shards: Option<&'r ShardBase>, table: &TableRef) -> Vec<&'r HeadSta
 }
 
 impl Resolver for SqlResolve {
-    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
-        Ok(Box::new(WriterBatch::open(base, None, now, options, self)?))
+    fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
+        Ok(Box::new(WriterBatch::open(base, None, now, options, visibility, self)?))
     }
 
-    fn open_across(self: Arc<Self>, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
+    fn open_across(self: Arc<Self>, shards: ShardBase, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
         let home = shards.home().ok_or_else(|| Anomaly::from_code(crate::errors::NO_PART, "A write's read across shards holds no part of home's, whose definitions key its rows"))?;
         let base = part_at(home, shards.cut)?;
-        Ok(Box::new(WriterBatch::open(base, Some(shards), now, options, self)?))
+        Ok(Box::new(WriterBatch::open(base, Some(shards), now, options, visibility, self)?))
     }
 }
 
@@ -113,7 +115,7 @@ impl ResolutionBatch for WriterBatch {
 
     async fn apply(&mut self, operation: TxOp) -> Result<()> {
         let buffer = self.buffer.take().ok_or_else(failed)?;
-        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
+        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context, self.visibility.clone());
         tx.plans = Some(Arc::clone(&self.resolve.plans));
         tx.reads.claim_reads = Some(Arc::clone(&self.reads));
         tx.reads.shards = self.shards.clone();
@@ -124,7 +126,7 @@ impl ResolutionBatch for WriterBatch {
 
     async fn apply_returning(&mut self, sql: &str, arguments: Option<&rtdb_tx::SqlArguments>) -> Result<ReturnedRows> {
         let buffer = self.buffer.take().ok_or_else(failed)?;
-        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
+        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context, self.visibility.clone());
         tx.plans = Some(Arc::clone(&self.resolve.plans));
         tx.reads.claim_reads = Some(Arc::clone(&self.reads));
         tx.reads.shards = self.shards.clone();

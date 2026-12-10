@@ -13,7 +13,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, labels::ReaderScope, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, labels::ReadVisibility, timestamp::Timestamp, value::Value};
 use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
@@ -289,7 +289,7 @@ pub struct PartitionRead<W: ScanEvaluator> {
     pub pushdowns: Option<W::Narrowing>,
     pub canonical_entity_iids: bool,
     /// The explicit read scope placed from auth admission.
-    pub scope: ReaderScope,
+    pub visibility: ReadVisibility,
     /// The inclusive IID range the scan is confined to, by its fragment's prefix and its `_id` range predicates; every IID, otherwise.
     pub confined: Option<(Iid, Iid)>,
 }
@@ -314,7 +314,7 @@ pub struct PartitionScan<W: ScanEvaluator> {
 
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
-        let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.scope);
+        let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.visibility);
         Self { read, visibility, candidate_iids: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
@@ -574,7 +574,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
     /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates.
     fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest) -> Result<bool> {
-        if columns.has_redacted_assertions() { return Ok(true); }
+        if self.visibility.requires_inspection() || columns.has_redacted_assertions() { return Ok(true); }
         Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), self.read.evaluator.memory())).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
     }

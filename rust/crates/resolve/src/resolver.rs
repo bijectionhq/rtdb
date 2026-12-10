@@ -7,6 +7,7 @@ use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, QueryCursor, QueryHost, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::labels::DecisionVisibility;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::TableRef,
@@ -54,17 +55,18 @@ pub struct ResolveContext {
 }
 
 impl ResolveContext {
+    #[cfg(test)]
     fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let capture = OverlaidCapture::single(self.database.clone(), read, Arc::clone(&self.storage))?;
-        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.side_indexes))
+        self.query_context_over(&capture, time, timezone, parent, Arc::clone(&self.side_indexes), &DecisionVisibility::unrestricted())
     }
     /// [`Self::query_context`] of the overlaid read `capture`, its scans consulting `side_indexes`: across shards
     /// (SHARD-v1 §4), every shard's part.
-    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>) -> Result<Arc<QueryContext>> {
+    fn query_context_over(&self, capture: &OverlaidCapture, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>, side_indexes: Arc<rtdb_query::SideIndexes>, visibility: &DecisionVisibility) -> Result<Arc<QueryContext>> {
         let catalog = CatalogSnapshot::overlaid(capture, rtdb_query::open_source);
         let host = QueryHost { side_indexes, ..QueryHost::detached() };
         let observation = rtdb_query::Observation { tracer: self.tracer.clone(), parent, ..rtdb_query::Observation::unobserved() };
-        QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
+        QueryContext::hosted(catalog, host, observation, rtdb_query::ReadSettings::at(time, timezone).for_decision(visibility.clone()), Arc::clone(&self.memory), self.query_options.clone(), &self.cancellation, &self.cancellation)
     }
     fn transaction_span(&self, parent: Option<rtdb_observe::SpanContext>, name: &str, attributes: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))
@@ -115,12 +117,12 @@ impl<'a> OpenTransaction<'a> {
     #[cfg(test)]
     fn new(base: Read, key: TransactionKey, options: &'a SubmitOptions, context: &'a ResolveContext) -> Result<Self> {
         let buffer = TransactionBuffer::new(base.snapshot().clone(), key, Arc::clone(&context.memory))?;
-        Ok(Self::with_buffer(base, buffer, options, context))
+        Ok(Self::with_buffer(base, buffer, options, context, DecisionVisibility::unrestricted()))
     }
 
-    fn with_buffer(base: Read, buffer: TransactionBuffer<Snapshot>, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
+    fn with_buffer(base: Read, buffer: TransactionBuffer<Snapshot>, options: &'a SubmitOptions, context: &'a ResolveContext, visibility: DecisionVisibility) -> Self {
         Self {
-            reads: TransactionReads::new(base, options, context),
+            reads: TransactionReads::new(base, options, context, visibility),
             writes: TransactionWrites::new(buffer, context),
             plans: None,
         }

@@ -551,13 +551,13 @@ impl Observation {
 /// cap every captured partition is lowered to, the redeemed snapshot token, the reader scope auth admission placed,
 /// and the guard a delivery of its answer is checked against.
 #[derive(Clone)]
-pub struct ReadSettings {
+pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub clock: rtdb_value::instant_text::Instant,
     pub pinned: bool,
     pub timezone: String,
     pub system_time_cap: Option<Timestamp>,
     pub snapshot_token: Option<Arc<str>>,
-    pub reader_scope: rtdb_value::labels::ReaderScope,
+    pub reader_scope: V,
     pub delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
 }
 
@@ -568,6 +568,13 @@ impl ReadSettings {
             clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None, snapshot_token: None,
             reader_scope: rtdb_value::labels::ReaderScope::Unrestricted, delivery_guard: None,
         }
+    }
+}
+
+impl ReadSettings {
+    pub fn for_decision(self, visibility: rtdb_value::labels::DecisionVisibility) -> ReadSettings<rtdb_value::labels::DecisionVisibility> {
+        let Self { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: _, delivery_guard } = self;
+        ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: visibility, delivery_guard }
     }
 }
 
@@ -638,7 +645,7 @@ pub struct QueryContext {
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
     plaintext: Arc<PlaintextView>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
-    reader_scope: rtdb_value::labels::ReaderScope,
+    visibility: rtdb_value::labels::ReadVisibility,
     read_ctx: rtdb_unit_store::ReadContextSlot,
 }
 
@@ -720,7 +727,7 @@ impl QueryContext {
     /// cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged. The query holds a child
     /// of each, so its per-row checks never contend on a token every query shares.
     #[allow(clippy::too_many_arguments)]
-    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid(crate::errors::INVALID_OPTIONS, "Batch rows and sort bytes must be positive"));
         }
@@ -745,7 +752,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, reader_scope, read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, visibility: reader_scope.into(), read_ctx }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -791,8 +798,8 @@ impl QueryContext {
     }
 
 
-    pub fn reader_scope(&self) -> &rtdb_value::labels::ReaderScope {
-        &self.reader_scope
+    pub fn visibility(&self) -> &rtdb_value::labels::ReadVisibility {
+        &self.visibility
     }
 
 

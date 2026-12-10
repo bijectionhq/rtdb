@@ -78,6 +78,53 @@ impl ReaderScope {
     }
 }
 
+/// The visibility of a statement that may use either kind of read.
+#[derive(Clone, Debug)]
+pub enum ReadVisibility {
+    Query(ReaderScope),
+    Decision(DecisionVisibility),
+}
+
+impl From<ReaderScope> for ReadVisibility {
+    fn from(scope: ReaderScope) -> Self { Self::Query(scope) }
+}
+
+impl From<DecisionVisibility> for ReadVisibility {
+    fn from(visibility: DecisionVisibility) -> Self { Self::Decision(visibility) }
+}
+
+impl ReadVisibility {
+    fn row_access(&self, governed: bool) -> RowAccess<'_> {
+        match self {
+            Self::Query(scope) => scope.for_table(governed),
+            Self::Decision(visibility) => visibility.0.for_table(governed),
+        }
+    }
+
+    pub fn filters_table(&self, governed: bool) -> bool {
+        matches!(self, Self::Query(scope) if scope.for_table(governed) == RowAccess::Hidden)
+    }
+
+    pub fn restricts_table(&self, governed: bool) -> bool {
+        self.row_access(governed) != RowAccess::All
+    }
+
+    pub fn needs_label(&self, governed: bool) -> bool {
+        matches!(self.row_access(governed), RowAccess::Labels(_))
+    }
+
+    pub fn requires_inspection(&self, governed: bool) -> bool {
+        matches!(self, Self::Decision(_)) && self.restricts_table(governed)
+    }
+
+    pub fn admits_winner(&self, governed: bool, label: Option<&[u8]>) -> Result<bool, ProtectedRowUnreadable> {
+        match self {
+            Self::Query(scope) => Ok(scope.for_table(governed).admits(label)),
+            Self::Decision(visibility) => visibility.require(governed, label).map(|()| true),
+        }
+    }
+}
+
 impl DecisionVisibility {
     pub fn unrestricted() -> Self {
         ReaderScope::Unrestricted.for_decision()

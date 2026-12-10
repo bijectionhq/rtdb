@@ -215,6 +215,8 @@ entity SealedSnapshotRead {
 -- A query without ReadProtected filters the rows of governed tables.
 -- A read used for a transaction decision over a governed row outside the caller's visibility refuses the whole request with ProtectedRowUnreadable.
 -- A decision may not substitute absence for an unreadable row.
+-- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
+-- SQL examines a restricted decision's winning version before applying data predicates or joins.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
