@@ -3789,8 +3789,10 @@ class ShellTests(unittest.TestCase):
              "if let Some(time) = self.time {\n            return Ok(time);\n        }", ("",)),
             ("a cut asks home's time once every owner is complete through it",
              "Some(reader) => reader.cut_time(at).await?,", ("Some(_) => None,",)),
-            ("the owner-derived fallback is the greatest batch time any owner of the cut records",
-             "time = time.max(source.cut_time(part.head(), self.version).await?);", ("time = source.cut_time(part.head(), self.version).await?;",)),
+            ("the fallback time is the greatest time any stream of the database records at the cut",
+             "time = time.max(source.cut_time(head, self.version).await?);", ("time = source.cut_time(head, self.version).await?;",)),
+            ("a cut with no time from home holds every other stream of the database through it",
+             "None => self.hold_line(shards, at).await?,", ("None => None,",)),
             ("a ranked read takes the cut's one time",
              "let time = cut.time(source).await?;", ("let time = Timestamp::MIN;",)),
             ("a witness is judged at the cut's one time",
@@ -3802,6 +3804,10 @@ class ShellTests(unittest.TestCase):
             "    pub fn time(&self) -> Timestamp { self.time }",
             ("    pub fn time(&self) -> Timestamp { self.time }\n    async fn own(&self, source: &SectionSource, part: &PinnedShard) { let _ = source.cut_time(part.head(), self.cut.version()).await; }",
              "    pub fn time(&self) -> Timestamp { self.time }\n    pub fn head_time(&self) -> i64 { self.cut.parts().next().unwrap().head().cut().system_time.0 }"))
+        self.check_forbidden_replacements(
+            shell, "no time source depends on the owners a read touches: the fallback never folds only self.parts' heads",
+            "        for head in self.parts.values().map(PinnedShard::head)",
+            ("        for part in self.parts.values() {\n            time = time.max(source.cut_time(part.head(), self.version).await?);\n        }\n        for head in self.parts.values().map(PinnedShard::head)",))
         self.check_forbidden_replacements(
             shell, "no witness read takes a time of its own",
             "        cut.require_held()?;\n        // Row expiry",

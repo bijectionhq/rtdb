@@ -79,20 +79,34 @@ pub struct PinnedCut {
     /// The system time of the version line at the cut, as home answered it once the cut was complete: the one time every read at
     /// this version takes, whichever owners it touches. `None` for a cut of one shard, and where home holds none for the cut.
     time: Option<Timestamp>,
+    /// The owners the read does not touch, held where home had no time for the cut, so that the cut's time is read from every stream of
+    /// the database and not from the read's own owners: `None` where home answered, and where the read holds every shard.
+    line: Option<Line>,
+}
+
+/// The shards a read does not own, pinned and complete through the cut, kept for the time of the version line there.
+struct Line {
+    heads: Vec<HeadState>,
+    _pins: Vec<ReadPin>,
+    lease: Option<Arc<ReadLease>>,
 }
 
 impl PinnedCut {
-    /// The cut's system time, the one function every pinned read judges expiry and visibility at (ranked, witness, total): home's
-    /// time of the version line at the cut (SHARD-v2 ix-interface 2, R36), so two reads at one cut over different owner subsets get
-    /// the same time. Where home holds none for the cut, and for a database of one shard, the greatest batch time any owner this
-    /// cut holds records at the version ([`SectionSource::cut_time`]): at N = 1 the one stream's, as today.
+    /// The cut's system time, the one function every pinned read judges expiry and visibility at (ranked, witness, total): the time
+    /// of the version line at the cut (SHARD-v2 ix-interface 2, R36), so two reads at one cut over different owner subsets, before
+    /// or after a home resume, get the same time. Home's ledger answers it where it holds the cut; otherwise it is read from durable
+    /// state: every stream records the time of each batch it holds ([`SectionSource::cut_time`]), home's one sequencer gave the
+    /// line's grants non-decreasing times, and each timed grant is the frame of exactly one stream, so the time of the line at the
+    /// cut is the greatest time any stream of the database records at it. [`ShardReads::pin_cut`] holds every stream of the database
+    /// for that, not only the read's owners, so it never depends on them. A database of one shard has one stream, which is
+    /// the line: that case is today's answer.
     pub async fn time(&self, source: &SectionSource) -> Result<Timestamp> {
         if let Some(time) = self.time {
             return Ok(time);
         }
         let mut time = Timestamp::MIN;
-        for part in self.parts.values() {
-            time = time.max(source.cut_time(part.head(), self.version).await?);
+        for head in self.parts.values().map(PinnedShard::head).chain(self.line.iter().flat_map(|line| line.heads.iter())) {
+            time = time.max(source.cut_time(head, self.version).await?);
         }
         Ok(time)
     }
@@ -100,7 +114,12 @@ impl PinnedCut {
     /// Refuses [`crate::errors::CUT_RETIRED`] once the cut's lease at home lapsed (SHARD-v2 ix-interface 2): the lease expiring is
     /// a liveness trigger only, and what the cut read may have been trimmed since, so no phase of the read goes on through it.
     /// Every read of a part ([`PinnedShard::index`]) and every phase of a ranked read calls this first.
-    pub fn require_held(&self) -> Result<()> { self.lease.as_ref().map_or(Ok(()), |lease| lease.require_held()) }
+    pub fn require_held(&self) -> Result<()> {
+        if let Some(lease) = self.line.as_ref().and_then(|line| line.lease.as_ref()) {
+            lease.require_held()?;
+        }
+        self.lease.as_ref().map_or(Ok(()), |lease| lease.require_held())
+    }
 
     /// The version every part is complete through and read at.
     pub fn version(&self) -> Version { self.version }
@@ -112,7 +131,7 @@ impl PinnedCut {
     /// the writer's retention through `pin` ([`ReadPin`]). It never waits: at N = 1 a version the writer applied is complete.
     pub fn single(at: Version, head: HeadState, pin: ReadPin) -> Self {
         let part = PinnedShard { shard: ShardId::HOME, version: at, head, reader: None, _pin: pin, lease: None };
-        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None, time: None }
+        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None, time: None, line: None }
     }
 
     /// The part of `shard`, `None` for a shard the cut does not hold.
@@ -151,6 +170,12 @@ impl ShardReads {
             Some(reader) => reader.cut_time(at).await?,
             None => None,
         };
+        // Home holds no time for the cut (it resumed since, or the cut is older than its ledger): the time is the greatest every stream of
+        // the database records at it, so the streams the read does not own are pinned, awaited and kept too.
+        let line = match time {
+            None => self.hold_line(shards, at).await?,
+            Some(_) => None,
+        };
         let mut parts = BTreeMap::new();
         for (reader, pin) in readers.into_iter().zip(pins) {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
@@ -158,7 +183,26 @@ impl ShardReads {
             let held = if remote.contains(&shard) { lease.clone() } else { None };
             parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin, lease: held });
         }
-        Ok(PinnedCut { version: at, parts, lease, time })
+        Ok(PinnedCut { version: at, parts, lease, time, line })
+    }
+
+    /// Pins every shard of the database but `owned`, waits until each is complete through `at`, and keeps what it published: the other
+    /// streams whose recorded times the cut's time is read from. `None` where the read owns every shard.
+    async fn hold_line(&self, owned: &BTreeSet<ShardId>, at: Version) -> Result<Option<Line>> {
+        let others: Vec<&ShardReader> = self.readers.iter().filter(|(shard, _)| !owned.contains(shard)).map(|(_, reader)| reader).collect();
+        if others.is_empty() {
+            return Ok(None);
+        }
+        let remote: BTreeSet<ShardId> = others.iter().filter(|reader| reader.is_remote()).map(|reader| reader.shard()).collect();
+        let lease = match others.iter().find(|reader| reader.is_remote()) {
+            Some(reader) => Some(Arc::new(reader.lease(remote, at).await?)),
+            None => None,
+        };
+        let pins: Vec<ReadPin> = others.iter().map(|reader| reader.pin(at)).collect();
+        futures::future::try_join_all(others.iter().map(|reader| reader.await_complete(at))).await?;
+        lease.as_ref().map_or(Ok(()), |lease| lease.require_held())?;
+        let heads = others.iter().map(|reader| reader.head().ok_or_else(|| not_running(reader.shard()))).collect::<Result<Vec<HeadState>>>()?;
+        Ok(Some(Line { heads, _pins: pins, lease }))
     }
 
     /// The pinned cut over the shards that own `places` at `at` ([`ShardReads::owner_at`]): the shards a read of those

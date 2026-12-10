@@ -1196,6 +1196,10 @@ impl Home {
     /// reach back to `cut` (a cut below the oldest grant it keeps, or home resumed after it).
     pub fn cut_time(&self, cut: Version) -> Option<Timestamp> { self.lock().times.at(cut) }
 
+    /// Empties the ledger, as a home that resumed holds it (`resuming` starts it empty): every cut is then answered from durable state.
+    #[cfg(test)]
+    pub(crate) fn forget_times(&self) { self.lock().times = times::VersionTimes::default(); }
+
     /// The lowest version a live read lease holds on `shard` (SHARD-v2 ix-interface 2, A21): a pinned cut whose reader cannot pin
     /// the shard in memory holds its retention here. The shard's seat keeps its own log (`trim_due`) while one is held, and a
     /// history floor raise is clamped to it ([`Home::read_floors`]). A lease that lapsed holds nothing. `None` where none is live.

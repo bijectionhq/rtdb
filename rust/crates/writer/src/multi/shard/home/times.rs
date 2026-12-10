@@ -6,9 +6,12 @@
 //! so a read that touches one owner sees the last of *its* batches, and two reads at the same cut over different owners would
 //! otherwise judge expiry and visibility at different instants.
 //!
-//! The ledger is in memory and bounded: it keeps the last [`KEPT`] timed grants. A cut below the oldest it holds, or a home that
-//! resumed after the grants, is answered `None`, and the reader then takes the greatest batch time its own owners record
-//! ([`PinnedCut::time`](super::super::PinnedCut::time)): the cut's time is exact wherever home holds it.
+//! The ledger is in memory and bounded: it keeps the last [`KEPT`] timed grants. It is only a cache of what the streams record
+//! durably: a cut below the oldest it holds, or a home that resumed after the grants, is answered `None`, and the reader then takes
+//! the time from durable state ([`PinnedCut::time`](super::super::PinnedCut::time)): home's one sequencer gave the line's grants
+//! non-decreasing times and each timed grant is the one frame of one stream, which records its batch time, so the time of the line
+//! at a cut is the greatest time any stream of the database records at it. The reader holds every stream for that, not only its
+//! owners, so the answer is the same whichever owners it reads, before and after a resume.
 
 use std::collections::BTreeMap;
 

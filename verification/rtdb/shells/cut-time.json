@@ -24,7 +24,11 @@
       "require": {
         "a cut takes home's time where home holds it": "if let Some\\(time\\) = self\\.time \\{\\s*return Ok\\(time\\);\\s*\\}",
         "a cut asks home's time once every owner is complete through it": "try_join_all\\(readers\\.iter\\(\\)\\.map\\(\\|reader\\| reader\\.await_complete\\(at\\)\\)\\)\\.await\\?;[\\s\\S]*?Some\\(reader\\) => reader\\.cut_time\\(at\\)\\.await\\?,",
-        "the owner-derived fallback is the greatest batch time any owner of the cut records": "time = time\\.max\\(source\\.cut_time\\(part\\.head\\(\\), self\\.version\\)\\.await\\?\\);"
+        "the fallback time is the greatest time any stream of the database records at the cut": "for head in self\\.parts\\.values\\(\\)\\.map\\(PinnedShard::head\\)\\.chain\\(self\\.line\\.iter\\(\\)\\.flat_map\\(\\|line\\| line\\.heads\\.iter\\(\\)\\)\\) \\{\\s*time = time\\.max\\(source\\.cut_time\\(head, self\\.version\\)\\.await\\?\\);",
+        "a cut with no time from home holds every other stream of the database through it": "None => self\\.hold_line\\(shards, at\\)\\.await\\?,"
+      },
+      "forbid": {
+        "no time source depends on the owners a read touches: the fallback never folds only self.parts' heads": "for part in self\\.parts\\.values\\(\\) \\{\\s*time = time\\.max\\(source\\.cut_time\\(part"
       }
     },
     {

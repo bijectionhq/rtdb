@@ -640,3 +640,25 @@ async fn two_reads_at_one_cut_over_different_owners_get_the_same_time() {
     let pinned = reads.pin_cut(&BTreeSet::from([ShardId(1)]), owners.at).await.unwrap();
     assert_eq!(pinned.time(&source).await.unwrap(), both, "a pinned cut over shard 1 alone takes the same time");
 }
+
+/// SHARD-v2 ix-interface 2 (R36), durable: after a home restart (its ledger empty, as `Home::resuming` leaves it) two reads at one
+/// cut over different owner subsets still get the identical time, read from every stream's recorded batch times and not from the
+/// owners the read touches (the fixture is a guess, written unrun: home's frames hold the batch at the cut).
+#[tokio::test]
+async fn two_reads_at_one_cut_over_different_owners_get_the_same_time_after_a_home_restart() {
+    let owners = Owners::open().await;
+    let source = SectionSource::new(buffers_of(&owners.database), MemoryBudget::new(1 << 24));
+    let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
+    let granted = owners.database.home.cut_time(owners.at).expect("home granted the version line a time at the cut");
+    owners.database.home.forget_times();
+    assert_eq!(owners.database.home.cut_time(owners.at), None, "a restarted home holds no time for the cut");
+    let time_of = |shards: &[ShardId]| {
+        let (reads, source) = (&reads, &source);
+        let shards: BTreeSet<ShardId> = shards.iter().copied().collect();
+        async move { reads.pin_cut(&shards, owners.at).await.unwrap().time(source).await.unwrap() }
+    };
+    let (home_only, one_only, both) = (time_of(&[ShardId::HOME]).await, time_of(&[ShardId(1)]).await, time_of(&[ShardId::HOME, ShardId(1)]).await);
+    assert_eq!(home_only, one_only, "the time of the cut does not depend on the owners the read touches, after a restart");
+    assert_eq!(one_only, both);
+    assert_eq!(both, granted, "and it is the time home granted the version line there");
+}
