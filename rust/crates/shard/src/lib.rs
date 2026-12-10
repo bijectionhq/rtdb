@@ -87,7 +87,7 @@ mod writer_tests;
 
 use std::sync::Arc;
 
-pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
+pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -100,7 +100,7 @@ pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, Parti
 pub(crate) use remote_topology::repeated_split_for_tests;
 pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
 pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
-pub use seated::{SeatedCore, Assigned, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
+pub use seated::{SeatedCore, Assigned, SeatScope, SeatScopeJobs, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
 pub use seat_candidates::SeatCandidates;
 pub use seat_intents::{SeatIntents, Seating};
 pub use serving::ShardServing;
@@ -150,6 +150,8 @@ pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,
     stream_shard, successor_node,
 };
+/// A scoped-erase job's due, which the scope mail of `rtdb.shard.v1` carries to a seat (SHARD-v2 §5.1 R56).
+pub use rtdb_writer::due::{DueTarget, OwedScope, ScopeJobDue};
 pub use writer::{
     BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PeerReads, PurgeReceipts, RetainedScopes,
     SHARD_TAIL_BELOW_HEAD, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,

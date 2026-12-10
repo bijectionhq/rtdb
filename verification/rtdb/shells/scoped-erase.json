@@ -450,14 +450,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
-      ],
-      "require": {
-        "the owner of a due that runs on another node runs its own jobs there, and nothing runs here (SHARD-v2 R4, R56)": "let\\s*elsewhere\\s*=\\s*shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.runs_elsewhere\\(\\&placement,\\s*shard\\);\\s*if\\s*elsewhere\\s*\\{\\s*return\\s*Ok\\(super::JobsReport\\s*\\{\\s*elsewhere:\\s*true,\\s*\\.\\.Default::default\\(\\)\\s*\\}\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {

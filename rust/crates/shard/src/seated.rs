@@ -41,7 +41,8 @@ use super::remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantH
 use super::remote_topology::{adopt_over, received_handoff};
 use super::sharded::{starts_on, trim_due};
 use super::topology::{StreamTail, global_records, invalid, split_receiver_base};
-use super::{Bound, ClaimOpener, FamilyClosure, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
+use super::{Bound, ClaimOpener, FamilyClosure, JobsReport, ScopeJobs, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
+use rtdb_writer::due::ScopeJobDue;
 use rtdb_writer::{WriterCore, flush::Publications};
 
 /// How long a seated writer waits before it asks home again after a refused or lost call.
@@ -142,15 +143,23 @@ pub struct RunningShard {
 
 impl RunningShard {
     /// Runs `writer`, whose port reaches `home`, as its own task.
-    pub fn spawn(writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid) -> Self { Self::spawn_flushing(writer, home, database, None) }
+    pub fn spawn(writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid) -> Self { Self::spawn_flushing(writer, home, database, None, None) }
+
+    /// [`Self::spawn`] whose task also runs the scoped-erase jobs home posts the seat, over what `scope` supplies (SHARD-v2 §5.1
+    /// R56).
+    pub fn spawn_scoped(writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid, scope: SeatScope) -> Self {
+        Self::spawn_flushing(writer, home, database, None, Some(scope))
+    }
 
     /// [`Self::spawn`] whose task flushes the shard when its own frames above its root exceed `U` (SHARD-v2 §2, V10) and
     /// publishes the root to home through `flushing`.
-    pub(super) fn spawn_flushing(writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid, flushing: Option<Flushing>) -> Self {
+    pub(super) fn spawn_flushing(
+        writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid, flushing: Option<Flushing>, scope: Option<SeatScope>,
+    ) -> Self {
         let (commands, queue) = mpsc::unbounded_channel();
         let stop = CancellationToken::new();
         let epoch = writer.epoch();
-        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, home, queue, stop.clone(), flushing)));
+        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, home, queue, stop.clone(), flushing, scope)));
         Self { epoch, database, handle: ShardHandle { commands }, stop, _task: task }
     }
 
@@ -174,9 +183,12 @@ impl RunningShard {
 /// behalf) as the lane of an in-process shard does, and runs the requests it is sent, one batch at a time.
 async fn drive(
     mut writer: ShardWriter, home: Arc<dyn HomeSide>, mut queue: mpsc::UnboundedReceiver<Command>, stop: CancellationToken,
-    flushing: Option<Flushing>,
+    flushing: Option<Flushing>, scope: Option<SeatScope>,
 ) {
     let mut seen = home.pushed().await.unwrap_or(0);
+    // The scoped-erase jobs home posts the seat are pulled as its staging edits are, where the node supplies their grounds
+    // (SHARD-v2 §5.1 R56).
+    let mut scope_due = scope.is_some();
     // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
@@ -184,10 +196,13 @@ async fn drive(
         if staging_due {
             staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
         }
+        if let (true, Some(scope)) = (scope_due, scope.as_ref()) {
+            scope_due = deliver_scope(&mut writer, home.as_ref(), scope).await.is_err();
+        }
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
-            () = tokio::time::sleep(HOME_RETRY), if staging_due => {}
+            () = tokio::time::sleep(HOME_RETRY), if staging_due || scope_due => {}
             command = queue.recv() => match command {
                 Some(Command::Transact { requests, reply }) => {
                     let _ = reply.send(writer.transact(&requests).await);
@@ -206,6 +221,7 @@ async fn drive(
                 Ok(next) => {
                     seen = next;
                     staging_due = true;
+                    scope_due = scope.is_some();
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
                     }
@@ -254,6 +270,60 @@ pub(super) async fn deliver_staging(writer: &mut ShardWriter, home: &dyn HomeSid
     match failure {
         Some(error) => {
             tracing::warn!(code = %error.code, shard = shard.0, "A seated shard did not append a staging edit home owes it; it asks again");
+            Err(error)
+        }
+        None => Ok(delivered),
+    }
+}
+
+/// What a seated owner's node runs the scoped-erase jobs home posts it over (SHARD-v2 §5.1 R56): the files its switch-over scan
+/// reads, the purge receipts of the issuer's erases and the retained versions its compaction rewrites, as the node composes them for
+/// the database `issuer` and the job `due`.
+#[async_trait::async_trait]
+pub trait SeatScopeJobs: Send + Sync {
+    async fn jobs(&self, issuer: Uuid, due: &ScopeJobDue) -> Result<ScopeJobs>;
+}
+
+/// The scoped-erase jobs a seat runs (SHARD-v2 §5.1 R56): the database whose home posts them, and where their grounds come from.
+#[derive(Clone)]
+pub struct SeatScope {
+    pub issuer: Uuid,
+    pub jobs: Arc<dyn SeatScopeJobs>,
+}
+
+/// Runs on `writer` the scoped-erase jobs home owes its seat and answers each with what it did (SHARD-v2 §5.1 R56, R4).
+///
+/// Home posted each job when a due fired at home for this owner ([`crate::Home::post_scope_job`]); the seat pulls it with
+/// `ScopeWork`, folds what home appended on its behalf, runs it ([`ShardWriter::run_scope_job`]) over the grounds its own node
+/// supplies, and only then answers it with `ScopeDone`, so the fire that posted it is given what the owner did. A job is idempotent
+/// at its owner: one run again after a lost answer or a crash before it finds its work done. A job that fails is not answered and
+/// stays posted, so it is asked again; the ones answered before it are answered.
+pub(super) async fn deliver_scope(writer: &mut ShardWriter, home: &dyn HomeSide, scope: &SeatScope) -> Result<usize> {
+    let (shard, epoch) = (writer.shard(), writer.epoch());
+    let work = home.scope_work(shard, epoch).await?;
+    let mut answered: Vec<(ScopeJobDue, JobsReport)> = Vec::with_capacity(work.len());
+    let mut failure = None;
+    for due in work {
+        let ran = async {
+            let jobs = scope.jobs.jobs(scope.issuer, &due).await?;
+            writer.catch_up().await?;
+            writer.run_scope_job(due.job, &jobs).await
+        }.await;
+        match ran {
+            Ok(report) => answered.push((due, report)),
+            Err(failed) => {
+                failure = Some(failed);
+                break;
+            }
+        }
+    }
+    let delivered = answered.len();
+    if !answered.is_empty() {
+        home.scope_done(shard, epoch, answered).await?;
+    }
+    match failure {
+        Some(error) => {
+            tracing::warn!(code = %error.code, shard = shard.0, "A seated shard did not run a scoped-erase job home owes it; it asks again");
             Err(error)
         }
         None => Ok(delivered),
@@ -560,6 +630,7 @@ impl SeatedFactory {
 /// Refused `stale` where placement no longer names `seat`'s epoch: the next pass reads the new placement.
 pub async fn start_seated(
     factory: &SeatedFactory, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, view: &dyn HomeView, shard: ShardId, seat: Assigned,
+    scope: Option<Arc<dyn SeatScopeJobs>>,
 ) -> Result<RunningShard> {
     let (home_head, home_tail) = view.view().await?;
     if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {
@@ -635,9 +706,10 @@ pub async fn start_seated(
         let through = writer.applied_through();
         flush.flush(&mut writer, through).await?;
     }
+    let scope = scope.map(|jobs| SeatScope { issuer: factory.database, jobs });
     Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing {
         flush, gate, since, trim: SeatedTrim::new(Arc::clone(&readers), seat.database, since),
-    })))
+    }), scope))
 }
 
 /// Home's followed head and log as one read, which [`DatabaseHeads`] reads the giver's root and tail through.

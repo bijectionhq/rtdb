@@ -354,6 +354,18 @@ async fn staging_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::Stag
     Ok(pb::Done::default())
 }
 
+async fn scope_work(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ScopeWorkRequest) -> Result<pb::ScopeWorkReply> {
+    role.owns(q.shard)?;
+    let jobs = endpoint.scope_work(ShardId(q.shard), q.epoch).await?;
+    Ok(pb::ScopeWorkReply { jobs: codec::scope_jobs(&jobs), error: None })
+}
+
+async fn scope_done(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ScopeDoneRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.scope_done(ShardId(q.shard), q.epoch, codec::scope_reports_from(&q.reports)?).await?;
+    Ok(pb::Done::default())
+}
+
 /// One unary call: `handle` answers the decoded request, and its refusal becomes the reply's error.
 fn unary<Q, R, Fut>(
     endpoint: Arc<HomeEndpoint>, request: http::Request<Body>, handle: impl FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
@@ -456,6 +468,8 @@ impl Service<http::Request<Body>> for ShardService {
             paths::END_TURN => call!(end_turn),
             paths::STAGING_WORK => call!(staging_work, role),
             paths::STAGING_DONE => call!(staging_done, role),
+            paths::SCOPE_WORK => call!(scope_work, role),
+            paths::SCOPE_DONE => call!(scope_done, role),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }

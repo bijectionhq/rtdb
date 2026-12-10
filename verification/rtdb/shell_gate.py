@@ -714,9 +714,6 @@ class ShellTests(unittest.TestCase):
             ('a job with work left asks again at the instant it comes due, or at the escalation ceiling, and never reports done (SHARD-v2 §5.1 R56)',
              'ScopeJobLeft::Nothing => FireOutcome::Done,\n            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },\n            ScopeJobLeft::Waiting => FireOutcome::NotYet,',
              ('ScopeJobLeft::Nothing => FireOutcome::Done,\n            ScopeJobLeft::Until(micros) => FireOutcome::Done,\n            ScopeJobLeft::Waiting => FireOutcome::NotYet,', 'ScopeJobLeft::Nothing => FireOutcome::Done,\n            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },\n            ScopeJobLeft::Waiting => FireOutcome::Done,', 'ScopeJobLeft::Nothing => FireOutcome::NotYet,\n            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },\n            ScopeJobLeft::Waiting => FireOutcome::NotYet,')),
-            ('the owner of a due that runs on another node runs its own jobs there, and nothing runs here (SHARD-v2 R4, R56)',
-             'let elsewhere = shard != ShardId::HOME && self.runs_elsewhere(&placement, shard);\n        if elsewhere {\n            return Ok(super::JobsReport { elsewhere: true, ..Default::default() });\n        }',
-             ('let elsewhere = shard != ShardId::HOME && self.runs_elsewhere(&placement, shard);\n        if false {\n            return Ok(super::JobsReport { elsewhere: true, ..Default::default() });\n        }', 'let elsewhere = shard != ShardId::HOME && self.runs_elsewhere(&placement, shard);\n        if elsewhere {\n        }')),
             ('a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)',
              'Ok(settled(site, position, &committed.into_entry()).await?.is_some())',
              ('Ok(true)', 'Ok(settled(site, position, &committed.into_entry()).await?.is_none())')),
@@ -7359,6 +7356,77 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_remote_owner_runs_its_scope_jobs_through_its_seat_and_home_never_calls_a_seat(self):
+        # SHARD-v2 §5.1 R56, R4 (scope-remote): a scoped-erase job a due fires at home for an owner seated on another node is
+        # posted to the seat's scope mail, pulled by the seat under its epoch, run on its own writer over its own node's grounds and
+        # answered with what it did; the fire waits outside the writer and is told work is left until the answer comes.
+        shell = "scope-remote"
+        for law, original, mutants in (
+            ("a seat pulls and answers scoped-erase jobs only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R56, R4, V9)",
+             "pub fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> {\n        self.require_seat(shard, epoch)?;",
+             ("pub fn scope_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<ScopeJobDue>> {\n        let _ = epoch;",)),
+            ("a seat answers scoped-erase jobs only under the epoch home's placement seats it at (SHARD-v2 R56, R4, V9)",
+             "pub fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {\n        self.require_seat(shard, epoch)?;",
+             ("pub fn scope_done(&self, shard: ShardId, epoch: u64, reports: Vec<(ScopeJobDue, JobsReport)>) -> Result<()> {\n        let _ = epoch;",)),
+            ("a job posted twice is pending once: it is named by its due (SHARD-v2 R56)",
+             "if !queue.contains(&due) {", ("if true {", "if queue.is_empty() {")),
+            ("a seat's answer settles only the jobs it names (SHARD-v2 R56)",
+             "queue.retain(|due| !reports.iter().any(|(answered, _)| answered == due));",
+             ("queue.clear();", "queue.retain(|due| reports.iter().any(|(answered, _)| answered == due));")),
+            ("a posted job wakes the seats that pull it (SHARD-v2 R4, R56)",
+             "        self.scope_mail.post(shard, due);\n        self.pushed.send_modify(|count| *count = count.wrapping_add(1));",
+             ("        self.scope_mail.post(shard, due);",)),
+            ("a report the seat answered is given to one fire, once (SHARD-v2 R56)",
+             "letters.reported.remove(at).map(|(_, _, report)| report)", ("letters.reported.get(at).map(|(_, _, report)| report.clone())",)),
+            ("the reports home keeps for fires that have not taken them are bounded, and one dropped is a job run again (SHARD-v2 R56)",
+             "while letters.reported.len() > SCOPE_REPORTS_HELD {", ("while false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("the owner of a due that runs on another node runs it there, through its seat's scope mail, and nothing runs here (SHARD-v2 R4, R56)",
+             "            self.home.post_scope_job(shard, *due);\n", ("",)),
+            ("the owner of a due that runs on another node runs it there, through its seat's scope mail, and nothing runs here (SHARD-v2 R4, R56)",
+             "return Ok(ScopeRun::Mailed(Arc::clone(&self.home)));",
+             ("return Ok(ScopeRun::Ran(super::JobsReport { elsewhere: true, ..Default::default() }));",)),
+            ("the owner of a due that runs on another node runs it there, through its seat's scope mail, and nothing runs here (SHARD-v2 R4, R56)",
+             "if let Some(report) = self.home.take_scope_report(shard, due) {", ("if let Some(report) = None::<super::JobsReport> {",)),
+            ("a fire waits for a seat's report outside the writer, and one the seat did not answer in time reports work left, never done (SHARD-v2 R56)",
+             "None => super::JobsReport { elsewhere: true, waiting: true, ..Default::default() },",
+             ("None => super::JobsReport { elsewhere: true, ..Default::default() },",)),
+            ("a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)",
+             "            writer.catch_up().await?;\n            writer.run_scope_job(due.job, &jobs).await",
+             ("            writer.run_scope_job(due.job, &jobs).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
+            ("a job the seat could not run is not answered and stays posted (SHARD-v2 R56)",
+             "            Err(failed) => {\n                failure = Some(failed);\n                break;",
+             ("            Err(_) => {\n                break;",)),
+            ("a seat answers what it ran before it reports a failure (SHARD-v2 R56)",
+             "home.scope_done(shard, epoch, answered).await?;", ("drop(answered);",)),
+            ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56)",
+             "let mut scope_due = scope.is_some();", ("let mut scope_due = false;",)),
+            ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [delivery]",
+             "scope_due = deliver_scope(&mut writer, home.as_ref(), scope).await.is_err();",
+             ("let _ = deliver_scope(&mut writer, home.as_ref(), scope).await;",)),
+            ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [wake]",
+             "staging_due = true;\n                    scope_due = scope.is_some();", ("staging_due = true;",)),
+            ("a seat pulls the jobs home owes it on start and at every wake, and asks again after a failed run (SHARD-v2 R56) [retry]",
+             "if staging_due || scope_due => {}", ("if staging_due => {}",)),
+            ("a job of an unknown kind is refused off the wire, never defaulted (SHARD-v2 R56)",
+             '        _ => return Err(malformed("scoped-erase job")),', ('        _ => OwedScope::Backfill,',)),
+            ("a report off the wire names its job (SHARD-v2 R56)",
+             'report.job.as_ref().ok_or_else(|| malformed("scoped-erase job of a report"))?',
+             ("&report.job.clone().unwrap_or_default()",)),
+            ("only the writer of a shard pulls the scoped-erase jobs home owes it (SHARD-v2 R56, R4)",
+             "q: pb::ScopeWorkRequest) -> Result<pb::ScopeWorkReply> {\n    role.owns(q.shard)?;",
+             ("q: pb::ScopeWorkRequest) -> Result<pb::ScopeWorkReply> {\n    let _ = role;",)),
+            ("only the writer of a shard answers the scoped-erase jobs home owes it (SHARD-v2 R56, R4)",
+             "q: pb::ScopeDoneRequest) -> Result<pb::Done> {\n    role.owns(q.shard)?;",
+             ("q: pb::ScopeDoneRequest) -> Result<pb::Done> {\n    let _ = role;",)),
+            ("a seat runs a job over its own node's grounds and the purge receipts read from the issuer's erase ledger (SHARD-v2 R56, R1)",
+             "receipts: Arc::new(crate::due_runner::scope_ground::LedgerReceipts::over(site)),",
+             ("receipts: Arc::new(NoReceipts),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_remote_owner_stages_through_its_seat_and_home_never_calls_a_seat(self):
         # SHARD-v2 R37, R57 §7 (remote-staging): rtdb.shard.v1 is seat-to-home only, so home builds each Stage and Abandon edit of an
         # owner seated on another node, posts it to the seat's staging mail, and the seat pulls it, appends it to its own stream and
@@ -8474,7 +8542,7 @@ class ShellTests(unittest.TestCase):
             ("report_owed_shard_routers has a caller: a seated node reports the witnesses it owes on every pass",
              "crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await", "Ok(())"),
             ("a seated node starts its shard's writer through the one start",
-             "start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat).await",
+             "start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat, scope).await",
              "Err(rtdb_writer::shard::Assigned::none())"),
             ("one pass reads placement and then reconciles what runs to it",
              "self.shards.reconcile(database, &placement).await", "Ok(Default::default())"),

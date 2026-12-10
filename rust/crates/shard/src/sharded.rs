@@ -91,6 +91,13 @@ pub struct ProposedSplit {
     pub places: Vec<PlaceRange>,
 }
 
+/// Where a scoped-erase job ran (SHARD-v2 §5.1 R56): on a writer here, with what it did, or posted to the scope mail of the
+/// owner's seat on another node, whose report the caller waits for at `home` without holding this writer.
+pub(crate) enum ScopeRun {
+    Ran(super::JobsReport),
+    Mailed(Arc<Home>),
+}
+
 /// The runtime of a database of more than one shard.
 pub struct Sharded {
     database: uuid::Uuid,
@@ -883,23 +890,32 @@ impl Sharded {
     }
 
     /// Runs `job`, a scoped-erase job the shard `due` names owes (SHARD-v2 §5.1 R56), over `jobs`, on that shard's writer at rest.
-    /// A shard another node runs runs its own jobs there: nothing runs here, and the report says so. A writer first folds what home
-    /// appended on its behalf, so a scan fired right after the switch reads the stage it was armed for.
+    /// A writer first folds what home appended on its behalf, so a scan fired right after the switch reads the stage it was armed
+    /// for.
+    ///
+    /// A shard another node runs runs the job there, on its own writer over its own node's grounds: home posts it to that seat's
+    /// scope mail ([`Home::post_scope_job`]), which the seat pulls (`rtdb.shard.v1` is seat-to-home only), and answers
+    /// [`ScopeRun::Mailed`], whose caller waits for the seat's report outside this writer. A report the seat answered after an
+    /// earlier fire stopped waiting is taken here, and the job is not posted again.
     pub(crate) async fn run_scope_job(
         &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &super::ScopeJobs,
-    ) -> Result<super::JobsReport> {
-        let Some(shard) = due.shard() else { return Ok(super::JobsReport::default()) };
+    ) -> Result<ScopeRun> {
+        let Some(shard) = due.shard() else { return Ok(ScopeRun::Ran(super::JobsReport::default())) };
         self.resume();
         self.rest().await?;
         let placement = self.home.placement();
         let elsewhere = shard != ShardId::HOME && self.runs_elsewhere(&placement, shard);
         if elsewhere {
-            return Ok(super::JobsReport { elsewhere: true, ..Default::default() });
+            if let Some(report) = self.home.take_scope_report(shard, due) {
+                return Ok(ScopeRun::Ran(super::JobsReport { elsewhere: true, ..report }));
+            }
+            self.home.post_scope_job(shard, *due);
+            return Ok(ScopeRun::Mailed(Arc::clone(&self.home)));
         }
         let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
         writer.catch_up().await?;
-        writer.run_scope_job(due.job, jobs).await
+        writer.run_scope_job(due.job, jobs).await.map(ScopeRun::Ran)
     }
 
     /// Moves the database to the switch-over stage `stage` through home's writer at rest (SHARD-v2 §5.1 §6): `Registering` arms

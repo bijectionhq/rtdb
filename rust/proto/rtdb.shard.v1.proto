@@ -590,6 +590,55 @@ message StagingDoneRequest {
   repeated bytes ids = 3;
 }
 
+// SHARD-v2 section 5.1 R56, R4, additive: the scope mail. A scoped-erase job (the switch-over scan, the freeze clear, the post-purge
+// compaction) whose due fires at home for an owner seated on another node is owed to that seat, which pulls it (home never calls
+// a seat), runs it on its own writer over its own node's grounds and answers it with what the run did. A job is named by its due,
+// so a post repeated is one post, and a job run again after a lost reply finds its work done at the owner.
+message ScopeJob {
+  // The job: 1 the switch-over scan, 2 the freeze clear, 3 the post-purge compaction.
+  uint32 job = 1;
+  // The shard that owes it.
+  uint32 owner = 2;
+  // The placement version the owner was read at.
+  uint64 placed = 3;
+  // The 16-byte id of the database the owner's stream lives in.
+  bytes database = 4;
+  // The position of the erase a compaction follows; zero for the other jobs.
+  uint64 erase = 5;
+}
+
+message ScopeWorkRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+}
+
+message ScopeWorkReply {
+  repeated ScopeJob jobs = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+// What one run of a job did at its owner's seat.
+message ScopeJobReport {
+  ScopeJob job = 1;
+  uint64 registered = 2;
+  uint64 files = 3;
+  uint64 deferred = 4;
+  uint64 cleared = 5;
+  uint64 compacted = 6;
+  bool switched = 7;
+  // Work is left for a later run.
+  bool waiting = 8;
+  // The instant, in microseconds of the keeper-witnessed clock, the work left comes due, where it has one.
+  optional int64 until_micros = 9;
+}
+
+// Answers the jobs named, each with what its run on the shard's writer did.
+message ScopeDoneRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  repeated ScopeJobReport reports = 3;
+}
+
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
@@ -636,4 +685,7 @@ service ShardPort {
   // SHARD-v2 R37, R57 section 7: the staging mail. Additive.
   rpc StagingWork(StagingWorkRequest) returns (StagingWorkReply);
   rpc StagingDone(StagingDoneRequest) returns (Done);
+  // SHARD-v2 section 5.1 R56: the scope mail. Additive.
+  rpc ScopeWork(ScopeWorkRequest) returns (ScopeWorkReply);
+  rpc ScopeDone(ScopeDoneRequest) returns (Done);
 }

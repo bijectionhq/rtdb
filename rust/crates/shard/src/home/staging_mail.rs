@@ -150,7 +150,7 @@ impl Home {
     }
 
     /// Whether `shard` is seated under `epoch` now, the one the placement map holds for it.
-    fn require_seat(&self, shard: ShardId, epoch: u64) -> Result<()> {
+    pub(super) fn require_seat(&self, shard: ShardId, epoch: u64) -> Result<()> {
         let state = self.lock();
         let placement = state.meta.shard_placement();
         if shard == ShardId::HOME || placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
