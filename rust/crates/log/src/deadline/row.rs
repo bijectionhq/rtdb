@@ -85,6 +85,10 @@ impl Slots {
 
     pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).map(IndexedSlot::slot) }
 
+    pub fn arming_events(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.0.values().map(IndexedSlot::arming_event_id)
+    }
+
     /// The head's event for the arming recorded by history, when a restore changed that event's identity.
     pub fn rekeyed_event(&self, role: &str, armed: Armed) -> Option<Armed> {
         let IndexedSlot::RekeyedByRestore { slot, arming_event_id, .. } = self.0.get(role)? else { return None };

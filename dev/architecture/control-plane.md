@@ -157,6 +157,8 @@ It is a superset of the heads' pending fired slots, never a subset, ordered arou
 The writer reserves the slot and fired roots together, and the pool clears invitations and fired entries once that append settles.
 An ordered lineage-mask advance uses the same reservation for the slot rows whose census version the inherited mask removes.
 The reservation binds the replacement roots to the mask append's position and commitment.
+The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
+Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
 Readers verify each entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
 `rtdb.cell.v1` `FiredDeadlines` pages it by table, purpose and row-key prefix (1024 examined entries, at most 128 dues, opaque `FiredDeadlinesCursor` bound to cell, pool and selection), under a capability of the cell and pool and only for databases whose feed it reads, so a catalog finds vacant ranges at a cost proportional to the vacancies, never to the armed deadlines or the databases; the pool watch's `row_dues` read the same index by database for each change that advanced a fired index.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.

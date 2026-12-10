@@ -1121,7 +1121,10 @@ mod tests {
         claim.edit("owner", Edit::Cancel { event_id: claimed.event_id }, || unreachable!()).unwrap();
         let mut rearm = index.slots(roots, &row_of(rearmed)).await.unwrap();
         rearm.edit("owner", Edit::Set { at_micros: 90_000_000_000 }, || Uuid::from_u128(20)).unwrap();
-        let (next, ended) = index.stage_rows_ending(roots, BTreeMap::from([(row_of(claimed), claim), (row_of(rearmed), rearm)])).await.unwrap();
+        let (next, ended) = index.stage_rows_ending(
+            roots, BTreeMap::from([(row_of(claimed), claim), (row_of(rearmed), rearm)]),
+            rtdb_fold_persisted::row_deadlines::DeadlineTransition::Transaction,
+        ).await.unwrap();
         assert_eq!(ended.len(), 2);
         log.compare_row_deadline_roots(head, next).await.unwrap();
         let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "test");

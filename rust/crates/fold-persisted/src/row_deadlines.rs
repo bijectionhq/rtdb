@@ -444,6 +444,12 @@ pub struct RowDeadlineIndex<'a> {
     memory: &'a Arc<MemoryBudget>,
 }
 
+#[derive(Clone, Copy)]
+pub enum DeadlineTransition {
+    Transaction,
+    LineageMask,
+}
+
 impl<'a> RowDeadlineIndex<'a> {
     pub fn new(objects: &'a RegisterStore, memory: &'a Arc<MemoryBudget>, pool: &Pool, database: Db) -> Self {
         let prefix = format!("due/{pool}/row-deadlines/{database}");
@@ -577,13 +583,13 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// Builds both indexes for the changed rows. Readers see the new versions together when the head commits their roots.
     pub async fn stage_rows(&self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>) -> Result<RowDeadlineRoots> {
-        Ok(self.stage_rows_ending(roots, changes).await?.0)
+        Ok(self.stage_rows_ending(roots, changes, DeadlineTransition::Transaction).await?.0)
     }
 
     /// [`Self::stage_rows`], and the fired slots the changes end: each one pending before them and no longer pending
     /// under that firing after them (cancelled, re-armed, moved, or cleared with its row).
     pub async fn stage_rows_ending(
-        &self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>,
+        &self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
     ) -> Result<(RowDeadlineRoots, Vec<FiredRow>)> {
         let base = self.pages.root(roots.slots).await?;
         let mut slot_edits = BTreeMap::new();
@@ -596,6 +602,11 @@ impl<'a> RowDeadlineIndex<'a> {
                 None => Slots::default(),
             };
             if before == next { continue; }
+            if matches!(transition, DeadlineTransition::LineageMask) {
+                for event in before.arming_events() {
+                    slot_edits.insert(masked_arming_key(event), Some(Vec::new()));
+                }
+            }
             let previous = before.pending().collect::<BTreeMap<_, _>>();
             let pending = next.pending().collect::<BTreeMap<_, _>>();
             for (role, fired) in &previous {
@@ -616,6 +627,29 @@ impl<'a> RowDeadlineIndex<'a> {
         let fired_base = self.pages.root(roots.fired).await?;
         let fired = self.apply(roots.fired, fired_base.as_ref(), fired_edits).await?;
         Ok((RowDeadlineRoots { slots, fired }, ended))
+    }
+
+    /// Rewinds the slots under their history cap. The arming events ended by an inherited mask stay ended.
+    pub async fn stage_rewind(
+        &self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
+    ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
+        if let Some(root) = self.pages.root(roots.slots).await? {
+            for roles in folded.values_mut() {
+                let mut ended = Vec::new();
+                for (role, armed) in roles.iter() {
+                    let key = masked_arming_key(armed.event_id);
+                    let matches = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
+                    if !matches.is_empty() { ended.push(role.clone()); }
+                }
+                for role in ended { roles.remove(&role); }
+            }
+        }
+        let before = self.all_slots(roots).await?;
+        let restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);
+        let mut changes: BTreeMap<_, _> = before.into_keys().map(|row| (row, Slots::default())).collect();
+        changes.extend(restored.clone());
+        Ok((self.stage_rows(roots, changes).await?, restored))
     }
 
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)
@@ -659,6 +693,14 @@ impl<'a> RowDeadlineIndex<'a> {
 }
 
 fn slot_key(row: &RowAddress) -> Vec<u8> { row_prefix(row) }
+
+/// Outside every row range. Mask evidence stays with the slot root through restore and pool transfer.
+fn masked_arming_key(event: Uuid) -> Vec<u8> {
+    let mut key = Vec::with_capacity(17);
+    key.push(u8::MAX);
+    key.extend_from_slice(event.as_bytes());
+    key
+}
 
 fn fired_position(fired: FiredPending) -> FiredPosition {
     FiredPosition { fired_at_micros: fired.fired_at_micros, event_id: fired.armed.event_id }
@@ -824,7 +866,7 @@ mod tests {
         moved.edit("owner", Edit::Move { event_id: event(4), at_micros: 9_000 }, || event(11)).unwrap();
         let (next, ended) = index.stage_rows_ending(roots, BTreeMap::from([
             (claimed.clone(), claim), (rearmed.clone(), rearm), (deleted.clone(), Slots::default()), (armed, moved),
-        ])).await.unwrap();
+        ]), DeadlineTransition::Transaction).await.unwrap();
         let mut ended: Vec<_> = ended.into_iter().map(|fired| (fired.row, fired.slot.armed.event_id)).collect();
         ended.sort();
         assert_eq!(ended, vec![(claimed, event(1)), (deleted, event(3)), (rearmed, event(2))]);
@@ -903,7 +945,7 @@ mod tests {
         assert_eq!(removed.keys().cloned().collect::<BTreeSet<_>>(), [rows[0].clone(), rows[1].clone(), rows[2].clone(), row_in(&seats, b"never")].into());
         assert!(removed.values().all(Slots::is_empty));
         assert_eq!(armed.iter().map(|timer| timer.event_id).collect::<Vec<_>>(), [Uuid::from_u128(2), Uuid::from_u128(3)]);
-        let (next, ended) = index.stage_rows_ending(roots, removed).await.unwrap();
+        let (next, ended) = index.stage_rows_ending(roots, removed, DeadlineTransition::Transaction).await.unwrap();
         assert_eq!(ended.into_iter().map(|fired| fired.row).collect::<Vec<_>>(), vec![rows[0].clone()], "the fired, unclaimed slot ends with its row");
         for gone in &rows[..3] {
             assert!(index.slots(next, gone).await.unwrap().is_empty(), "{gone:?}");
@@ -1002,5 +1044,39 @@ mod tests {
         assert_eq!(rekeyed.event_id, restored_deadline_event_id(armed.event_id, 20, 4));
         assert_ne!(rekeyed.event_id, first.event_id);
         assert_eq!(before[&row].get("owner"), Some(Slot::Armed(rekeyed)));
+    }
+
+    #[tokio::test]
+    async fn an_ancestor_mask_ends_the_original_arming_across_rewind_and_pool_transfer() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let db = Db(Uuid::from_u128(1));
+        let source = RowDeadlineIndex::new(&objects, &memory, &Pool::new("source"), db);
+        let destination = RowDeadlineIndex::new(&objects, &memory, &Pool::new("destination"), db);
+        let row = row(b"recreated");
+        let original = Armed { at_micros: 10, event_id: Uuid::from_u128(1) };
+        let rekeyed = Armed { at_micros: 10, event_id: Uuid::from_u128(2) };
+        let later = Armed { at_micros: 90, event_id: Uuid::from_u128(3) };
+        let mut slots = Slots::default();
+        slots.insert_restored("owner".into(), original, Slot::Armed(rekeyed), 3);
+        slots.fire("owner", rekeyed.event_id, 15).unwrap();
+        let roots = source.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+        let (masked, ended) = source.stage_rows_ending(
+            roots, BTreeMap::from([(row.clone(), Slots::default())]), DeadlineTransition::LineageMask,
+        ).await.unwrap();
+        assert_eq!(ended[0].slot.armed, rekeyed);
+        assert!(source.all_slots(masked).await.unwrap().is_empty());
+        assert_eq!(masked.fired, None);
+
+        destination.copy_from(&source, masked).await.unwrap();
+        let cut = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(db.0.into_bytes(), 5), system_time: Timestamp(30),
+        };
+        let folded = BTreeMap::from([(row.clone(), BTreeMap::from([("owner".into(), original), ("later".into(), later)]))]);
+        let (rewound, restored) = destination.stage_rewind(masked, folded.clone(), cut, 8, Timestamp(45)).await.unwrap();
+        assert_eq!(restored[&row].get("owner"), None);
+        assert_eq!(restored[&row].get("later"), Some(Slot::Armed(later)));
+        let (_, restored_again) = destination.stage_rewind(rewound, folded, cut, 9, Timestamp(50)).await.unwrap();
+        assert_eq!(restored_again, restored);
     }
 }

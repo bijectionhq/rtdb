@@ -400,6 +400,7 @@ rule RecordDeadlinesCancelledByRowRemoval {
     -- The applied receipt records the cancelled slots at the first mutation removing each row, and retries return the same list.
     -- When a restore rekeys a slot, the receipt names its live event identity while the folded arming still names the original.
     -- A fork's receipt omits slots already ended at its head by an inherited mask.
+    -- A restore reconciles folded armings against permanent mask cancellations and the rows present at its cap.
     -- Ordinary and internal writes use the same removal fold over committed row effects and table declarations and store its cancellations in their receipts.
     when: TypedSubmitJudged(submit)
     requires: submit.applied

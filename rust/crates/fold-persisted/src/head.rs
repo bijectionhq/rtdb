@@ -405,11 +405,17 @@ impl HeadState {
     ) -> Result<bool> {
         if !masks.inherits_erase_of(&row.table) { return Ok(false); }
         let Some(masks) = masks.table(&row.table) else { return Ok(false); };
+        Ok(self.meta.census_fold().removes_visible_row(self.deadline_row_ids(row)?, masks))
+    }
+
+    pub(crate) fn deadline_row_ids(
+        &self, row: &crate::row_deadlines::RowAddress,
+    ) -> Result<(rtdb_value::id::Iid, rtdb_value::id::Iid)> {
         let keys = self.snapshot().lineage_keys();
         let id = rtdb_value::id::EntityId::Binary(row.row_key.clone());
         let iid = crate::live::row_iid(keys, &row.table, self.snapshot().placement(&row.table), &id, None)?;
         let table = crate::census::table_id(keys, &row.table);
-        Ok(self.meta.census_fold().removes_visible_row((table, iid), masks))
+        Ok((table, iid))
     }
 
     pub async fn load_lineage_mask_census(

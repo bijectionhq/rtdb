@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, WriteError};
-use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowRemovals};
+use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowAddress, RowDeadlineIndex, RowRemovals};
 use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::Refusal as SlotRefusal}};
 use rtdb_store::register::{Db, Pool};
 use crate::due::RowDeadlineDue;
@@ -19,6 +19,7 @@ use super::{Append, AttemptError, Authority};
 struct DeadlineEdits {
     removals: RowRemovals,
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
+    transition: DeadlineTransition,
 }
 
 impl DeadlineEdits {
@@ -27,7 +28,7 @@ impl DeadlineEdits {
     fn from_append(write: &Append) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
             return Ok((!write.head_removals.is_empty())
-                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new() }));
+                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new(), transition: DeadlineTransition::LineageMask }));
         };
         let removals = tx.row_removals();
         let row_deadlines = match tx.adapter_frame().map(SubmitFrame::decode).transpose()? {
@@ -38,7 +39,7 @@ impl DeadlineEdits {
             None => None,
         };
         let Some((branch, row_deadlines)) = row_deadlines else {
-            return Ok((!removals.is_empty()).then_some(Self { removals, edits: Vec::new() }));
+            return Ok((!removals.is_empty()).then_some(Self { removals, edits: Vec::new(), transition: DeadlineTransition::Transaction }));
         };
         let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
         let (_, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
@@ -50,7 +51,7 @@ impl DeadlineEdits {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Some(Self { removals, edits }))
+        Ok(Some(Self { removals, edits, transition: DeadlineTransition::Transaction }))
     }
 }
 
@@ -120,7 +121,7 @@ impl Authority {
             }
             let reporter = self.due_reporter.as_ref();
             if reporter.is_none() && !timers.is_empty() { return Err(AttemptError::BeforeAppend(timer_unavailable())); }
-            let (next, ended) = index.stage_rows_ending(roots, rows).await.map_err(AttemptError::BeforeAppend)?;
+            let (next, ended) = index.stage_rows_ending(roots, rows, edits.transition).await.map_err(AttemptError::BeforeAppend)?;
             if next == roots { return Ok(None); }
             let append = RowDeadlineAppend::new(at, plain_commit, next).ok_or_else(|| AttemptError::BeforeAppend(invalid_frame()))?;
             match log.reserve_row_deadline_append(observed, append).await {

@@ -469,7 +469,7 @@ impl Forks<'_> {
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
-        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, reconcile_restored_slots};
+        use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 
@@ -490,17 +490,15 @@ impl Forks<'_> {
         }
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
-        let pre_restore = index.all_slots(pre_roots).await?;
         let witnessed_upper = rtdb_log::KeeperTime::new(log).witness(super::fresh_nonce()).await?.upper();
-        let reconciled = reconcile_restored_slots(folded, &pre_restore, cap, restore_at, position, witnessed_upper);
-        let next = index.stage_rows(RowDeadlineRoots::default(), reconciled).await?;
+        let (next, _) = index.stage_rewind(pre_roots, folded, restored_cut, restore_at, witnessed_upper).await?;
         Ok(Some(next))
     }
 
     async fn reconcile_awake_row_deadlines(
         &self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
     ) -> Result<()> {
-        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers, reconcile_restored_slots};
+        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 
@@ -516,8 +514,7 @@ impl Forks<'_> {
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
         let mut observed = log.head().await.map_err(log_anomaly)?;
-        let mut reconciled_timers = Vec::new();
-        let mut reconciled_fired = Vec::new();
+        let mut settled = None;
         for _ in 0..8 {
             let pre_roots = match log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? {
                 RowDeadlineHead::Open(roots) => roots,
@@ -526,23 +523,26 @@ impl Forks<'_> {
             if pre_roots == RowDeadlineRoots::default() && folded.is_empty() {
                 return Ok(());
             }
-            let pre_restore = index.all_slots(pre_roots).await?;
-            let reconciled = reconcile_restored_slots(folded.clone(), &pre_restore, cap, restore_at, position, witnessed_upper);
-            reconciled_timers = armed_timers(&reconciled);
-            reconciled_fired = pending_timers(&reconciled);
-            let next = index.stage_rows(RowDeadlineRoots::default(), reconciled).await?;
+            let (next, reconciled) = index.stage_rewind(
+                pre_roots, folded.clone(), restored_cut, restore_at, witnessed_upper,
+            ).await?;
             if next == pre_roots {
+                settled = Some(reconciled);
                 break;
             }
             match log.compare_row_deadline_roots(observed, next).await {
-                Ok(_) => break,
+                Ok(_) => {
+                    settled = Some(reconciled);
+                    break;
+                }
                 Err(logkeeper_contract::WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
                 Err(error) => return Err(write_anomaly(error)),
             }
         }
+        let reconciled = settled.ok_or_else(|| log_anomaly(Refusal::Busy))?;
         if let Some(reporter) = &self.database.options.due_reporter {
-            let armed: Vec<crate::due::RowDeadlineDue> = reconciled_timers.iter().map(crate::due::RowDeadlineDue::from).collect();
-            let fired: Vec<crate::due::RowDeadlineDue> = reconciled_fired.iter().map(crate::due::RowDeadlineDue::from).collect();
+            let armed: Vec<crate::due::RowDeadlineDue> = armed_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();
+            let fired: Vec<crate::due::RowDeadlineDue> = pending_timers(&reconciled).iter().map(crate::due::RowDeadlineDue::from).collect();
             reporter.reconcile_row_deadlines(self.database.options.database, &armed, &fired).await?;
         }
         Ok(())

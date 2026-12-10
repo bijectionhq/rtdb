@@ -195,6 +195,10 @@ impl CensusFold {
         })
     }
 
+    pub(crate) fn visible_row(&self, id: RowId) -> bool {
+        self.rows.get(&id).is_some_and(|row| row.timeline.contribution().is_some())
+    }
+
     pub(crate) fn apply_masks<'a>(
         &mut self, at: Timestamp, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
         erasures: &rtdb_fold_core::erasure::LineageErasures,

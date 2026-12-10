@@ -1008,17 +1008,20 @@ pub async fn folded_row_deadlines(
         crate::row_deadlines::FoldedRowDeadline::Armed { row, role, .. } => Some(((row.clone(), role.clone()), *at)),
         _ => None,
     }).collect();
-    let mut rows = live_folded_slots(entries);
-    // A removal no write decided (a retired or dropped table, a version an erase ledger masks) ends the slots armed
-    // before it too.
-    rows.retain(|row, slots| {
-        if head.catalog().retirement(&row.table).is_some() { return false; }
-        if head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped) { return false; }
-        let row_iid = head.snapshot().iids(&row.table).of(&EntityId::Binary(row.row_key.clone()));
-        let masked = masks.table(&row.table).and_then(|erased| erased.t_e(row_iid));
+    let mut rows = BTreeMap::new();
+    let census = head.meta.census_fold();
+    for (row, mut slots) in live_folded_slots(entries) {
+        if head.catalog().retirement(&row.table).is_some()
+            || head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped)
+        {
+            continue;
+        }
+        let id = head.deadline_row_ids(&row)?;
+        if census.time() == cut.system_time && !census.visible_row(id) { continue; }
+        let masked = masks.table(&row.table).and_then(|erased| erased.t_e(id.1));
         slots.retain(|role, _| !masked.is_some_and(|t_e| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| t_e >= *at)));
-        !slots.is_empty()
-    });
+        if !slots.is_empty() { rows.insert(row, slots); }
+    }
     Ok(rows)
 }
 
