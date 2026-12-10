@@ -118,9 +118,14 @@ impl CalibrationTarget {
         self.router.activation().expect("only active generations can be calibrated")
     }
 
+    /// The scope of the generation it calibrates.
+    pub fn scope(&self) -> &rtdb_index::generation::RouterScope { &self.router.generation.id().scope }
+
+    /// Measures the calibration from the rows `owns_row` holds, by iid, at the activation cut: the measuring owner's own rows
+    /// (SHARD-v2 R57 §3: calibration is per owner), every row at N = 1.
     pub async fn measure(
         self, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-        cancelled: impl Fn() -> bool,
+        owns_row: &(dyn Fn([u8; 16]) -> bool + Sync), cancelled: impl Fn() -> bool,
     ) -> Result<Option<RouterCalibrationCommit>> {
         let active = self.activation();
         let id = self.router.generation.id();
@@ -143,6 +148,7 @@ impl CalibrationTarget {
         let window = ValidSelect::At(cut.system_time.0).section_window();
         for entry in held.read().scan_valid(&range, window, cut.system_time.0) {
             if cancelled() { return Ok(None); }
+            if !owns_row(entry.version.iid) { continue; }
             sample.add(entry.version, MAX_CALIBRATION_SAMPLE, &mut sample_memory)?;
         }
         let mut admission = Admission::read(memory)?;
@@ -234,7 +240,8 @@ pub async fn plan_router_maintenance_for(
         let scope = &router.generation.id().scope;
         let Some(activated_at) = router.activation() else { continue };
         if !owns(&scope.table, &scope.place) { continue; }
-        if router.calibration.is_some() || activation_retired(head, router, activated_at)
+        // A calibration another owner measured is a seed here: this owner measures its own (SHARD-v2 R57 §3).
+        if router.calibrated_by(cut.basis.database_id()) || activation_retired(head, router, activated_at)
             || head.meta.definition_at(&scope.table, cut.system_time).map(|definition| definition.generation) != Some(scope.table_generation)
         {
             continue;

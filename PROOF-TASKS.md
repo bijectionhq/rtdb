@@ -2743,3 +2743,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) an address names exactly the row events of its commit, holds no payload, and routes to the owner of its cell at the cut, whatever a purge did to the images, and retains no row key, label or cell in what a consumer is delivered (R61: no erased key material); a marker of a governed table reaches only a reader covering the whole table; (2) a re-enrollment never lowers the held cut, never ends before the hold it supersedes and never extends that hold's deadline: the floor is monotone across it and no version is uncovered at any keeper time.
 - maps-to: SHARD-v2 R61, R62; `verification/rtdb/shells/{row-addresses,change-scan,cursor-hold}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_row_address_is_authored_with_its_commit_by_a_database_of_shards_and_holds_no_payload`, `::test_a_change_scan_admits_a_marker_only_to_a_reader_covering_the_table`, `::test_a_cursor_re_enrollment_supersedes_its_hold_and_is_held_on_every_owner`.
+
+## SHARD-v2 R57 §3: a router of a split place changes by one Xact; calibration is per owner
+
+- status: todo
+- cause: lane 2 ordered a router change at each owner of a split place one after another, so a read between two owners' orderings routed through an activation some owners held and others did not, and each owner staged its own generation id.
+- files: `rust/crates/shard/src/writer/cross.rs`, `rust/crates/shard/src/writer/routers.rs`, `rust/crates/shard/src/sharded.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/tx/src/typed/router_maintenance.rs`, `rust/crates/tx/src/transact/decide/router.rs`
+- obligation: (1) a stage, activation or taint of a generation of a place whose `owners_at` holds more than one shard commits at every owner at the one version `v` of its `Xact`, or at none (X3/X4 instantiated with the router shares); (2) every owner holds the same generation id; (3) a calibration row names the database that measured it, an owner's maintenance treats any other as a seed, and an owner's measurement samples only rows of cells it owns; (4) at N = 1 the router path and the sample are today's.
+- maps-to: SHARD-v2 R57 §3; `verification/rtdb/shells/{shard-routers,shard-calibration}.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_router_generation_is_its_place_s_and_its_owner_orders_it_and_every_holder_retires_its_copy`, `::test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver`.

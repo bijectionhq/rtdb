@@ -679,7 +679,7 @@ mod tests {
             generation: RouterGeneration::staged(RouterScope {
                 table: key.table.clone(), projection: flat.key.identity, table_generation: key.generation, place: locality.clone(),
             }, Version(2)),
-            model, calibration: None, lifecycle_time: Timestamp(20), key: key.clone(),
+            model, calibration: None, calibrated_in: None, lifecycle_time: Timestamp(20), key: key.clone(),
         };
         let registry = SqlDerivation { targets: BTreeMap::from([(flat.key.clone(), (flat, class))]) };
         let (routed, class) = registry.router_target(&router).unwrap().unwrap();

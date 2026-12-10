@@ -173,3 +173,57 @@ async fn an_erase_reaches_a_row_that_moved_to_the_receiver_of_a_slice() {
     assert!(!written_at(&three, &far, &high).await, "the receiver erased the row that moved to it");
     assert!(!written_at(&two, &far, &low).await, "the giver erased the row it kept");
 }
+
+/// Runs `work` on a coordinator while `participant` catches up beside it, so the participant acknowledges the `Xact`'s hold
+/// (SHARD-v2 §4 X1) and folds its copy, as its running lane would.
+async fn beside<T>(participant: &mut ShardWriter, work: impl std::future::Future<Output = T>) -> T {
+    let mut work = std::pin::pin!(work);
+    loop {
+        tokio::select! {
+            done = &mut work => return done,
+            () = tokio::time::sleep(std::time::Duration::from_millis(5)) => drop(participant.catch_up().await),
+        }
+    }
+}
+
+/// A router of a place several shards own (SHARD-v2 R57 §3) is per (table, place, owner): its stage and its activation are each
+/// one `Xact` over every owner of the place, so both owners hold the same generation, activated at the same version, and each
+/// owner's calibration pass is due for its own copy. GUESSED fixture (unrun): the router's scope is the placed table at `far`,
+/// which the default placer locates at the split place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_router_of_a_split_place_is_staged_and_activated_on_every_owner_by_one_xact() {
+    use rtdb_index::generation::{Coverage, RouterGenerationId, RouterGenerationState, RouterScope};
+    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
+
+    let (database, registry, _home, mut two) = quarter_owner().await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let (handoff, mut three) = split_upper(&database, &registry, &mut two, &far).await;
+    let giver_log = own_log_of(&database, ShardId(2)).await;
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), two.head(), &handoff, &mut three, Version(0), ROOMY, None)
+        .await.unwrap().unwrap();
+    three.catch_up().await.unwrap();
+
+    let scope = RouterScope { table: placed().table_ref(), projection: [1; 32], table_generation: 0, place: far.clone() };
+    let stage = RouterChange::Stage { scope: scope.clone(), training: RouterTraining { model: vec![1], units: Default::default() } };
+    let planned = two.plan_routers().await.unwrap();
+    let request = RouterCommit { basis: two.router_basis(), change: stage };
+    let staged = beside(&mut three, two.commit_router(planned, request)).await.unwrap();
+    let id = RouterGenerationId { scope, staged_at: Version(staged.basis.position()) };
+    let planned = two.plan_routers().await.unwrap();
+    let request = RouterCommit { basis: two.router_basis(), change: RouterChange::Activate { id: id.clone(), coverage: Coverage { segments: 0, built: 0 } } };
+    let activated = beside(&mut three, two.commit_router(planned, request)).await.unwrap();
+    three.catch_up().await.unwrap();
+
+    let active = RouterGenerationState::Active { activated_at: Version(activated.basis.position()) };
+    for owner in [&mut two, &mut three] {
+        let held = owner.held_router_generations().await.unwrap();
+        assert_eq!(held.iter().map(|(generation, _)| (generation.id().clone(), generation.state())).collect::<Vec<_>>(), [(id.clone(), active)],
+            "shard {} holds the generation, activated at the one version of the Xact", owner.shard().0);
+    }
+    assert!(two.calibration_due() && three.calibration_due(), "each owner calibrates its own copy of the activated generation");
+    let xacts = database.own_frames(ShardId(2)).into_iter()
+        .filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, .. })))
+        .count();
+    assert_eq!(xacts, 2, "the stage and the activation are each one committed Xact the coordinator appended");
+}

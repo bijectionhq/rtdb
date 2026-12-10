@@ -1176,7 +1176,7 @@ mod tests {
         let training: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
         let model = RouterModel::train(2, &training.iter().map(|point| point.as_slice()).collect::<Vec<_>>()).unwrap().unwrap();
         let key = SectionKey { identity: router_section_identity(Iid([4; 16])), ..projection };
-        let router = CommittedRouter { generation: RouterGeneration::staged(scope, Version(8)), model, calibration: None, lifecycle_time: Timestamp(8), key: key.clone() };
+        let router = CommittedRouter { generation: RouterGeneration::staged(scope, Version(8)), model, calibration: None, calibrated_in: None, lifecycle_time: Timestamp(8), key: key.clone() };
         let vector = |id, place: &[u8], side| {
             let mut row = row(id, b"");
             row.place = place.to_vec();

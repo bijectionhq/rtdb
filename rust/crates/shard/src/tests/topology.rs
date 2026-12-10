@@ -840,7 +840,14 @@ async fn a_calibration_follows_its_place_through_a_split_and_the_giver_may_no_lo
     let routers = two.committed_routers().await.unwrap();
     assert_eq!(routers.iter().map(|router| router.calibration.clone()).collect::<Vec<_>>(), [Some(calibration)],
         "the receiver holds the calibration with the generation it was given");
+    let (giver_db, receiver_db) = (one.head().cut().basis.database_id(), two.head().cut().basis.database_id());
+    assert!(routers[0].calibrated_by(giver_db) && !routers[0].calibrated_by(receiver_db),
+        "the copied calibration names the giver's database: it only seeds the receiver (SHARD-v2 R57 §3)");
     assert!(two.calibration_due(), "an adopted place makes the receiver's calibration pass due again");
+    // GUESS (unrun): the place holds no vector rows, so the receiver's measurement is the empty one `measure` gives under two samples.
+    assert!(two.calibrate_routers(&|| false).await.unwrap(), "the receiver measures its own calibration on its own rows");
+    let routers = two.committed_routers().await.unwrap();
+    assert!(routers[0].calibrated_by(receiver_db), "the receiver's own calibration replaced the seed");
     assert!(!two.calibrate_routers(&|| false).await.unwrap(), "nothing is left to calibrate: the receiver publishes none twice");
     assert!(!two.calibration_due(), "a pass that found nothing clears the flag");
     let refused = calibrate(&mut one, commit).await.unwrap_err();

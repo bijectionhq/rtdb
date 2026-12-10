@@ -369,8 +369,9 @@ pub fn share_for(
     share: &[u8], head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
 ) -> Result<TransactionRecord> {
     let TransactionRecord::Tx(tx) = share_transaction(share)?;
+    // A router change's receipt is each owner's, as its rows are (SHARD-v2 R57 §3): every owner answers a retry of it.
     let placement = head.meta.shard_placement();
-    let elsewhere = placement.owner(tx.anchor().anchor_cell()).shard != own;
+    let elsewhere = !tx.is_router_change() && placement.owner(tx.anchor().anchor_cell()).shard != own;
     let foreign = foreign_deadlines(&tx, head, own)?;
     Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere).with_foreign_deadlines(foreign)))
 }

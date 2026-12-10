@@ -4,7 +4,7 @@ use prost::Message as _;
 use rtdb_index::generation::{RouterGeneration, RouterGenerationState};
 use rtdb_value::coord::Version;
 
-use crate::{family::proto, typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, calibrated_cells, decode_calibration, decode_generation, decode_model, generation_cells, model_id, router_generations_table, router_models_table, router_namespace, router_row_id, training_cells, training_units}};
+use crate::{family::proto, typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, calibrated_cells, decode_calibrated_in, decode_calibration, decode_generation, decode_model, generation_cells, model_id, router_generations_table, router_models_table, router_namespace, router_row_id, training_cells, training_units}};
 use rtdb_index::router::invalid_record as invalid_router_record;
 
 use super::*;
@@ -29,6 +29,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         let model = decode_model(cells)?;
         let calibration = decode_calibration(cells, &model)?.ok_or_else(invalid_record)?;
         let _ = training_units(cells)?;
+        let _ = decode_calibrated_in(cells)?;
         if id.staged_at >= calibration.activated_at() || calibration.activated_at() >= written {
             return Err(invalid_record());
         }
@@ -157,14 +158,17 @@ pub(crate) fn decide_calibration(
     let row = db_writer::visible(&model_history, view.cut.system_time)
         .and_then(|row| row.cells.as_ref()).ok_or_else(invalid_router_record)?;
     let model = decode_model(row)?;
-    if decode_calibration(row, &model)?.is_some() {
+    // A calibration another owner measured, copied here with the model row by a handoff, only seeds this owner (SHARD-v2 R57
+    // §3): this owner replaces it with its own measurement, and refuses only a second one of its own.
+    let measured_in = view.cut.basis.database_id();
+    if decode_calibration(row, &model)?.is_some() && decode_calibrated_in(row)?.is_none_or(|database| database == measured_in) {
         return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The activation already has a committed calibration"));
     }
     let erasures = view.head.snapshot().lineage_erasures();
     if training_units(row)?.chain(request.units.iter().copied()).any(|unit| erasures.closes(&unit)) {
         return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The calibration uses erased sample units"));
     }
-    let cells = calibrated_cells(row, request)?;
+    let cells = calibrated_cells(row, request, measured_in)?;
     append_router(view, key, vec![Effect::Put { table, valid: Interval::ALL, cells }], frame, now)
 }
 

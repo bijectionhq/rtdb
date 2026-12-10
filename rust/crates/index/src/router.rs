@@ -447,11 +447,22 @@ pub struct CommittedRouter {
     pub generation: RouterGeneration,
     pub model: RouterModel,
     pub calibration: Option<RouterCalibration>,
+    /// The database whose owner measured `calibration` on its own rows (SHARD-v2 R57 §3: calibration is per owner). A
+    /// calibration another database measured reached this one with a handoff's copy of the model row: it seeds this owner's
+    /// routing until the owner publishes its own, and never stands for it. `None` for a calibration recorded before the field,
+    /// which only the database that holds it measured.
+    pub calibrated_in: Option<[u8; 16]>,
     pub lifecycle_time: rtdb_value::timestamp::Timestamp,
     pub key: SectionKey,
 }
 
 impl CommittedRouter {
+    /// Whether this router's calibration is the one `database` measured itself: what its owner's maintenance looks for before
+    /// it measures, and what a seeded copy is not.
+    pub fn calibrated_by(&self, database: [u8; 16]) -> bool {
+        self.calibration.is_some() && self.calibrated_in.is_none_or(|measured| measured == database)
+    }
+
     pub fn activation(&self) -> Option<Version> {
         match self.generation.state() {
             RouterGenerationState::Active { activated_at } => Some(activated_at),

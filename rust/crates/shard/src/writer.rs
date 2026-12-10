@@ -317,6 +317,7 @@ impl ShardWriter {
                 self.invalidate_expiry();
             }
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
+            self.note_router_copy(&record);
             self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
         }
         let mut applied_globals = false;
@@ -629,6 +630,7 @@ impl ShardWriter {
             }
             self.note_frame(frame.version, frame.lsn);
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
+                self.note_router_copy(&record);
                 self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
             }
         }
@@ -1048,6 +1050,14 @@ impl ShardWriter {
         self.unpublished.set_live(durable.head().live().live_batch_bytes());
         let applied = Version(durable.cut().basis.position()).max(self.last_frame.map_or(Version(0), |(version, _)| version));
         self.progress.publish(durable.head(), applied);
+    }
+
+    /// Makes this owner's calibration pass due when `record` is a router change it folds as a participant's copy of an `Xact`
+    /// (SHARD-v2 R57 §3): every owner calibrates its own copy of an activated generation on its own rows, whichever owner
+    /// coordinated the activation.
+    fn note_router_copy(&mut self, record: &TransactionRecord) {
+        let TransactionRecord::Tx(tx) = record;
+        self.calibration_due |= tx.is_router_change();
     }
 }
 

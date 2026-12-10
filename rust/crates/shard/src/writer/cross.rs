@@ -501,6 +501,63 @@ async fn resolve_keys_across(
     }
 }
 
+/// What a cross-shard transaction decides (SHARD-v2 §4): a write whose rows lie on several shards, or a router change of a
+/// place several shards own, ordered over every owner of the place as one `Xact` (SHARD-v2 R57 §3: a router is per (table,
+/// place, owner), and its stage, activation and taint are one decision every owner copies, so every owner holds the same
+/// generation at the same version). A router change takes no claim, no window and no joined write.
+#[derive(Clone, Copy)]
+pub(super) enum CrossWork<'r, 'a> {
+    Write(&'r Ready<'a>),
+    Router { kernel: &'r Request, planned: &'r rtdb_fold_core::erasure::LedgerMark },
+}
+
+impl CrossWork<'_, '_> {
+    /// The transaction its `Xact` names, which a retry of the same work names again.
+    fn transaction(&self) -> Result<[u8; 32]> {
+        match self {
+            Self::Write(ready) => Ok(transaction_id(&ready.transact)),
+            Self::Router { kernel, .. } => {
+                let key = super::routers::kernel_key(kernel)?;
+                let mut digest = Sha256::new();
+                digest.update(b"rtdb/shard/xact/router/v1");
+                digest.update(&key.key);
+                Ok(digest.finalize().into())
+            }
+        }
+    }
+
+    /// The ask of its framed grant.
+    fn ask(&self, floor: Timestamp) -> Ask {
+        match self {
+            Self::Write(ready) => Ask::of(&ready.transact, floor, false),
+            Self::Router { .. } => Ask {
+                floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false,
+            },
+        }
+    }
+
+    /// The claims its decision opens.
+    fn claims(&self) -> Vec<Claim> {
+        match self {
+            Self::Write(ready) => ready.transact.claims().cloned().collect(),
+            Self::Router { .. } => Vec::new(),
+        }
+    }
+
+    /// The upper bound of its window, judged once at the coordinator (SHARD-v2 §6).
+    fn before(&self) -> Option<Timestamp> {
+        match self {
+            Self::Write(ready) => ready.transact.window.before,
+            Self::Router { .. } => None,
+        }
+    }
+
+    /// Whether a grant past its window refuses it by kind, without a decision (R55): a plain write's.
+    fn late_by_kind(&self) -> bool {
+        matches!(self, Self::Write(ready) if ready.transact.adapter_submit().is_none())
+    }
+}
+
 /// How one attempt at a cross-shard transaction ended.
 enum Attempted {
     /// Its `Xact` committed it: its receipt.
@@ -562,18 +619,18 @@ impl ShardWriter {
     /// §4) and answers it. A definite `Stale` re-admits it after catching up, as a batch's does; a write miss retries
     /// it naming the shards its decision wrote, and every shard after two misses.
     pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>) -> Result<Receipt> {
-        self.transact_cross_from(ready, participants, 0).await
+        self.transact_cross_from(CrossWork::Write(ready), participants, 0).await
     }
 
     /// [`Self::transact_cross`] after `misses` write misses already (§6.3 step 4).
-    async fn transact_cross_from(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>, misses: usize) -> Result<Receipt> {
+    pub(super) async fn transact_cross_from(&mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, misses: usize) -> Result<Receipt> {
         self.hold_family().await?;
         let mut participants = participants;
         let mut readmissions = 0;
         let mut misses = misses;
         let mut alone = Joined { writes: &[], replies: Vec::new() };
         loop {
-            match self.cross_attempt(ready, &participants, &mut alone).await {
+            match self.cross_attempt(work, &participants, &mut alone).await {
                 Ok(Attempted::Committed(receipt)) => return Ok(receipt),
                 Ok(Attempted::Answered(reply)) => return reply,
                 Ok(Attempted::Missed(wrote)) => {
@@ -631,7 +688,7 @@ impl ShardWriter {
             return replies;
         }
         let mut joined = Joined { writes: neighbours, replies: Vec::new() };
-        match self.cross_attempt(ready, &participants, &mut joined).await {
+        match self.cross_attempt(CrossWork::Write(ready), &participants, &mut joined).await {
             Ok(Attempted::Committed(receipt)) => {
                 joined.replies.push(Ok(receipt));
                 joined.replies
@@ -645,7 +702,7 @@ impl ShardWriter {
                 let mut replies = joined.replies;
                 let mut participants = participants;
                 participants.extend(wrote);
-                replies.push(self.transact_cross_from(ready, participants, 1).await);
+                replies.push(self.transact_cross_from(CrossWork::Write(ready), participants, 1).await);
                 replies
             }
             Err(error) => {
@@ -699,18 +756,28 @@ impl ShardWriter {
         self.admit_quota(request.admission_bytes()?, max_l0).await
     }
 
+    /// Admission of `work` (§3 step 2): a write's by [`Self::admit_cross`], a router change's by the router port's own fences
+    /// ([`Self::admit_router`]): the planned ledgers, the coordinator's authority over the place, and its quota.
+    async fn admit_work(&mut self, work: CrossWork<'_, '_>) -> Result<Admission> {
+        match work {
+            CrossWork::Write(ready) => self.admit_cross(&ready.transact).await,
+            CrossWork::Router { kernel, planned } => self.admit_router(planned, kernel).await,
+        }
+    }
+
     /// One attempt (SHARD-v2 §4 X1 to X8): the grant, the decision at `(v, t)` reading every shard at `v − 1`, the shares,
     /// the wait for every participant's answer, the `Xact`, and this shard's own share folded from it. Once the grant
     /// is made, every way out appends an `Xact`, a `Refuse` where the transaction does not commit (X3).
     ///
     /// `joined` holds the writes that share the append ([`Joined`]): on `Ok` their answers are in it, and on `Err` none of
     /// them landed (unless the error leaves the outcome unknown, [`is_definite`]).
-    async fn cross_attempt(&mut self, ready: &Ready<'_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
+    async fn cross_attempt(&mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
         self.settle().await?;
-        let request: &GuardedWrite = &ready.transact;
-        let mut admission = self.admit_cross(request).await?;
+        let mut admission = self.admit_work(work).await?;
         let floor = (self.clock)();
-        ready.kind.check_grant(floor)?;
+        if let CrossWork::Write(ready) = work {
+            ready.kind.check_grant(floor)?;
+        }
         let mut planned: Vec<Option<Planned>> = joined.writes.iter().map(|_| None).collect();
         let mut admitted = Vec::new();
         for (index, write) in joined.writes.iter().enumerate() {
@@ -719,12 +786,12 @@ impl ShardWriter {
                 Err(error) => planned[index] = Some(Planned::Reply(Err(error))),
             }
         }
-        let claims: Vec<Claim> = request.claims().cloned()
+        let claims: Vec<Claim> = work.claims().into_iter()
             .chain(admitted.iter().flat_map(|admitted| joined.writes[admitted.index].transact.claims().cloned())).collect();
         let opened = self.claims.open(claims).await;
-        let transaction = transaction_id(request);
+        let transaction = work.transaction()?;
         let _requested = self.progress.request();
-        let ask = Ask::of(request, floor, false);
+        let ask = work.ask(floor);
         let granted = self.port.grant_xact(XactAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask,
@@ -763,10 +830,13 @@ impl ShardWriter {
         // R55: the sequencer judged the granted instant against the submission's window. A plain write whose window ended
         // before the line's time has no instant possible: it is refused by kind without reading any peer, and its `Xact` is
         // a `Refuse`. A typed submission's refusal is a receipt its decision gives, so it is decided as any other.
-        let decided = if grant.fit == WindowFit::Late && request.adapter_submit().is_none() {
+        let decided = if grant.fit == WindowFit::Late && work.late_by_kind() {
             Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
         } else {
-            self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await
+            match work {
+                CrossWork::Write(ready) => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await,
+                CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants).await,
+            }
         };
         // The decision staged nothing this shard keeps: its own share comes back from its `Xact`. The writes below `v` stay.
         self.pipeline.withdraw_from(v.0);
@@ -776,7 +846,7 @@ impl ShardWriter {
             Err(_) => Err(stale("A participant did not answer the hold within slot_window_max")),
         };
         // SHARD-v2 §6: the upper bound of a timed write's window, judged once here on home's witnessed upper bound.
-        let timed = match request.window.before {
+        let timed = match work.before() {
             Some(before) if before <= grant.commit_ts => Err(late()),
             _ => Ok(()),
         };
@@ -796,7 +866,7 @@ impl ShardWriter {
         let before = self.stream_applied();
         // The upper bound is enforced again on the keeper witness of the append (SHARD-v2 §6): a late `Xact` lands
         // nothing, and the `Refuse` that follows is not bound.
-        let terms = AppendTerms { admit_before: if committing { request.window.before } else { None } };
+        let terms = AppendTerms { admit_before: if committing { work.before() } else { None } };
         // The writes below `v` and the `Xact` are one append: nothing of this stream lies above `v` before the `Xact` (X4).
         let mut frames = frames;
         frames.push(ShardFrame::record(xact_at, record));
@@ -981,24 +1051,9 @@ impl ShardWriter {
                 return Ok(Decided::Missed(owners));
             }
         }
-        let entry = match decided {
-            Ok(Decision::Append { position, entry }) => {
-                if position != grant.version.0 {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
-                }
-                entry
-            }
-            Ok(Decision::Answer(receipt)) => return Ok(Decided::Answered(Ok(receipt))),
-            Ok(Decision::NotYet { retry_after }) => {
-                return Ok(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))));
-            }
-            Ok(Decision::NeedReads(_)) => {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision asked for reads after its read rounds ended"));
-            }
-            Err(error) => return Ok(Decided::Answered(Err(error))),
-        };
-        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decided append holds a transaction"));
+        let tx = match decided_transaction(decided, grant.version)? {
+            Ok(tx) => tx,
+            Err(answered) => return Ok(answered),
         };
         let head = self.head().clone();
         // A refused decision aborts (§6.3 step 4): its `Xact` is a `Refuse` and every participant copies the refusal, so
@@ -1011,9 +1066,40 @@ impl ShardWriter {
         if refused && !stage {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
+        self.shares_of(head, &tx, stage, participants)
+    }
+
+    /// Decides `kernel`, a router change of a place several shards own, at `grant` (SHARD-v2 R57 §3), and splits the decision
+    /// into one share per owner of the place: every owner keeps its copy of the generation's rows
+    /// ([`rtdb_tx::transact::ResolvedTransact::retaining_places_and_routers`]), so the stage, activation or taint lands on every
+    /// owner at the one version `v` of the `Xact`, or on none. The decision reads this shard's own copy of the generation,
+    /// which every owner holds alike, since every earlier change of it was the same `Xact`.
+    async fn decide_router_cross(
+        &mut self, kernel: &Request, grant: super::super::port::ShardGrant, admission: &mut Admission, participants: &BTreeSet<ShardId>,
+    ) -> Result<Decided> {
+        let buffers = Arc::clone(&self.buffers);
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let context = rtdb_tx::decide::DecisionContext::for_kernel(grant.frame(), grant.witnessed_lo, Timestamp::MIN, &claims);
+        // The router tables are this shard's own copies, read on its own head as a single owner's change reads them, never
+        // another shard's at `v − 1`.
+        let decided = resolve_kernel_across(&mut self.pipeline, &buffers, None, self.shard, kernel, admission,
+            |pipeline, reads: &ReadSet| rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(kernel, reads, context)?)).await;
+        let tx = match decided_transaction(decided, grant.version)? {
+            Ok(tx) => tx,
+            Err(answered) => return Ok(answered),
+        };
+        let head = self.head().clone();
+        self.shares_of(head, &tx, false, participants)
+    }
+
+    /// Splits `tx`, decided at this coordinator, into each participant's share by the cells its rows lie at and the places its
+    /// router rows are copied to, by `head`'s placement map. A write on a shard outside `participants` is a miss. The
+    /// coordinator always has a share. A `stage` is metadata every shard folds, so each is a share's shard.
+    fn shares_of(
+        &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
+    ) -> Result<Decided> {
         let placement = head.meta.shard_placement().clone();
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
-        // A stage is metadata for every shard: it names no row, yet each owner folds it, so each is a share's shard.
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
         for shard in every {
@@ -1033,6 +1119,29 @@ impl ShardWriter {
         }
         Ok(Decided::Writes { shares, receipt: tx.receipt().clone() })
     }
+}
+
+/// The transaction a cross-shard decision granted at `at` appends, or, as `Err`, what the transaction answers instead: a retry's
+/// receipt, a pending window or a refusal.
+fn decided_transaction(decided: Result<Decision>, at: Version) -> Result<std::result::Result<rtdb_tx::transact::ResolvedTransact, Decided>> {
+    let entry = match decided {
+        Ok(Decision::Append { position, entry }) => {
+            if position != at.0 {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
+            }
+            entry
+        }
+        Ok(Decision::Answer(receipt)) => return Ok(Err(Decided::Answered(Ok(receipt)))),
+        Ok(Decision::NotYet { retry_after }) => return Ok(Err(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))))),
+        Ok(Decision::NeedReads(_)) => {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision asked for reads after its read rounds ended"));
+        }
+        Err(error) => return Ok(Err(Decided::Answered(Err(error)))),
+    };
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decided append holds a transaction"));
+    };
+    Ok(Ok(tx))
 }
 
 /// The `Xact` of the transaction at `v` (SHARD-v2 §4 X3): its outcome and, for every participant, its share (an empty

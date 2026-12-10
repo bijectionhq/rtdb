@@ -949,7 +949,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
                 }
                 Some(RouterMaintenance::Calibrate(target)) => {
                     let (_pin, held) = self.pin_read(target.activation()).await?;
-                    let calibration = target.measure(&held, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
+                    let calibration = target.measure(&held, &self.buffers, &self.memory, &|_| true, || cancellation.is_cancelled()).await?;
                     if let Some(calibration) = calibration {
                         self.commit_router_calibration(epoch.0, publisher.planned, calibration).await?;
                     }

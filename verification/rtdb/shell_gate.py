@@ -4398,9 +4398,9 @@ class ShellTests(unittest.TestCase):
         law = "no batch grant is framed: an ask carries no framed flag, and only a cross-shard slot takes (v, v + 1)"
         self.check_forbidden_replacements(
             "framed-grant", law,
-            "        let ask = Ask::of(request, floor, false);\n",
-            ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
-             "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
+            "        let ask = work.ask(floor);\n",
+            ("        let mut ask = work.ask(floor);\n        ask.framed = true;\n",
+             "        let ask = Ask { framed: true, ..work.ask(floor) };\n"))
 
     def test_every_remote_shard_call_is_keyed_or_idempotent_and_safe_under_a_lost_reply(self):
         shell = "remote-port"
@@ -4703,6 +4703,32 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "a follower or a feed may take, renew and release a read lease",
             "TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE,", ("RENEW_READ_LEASE, RELEASE_READ_LEASE,",))
+
+    def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
+        for shell, law, original, replacements in (
+            ("shard-calibration", "a calibration another owner measured is a seed: the owner measures its own (SHARD-v2 R57 §3)",
+             "if router.calibrated_by(cut.basis.database_id()) || activation_retired(head, router, activated_at)",
+             ("if router.calibration.is_some() || activation_retired(head, router, activated_at)",)),
+            ("shard-calibration", "an owner samples only its own rows when it calibrates (SHARD-v2 R57 §3)",
+             "            if !owns_row(entry.version.iid) { continue; }\n", ("",)),
+            ("shard-calibration", "a calibration is the owner's own only where it names the owner's database, or names none (SHARD-v2 R57 §3)",
+             "self.calibration.is_some() && self.calibrated_in.is_none_or(|measured| measured == database)",
+             ("self.calibration.is_some()", "self.calibration.is_some() && self.calibrated_in.is_some_and(|measured| measured == database)")),
+            ("shard-calibration", "a calibrated model row names the database whose owner measured it (SHARD-v2 R57 §3)",
+             "        (\"calibrated_in\".into(), Value::Binary(measured_in.to_vec())),\n", ("",)),
+            ("shard-calibration", "an owner replaces a seeded calibration with its own and refuses a second of its own (SHARD-v2 R57 §3)",
+             "if decode_calibration(row, &model)?.is_some() && decode_calibrated_in(row)?.is_none_or(|database| database == measured_in) {",
+             ("if decode_calibration(row, &model)?.is_some() {", "if false {")),
+            ("shard-calibration", "a shard owner measures a placed router's calibration on the rows of its own cells (SHARD-v2 R57 §3)",
+             "!placed || placement.owner(rtdb_value::cell::Cell::At(Iid(iid).cell())).shard == shard", ("true",)),
+            ("shard-routers", "a router change is known by its receipt namespace, so every owner folds its own copy of the receipt (SHARD-v2 R57 §3)",
+             "self.receipt_namespace == Some(crate::typed::routers::router_namespace())", ("false",)),
+            ("shard-routers", "an owner that folds a router change as an Xact's copy makes its calibration pass due (SHARD-v2 R57 §3)",
+             "self.calibration_due |= tx.is_router_change();", ("let _ = tx;",)),
+            ("cross-coordinator", "a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold",
+             "let elsewhere = !tx.is_router_change() && placement", ("let elsewhere = placement",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_an_owner_calibrates_and_publishes_the_routers_of_its_own_places_through_its_own_port(self):
         shell = "shard-calibration"
@@ -7051,7 +7077,7 @@ class ShellTests(unittest.TestCase):
             ("a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append",
              "Some(before) if before <= grant.commit_ts => Err(late()),", "Some(before) if before < grant.commit_ts => Err(late()),"),
             ("a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append",
-             "admit_before: if committing { request.window.before } else { None }", "admit_before: None"),
+             "admit_before: if committing { work.before() } else { None }", "admit_before: None"),
             (admitted, "named.insert(write.shard)) || named != open.participants {", "named.insert(write.shard)) || false {"),
             (admitted, "if open.acked != open.participants {", "if false {"),
             ("a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold",
@@ -7106,7 +7132,9 @@ class ShellTests(unittest.TestCase):
             ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
              "grant.fit == WindowFit::Late", "grant.fit == WindowFit::Early"),
             ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
-             "WindowFit::Late && request.adapter_submit().is_none()", "WindowFit::Late"),
+             "WindowFit::Late && work.late_by_kind()", "WindowFit::Late"),
+            ("only a plain write is refused by kind when the line has passed its window; a typed submission and a router change are decided",
+             "matches!(self, Self::Write(ready) if ready.transact.adapter_submit().is_none())", "matches!(self, Self::Write(_))"),
             ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
              "Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED,",
              "Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_PENDING,"),
@@ -9184,7 +9212,24 @@ class ShellTests(unittest.TestCase):
             ("the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)",
              "retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());", ("retained.effects.retain(|_| true);",)),
             ("a router change goes to every shard that owns a cell of its place at home's placement map (SHARD-v2 ix-routers I3, R57 §3)",
-             "for owner in self.home.placement().owner_shards(located)", ("for owner in [ShardId::HOME]",)),
+             "let owners = self.home.placement().owner_shards(located);", ("let owners = BTreeSet::from([ShardId::HOME]);",)),
+            ("a change of a place several shards own, but a retirement, is not ordered owner by owner (SHARD-v2 R57 §3)",
+             "if owners.len() < 2 || matches!(request.change, RouterChange::Retire { .. }) {", ("if true {",)),
+            ("only the coordinator's lane rests, so the other owners acknowledge the Xact's hold (SHARD-v2 R57 §3, §4 X1)",
+             "self.resume();\n        let lane = self.lanes.remove(&coordinator)", ("self.resume();\n        self.rest().await?;\n        let lane = self.lanes.remove(&coordinator)",)),
+            ("a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)",
+             "Some(owners) => {\n                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned }, owners, 0)",
+             ("Some(_owners) => {\n                self.commit_router_kernel(planned.clone(), kernel.clone())",)),
+            ("the owners of a router Xact are every shard owning a cell of the place, the coordinator included, and a retirement or a calibration is the owner's own (SHARD-v2 R57 §3)",
+             "        owners.insert(self.shard);\n        Ok(Some(owners))", ("        Ok(Some(owners))",)),
+            ("a router Xact is admitted through the router port's own fences (SHARD-v2 ix-routers I3)",
+             "let mut admission = self.admit_router(planned, kernel).await?;", ("let mut admission = self.admit_quota(0, 0).await?;",)),
+            ("a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 §3)",
+             "CrossWork::Router { kernel, planned } => self.admit_router(planned, kernel).await,",
+             ("CrossWork::Router { kernel, .. } => self.admit_quota(kernel.admission_bytes()?, 0).await,",)),
+            ("a router Xact's decision reads this shard's own copy of the router tables",
+             "resolve_kernel_across(&mut self.pipeline, &buffers, None, self.shard, kernel, admission,",
+             ("resolve_kernel_across(&mut self.pipeline, &buffers, peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory())), self.shard, kernel, admission,",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",
              ".typed_place(&table, &place);", (".typed_place(&table, &[]);",)),
             ("every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)",
@@ -9691,12 +9736,12 @@ class ShellTests(unittest.TestCase):
              "Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),",
              "Err(refusal) => return Err(refusal.into()),"),
             (refused,
-             "Ok(Decision::Answer(receipt)) => return Ok(Decided::Answered(Ok(receipt))),",
-             "Ok(Decision::Answer(_)) => return Ok(Decided::Missed(BTreeSet::new())),"),
-            (refused, "Err(error) => return Ok(Decided::Answered(Err(error))),", "Err(error) => return Err(error),"),
+             "Ok(Decision::Answer(receipt)) => return Ok(Err(Decided::Answered(Ok(receipt)))),",
+             "Ok(Decision::Answer(_)) => return Ok(Err(Decided::Missed(BTreeSet::new()))),"),
+            (refused, "Err(error) => return Ok(Err(Decided::Answered(Err(error)))),", "Err(error) => return Err(error),"),
             (refused,
-             "Ok(Decision::NotYet { retry_after }) => {\n                return Ok(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))));\n            }",
-             "Ok(Decision::NotYet { .. }) => {\n                return Ok(Decided::Missed(BTreeSet::new()));\n            }"),
+             "Ok(Decision::NotYet { retry_after }) => return Ok(Err(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))))),",
+             "Ok(Decision::NotYet { .. }) => return Ok(Err(Decided::Missed(BTreeSet::new()))),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

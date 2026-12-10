@@ -59,6 +59,47 @@
       "require": {
         "a seated owner calibrates on its own node after each command and each fold of what home forwards": "job\\(&mut writer\\)\\.await;\\s*calibrate\\(&mut writer\\)\\.await;[\\s\\S]*?writer\\.catch_up\\(\\)\\.await \\{[\\s\\S]*?\\}\\s*calibrate\\(&mut writer\\)\\.await;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/router_maintenance.rs"
+      ],
+      "require": {
+        "a calibration another owner measured is a seed: the owner measures its own (SHARD-v2 R57 \u00a73)": "if router\\.calibrated_by\\(cut\\.basis\\.database_id\\(\\)\\) \\|\\| activation_retired\\(head, router, activated_at\\)",
+        "an owner samples only its own rows when it calibrates (SHARD-v2 R57 \u00a73)": "if !owns_row\\(entry\\.version\\.iid\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/router.rs"
+      ],
+      "require": {
+        "a calibration is the owner's own only where it names the owner's database, or names none (SHARD-v2 R57 \u00a73)": "self\\.calibration\\.is_some\\(\\) && self\\.calibrated_in\\.is_none_or\\(\\|measured\\| measured == database\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/routers.rs"
+      ],
+      "require": {
+        "a calibrated model row names the database whose owner measured it (SHARD-v2 R57 \u00a73)": "\\(\"calibrated_in\"\\.into\\(\\), Value::Binary\\(measured_in\\.to_vec\\(\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/router.rs"
+      ],
+      "require": {
+        "an owner replaces a seeded calibration with its own and refuses a second of its own (SHARD-v2 R57 \u00a73)": "if decode_calibration\\(row, &model\\)\\?\\.is_some\\(\\) && decode_calibrated_in\\(row\\)\\?\\.is_none_or\\(\\|database\\| database == measured_in\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/routers.rs"
+      ],
+      "require": {
+        "a shard owner measures a placed router's calibration on the rows of its own cells (SHARD-v2 R57 \u00a73)": "!placed \\|\\| placement\\.owner\\(rtdb_value::cell::Cell::At\\(Iid\\(iid\\)\\.cell\\(\\)\\)\\)\\.shard == shard"
+      }
     }
   ]
 }

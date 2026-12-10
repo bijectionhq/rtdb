@@ -72,7 +72,7 @@ fn kernel_place(kernel: &Request) -> Result<(&rtdb_value::id::TableRef, &[u8], b
 }
 
 /// The retry key of a router kernel request.
-fn kernel_key(kernel: &Request) -> Result<rtdb_tx::transact::TxKey> {
+pub(super) fn kernel_key(kernel: &Request) -> Result<rtdb_tx::transact::TxKey> {
     match kernel {
         Request::Router(request) => request.retry(),
         Request::RouterCalibration(request) => request.retry(),
@@ -118,12 +118,56 @@ impl ShardWriter {
     /// Orders `request`, a change of a router generation of a place this shard owns, planned against `planned`
     /// ([`Self::plan_routers`]) at [`Self::router_basis`], and answers its receipt: the receipt of an earlier ordering of
     /// the same change, when this is its retry. A stale owner, a fenced seat and an overtaken ledger refuse it.
+    ///
+    /// A change of a place several shards own (every change but a retirement, which ends one owner's copy) is one `Xact` over
+    /// every owner of the place, this shard its coordinator (SHARD-v2 R57 §3): each owner holds the generation, and the stage,
+    /// activation or taint lands at every owner at the one version of the `Xact`, or at none. A place one shard owns, every
+    /// place at N = 1, is ordered on this shard's stream alone, as before.
     pub async fn commit_router(&mut self, planned: LedgerMark, request: RouterCommit) -> Result<Receipt> {
         let activates = matches!(request.change, RouterChange::Activate { .. });
-        let receipt = self.commit_router_kernel(planned, Request::Router(request)).await?;
+        let kernel = Request::Router(request);
+        let receipt = match self.router_owners(&kernel)? {
+            Some(owners) => {
+                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned }, owners, 0).await?
+            }
+            None => self.commit_router_kernel(planned, kernel).await?,
+        };
         // An activation this owner ordered is calibrated by this owner (SHARD-v2 ix-routers): its pass looks for it next.
         self.calibration_due |= activates;
         Ok(receipt)
+    }
+
+    /// The owners a router change `kernel` is ordered over as one `Xact`, this shard among them: every shard that owns a cell of
+    /// its place at this shard's placement map, where several do and the change is not a retirement. `None` where it is this
+    /// shard's alone.
+    fn router_owners(&self, kernel: &Request) -> Result<Option<BTreeSet<rtdb_format::log_record::shard::ShardId>>> {
+        let (table, place, owners_only) = kernel_place(kernel)?;
+        if !owners_only || matches!(kernel, Request::RouterCalibration(_)) {
+            return Ok(None);
+        }
+        let mut owners = self.head().meta.shard_placement().owner_shards(self.typed_place(table, place));
+        if owners.len() < 2 {
+            return Ok(None);
+        }
+        owners.insert(self.shard);
+        Ok(Some(owners))
+    }
+
+    /// The router port's admission of `kernel` (SHARD-v2 ix-routers, I3), planned against `planned`: the erase ledgers have not
+    /// moved past the plan, the keeper witness is folded, this shard may order the change, and its bytes fit this shard's quota.
+    /// Shared by a change ordered on this stream alone and by one this shard coordinates as an `Xact`.
+    pub(super) async fn admit_router(&mut self, planned: &LedgerMark, kernel: &Request) -> Result<Admission> {
+        self.hold_family().await?;
+        if self.family.overtaken(planned) {
+            return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
+        }
+        self.fold_witnessed()?;
+        self.require_router_authority(kernel)?;
+        let max_l0 = {
+            let head = self.pipeline.durable().head();
+            kernel.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
+        };
+        self.admit_quota(kernel.admission_bytes()?, max_l0).await
     }
 
     /// Whether this owner's calibration pass has work to look for ([`Self::calibrate_routers`]).
@@ -169,7 +213,13 @@ impl ShardWriter {
         };
         // Pinned for the measurement: neither a flush nor a trim drops the sections at the activation cut while it reads them.
         let _pin = self.progress.pin(target.activation());
-        let Some(calibration) = target.measure(&head, &buffers, &memory, cancelled).await? else { return Ok(false) };
+        // The owner measures on its own rows only (SHARD-v2 R57 §3): a row of a cell another shard owns is that owner's to sample.
+        let placed = self.typed_place(&target.scope().table, &target.scope().place) != Place::Home;
+        let (placement, shard) = (self.head().meta.shard_placement().clone(), self.shard);
+        let owns_row = move |iid: [u8; 16]| {
+            !placed || placement.owner(rtdb_value::cell::Cell::At(Iid(iid).cell())).shard == shard
+        };
+        let Some(calibration) = target.measure(&head, &buffers, &memory, &owns_row, cancelled).await? else { return Ok(false) };
         self.commit_router_calibration(planned, calibration).await?;
         Ok(true)
     }
@@ -207,18 +257,8 @@ impl ShardWriter {
 
     /// One attempt at the change: the fences, the grant, the decision at its version, the append and the acknowledgement.
     async fn commit_router_once(&mut self, planned: &LedgerMark, kernel: &Request) -> Result<Receipt> {
-        self.hold_family().await?;
-        if self.family.overtaken(planned) {
-            return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
-        }
-        self.fold_witnessed()?;
-        self.require_router_authority(kernel)?;
+        let mut admission = self.admit_router(planned, kernel).await?;
         let key = kernel_key(kernel)?;
-        let max_l0 = {
-            let head = self.pipeline.durable().head();
-            kernel.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
-        };
-        let mut admission = self.admit_quota(kernel.admission_bytes()?, max_l0).await?;
         let floor = (self.clock)();
         let _requested = self.progress.request();
         let ask = GrantAsk {

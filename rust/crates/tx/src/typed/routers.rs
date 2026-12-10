@@ -195,8 +195,19 @@ pub(crate) fn decode_calibration(cells: &StructFields<Value>, model: &RouterMode
     }
 }
 
+/// The database whose owner measured the calibration a model row carries, `None` where the row names none.
+pub(crate) fn decode_calibrated_in(cells: &StructFields<Value>) -> Result<Option<[u8; 16]>> {
+    match cells.get("calibrated_in") {
+        None => Ok(None),
+        Some(Value::Binary(bytes)) => <[u8; 16]>::try_from(bytes.as_slice()).map(Some).map_err(|_| invalid_record()),
+        Some(_) => Err(invalid_record()),
+    }
+}
+
+/// The model row `row` with `request`'s calibration, measured by the owner of the database `measured_in` on its own rows
+/// (SHARD-v2 R57 §3): the row names that database, so a copy a handoff carries to another owner reads as a seed there.
 pub(crate) fn calibrated_cells(
-    row: &StructFields<Value>, request: &RouterCalibrationCommit,
+    row: &StructFields<Value>, request: &RouterCalibrationCommit, measured_in: [u8; 16],
 ) -> Result<StructFields<Value>> {
     let Some(Value::Binary(model)) = row.get("model") else { return Err(invalid_record()) };
     let units: BTreeSet<_> = training_units(row)?.chain(request.units.iter().copied()).collect();
@@ -205,6 +216,7 @@ pub(crate) fn calibrated_cells(
         ("model".into(), Value::Binary(model.clone())),
         ("training_units".into(), Value::Binary(units.into_iter().flatten().collect())),
         ("calibration".into(), Value::Binary(request.calibration.encode())),
+        ("calibrated_in".into(), Value::Binary(measured_in.to_vec())),
     ]))
 }
 
@@ -253,6 +265,7 @@ pub fn committed_routers(
             if masked.contains(&router_section_identity(*model_iid)) { return Ok(None); }
             let model = decode_model(cells)?;
             let calibration = decode_calibration(cells, &model)?;
+            let calibrated_in = decode_calibrated_in(cells)?;
             if let Some(calibration) = &calibration
                 && generation.state() != (RouterGenerationState::Active { activated_at: calibration.activated_at() })
             {
@@ -260,7 +273,7 @@ pub fn committed_routers(
             }
             let scope = &generation.id().scope;
             let key = SectionKey { table: scope.table.clone(), identity: router_section_identity(*model_iid), generation: scope.table_generation };
-            Ok(Some(CommittedRouter { generation, model, calibration, lifecycle_time, key }))
+            Ok(Some(CommittedRouter { generation, model, calibration, calibrated_in, lifecycle_time, key }))
         })();
         result.transpose()
     }).collect()

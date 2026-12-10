@@ -938,6 +938,10 @@ impl ResolvedTransact {
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
+    /// Whether it is a router generation's change or calibration (SHARD-v2 ix-routers): a router is per (table, place, owner),
+    /// so every owner that folds it holds its own copy of its rows and of its receipt (R57 §3).
+    pub fn is_router_change(&self) -> bool { self.receipt_namespace == Some(crate::typed::routers::router_namespace()) }
+
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 
     pub fn tx_key(&self) -> TxKey {

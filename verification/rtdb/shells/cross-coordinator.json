@@ -17,7 +17,7 @@
         "an unknown Xact outcome is resolved by the coordinator's fence and the transaction's end, and a refused or voided committed attempt answers a definite Stale": "let\\s*Ok\\(landed\\)\\s*=\\s*self\\.reopen_lost\\(before\\)\\.await\\s*else\\s*\\{\\s*return\\s*Err\\(error\\)\\s*\\};\\s*let\\s*end\\s*=\\s*self\\.port\\.xact_end\\(v\\)\\.await\\?;[\\s\\S]*?return\\s*match\\s*\\(end,\\s*attempted\\)\\s*\\{\\s*\\(XactEnd::Commit,\\s*Ok\\(Attempted::Committed\\(receipt\\)\\)\\)\\s*=>\\s*\\{\\s*self\\.fold_own_share\\(\\)\\.await;\\s*Ok\\(Attempted::Committed\\(receipt\\)\\)\\s*\\}\\s*\\(XactEnd::Commit,\\s*_\\)\\s*=>\\s*Err\\(Anomaly::from_code\\([\\s\\S]*?\\(XactEnd::Refuse\\s*\\|\\s*XactEnd::Void,\\s*Ok\\(Attempted::Committed\\(_\\)\\)\\)\\s*=>\\s*\\{\\s*Err\\(stale\\(",
         "a committing coordinator folds its own share from its Xact before it answers": "if\\s*committing\\s*\\{\\s*self\\.fold_own_share\\(\\)\\.await;\\s*\\}\\s*joined\\.replies\\s*=[\\s\\S]*?;\\s*attempted",
         "a coordinator waits for its participants at most slot_window_max, then refuses": "let\\s*answered\\s*=\\s*match\\s*tokio::time::timeout\\(SLOT_WINDOW_MAX,\\s*self\\.port\\.xact_ready\\(v\\)\\)\\.await\\s*\\{\\s*Ok\\(answered\\)\\s*=>\\s*answered,\\s*Err\\(_\\)\\s*=>\\s*Err\\(stale\\(",
-        "a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append": "let\\s*timed\\s*=\\s*match\\s*request\\.window\\.before\\s*\\{\\s*Some\\(before\\)\\s*if\\s*before\\s*<=\\s*grant\\.commit_ts\\s*=>\\s*Err\\(late\\(\\)\\),\\s*_\\s*=>\\s*Ok\\(\\(\\)\\),\\s*\\};[\\s\\S]*?let\\s*terms\\s*=\\s*AppendTerms\\s*\\{\\s*admit_before:\\s*if\\s*committing\\s*\\{\\s*request\\.window\\.before\\s*\\}\\s*else\\s*\\{\\s*None\\s*\\}\\s*\\};"
+        "a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append": "let\\s*timed\\s*=\\s*match\\s*work\\.before\\(\\)\\s*\\{\\s*Some\\(before\\)\\s*if\\s*before\\s*<=\\s*grant\\.commit_ts\\s*=>\\s*Err\\(late\\(\\)\\),\\s*_\\s*=>\\s*Ok\\(\\(\\)\\),\\s*\\};[\\s\\S]*?let\\s*terms\\s*=\\s*AppendTerms\\s*\\{\\s*admit_before:\\s*if\\s*committing\\s*\\{\\s*work\\.before\\(\\)\\s*\\}\\s*else\\s*\\{\\s*None\\s*\\}\\s*\\};"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\);\\s*let\\s+elsewhere\\s*=\\s*placement\\.owner\\(tx\\.anchor\\(\\)\\.anchor_cell\\(\\)\\)\\.shard\\s*!=\\s*own;\\s*let\\s+foreign\\s*=\\s*foreign_deadlines\\(&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\)\\)"
+        "a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\);\\s*let\\s+elsewhere\\s*=\\s*!tx\\.is_router_change\\(\\)\\s*&&\\s*placement\\.owner\\(tx\\.anchor\\(\\)\\.anchor_cell\\(\\)\\)\\.shard\\s*!=\\s*own;\\s*let\\s+foreign\\s*=\\s*foreign_deadlines\\(&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\)\\)"
       }
     },
     {

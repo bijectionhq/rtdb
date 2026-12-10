@@ -654,12 +654,16 @@ impl Sharded {
         Ok(published)
     }
 
-    /// Orders `request`, a change of a router generation (SHARD-v2 ix-routers, R57 §3), on the shard writer of every owner of its
-    /// place now, with every writer at rest: the owners of the place at home's placement map, each fenced by its own epoch and seat
-    /// and by the erase ledgers `planned` was read from ([`ShardWriter::commit_router`]). A change planned at another basis than an
-    /// owner's head is refused by its decision, and is planned again. R57-xact: the owners decide one after another, not yet as
-    /// one `Xact`; a reader routes through the routers each owner has activated at the cut, and a half-ordered activation is
-    /// completed by the retry the refusal asks for.
+    /// Orders `request`, a change of a router generation (SHARD-v2 ix-routers, R57 §3), fenced by each owner's epoch and seat and by
+    /// the erase ledgers `planned` was read from ([`ShardWriter::commit_router`]). A change planned at another basis than an
+    /// owner's head is refused by its decision, and is planned again.
+    ///
+    /// - A place one shard owns, and a retirement (which ends one owner's own copy), is ordered on that owner's stream, with
+    ///   every writer at rest, as before.
+    /// - A stage, an activation or a taint of a place several shards own is **one `Xact` over every owner of the place**: the
+    ///   first owner whose writer runs here coordinates it, and only its lane rests, so the other owners' lanes acknowledge
+    ///   the hold (X1) and fold their copy (X4). Every owner then holds the same generation at the `Xact`'s version, or none
+    ///   does, so a read never routes through an activation some owners hold and others do not.
     pub(crate) async fn commit_router(
         &mut self, planned: rtdb_fold_core::erasure::LedgerMark, request: rtdb_tx::typed::routers::RouterCommit,
     ) -> Result<Receipt> {
@@ -674,17 +678,34 @@ impl Sharded {
         };
         let located = self.writers.get(&ShardId::HOME)
             .ok_or_else(|| invalid("Home's writer runs while shards do"))?.typed_place(&table, &place);
-        // A router is per (table, place, owner) (SHARD-v2 R57 §3): the change is ordered at every shard that owns a cell of the
-        // place, each deciding its own copy under its own epoch, seat and ledger fences, and a read routes through every owner's
-        // router at the cut. A retry is idempotent per owner (an earlier ordering of the same change answers its receipt).
-        let mut receipts = Vec::new();
-        for owner in self.home.placement().owner_shards(located) {
-            let writer = self.writers.get_mut(&owner).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
-                "No writer of a shard that owns a cell of the router's place runs here").with_context("shard", owner.0.into()))?;
-            receipts.push(writer.commit_router(planned.clone(), request.clone()).await?);
+        let owners = self.home.placement().owner_shards(located);
+        let unrun = |shard: ShardId| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+            "No writer of a shard that owns a cell of the router's place runs here").with_context("shard", shard.0.into());
+        if owners.len() < 2 || matches!(request.change, RouterChange::Retire { .. }) {
+            let mut receipts = Vec::new();
+            for owner in owners {
+                let writer = self.writers.get_mut(&owner).ok_or_else(|| unrun(owner))?;
+                receipts.push(writer.commit_router(planned.clone(), request.clone()).await?);
+            }
+            return receipts.into_iter().next().ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "No shard owns a cell of the router's place"));
         }
-        receipts.into_iter().next().ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
-            "No shard owns a cell of the router's place"))
+        let coordinator = owners.iter().copied().find(|owner| self.writers.contains_key(owner))
+            .ok_or_else(|| unrun(*owners.first().expect("several owners")))?;
+        self.resume();
+        let lane = self.lanes.remove(&coordinator).ok_or_else(|| unrun(coordinator))?;
+        let (mut writer, queue) = match lane.rest().await {
+            Ok(rested) => rested,
+            Err(error) => {
+                self.routes.close(coordinator);
+                return Err(error);
+            }
+        };
+        let receipt = writer.commit_router(planned, request).await;
+        self.writers.insert(coordinator, writer);
+        self.queues.insert(coordinator, queue);
+        self.resume();
+        receipt
     }
 
     /// Retires, on every shard that holds a copy, the router generations of the `models` an erase at `erased_at` names

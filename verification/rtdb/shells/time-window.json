@@ -50,7 +50,15 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decided\\s+=\\s+if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+request\\.adapter_submit\\(\\)\\.is_none\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,"
+        "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decided\\s+=\\s+if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+work\\.late_by_kind\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "only a plain write is refused by kind when the line has passed its window; a typed submission and a router change are decided": "fn late_by_kind\\(&self\\) -> bool \\{\\s*matches!\\(self, Self::Write\\(ready\\) if ready\\.transact\\.adapter_submit\\(\\)\\.is_none\\(\\)\\)\\s*\\}"
       }
     }
   ]
