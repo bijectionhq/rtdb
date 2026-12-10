@@ -352,9 +352,9 @@ fn compare_of(op: Option<i32>) -> Result<Compare> {
     }
 }
 
-fn filter(filter: &Filter) -> proto::Filter {
+fn filter(node: &Filter) -> proto::Filter {
     use proto::filter::{Compare as ProtoCompare, Contains, Filters, In, Keyset as ProtoKeyset, Kind, Prefix};
-    let kind = match filter {
+    let kind = match node {
         Filter::Compare { column: on, op, value: operand } => Kind::Compare(ProtoCompare {
             column: Some(column(on)), op: Some(compare(*op)), value: Some(value(operand)),
         }),
