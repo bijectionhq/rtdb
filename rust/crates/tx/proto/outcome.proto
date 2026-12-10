@@ -573,6 +573,10 @@ message TransactionRecord {
   // The owner's numeric text-erase corrections an owner's share carries (SHARD-v2 R51), authored at that owner's head and
   // settled once per (decision, owner). Absent at N = 1 and in every record a log holds.
   optional OwnerSection text_erase = 10;
+  // The payload-free row addresses of the commit's events this owner's share holds (SHARD-v2 R61), each with the writer receipt
+  // the coordinator signed over the whole decision, so an owner's address register and a later adoption keep the original
+  // positions. As `rtdb.fold.RowAddresses`. Absent at N = 1 and in every record a log holds.
+  optional OwnerSection row_addresses = 11;
 }
 
 // ---- The typed-table vocabulary of an adapter submission (`dev/doc/typed-tables.adoc`).

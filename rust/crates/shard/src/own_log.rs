@@ -76,11 +76,11 @@ pub trait ShardDatabases: Send + Sync {
         Ok(false)
     }
 
-    /// `database`'s Logkeeper log, which a collection pass runs over; `None` where the database has no log of its own to
-    /// collect.
-    fn database_log(&self, database: Uuid) -> Option<rtdb_log::DatabaseLog> {
+    /// `database`'s Logkeeper log, in the pool it lies in now, which a collection pass runs over; `None` where the database
+    /// has no log of its own to collect.
+    async fn database_log(&self, database: Uuid) -> Result<Option<rtdb_log::DatabaseLog>> {
         let _ = database;
-        None
+        Ok(None)
     }
 }
 

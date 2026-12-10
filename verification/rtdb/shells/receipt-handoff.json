@@ -15,7 +15,7 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "the receipt flag is not encoded, so every record a log holds decodes it clear": "request:\\s*Some\\(CanonicalRequest\\(required\\(message\\.request,\\s*\"a record's canonical request\"\\)\\?\\)\\),\\s*adapter_frame:\\s*message\\.adapter_frame,\\s*receipt_elsewhere:\\s*false,\\s*foreign_deadlines:\\s*Default::default\\(\\),\\s*kept_owner:\\s*None,\\s*appended:\\s*message\\.text_erase\\.map\\(super::entry::MetadataSections::of_owner_share\\)\\.transpose\\(\\)\\?,"
+        "the receipt flag is not encoded, so every record a log holds decodes it clear": "request:\\s*Some\\(CanonicalRequest\\(required\\(message\\.request,\\s*\"a record's canonical request\"\\)\\?\\)\\),\\s*adapter_frame:\\s*message\\.adapter_frame,\\s*receipt_elsewhere:\\s*false,\\s*foreign_deadlines:\\s*Default::default\\(\\),\\s*kept_owner:\\s*None,\\s*appended:\\s*super::entry::MetadataSections::of_owner_share\\(message\\.text_erase,\\s*message\\.row_addresses\\)\\?,"
       }
     },
     {

@@ -625,6 +625,13 @@ impl TransactState {
                 return Err(invalid_record());
             }
         }
+        // The addresses a share or an adopted copy carries are the commit's own (SHARD-v2 R61): a record never applies the addresses of
+        // another version or another database.
+        if tx.row_addresses().is_some_and(|addresses| {
+            addresses.version().0 != position || addresses.database() != receipt.basis.database_id()
+        }) {
+            return Err(invalid_record());
+        }
         let sql_stage = super::decide::sql_indexes::validate_stage(tx, &self.head.meta)?;
         if position <= head.basis.position()
             || receipt.basis.position() != position

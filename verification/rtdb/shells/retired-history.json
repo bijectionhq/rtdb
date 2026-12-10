@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/retired_history.rs"
+      ],
+      "require": {
+        "a giver is carried only when it owns nothing, a merge retired its database and every Place that took cells from it reached an adopting receiver (fd-cursor 9de1b204a9, SHARD-v2 R61)": "giver\\s+!=\\s+ShardId::HOME\\s+&&\\s+self\\.placement\\.ranges_of\\(giver\\)\\.is_empty\\(\\)\\s+&&\\s+self\\.placement\\.retired_of\\(giver\\)\\.next\\(\\)\\.is_some\\(\\)[\\s\\S]*?change\\.to\\.shard\\s+==\\s+ShardId::HOME\\s+\\|\\|\\s+self\\.placement\\.adopted\\(change\\.to\\.shard,\\s+change\\.version\\)",
+        "a shard no reader runs for is left out of a read only when its history is carried": "\\.filter\\(\\|shard\\|\\s+self\\.readers\\.contains_key\\(shard\\)\\s+\\|\\|\\s+!self\\.history_carried\\(\\*shard\\)\\)",
+        "a cursor pin refuses where a giver of a later Place has neither a reader nor carried history": "!self\\.readers\\.contains_key\\(&giver\\)\\s+&&\\s+!self\\.history_carried\\(giver\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/read.rs"
+      ],
+      "require": {
+        "a fresh read asks a head of each owner that is not a carried giver": "let\\s+readers\\s+=\\s+self\\.readable\\(shards\\)\\.iter\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/pinned.rs"
+      ],
+      "require": {
+        "a pinned cut holds each owner that is not a carried giver": "let\\s+readers\\s+=\\s+self\\.readable\\(shards\\)\\.iter\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/cursor_cover.rs"
+      ],
+      "require": {
+        "a cursor pin is covered through its receivers before the cut is pinned": "self\\.require_history_through\\(after\\)\\?;\\s+let\\s+cut\\s+=\\s+self\\.pin_cut\\(&self\\.every_shard\\(\\),\\s+after\\)\\.await\\?;"
+      }
+    }
+  ]
+}

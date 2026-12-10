@@ -908,7 +908,7 @@ async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() 
             let receipt = writer.shard_transact(&placed_put(key, i64::from(shard.0), "own", Place::At([first + 0x10, 0, 0, 0]))).await.unwrap();
             let version = receipt.basis.position();
             written.push((*shard, version));
-            assert!(matches!(databases.log_of(*database).head().await.unwrap().value, Head::Hot { .. }),
+            assert!(matches!(databases.log_of(*database).await.unwrap().head().await.unwrap().value, Head::Hot { .. }),
                 "shard {} writes a Logkeeper database of its own (N = {shards})", shard.0);
             let frames = databases.reader(*database).await.unwrap().stream_end(*shard, Version(0)).await.unwrap();
             assert!(matches!(frames.first().map(|frame| &frame.record),
@@ -940,7 +940,7 @@ async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() 
         // Merging a shard back copies its tail into home's log and disposes of its database.
         let (shard, database, _) = moved[0];
         writer.merge_shard(shard).await.unwrap();
-        assert!(matches!(databases.log_of(database).head().await.unwrap().value, Head::End { .. }), "the merged shard's database ended");
+        assert!(matches!(databases.log_of(database).await.unwrap().head().await.unwrap().value, Head::End { .. }), "the merged shard's database ended");
     }
 }
 

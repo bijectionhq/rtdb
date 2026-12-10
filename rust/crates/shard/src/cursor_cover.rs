@@ -9,6 +9,8 @@
 //! - **Owner-lease coverage.** Every owner the cursor touches, home and every shard the placement gives cells, is pinned at the cut
 //!   through [`ShardReads::pin_cut`](super::ShardReads::pin_cut): an owner this process cannot pin in memory is held by home's read lease.
 //!   An owner whose own folded floor already retired the cut refuses the enrollment `cut-retired`; none is ever left out of the cover.
+//! - **Retired givers.** A shard a merge retired runs no owner to pin: its history lies in its receivers' adopted copies, which the cut
+//!   holds, and the pin is refused where a giver of a later `Place` has none ([`ShardReads::require_history_through`]).
 //! - **Held until installed.** The cover lives until the writer has ordered the pin and home holds it ([`Home::hold_cursor`](super::Home::hold_cursor)),
 //!   whose hold then clamps every owner on the keepers' fixed deadline, not on a lease's ttl. Moving a pin up covers the later cut before
 //!   the earlier hold is released.
@@ -37,6 +39,8 @@ impl ShardReads {
         if after > certified {
             return Err(basis_retired());
         }
+        // A giver a merge retired is covered through the receivers this pin holds, or the pin is refused (`retired_history`).
+        self.require_history_through(after)?;
         let cut = self.pin_cut(&self.every_shard(), after).await?;
         for part in cut.parts() {
             if let Some(reader) = part.reader() {

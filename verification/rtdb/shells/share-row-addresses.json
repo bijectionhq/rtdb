@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)": "let\\s+row_addresses\\s+=\\s+self\\.row_addresses\\(\\)\\.and_then\\(\\|addresses\\|\\s+addresses\\.retaining\\(\\|row\\|\\s+owns\\.cell\\(row\\.cell\\)\\)\\);[\\s\\S]*?text_erase,\\s+text_writes,\\s+row_addresses,\\s+routed:\\s+true"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "an encoded share carries its row addresses and a decoded one restores them (fd-cursor 394d9647cf, SHARD-v2 R61)": "row_addresses:\\s+tx\\.row_addresses\\(\\)\\.map\\(super::entry::owner_section\\)\\.transpose\\(\\)\\?,[\\s\\S]*?appended:\\s+super::entry::MetadataSections::of_owner_share\\(message\\.text_erase,\\s+message\\.row_addresses\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a record applies only the addresses of its own version and database (SHARD-v2 R61)": "addresses\\.version\\(\\)\\.0\\s+!=\\s+position\\s+\\|\\|\\s+addresses\\.database\\(\\)\\s+!=\\s+receipt\\.basis\\.database_id\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/proto/outcome.proto"
+      ],
+      "require": {
+        "the share's row addresses are one additive optional field (SHARD-v2 R61)": "optional\\s+OwnerSection\\s+row_addresses\\s+=\\s+11;"
+      }
+    }
+  ]
+}

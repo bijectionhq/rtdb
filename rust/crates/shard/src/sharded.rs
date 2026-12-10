@@ -336,7 +336,14 @@ impl Sharded {
             }
         }
         for (shard, stream) in self.home.placement().own_streams() {
-            let Some(log) = self.own.database_log(stream.database()) else { continue };
+            let log = match self.own.database_log(stream.database()).await {
+                Ok(Some(log)) => log,
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!(code = %error.code.name, shard = shard.0, "Could not resolve a shard's own database");
+                    continue;
+                }
+            };
             let collected = async {
                 let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
                 reclaim.collect(&log, &observed.head).await

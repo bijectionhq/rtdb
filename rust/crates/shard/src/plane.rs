@@ -344,8 +344,9 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
     let deadlines = opener.row_deadline_store().cloned().map(|objects| DeadlineSink::new(
         objects, Arc::clone(&settings.memory), opener.due_reporter().cloned(), rtdb_store::register::Db(db_id),
     ));
+    let owners = opener.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(home.pool()));
     Ok(Arc::new(LogShardDatabases::new(
-        home, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()), settings.limits.unpublished_bytes,
+        home, owners, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()), settings.limits.unpublished_bytes,
     ).with_deadlines(deadlines)))
 }
 

@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/pinned.rs"
+      ],
+      "require": {
+        "only a selector with neither places nor a membership group reads the whole data table; an indexed selector opens its group's owners and its admitted members' (ix-placeset a88ca2c04f, SHARD-v2 R41/R43)": "if\\s+places\\.is_empty\\(\\)\\s+&&\\s+membership\\.is_none\\(\\)\\s+\\{\\s+shards\\.extend\\(self\\.every_shard\\(\\)\\);",
+        "the members a group admits at the cut name the data owners the cut holds, beside the group's own": "for\\s+member\\s+in\\s+membership\\.members_at\\(&read,\\s+time\\)\\s+\\{\\s+shards\\.extend\\(owners_of\\(data,\\s+&member\\)\\?\\);\\s+\\}\\s+\\}\\s+shards\\.extend\\(group\\);",
+        "the discovery cut and the data cut take one line time, checked equal": "if\\s+time\\s+!=\\s+cut\\.time\\(source\\)\\.await\\?\\s+\\{"
+      }
+    }
+  ]
+}

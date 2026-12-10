@@ -684,7 +684,8 @@ impl ShardReads {
     /// Every owner's state is admitted under the committed family mask read once the owners were complete
     /// ([`ShardReads::admit_family`], SHARD-v2 R52), so the read shows no version an erase by unit acknowledged before it closed.
     pub async fn fresh(&self, shards: &BTreeSet<ShardId>, basis: Option<Version>) -> Result<FreshRead> {
-        let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
+        // A giver a merge retired runs no writer: its receivers' adopted state holds its history (`retired_history`).
+        let readers = self.readable(shards).iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
             .collect::<Result<Vec<ShardReader>>>()?;
         let version = fresh_across(&readers, basis).await?;
         self.require_not_retired(version)?;

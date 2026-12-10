@@ -941,23 +941,25 @@ async fn an_anchor_s_tick_samples_a_place_only_where_the_sum_drifted_from_the_pu
 
 // ---- SHARD-v2 R41/R43 (needs-placeset-cursor): membership is read through the pinned iterator across owners ----
 
-/// The membership of `parts_table`'s `by_part` index over place `home`: the row ids it nominates are the family's members.
-/// Fixture guesses (unrun): the index entry is `place, part, id`, so the arity is one column and the id is the member.
+/// The membership of `parts_table`'s `by_part` index over place `home`: the registry's row `r1` nominates the member its declared
+/// member column (`part`, column 0 of the entry) holds, `b`, which is no registry row id.
+/// Fixture guesses (unrun): the index entry is `place, part, id`, so the arity is one column and the member is that column.
 fn parts_membership(home: &ShardWriter) -> rtdb_index::witness::MembershipRange {
     use rtdb_value::index_key::{ordered_place, prefix_range};
     rtdb_index::witness::MembershipRange {
         section: section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap(),
         range: prefix_range(ordered_place(b"home")),
         place: b"home".to_vec(),
-        family: b"r1".to_vec(),
+        family: b"b".to_vec(),
         arity: 1,
+        member_column: 0,
         valid: None,
     }
 }
 
 /// Members are located under the data table, the group under the table of its section.
 fn member_places(table: &TableRef, name: &[u8]) -> Place {
-    if *table == parts_table().table_ref() && name == b"r1" { ONE } else { Place::Home }
+    if *table == parts_table().table_ref() && name == b"b" { ONE } else { Place::Home }
 }
 
 /// R43: a member the group names at the cut holds its data owner in the one cut, found through `MembershipRange::members_at` over
@@ -978,11 +980,43 @@ async fn a_pinned_membership_cut_holds_the_group_owner_and_the_owners_of_the_mem
     // The request-time route: the owners of a place are taken from the frame cut itself (`since == at`).
     let cut = reads.pin_cut_for_membership(&source, &data, &BTreeSet::from([b"home".to_vec()]), Some(&membership), &member_places, at.0, at).await.unwrap();
     assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)],
-        "the member r1 that the group names has shard 1 as its data owner, though the named places are home's alone");
+        "the member b that the group names has shard 1 as its data owner, though the named places are home's alone");
 
     // No member in the selected range: the group's owner alone, which an empty result still holds.
     let empty = rtdb_index::witness::MembershipRange { range: rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"nowhere")), ..membership };
     let held = reads.pin_cut_for_membership(&source, &data, &BTreeSet::from([b"home".to_vec()]), Some(&empty), &member_places, at.0, at).await.unwrap();
     assert_eq!(held.shards().collect::<Vec<_>>(), [ShardId::HOME], "an empty member set still holds the membership owner");
     assert_eq!(held.time(&source).await.unwrap(), cut.time(&source).await.unwrap(), "both cuts take the one line time");
+}
+
+/// ix-placeset a88ca2c04f (unrun; fixtures guessed): an indexed selector with no explicit places opens only the group's owners and
+/// the owners of the members the group admits at the cut, never every shard; the empty member set holds the group's owner alone;
+/// a selector with neither places nor a group still reads the whole data table.
+#[tokio::test]
+async fn an_indexed_selector_without_places_opens_only_the_owners_its_membership_nominates() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let mut two = database.writer(ShardId(2), 1).await;
+    two.catch_up().await.unwrap();
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let reads = reads_of(&database, [home.reader(), one.reader(), two.reader()]);
+    let data = parts_table().table_ref();
+    let membership = parts_membership(&home);
+    let no_places = BTreeSet::new();
+
+    let narrowed = reads.pin_cut_for_membership(&source, &data, &no_places, Some(&membership), &member_places, at.0, at).await.unwrap();
+    assert_eq!(narrowed.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)],
+        "the group's owner and the owner of its one member, and not shard 2, which owns no member");
+
+    let empty = rtdb_index::witness::MembershipRange { range: rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"nowhere")), ..membership };
+    let held = reads.pin_cut_for_membership(&source, &data, &no_places, Some(&empty), &member_places, at.0, at).await.unwrap();
+    assert_eq!(held.shards().collect::<Vec<_>>(), [ShardId::HOME], "an empty member set holds the group's owner alone");
+
+    let whole = reads.pin_cut_for_membership(&source, &data, &no_places, None, &member_places, at.0, at).await.unwrap();
+    assert_eq!(whole.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1), ShardId(2)], "no places and no group reads the whole table");
 }

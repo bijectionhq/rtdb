@@ -970,6 +970,12 @@ impl ResolvedTransact {
         self.appended.as_ref()?.text_writes.as_ref()
     }
 
+    /// The payload-free addresses of the row events this record's commit wrote, with the writer receipts its coordinator signed
+    /// (SHARD-v2 R61): the whole commit's on a decided record, the share holder's own rows' on a share or an adopted copy.
+    pub(crate) fn row_addresses(&self) -> Option<&rtdb_fold_persisted::sections::RowAddresses> {
+        self.appended.as_ref()?.row_addresses.as_ref()
+    }
+
     /// What it changes beyond its rows: its definitions, scoped hold and source step.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
@@ -1093,9 +1099,12 @@ impl ResolvedTransact {
                 keep_sql_text_place(key, place)
             }
         }, &row)).transpose()?.flatten();
+        // The row addresses keep the events whose cell `owns` holds, each with the writer receipt signed at the decision over the whole
+        // commit (SHARD-v2 R61): a share and an adopted copy hold the original positions, never receipts a partial staging re-derives.
+        let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|row| owns.cell(row.cell)));
         // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
-        let appended = (text_writes.is_some() || text_erase.is_some()).then_some(MetadataSections {
-            text_erase, text_writes, routed: true, ..MetadataSections::default()
+        let appended = (text_writes.is_some() || text_erase.is_some() || row_addresses.is_some()).then_some(MetadataSections {
+            text_erase, text_writes, row_addresses, routed: true, ..MetadataSections::default()
         });
         // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
         let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());

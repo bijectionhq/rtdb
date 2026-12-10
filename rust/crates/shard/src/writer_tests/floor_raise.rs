@@ -191,3 +191,88 @@ async fn a_giver_disposed_while_its_receiver_references_a_base_file_keeps_the_fi
     }
     assert!(records.disposal_settled(giver).await.unwrap().is_some(), "no live receiver references the base: the receipt is published");
 }
+
+/// The pool resolver of a database whose home moved A to B to C (rt-movedues 6993ff71c6, 961b5b23b8): it answers each owner
+/// from the pool the move left it in, and records every lookup. UNRUN, fixture guessed: the memory cell is one pool, so every
+/// stage answers that pool and the test asserts which owners were looked up, in which stage, and the disposal that follows.
+struct MovedPools {
+    pool: rtdb_log::PoolLog,
+    stage: std::sync::atomic::AtomicUsize,
+    lookups: std::sync::Mutex<Vec<(usize, rtdb_store::register::Db, uuid::Uuid)>>,
+}
+
+#[async_trait::async_trait]
+impl rtdb_writer::OwnerPoolResolver for MovedPools {
+    async fn owner_pool(&self, db: rtdb_store::register::Db, owner: uuid::Uuid) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        let stage = self.stage.load(std::sync::atomic::Ordering::SeqCst);
+        self.lookups.lock().unwrap().push((stage, db, owner));
+        Ok(self.pool.clone())
+    }
+}
+
+/// SHARD-v2 R1, rt-movedues R46 (unrun; fixtures guessed, see VERIFY-DEBT): a retired owner database is disposed of across
+/// three stages (the home's pools A, B, C): `log_of` awaits the resolver for the owner under the logical database, and the
+/// disposal driven under the R1 receipt settles in the last stage.
+#[tokio::test]
+async fn a_retired_owner_is_disposed_of_through_the_owner_pool_resolver_across_three_moves() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+    use rtdb_value::id::Place;
+    use std::sync::atomic::Ordering;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let pool = writer.db_log.seat().expect("seated").log.pool();
+    let resolver = Arc::new(MovedPools { pool, stage: 0.into(), lookups: Default::default() });
+    writer.options.owner_pools = Some(Arc::clone(&resolver) as Arc<dyn rtdb_writer::OwnerPoolResolver>);
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    let owner = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
+    cell.at(1_000_000);
+    writer.shard_transact(&rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "moved owner") }).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    writer.merge_shard(ShardId(1)).await.unwrap();
+
+    let records = CollectionRecords::new(cell.store.as_ref());
+    for (stage, at) in [(0usize, 120_000_000i64), (1, 180_000_000), (2, 240_000_000)] {
+        resolver.stage.store(stage, Ordering::SeqCst);
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+        assert!(resolver.lookups.lock().unwrap().iter().any(|(at_stage, db, looked)| *at_stage == stage && db.0 == DATABASE && *looked == owner),
+            "stage {stage}: the retired owner is resolved under the logical database before it is read or disposed of");
+    }
+    for at in [300_000_000, 360_000_000, 420_000_000, 480_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    assert!(records.disposal_settled(owner).await.unwrap().is_some(), "the retired owner's disposal settled under the R1 receipt");
+}
+
+/// SHARD-v2 R61, R62, fd-cursor 9de1b204a9 (unrun; fixture guessed): a giver a merge retired is carried by its receiver (home), so a
+/// fresh read and a cursor pin over it are no longer refused for want of its reader; a shard that still owns a range, and home, are
+/// never carried.
+#[tokio::test]
+async fn a_merged_giver_is_read_through_its_receiver_and_a_live_owner_is_never_carried() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    cell.at(1_000_000);
+    writer.shard_transact(&rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "carried") }).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let reads = writer.sharded().unwrap().reads();
+    assert!(!reads.history_carried(ShardId(1)), "a shard that owns a range is read through its own reader");
+    assert!(!reads.history_carried(ShardId::HOME));
+
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    let reads = writer.sharded().unwrap().reads();
+    assert!(reads.history_carried(ShardId(1)), "the merge retired the giver's database and home adopted its tail");
+    assert!(!reads.history_carried(ShardId::HOME), "home is an owner, never a carried giver");
+    reads.fresh(&std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]), None).await.unwrap();
+    reads.require_history_through(rtdb_value::coord::Version(0)).unwrap();
+}

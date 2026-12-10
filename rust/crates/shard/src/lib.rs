@@ -55,6 +55,7 @@ mod index_read;
 mod ranked;
 mod witness;
 mod read_lease;
+mod retired_history;
 mod remote_peers;
 mod remote_topology;
 mod plane;

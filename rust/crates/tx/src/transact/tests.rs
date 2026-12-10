@@ -1219,3 +1219,45 @@ fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
     assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap(), "the turn and the claims are request-local");
     assert!(turned.turn().is_some() && turned.unique_claims().is_some());
 }
+
+/// SHARD-v2 R61 (unrun; fixture guessed): a share and an adopted copy keep the addresses of the events whose cell the holder owns,
+/// each with the writer receipt the coordinator signed over the whole decision, never a re-derived one; an owner of none of the
+/// cells carries none.
+#[test]
+fn retaining_places_carries_the_decisions_original_writer_receipts_to_each_owner() -> Result<()> {
+    use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
+    use rtdb_value::cell::Cell;
+
+    struct Cells(Cell);
+    impl Owns for Cells {
+        fn cell(&self, cell: RowCell) -> bool { cell == self.0 }
+        fn copy(&self, _: Place) -> bool { false }
+        fn partial_place(&self, _: Place) -> bool { false }
+        fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { false }
+    }
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let address = |cell| RowAddress { table: TableRef::new("public", "docs"), cell, owner: 1, governed: false };
+    let whole = RowAddresses::from_writer([1; 16], rtdb_value::coord::Version(3), vec![
+        (address(Cell::At(1)), [1; 32]), (address(Cell::At(2)), [2; 32]), (address(Cell::At(1)), [3; 32]),
+    ])?;
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
+        foreign_deadlines: Default::default(), kept_owner: None,
+        appended: Some(MetadataSections { row_addresses: Some(whole), ..Default::default() }),
+    };
+    let share = tx.retaining_places(&head, &Cells(Cell::At(1)))?;
+    let kept: Vec<_> = share.row_addresses().expect("an owner of two of the events keeps their addresses").positioned_rows().unwrap()
+        .map(|(row, receipt)| (row.cell, receipt)).collect();
+    assert_eq!(kept, vec![(Cell::At(1), [1; 32]), (Cell::At(1), [3; 32])], "the coordinator's receipts, in the coordinator's order");
+    assert!(tx.retaining_places(&head, &Cells(Cell::At(9)))?.row_addresses().is_none(), "an owner of none of them carries none");
+    // An adopted copy retains the share again and keeps what the first retained.
+    assert_eq!(share.retaining_places(&head, &Cells(Cell::At(1)))?.row_addresses(), share.row_addresses());
+    Ok(())
+}

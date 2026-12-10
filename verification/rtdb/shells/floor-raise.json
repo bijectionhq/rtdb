@@ -32,7 +32,7 @@
       ],
       "require": {
         "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)": "if\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+globals_after\\.0\\s+!=\\s+u64::MAX\\s+\\{",
-        "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, \u00a77)": "tokio::time::timeout\\(patience,\\s+wait\\)\\.await\\s+\\{[\\s\\S]*?rtdb_writer::errors::FLOOR_UNACKED"
+        "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, §7)": "tokio::time::timeout\\(patience,\\s+wait\\)\\.await\\s+\\{[\\s\\S]*?rtdb_writer::errors::FLOOR_UNACKED"
       }
     },
     {
@@ -60,7 +60,7 @@
         "rust/crates/shard/src/pinned.rs"
       ],
       "require": {
-        "a pinned cut below the history floor in force is refused CutRetired (SHARD-v2 A13)": "self\\.require_not_retired\\(at\\)\\?;\\s+let\\s+readers"
+        "a pinned cut below the history floor in force is refused CutRetired (SHARD-v2 A13)": "self\\.require_not_retired\\(at\\)\\?;[\\s\\S]{0,300}?let\\s+readers"
       }
     },
     {

@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/own_db.rs"
+      ],
+      "require": {
+        "a shard database's log is where the hosted resolver says it lies under the logical database, never a sibling assumed in home's pool (rt-movedues 6993ff71c6)": "pub\\s+async\\s+fn\\s+log_of\\(&self,\\s+database:\\s+Uuid\\)\\s+->\\s+Result<DatabaseLog>\\s+\\{\\s+Ok\\(self\\.owners\\.owner_pool\\(Db\\(self\\.home\\.database\\(\\)\\),\\s+database\\)\\.await\\?\\.database\\(database\\)\\)",
+        "a takeover addresses the database through the resolver as every other operation does (rt-movedues 6993ff71c6)": "async\\s+fn\\s+take_over\\(&self,\\s+database:\\s+Uuid\\)\\s+->\\s+Result<Arc<dyn\\s+HomeLog>>\\s+\\{\\s+let\\s+log\\s+=\\s+self\\.log_of\\(database\\)\\.await\\?;",
+        "a collection pass runs over the log the resolver names (rt-movedues 6993ff71c6)": "async\\s+fn\\s+database_log\\(&self,\\s+database:\\s+Uuid\\)\\s+->\\s+Result<Option<DatabaseLog>>\\s+\\{\\s+self\\.log_of\\(database\\)\\.await\\.map\\(Some\\)\\s+\\}",
+        "a retired database's disposal is driven in the pool it lies in, whichever move left it there (rt-movedues 6993ff71c6, SHARD-v2 R1)": "async\\s+fn\\s+drive_disposal\\([\\s\\S]*?let\\s+log\\s+=\\s+self\\.log_of\\(database\\)\\.await\\?;[\\s\\S]*?self\\.dispose\\(database\\)\\.await",
+        "a seated writer's databases resolve owners through the hosted resolver, home's pool only where it has none (rt-movedues 961b5b23b8)": "let\\s+owners\\s+=\\s+self\\.owner_pool_resolver\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+Arc::new\\(seat\\.log\\.pool\\(\\)\\)\\);[\\s\\S]*?LogShardDatabases::new\\(\\s+seat\\.log\\.clone\\(\\),\\s+owners,"
+      },
+      "forbid": {
+        "no shard database is addressed as an assumed sibling of home's log outside the resolver (rt-movedues 6993ff71c6)": "\\.sibling\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "a remote node's shard databases resolve owners through the opener's hosted resolver, home's pool only where it has none (rt-movedues 961b5b23b8)": "let\\s+owners\\s+=\\s+opener\\.owner_pool_resolver\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+Arc::new\\(home\\.pool\\(\\)\\)\\);[\\s\\S]*?LogShardDatabases::new\\(\\s+home,\\s+owners,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "home's collection resolves each own database's pool before it collects it (rt-movedues 6993ff71c6)": "let\\s+log\\s+=\\s+match\\s+self\\.own\\.database_log\\(stream\\.database\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(Some\\(log\\)\\)\\s+=>\\s+log,"
+      }
+    }
+  ]
+}

@@ -171,8 +171,12 @@ impl ShardReads {
     /// [`SHARD_INCOMPLETE`]: super::read::SHARD_INCOMPLETE
     pub async fn pin_cut(&self, shards: &BTreeSet<ShardId>, at: Version) -> Result<PinnedCut> {
         self.require_not_retired(at)?;
-        let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
+        // A giver a merge retired runs no writer; its receivers' adopted state holds its history (`retired_history`), so it is no part.
+        let readers = self.readable(shards).iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
             .collect::<Result<Vec<ShardReader>>>()?;
+        if readers.is_empty() && !shards.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A cut asked of retired givers alone holds no owner"));
+        }
         // Pinned before the wait, so a trim or a flush that runs while the cut waits cannot take what it will read. The owners
         // this process cannot pin in memory (a follower, or a seat on another node) are held by one lease at home, which
         // their seats' trim and the history floor raise read; the lease is dropped, and so released, if the cut is refused.
@@ -288,7 +292,9 @@ impl ShardReads {
     ///   uses, over the group's valid window at the cut's line time) are located under the **data** table, so a member that was granted
     ///   after the witness was issued, and had no data then, still has its owner in the cut. The group itself is located under the
     ///   table of its section. An empty data result still holds the membership owner.
-    /// - A selection that names no place reads the whole data table, so every owner of it is held.
+    /// - A selection that names no place and no membership group reads the whole data table, so every owner of it is held. One
+    ///   that names a group and no place reads only the members the group admits: the narrowing is the discovery above, so a shard
+    ///   owning none of them, and not the group, is never opened.
     /// - The cut is opened once the discovered owners are known, and the discovery cut is dropped only after it: both took their
     ///   line time from the same version line, which is checked equal, never assumed.
     pub async fn pin_cut_for_membership(
@@ -297,7 +303,10 @@ impl ShardReads {
     ) -> Result<PinnedCut> {
         let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since.min(at.0), at.0);
         let mut shards = BTreeSet::new();
-        if places.is_empty() {
+        // Only a selector with neither explicit places nor a membership group reads the whole data table. An indexed selector
+        // under registry scope reads the members its group admits at the cut, so discovery below opens exactly their owners
+        // and the group's, and none else, the empty member set included (ix-placeset a88ca2c04f).
+        if places.is_empty() && membership.is_none() {
             shards.extend(self.every_shard());
         }
         for name in places {

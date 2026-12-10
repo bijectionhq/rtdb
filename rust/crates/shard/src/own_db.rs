@@ -31,7 +31,9 @@ use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
+use rtdb_store::register::Db;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEpoch};
+use rtdb_writer::OwnerPoolResolver;
 use uuid::Uuid;
 
 use super::home_log::{HomeLog, SegmentHomeLog};
@@ -42,8 +44,10 @@ const DISPOSE_ATTEMPTS: usize = 4;
 
 /// The shards' own databases on Logkeeper, siblings of home's database in its pool.
 pub struct LogShardDatabases {
-    /// Home's database log: each shard database is its sibling.
+    /// Home's database log: each shard database born here is its sibling.
     home: DatabaseLog,
+    /// Where each owner database lies now: home's pool, or the earlier pool a move left it in (rt-movedues 6993ff71c6).
+    owners: Arc<dyn OwnerPoolResolver>,
     /// Where each shard database's birth root object goes, and where a takeover's walk finds it.
     store: Arc<UnitStore>,
     /// Home's record protection, which every shard database's frames are sealed under.
@@ -79,18 +83,23 @@ impl LogShardDatabases {
         Ok(settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past)
     }
 
+    /// `owners` resolves the pool each shard database lies in: the database's hosted resolver
+    /// (`WriterCore::owner_pool_resolver`, `DatabaseOpener::owner_pool_resolver`), or home's own pool for a standalone database.
     pub fn new(
-        home: DatabaseLog, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
+        home: DatabaseLog, owners: Arc<dyn OwnerPoolResolver>, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
         runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>, unpublished: u64,
     ) -> Self {
-        Self { home, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()) }
+        Self { home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()) }
     }
 
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
     pub fn with_deadlines(self, deadlines: Option<super::DeadlineSink>) -> Self { Self { deadlines, ..self } }
 
-    /// `database`'s log, a sibling of home's.
-    pub fn log_of(&self, database: Uuid) -> DatabaseLog { self.home.sibling(database) }
+    /// `database`'s log in the pool it lies in now: a sibling of home's where it was born under this home, the earlier
+    /// pool's where a move of the database's home left it (a retired owner awaiting disposal).
+    pub async fn log_of(&self, database: Uuid) -> Result<DatabaseLog> {
+        Ok(self.owners.owner_pool(Db(self.home.database()), database).await?.database(database))
+    }
 
     /// The capacity estimator the seat on `database` feeds: the node's, shared with home's and every other shard's seat.
     pub fn append_capacity_of(&self, database: Uuid) -> Option<Arc<rtdb_log::append_capacity::AppendCapacity>> {
@@ -160,14 +169,14 @@ impl ShardDatabases for LogShardDatabases {
         let cold = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)?;
         // Before the head: a takeover finds the birth root only in this object.
         put_birth_root(self.store.as_ref(), database, &cold).await?;
-        let log = self.log_of(database);
+        let log = self.log_of(database).await?;
         let born = log.create(cold.root.clone()).await.map_err(write_anomaly)?;
         let won = self.seal_hot(log, born.version).await?;
         self.seated(database, won)
     }
 
     async fn take_over(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        let log = self.log_of(database);
+        let log = self.log_of(database).await?;
         let current = log.head().await.map_err(log_anomaly)?;
         if matches!(current.value, Head::End { .. }) {
             return Err(ended());
@@ -177,7 +186,7 @@ impl ShardDatabases for LogShardDatabases {
     }
 
     async fn dispose(&self, database: Uuid) -> Result<()> {
-        let log = self.log_of(database);
+        let log = self.log_of(database).await?;
         let mut expected_end = Lsn(0);
         for _ in 0..DISPOSE_ATTEMPTS {
             let current = log.head().await.map_err(log_anomaly)?;
@@ -207,7 +216,7 @@ impl ShardDatabases for LogShardDatabases {
     /// Logkeeper answers it whenever no member described the database, and a tombstone in one region can precede the other.
     /// A database that ended or answers `NotFound` without that evidence certifies nothing yet.
     async fn storage(&self, database: Uuid) -> Result<OwnStorage> {
-        let log = self.log_of(database);
+        let log = self.log_of(database).await?;
         match log.head().await {
             Err(Refusal::NotFound) => self.gone_if_settled(&log, database).await,
             Err(error) => Err(log_anomaly(error)),
@@ -217,14 +226,14 @@ impl ShardDatabases for LogShardDatabases {
         }
     }
 
-    fn database_log(&self, database: Uuid) -> Option<DatabaseLog> { Some(self.log_of(database)) }
+    async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { self.log_of(database).await.map(Some) }
 
     /// Ends `database` if its merge left it open ([`Self::dispose`], idempotent), then runs the disposal every ended database
     /// takes (`WriterReclaim::dispose_ended`): the checked end drives each segment through the drop-intent journal, cleanup
     /// and the receipt. A database whose log is already erased is settled by RTDB's own records ([`Self::disposal_settled`]).
     /// Nothing here is held in memory, so a crash between any two steps is finished by the next call.
     async fn drive_disposal(&self, database: Uuid, reclaim: &dyn rtdb_writer::reclaim::WriterReclaim) -> Result<bool> {
-        let log = self.log_of(database);
+        let log = self.log_of(database).await?;
         match self.dispose(database).await {
             Ok(()) => {}
             Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,
@@ -244,7 +253,7 @@ impl ShardDatabases for LogShardDatabases {
     /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
     /// reads the stream back and appends nothing (`Seat::reading`).
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        let log = self.log_of(database);
+        let log = self.log_of(database).await?;
         let current = log.head().await.map_err(log_anomaly)?;
         let segment = match &current.value {
             Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,
@@ -337,8 +346,10 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let protection = self.db_log.protection().ok_or_else(rtdb_log::no_writer)?;
         let monotonic = self.monotonic();
+        // A standalone database (no hosted resolver) keeps every owner in its one pool.
+        let owners = self.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(seat.log.pool()));
         Ok(Arc::new(LogShardDatabases::new(
-            seat.log.clone(), Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
+            seat.log.clone(), owners, Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
             self.options.limits.unpublished_bytes,
         ).with_deadlines(self.shard_deadlines())))
     }

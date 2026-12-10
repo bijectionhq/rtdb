@@ -7427,6 +7427,101 @@ class ShellTests(unittest.TestCase):
             shell, "no row key or label in an address's access", "pub governed: bool,",
             ("pub governed: bool,\n    pub label: Vec<u8>,",))
 
+    def test_a_shard_database_is_addressed_where_the_hosted_resolver_says_it_lies(self):
+        shell = "owner-pool-resolution"
+        for law, original, mutants in (
+            ("a shard database's log is where the hosted resolver says it lies under the logical database, never a sibling assumed in home's pool (rt-movedues 6993ff71c6)",
+             "Ok(self.owners.owner_pool(Db(self.home.database()), database).await?.database(database))",
+             ("Ok(self.home.sibling(database))",
+              "Ok(self.owners.owner_pool(Db(database), database).await?.database(database))",
+              "Ok(self.owners.owner_pool(Db(self.home.database()), database).await?.database(self.home.database()))")),
+            ("a takeover addresses the database through the resolver as every other operation does (rt-movedues 6993ff71c6)",
+             "let log = self.log_of(database).await?;\n        let current = log.head().await.map_err(log_anomaly)?;\n        if matches!(current.value, Head::End { .. }) {",
+             ("let log = self.home.sibling(database);\n        let current = log.head().await.map_err(log_anomaly)?;\n        if matches!(current.value, Head::End { .. }) {",)),
+            ("a collection pass runs over the log the resolver names (rt-movedues 6993ff71c6)",
+             "async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { self.log_of(database).await.map(Some) }",
+             ("async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { Ok(Some(self.home.sibling(database))) }",)),
+            ("a seated writer's databases resolve owners through the hosted resolver, home's pool only where it has none (rt-movedues 961b5b23b8)",
+             "let owners = self.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(seat.log.pool()));",
+             ("let owners: Arc<dyn OwnerPoolResolver> = Arc::new(seat.log.pool());",)),
+            ("a remote node's shard databases resolve owners through the opener's hosted resolver, home's pool only where it has none (rt-movedues 961b5b23b8)",
+             "let owners = opener.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(home.pool()));",
+             ("let owners: Arc<dyn rtdb_writer::OwnerPoolResolver> = Arc::new(home.pool());",)),
+            ("home's collection resolves each own database's pool before it collects it (rt-movedues 6993ff71c6)",
+             "let log = match self.own.database_log(stream.database()).await {",
+             ("let log = match self.own.database_log(stream.database()).await.map(|_| None::<rtdb_log::DatabaseLog>) {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "no shard database is addressed as an assumed sibling of home's log outside the resolver (rt-movedues 6993ff71c6)",
+            "let log = self.log_of(database).await?;\n        let mut expected_end = Lsn(0);",
+            ("let log = self.home.sibling(database);\n        let mut expected_end = Lsn(0);",))
+
+    def test_an_indexed_selector_without_places_opens_only_the_owners_its_membership_nominates(self):
+        shell = "placed-membership-narrowing"
+        for law, original, mutants in (
+            ("only a selector with neither places nor a membership group reads the whole data table; an indexed selector opens its group's owners and its admitted members' (ix-placeset a88ca2c04f, SHARD-v2 R41/R43)",
+             "if places.is_empty() && membership.is_none() {\n            shards.extend(self.every_shard());",
+             ("if places.is_empty() {\n            shards.extend(self.every_shard());",
+              "if places.is_empty() || membership.is_none() {\n            shards.extend(self.every_shard());")),
+            ("the members a group admits at the cut name the data owners the cut holds, beside the group's own",
+             "shards.extend(group);\n        let cut = self.pin_cut(&shards, at).await?;",
+             ("let cut = self.pin_cut(&shards, at).await?;",)),
+            ("the discovery cut and the data cut take one line time, checked equal",
+             "if time != cut.time(source).await? {",
+             ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_share_and_an_adopted_copy_carry_the_original_writer_receipts(self):
+        shell = "share-row-addresses"
+        for law, original, mutants in (
+            ("a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)",
+             "let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|row| owns.cell(row.cell)));",
+             ("let row_addresses = None;",
+              "let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|_| true));")),
+            ("an encoded share carries its row addresses and a decoded one restores them (fd-cursor 394d9647cf, SHARD-v2 R61)",
+             "row_addresses: tx.row_addresses().map(super::entry::owner_section).transpose()?,",
+             ("row_addresses: None,",)),
+            ("an encoded share carries its row addresses and a decoded one restores them (fd-cursor 394d9647cf, SHARD-v2 R61)",
+             "MetadataSections::of_owner_share(message.text_erase, message.row_addresses)?",
+             ("MetadataSections::of_owner_share(message.text_erase, None)?",)),
+            ("a record applies only the addresses of its own version and database (SHARD-v2 R61)",
+             "addresses.version().0 != position || addresses.database() != receipt.basis.database_id()",
+             ("false", "addresses.version().0 != position")),
+            ("the share's row addresses are one additive optional field (SHARD-v2 R61)",
+             "optional OwnerSection row_addresses = 11;",
+             ("optional OwnerSection row_addresses = 10;", "repeated OwnerSection row_addresses = 11;")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_retired_givers_history_is_read_through_its_receivers_or_the_read_is_refused(self):
+        shell = "retired-history"
+        carried = "a giver is carried only when it owns nothing, a merge retired its database and every Place that took cells from it reached an adopting receiver (fd-cursor 9de1b204a9, SHARD-v2 R61)"
+        for original, mutants in (
+            ("&& self.placement.ranges_of(giver).is_empty()", ("&& true",)),
+            ("&& self.placement.retired_of(giver).next().is_some()", ("&& true",)),
+            ("change.to.shard == ShardId::HOME || self.placement.adopted(change.to.shard, change.version)",
+             ("true", "change.to.shard == ShardId::HOME")),
+        ):
+            self.check_rejected_replacements(shell, carried, original, mutants)
+        for law, original, mutants in (
+            ("a shard no reader runs for is left out of a read only when its history is carried",
+             ".filter(|shard| self.readers.contains_key(shard) || !self.history_carried(*shard))",
+             (".filter(|shard| self.readers.contains_key(shard))", ".filter(|_| true)")),
+            ("a cursor pin refuses where a giver of a later Place has neither a reader nor carried history",
+             "!self.readers.contains_key(&giver) && !self.history_carried(giver)",
+             ("!self.readers.contains_key(&giver) && false",)),
+            ("a fresh read asks a head of each owner that is not a carried giver",
+             "let readers = self.readable(shards).iter()", ("let readers = shards.iter()",)),
+            ("a pinned cut holds each owner that is not a carried giver",
+             "let readers = self.readable(shards).iter()", ("let readers = shards.iter()",)),
+            ("a cursor pin is covered through its receivers before the cut is pinned",
+             "self.require_history_through(after)?;\n        let cut = self.pin_cut(&self.every_shard(), after).await?;",
+             ("let cut = self.pin_cut(&self.every_shard(), after).await?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_row_address_is_authored_with_its_commit_by_a_database_of_shards_and_holds_no_payload(self):
         shell = "row-addresses"
         for law, original, mutants in (
@@ -8029,8 +8124,8 @@ class ShellTests(unittest.TestCase):
              'Effect::Place { .. } => owns(Place::Home),'),
             (law10, 'Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })',
              'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
-            (law10, 'text_erase, text_writes, routed: true, ..MetadataSections::default()',
-             'text_erase, text_writes, routed: true, ..self.appended.clone().unwrap_or_default()'),
+            (law10, 'text_erase, text_writes, row_addresses, routed: true, ..MetadataSections::default()',
+             'text_erase, text_writes, row_addresses, routed: true, ..self.appended.clone().unwrap_or_default()'),
             ("a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement",
              'let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);',
              'let place = Place::Home;'),
