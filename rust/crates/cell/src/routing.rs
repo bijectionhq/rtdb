@@ -18,6 +18,8 @@ use crate::rank::{Candidate, K};
 use crate::records::{NameRecord, RouteRecord};
 use crate::registers::Registers;
 
+pub mod seats;
+
 /// A name as the router resolved it: its pool, its database, and the members to try, best first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {

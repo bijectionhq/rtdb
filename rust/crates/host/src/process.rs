@@ -661,7 +661,11 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let membership_client = MembershipClient::new(cell.as_str(), trust)?;
     let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall));
     let membership = Arc::clone(router.membership());
-    let ingress = Ingress::new(router, options)?;
+    let seats = rtdb_cell::head_access::SeatView::default();
+    let seat_follower = rtdb_cell::head_access::SeatViewFollower::ingress(
+        registers.control_records().seat_routes(), seats.clone(), Arc::clone(&membership),
+    );
+    let ingress = Ingress::new(router, seats, options)?;
     let mut listeners = Vec::with_capacity(listen_addrs.len());
     let mut bound = Vec::with_capacity(listen_addrs.len());
     for addr in listen_addrs {
@@ -673,6 +677,13 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let cancellation = driver.cancellation();
     for listener in listeners {
         driver.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
+    }
+    {
+        let (clock, cancellation) = (Arc::clone(effects.monotonic()), cancellation.clone());
+        driver.spawn(async move {
+            seat_follower.run(clock.as_ref(), &cancellation).await;
+            Ok(())
+        });
     }
     {
         let cancellation = cancellation.clone();

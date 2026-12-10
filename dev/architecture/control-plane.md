@@ -180,6 +180,11 @@ The supervised route reader folds these pages into the same node route view and 
 `SeatedFollowers` reads the current level on startup and on a wake, then follows home's placement for each candidate database.
 It arms the home head's applied watch before reading placement, so a placement that follows its hint wakes the pass even when the hints are unchanged.
 The reconciler starts and stops from home's placement alone and retries unavailable heads and witness settlement on its existing interval.
+Ingress follows the private seat records for the pools in its membership view.
+The request-aware edge port `Ingress::forward_by_hint` resolves the database route before selecting a seat whose hint covers the anchor place.
+The transport authenticates the selected member and preserves request authorization.
+The receiving shard checks its identity and the anchor against authoritative placement using `ForwardedSeat::check_placement`.
+One definite `Moved { placement }` permits a redirect to the owner in that placement.
 
 ## Suspension, row deadlines, pool feed, and shards
 

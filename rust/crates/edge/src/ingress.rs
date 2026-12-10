@@ -1,19 +1,19 @@
 //! Layer-4 pool ingress. The edge buffers the TLS ClientHello, selects a pool by SNI and offers the unchanged
 //! bytes to ranked members. The answering node owns TLS and request routing for the rest of the connection.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, future::Future};
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use rtdb_cell::routing::CellRouter;
+use rtdb_cell::{head_access::SeatView, routing::{CellRouter, seats::{SeatReply, SeatRoute}}};
 
 
 /// The port a node accepts client TLS on (`front`), on the host its member record advertises.
@@ -62,21 +62,32 @@ impl Default for IngressOptions {
 
 pub struct Ingress {
     router: CellRouter,
+    seats: SeatView,
     options: IngressOptions,
     connections: Arc<Semaphore>,
     per_pool: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Ingress {
-    pub fn new(router: CellRouter, options: IngressOptions) -> Result<Arc<Self>> {
+    pub fn new(router: CellRouter, seats: SeatView, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
             return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
-            router,
+            router, seats,
             connections: Arc::new(Semaphore::new(options.maximum_connections)), per_pool: Mutex::default(),
             options,
         }))
+    }
+
+    /// Forwards an admitted request whose protocol supplies the database name and logical anchor place.
+    /// The forward operation authenticates the selected member and preserves the request's authorization.
+    pub async fn forward_by_hint<T, F, Sent>(&self, database: &str, place: Place, forward: F) -> Result<SeatReply<T>>
+    where
+        F: FnMut(SeatRoute) -> Sent,
+        Sent: Future<Output = Result<SeatReply<T>>>,
+    {
+        self.router.forward_by_hint(&self.seats, database, place, forward).await
     }
 
     async fn splice(self: &Arc<Self>, mut client: TcpStream, remote: std::net::SocketAddr) -> Result<()> {

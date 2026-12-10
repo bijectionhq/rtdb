@@ -5,11 +5,11 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 use futures::{StreamExt, stream};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::records::{ControlRecords, RouteChanges, RoutePosition, SeatHint};
+use crate::{membership::Membership, records::{ControlRecords, RouteChanges, RoutePosition, Routes, SeatHint}};
 
 const PAGE_LIMIT: usize = 1024;
 const MAX_WAITERS: usize = 256;
@@ -33,7 +33,15 @@ impl Default for SeatView {
 impl SeatView {
     pub(crate) fn subscribe(&self) -> watch::Receiver<SeatSnapshot> { self.state.subscribe() }
 
-    fn install(&self, pool: Pool, hints: Vec<SeatHint>) {
+    /// Suggests a remote destination for an anchor. Overlapping intents can arise before a topology change commits.
+    pub(crate) fn hint_for(&self, pool: &Pool, database: Db, place: Place) -> Option<SeatHint> {
+        self.state.borrow().get(pool)?.get(&database)?.iter()
+            .filter(|hint| hint.covers(place))
+            .max_by_key(|hint| (hint.seat_epoch, hint.shard))
+            .cloned()
+    }
+
+    pub(crate) fn install(&self, pool: Pool, hints: Vec<SeatHint>) {
         let mut seats = PoolSeats::new();
         for hint in hints {
             seats.entry(hint.database).or_default().push(hint);
@@ -47,6 +55,69 @@ impl SeatView {
             Arc::make_mut(current).insert(pool, seats);
             true
         });
+    }
+
+    fn retain_pools(&self, pools: &[Pool]) {
+        self.state.send_if_modified(|current| {
+            if current.keys().all(|pool| pools.binary_search(pool).is_ok()) { return false; }
+            Arc::make_mut(current).retain(|pool, _| pools.binary_search(pool).is_ok());
+            true
+        });
+    }
+}
+
+enum SeatScope {
+    Node { pool: Pool, node: NodeId },
+    Ingress(Arc<Membership>),
+}
+
+/// Supplies private journal pages to the shared route monitor of a node or trusted ingress.
+pub struct SeatViewFollower {
+    routes: Routes,
+    view: SeatView,
+    scope: SeatScope,
+}
+
+impl SeatViewFollower {
+    pub fn ingress(routes: Routes, view: SeatView, membership: Arc<Membership>) -> Self {
+        Self { routes, view, scope: SeatScope::Ingress(membership) }
+    }
+
+    pub async fn run(self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
+        loop {
+            tokio::select! {
+                _ = cancelled.cancelled() => return,
+                () = self.refresh() => {}
+            }
+            tokio::select! {
+                _ = cancelled.cancelled() => return,
+                _ = clock.sleep(SEAT_REFRESH_INTERVAL) => {}
+            }
+        }
+    }
+
+    async fn refresh(&self) {
+        match &self.scope {
+            SeatScope::Node { pool, node } => {
+                let hints = self.routes.seat_hints_for_node(node, std::slice::from_ref(pool)).await
+                    .map(|hints| hints.into_iter().map(|(_, hint)| hint).collect());
+                self.install(pool, hints);
+            }
+            SeatScope::Ingress(membership) => {
+                let pools = membership.pool_ids();
+                self.view.retain_pools(&pools);
+                stream::iter(&pools).for_each_concurrent(POOL_READS, |pool| async move {
+                    self.install(pool, self.routes.seat_hints_in_pool(pool).await);
+                }).await;
+            }
+        }
+    }
+
+    fn install(&self, pool: &Pool, hints: Result<Vec<SeatHint>>) {
+        match hints {
+            Ok(hints) => self.view.install(pool.clone(), hints),
+            Err(error) => tracing::warn!(%pool, code = %error.code.name, "Could not refresh the shard seat view"),
+        }
     }
 }
 
@@ -172,21 +243,8 @@ impl RouteViewFollower {
 
     async fn follow_seats(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
         let Some((pool, node)) = &self.seated_node else { return; };
-        let routes = self.records.seat_routes();
-        loop {
-            let hints = tokio::select! {
-                _ = cancelled.cancelled() => return,
-                hints = routes.seat_hints_for_node(node, std::slice::from_ref(pool)) => hints,
-            };
-            match hints {
-                Ok(hints) => self.view.seats.install(pool.clone(), hints.into_iter().map(|(_, hint)| hint).collect()),
-                Err(error) => tracing::warn!(%pool, code = %error.code.name, "Could not refresh the shard seat view"),
-            }
-            tokio::select! {
-                _ = cancelled.cancelled() => return,
-                _ = clock.sleep(SEAT_REFRESH_INTERVAL) => {}
-            }
-        }
+        SeatViewFollower { routes: self.records.seat_routes(), view: self.view.seats.clone(),
+            scope: SeatScope::Node { pool: pool.clone(), node: node.clone() } }.run(clock, cancelled).await;
     }
 
     async fn follow_routes(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {

@@ -21,7 +21,7 @@ use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
 mod route_view;
-pub use route_view::{RouteViewFollower, SeatView};
+pub use route_view::{RouteViewFollower, SeatView, SeatViewFollower};
 pub(crate) use route_view::SeatSnapshot;
 use route_view::RouteView;
 mod footprint;

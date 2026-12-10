@@ -3939,6 +3939,17 @@ class ShellTests(unittest.TestCase):
             "pub struct NodeShards {",
             ("fn second_path() { let _ = rtdb_writer::shard::ShardWriter::new; }\npub struct NodeShards {",))
 
+    def test_a_seat_redirect_uses_authoritative_placement(self):
+        shell = "shard-remote-run"
+        self.check_rejected_replacements(
+            shell, "the receiving seat checks the anchor owner node and epoch before admitting",
+            "owner.epoch == Some(self.seat_epoch) && placement.is_seated(self.shard, node.as_str())",
+            ("placement.is_seated(self.shard, node.as_str())", "owner.epoch == Some(self.seat_epoch)"))
+        self.check_rejected_replacements(
+            shell, "the edge redirects from an explicit Moved using its placement",
+            "let owner = placement.owner(place);\n        let destination",
+            ("let owner = ShardPlacement::default().owner(place);\n        let destination",))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"

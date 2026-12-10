@@ -60,7 +60,7 @@ impl Cluster {
             &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
         ).await.unwrap();
-        Ingress::new(routes, options).unwrap()
+        Ingress::new(routes, Default::default(), options).unwrap()
     }
 }
 

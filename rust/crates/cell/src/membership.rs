@@ -444,6 +444,8 @@ impl Membership {
     /// Every pool this membership has loaded.
     pub fn pools(&self) -> Vec<Arc<PoolView>> { self.pools.read().values().cloned().collect() }
 
+    pub(crate) fn pool_ids(&self) -> Vec<Pool> { self.pools.read().keys().cloned().collect() }
+
     pub(crate) fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
         let held = pools.get(pool).map(|view| view.version);

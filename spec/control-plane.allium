@@ -730,6 +730,17 @@ rule DiscoverRemoteSeatsOnRestart {
         placement_node == hint.node
 }
 
+rule EdgeFollowsOneSeatRedirect {
+    -- Resolve the database route to its pool, then use an internal hint whose logical range covers the request's anchor.
+    -- A receiving node checks the anchor's placement owner, its node and its seat epoch before admitting the request.
+    -- A stale route answers Moved with placement; one retry uses that placement in place of another hint lookup.
+    when: SeatRequestForwarded(redirects, placement_returned)
+    requires: redirects <= 1 and (redirects == 0 or placement_returned)
+
+    ensures:
+        redirects <= 1
+}
+
 enum RoutePoolState {
     open
     closed
