@@ -490,6 +490,29 @@ class ShellTests(unittest.TestCase):
             ("true", "changed.iter().any(|(term, _, next)| within(self.published.frequency(term), *next))"),
         )
 
+    def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
+        self.check_rejected_replacements(
+            "kept-total-erasure", "kept totals exclude every field covered by erasable units, including keys",
+            "let reads = projection.partitions.iter().chain(group_by).chain(&projection.sums).chain(&projection.filters);",
+            (
+                "let reads = projection.partitions.iter().chain(&projection.sums).chain(&projection.filters);",
+                "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters);",
+            ),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "whole-row unit coverage includes every application field",
+            "Self::WholeRow => true,", ("Self::WholeRow => false,",),
+        )
+        self.check_forbidden_replacements(
+            "kept-total-erasure", "a carry never reads the erased row identity",
+            "let mut group = ordered_place(row.place());",
+            ("let mut group = ordered_place(row.id());", "let mut group = row.version().iid.to_vec();"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "the purge seal binds every kept total identity",
+            "put_bytes(&mut hash, &total.projection);", ("let _ = &total.projection;",),
+        )
+
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(
@@ -2449,7 +2472,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "erased-units", "a root's erase by unit is purged only once every live family member purged its resolution (R5c)",
-            "family_purged(&site, &family, &mut routers).await?",
+            "family_purged(&site, &family, &mut routers, &mut kept_totals).await?",
             ("Some(Vec::new())",),
         )
 

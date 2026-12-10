@@ -10,6 +10,7 @@
 
 pub mod epoch;
 pub mod generation;
+pub mod kept_total;
 pub mod projection;
 pub mod router;
 pub mod section;

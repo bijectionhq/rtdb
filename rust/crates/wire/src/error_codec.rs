@@ -34,6 +34,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => ErrorKind::IncorrectInvalidReadWitness,
+        Kind::Incorrect(IncorrectKind::ErasedAggregateField) => ErrorKind::IncorrectErasedAggregateField,
         Kind::Incorrect(IncorrectKind::HoldConflict) => ErrorKind::IncorrectHoldConflict,
         Kind::Incorrect(IncorrectKind::OutOfWindow) => ErrorKind::IncorrectOutOfWindow,
         Kind::Unsupported(UnsupportedKind::Unsupported) => ErrorKind::Unsupported,
@@ -306,6 +307,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         }
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
+        ErrorKind::IncorrectErasedAggregateField => Kind::Incorrect(IncorrectKind::ErasedAggregateField),
         ErrorKind::IncorrectHoldConflict => Kind::Incorrect(IncorrectKind::HoldConflict),
         ErrorKind::IncorrectOutOfWindow => Kind::Incorrect(IncorrectKind::OutOfWindow),
         ErrorKind::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
@@ -550,6 +552,7 @@ mod tests {
         let leaves = [
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
+            (Kind::Incorrect(IncorrectKind::ErasedAggregateField), ErrorKind::IncorrectErasedAggregateField),
             (Kind::Incorrect(IncorrectKind::HoldConflict), ErrorKind::IncorrectHoldConflict),
             (Kind::Incorrect(IncorrectKind::OutOfWindow), ErrorKind::IncorrectOutOfWindow),
             (Kind::NotFound(NotFoundKind::KeyExpired), ErrorKind::NotFoundKeyExpired),

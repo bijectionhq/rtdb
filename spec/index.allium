@@ -128,6 +128,11 @@ rule ReadTotal {
 -- Leaving the box, losing or gaining a scoring denominator, or withdrawing erased contributions publishes the whole new corpus at that commit.
 -- A pinned epoch keeps the statistics it published for every term.
 
+-- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
+-- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.
+-- Whole-row unit coverage therefore permits only an ungrouped count per logical place.
+-- The admitted carry has no row identifier, source version, filter payload or unit.
+
 rule RebuildSectionsAtPruning {
     -- A horizon merge derives each output's sections from its retained events and the retained histories across all outputs of the row.
     -- The intermediate event that split an older surviving version may be gone, so its original delta cannot be carried forward.

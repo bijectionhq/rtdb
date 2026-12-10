@@ -107,6 +107,24 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
     }
     hash.update(receipt.held.to_be_bytes());
     put_bytes(&mut hash, &receipt.audit);
+    if !receipt.kept_totals.is_empty() {
+        hash.update(b"kept-totals\0");
+        hash.update((receipt.kept_totals.len() as u64).to_be_bytes());
+        for total in &receipt.kept_totals {
+            put_bytes(&mut hash, &total.database_id);
+            match &total.table {
+                None => hash.update([0]),
+                Some(table) => {
+                    hash.update([1]);
+                    put_bytes(&mut hash, table.schema.as_bytes());
+                    put_bytes(&mut hash, table.name.as_bytes());
+                }
+            }
+            put_bytes(&mut hash, total.index.as_bytes());
+            hash.update(total.generation.to_be_bytes());
+            put_bytes(&mut hash, &total.projection);
+        }
+    }
     hash.finalize().into()
 }
 
@@ -152,6 +170,10 @@ mod tests {
             held: 1,
             audit: Bytes::from_static(&[5; 32]),
             seal: Bytes::new(),
+            kept_totals: vec![proto::purge_receipt::KeptTotal {
+                database_id: Bytes::from_static(&[2; 16]), table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
+                index: "total".into(), generation: 3, projection: Bytes::from_static(&[6; 32]),
+            }],
         }
     }
 
@@ -172,6 +194,12 @@ mod tests {
         let mut rehead = sealed.clone();
         rehead.held = 0;
         assert!(verify(&rehead, &signer.slot()).is_err());
+        let mut rewrote_total = sealed.clone();
+        rewrote_total.kept_totals[0].generation += 1;
+        assert!(verify(&rewrote_total, &signer.slot()).is_err());
+        let mut omitted_totals = sealed.clone();
+        omitted_totals.kept_totals.clear();
+        assert!(verify(&omitted_totals, &signer.slot()).is_err());
         assert!(verify(&sealed, &PoolSigner::new(2, &[7; 32]).slot()).is_err(), "another activation");
         assert!(verify(&sealed, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
         assert!(verify(&receipt(), &signer.slot()).is_err(), "an unsealed receipt");

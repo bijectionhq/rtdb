@@ -188,6 +188,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::GrantRootRotationNotAuthorized(Empty {}),
         Reason::ProtectedRowUnreadable(Empty {}),
         Reason::InvalidReadWitness(Empty {}),
+        Reason::ErasedAggregateField(Empty {}),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
     ]

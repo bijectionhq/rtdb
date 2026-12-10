@@ -1726,6 +1726,16 @@ message SurfacePurge {
 // operates, surface by surface. Comparable with the store's manifests; not a
 // cryptographic proof.
 message PurgeReceipt {
+  message KeptTotal {
+    // The database or shard database that confirmed the carry.
+    bytes database_id = 1;
+    Table table = 2;
+    string index = 3;
+    // The table incarnation under which the section received the carry.
+    uint64 generation = 4;
+    // Exactly 32 bytes, identifying the projection.
+    bytes projection = 5;
+  }
   bytes erasure = 1;
   // The commit that masked the units, at the fork-family root.
   Cut erased = 2;
@@ -1752,9 +1762,12 @@ message PurgeReceipt {
   // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/purge-receipt/v1",
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
-  // (rtdb_cell_api::purge_seal::receipt_digest). Empty when the call was not
+  // (rtdb_cell_api::purge_seal::receipt_digest). An empty kept_totals list
+  // contributes no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
+  // Distinct totals that kept erased contributions, in owner and projection order.
+  repeated KeptTotal kept_totals = 14;
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros
@@ -2550,6 +2563,8 @@ message Refusal {
     Empty protected_row_unreadable = 77;
     // DEFINITE: the derived read witness is invalid for this scope or has expired.
     Empty invalid_read_witness = 78;
+    // DEFINITE: a total configured to keep erased contributions reads an erasable field.
+    Empty erased_aggregate_field = 79;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

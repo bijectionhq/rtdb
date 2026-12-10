@@ -86,6 +86,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::NotErasable(_)
         | Reason::InvalidPredicate(_)
         | Reason::InvalidReadWitness(_)
+        | Reason::ErasedAggregateField(_)
         | Reason::Forbidden(_)
         | Reason::Unsupported(_)
         | Reason::HoldConflict(_)
@@ -133,6 +134,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::InvalidRequest(_)
         | Reason::InvalidPredicate(_)
         | Reason::InvalidReadWitness(_)
+        | Reason::ErasedAggregateField(_)
         | Reason::OutOfWindow(_)
         | Reason::AppendEnvelopeExceeded(_)
         | Reason::LimitExceeded(_) => Code::InvalidArgument,

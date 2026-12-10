@@ -14,6 +14,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::kernel::{KeyringId, LineageId};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_core::index::generation::RouterRetirement;
+use rtdb_fold_core::index::kept_total::KeptTotalIdentity;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::{coord::Version, id::Iid};
@@ -51,6 +52,8 @@ pub enum EraseProgress {
     RecoveryInStep { keyrings: [u8; 32] },
     /// The place owner confirmed a router's retirement after replacing its sections and purging its model.
     RouterRetired(RouterRetirement),
+    /// The place owner confirmed a payload-free summary carry through the erase.
+    KeptTotal(KeptTotalIdentity),
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -77,6 +80,8 @@ pub struct EraseEvidence {
     pub recovery_in_step: BTreeSet<[u8; 32]>,
     /// Router retirements committed by the place owners and witnessed after their physical purge.
     pub router_retirements: BTreeSet<RouterRetirement>,
+    /// Projection identities for which the erase retained a summary contribution.
+    pub kept_totals: BTreeSet<KeptTotalIdentity>,
 }
 
 impl EraseEvidence {
@@ -246,6 +251,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Keyring { lineage, keyring } => { out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring }); }
                 EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
+                EraseProgress::KeptTotal(total) => { out.kept_totals.insert(total); }
             }
         }
         Ok(out)
@@ -293,7 +299,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
-                | EraseProgress::RouterRetired(_) => {}
+                | EraseProgress::RouterRetired(_)
+                | EraseProgress::KeptTotal(_) => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())
@@ -426,6 +433,23 @@ mod tests {
         let mut expected = Vec::from(erase_ledger::prefixes("test", issuer));
         expected.push(EraseProgressRecords::issuer_prefix("test", issuer));
         assert_eq!(EraseProgressRecords::disposal_prefixes("test", issuer), expected);
+    }
+
+    #[tokio::test]
+    async fn a_kept_total_progress_record_round_trips_by_erase_and_owner() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(5);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let total = KeptTotalIdentity {
+            database: *Uuid::from_u128(6).as_bytes(), table: rtdb_value::id::TableRef::new("app", "events"),
+            index: "total".into(), generation: 2, projection: [3; 32],
+        };
+        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
+        progress.write(issuer, 9, &EraseProgress::KeptTotal(total.clone())).await.unwrap();
+        keys.publish().await.unwrap();
+        let read = EraseProgressRecords::new(units.as_ref(), "test");
+        assert_eq!(read.evidence(issuer, 9).await.unwrap().kept_totals, BTreeSet::from([total]));
+        assert!(read.evidence(issuer, 10).await.unwrap().kept_totals.is_empty());
     }
 
     #[tokio::test]

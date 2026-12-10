@@ -159,15 +159,19 @@ impl DatabaseHandle {
         }
         // The erase is purged only once every member's resolution is purged in turn, its log puncture logged, and every
         // such member is a database the receipt names.
-        let Some(members) = family_purged(&site, &family, &mut routers).await? else {
+        let mut kept_totals = evidence.kept_totals.clone();
+        let Some(members) = family_purged(&site, &family, &mut routers, &mut kept_totals).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
         logged += members.iter().filter(|(_, logged)| *logged).count() as u64;
         for (member, _) in members {
             if !databases.contains(&member) { databases.push(member); }
         }
-        let reach = PurgeReach { issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time), observed, routers: &routers };
-        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(&evidence, &reach) })
+        let reach = PurgeReach {
+            issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time),
+            observed, routers: &routers, kept_totals,
+        };
+        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(&evidence, reach) })
     }
 }
 
@@ -175,6 +179,7 @@ impl DatabaseHandle {
 /// erase and its own erase job purged that resolution in every region; `None` while one has not.
 async fn family_purged(
     site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<u64>)], routers: &mut std::collections::BTreeSet<RouterRetirement>,
+    kept_totals: &mut std::collections::BTreeSet<rtdb_fold_core::index::kept_total::KeptTotalIdentity>,
 ) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
     let store = site.store.as_ref();
     let mut members = Vec::new();
@@ -193,6 +198,7 @@ async fn family_purged(
         }
         let Some(retired) = retired_routers(site, *member, at, &entry, &evidence).await? else { return Ok(None) };
         routers.extend(retired);
+        kept_totals.extend(evidence.kept_totals);
         let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(at);
         members.push((*member, logged));
         for shard in shards {
@@ -230,11 +236,12 @@ struct PurgeReach<'a> {
     /// The time of the read.
     observed: Timestamp,
     routers: &'a std::collections::BTreeSet<RouterRetirement>,
+    kept_totals: std::collections::BTreeSet<rtdb_fold_core::index::kept_total::KeptTotalIdentity>,
 }
 
 /// The receipt evidence of a covered erase, from the job's records and the read. Every digest is domain-separated
 /// and binds the issuer, the position and the sorted facts it counts.
-fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &PurgeReach<'_>) -> crate::adapter_lifecycle::PurgeEvidence {
+fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: PurgeReach<'_>) -> crate::adapter_lifecycle::PurgeEvidence {
     use crate::adapter_lifecycle::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
     use sha2::{Digest, Sha256};
     let (issuer, position, logged) = (reach.issuer, reach.position, reach.logged);
@@ -296,5 +303,7 @@ fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &Purg
         .chain(std::iter::once(logged.to_be_bytes().to_vec()))
         .chain(std::iter::once(b"recovery".to_vec()))
         .chain(std::iter::once(evidence.keyrings_digest().to_vec())));
-    PurgeEvidence { surfaces, key_posture, databases: reach.databases.to_vec(), held: reach.held, audit }
+    PurgeEvidence {
+        surfaces, key_posture, databases: reach.databases.to_vec(), held: reach.held, audit, kept_totals: reach.kept_totals,
+    }
 }

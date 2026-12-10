@@ -865,6 +865,13 @@ pub(crate) fn purge_receipt(
         held: evidence.held.unwrap_or(0),
         audit: bytes::Bytes::copy_from_slice(&evidence.audit),
         seal: bytes::Bytes::new(),
+        kept_totals: evidence.kept_totals.into_iter().map(|total| proto::purge_receipt::KeptTotal {
+            database_id: bytes::Bytes::copy_from_slice(&total.database),
+            table: Some(proto::Table { schema: total.table.schema, name: total.table.table }),
+            index: total.index,
+            generation: total.generation,
+            projection: bytes::Bytes::copy_from_slice(&total.projection),
+        }).collect(),
     }
 }
 
@@ -1499,6 +1506,10 @@ mod tests {
             databases: vec![root, child],
             held: None,
             audit: [6; 32],
+            kept_totals: [rtdb_fold_core::index::kept_total::KeptTotalIdentity {
+                database: *child.as_bytes(), table: rtdb_value::id::TableRef::new("app", "events"),
+                index: "events_by_place".into(), generation: 3, projection: [7; 32],
+            }].into(),
         };
         let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(root.as_bytes()), position: 10, time_micros: Some(51) };
         let receipt = purge_receipt(bytes::Bytes::from_static(&[0; 16]), erased.clone(), Timestamp(900), Timestamp(700), Timestamp(800), evidence);
@@ -1517,6 +1528,10 @@ mod tests {
         assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
         assert_eq!(receipt.databases, vec![bytes::Bytes::copy_from_slice(root.as_bytes()), bytes::Bytes::copy_from_slice(child.as_bytes())]);
         assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
+        assert_eq!(receipt.kept_totals, [proto::purge_receipt::KeptTotal {
+            database_id: bytes::Bytes::copy_from_slice(child.as_bytes()), table: Some(proto::Table { schema: "app".into(), name: "events".into() }),
+            index: "events_by_place".into(), generation: 3, projection: bytes::Bytes::from_static(&[7; 32]),
+        }]);
         assert!(receipt.seal.is_empty(), "the receipt is sealed by the writer call, under its pool signer");
     }
 }

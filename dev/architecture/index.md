@@ -76,7 +76,11 @@ A subsequent file repair uses the same retained history and derives the same con
   Complete key blocks use signed commit prefixes grouped by exact valid slice and expiry.
   The section derives each block summary from its entries on first use.
   Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
-  An `erased: true` total whose contributions have no surviving versions still belongs to the caller's counter-row protocol.
+  The R28 carry constructor admits a kept total only when its group, partition, filter and measure fields lie outside erasable unit coverage.
+  Whole-row unit coverage permits an ungrouped count per logical place.
+  A carry contains its admitted group key and additive summary, with no row id or payload.
+  Applying and persisting these carries at the erase cut remains separate from the constructor.
+  The purge receipt includes the kept total identities confirmed in sealed erase progress by each owning database and shard.
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
   A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output.

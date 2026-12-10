@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-core/src/index/kept_total.rs"],
+      "require": {
+        "kept totals exclude every field covered by erasable units, including keys": "(?s)let reads = projection\\.partitions\\.iter\\(\\)\\.chain\\(group_by\\)\\.chain\\(&projection\\.sums\\)\\.chain\\(&projection\\.filters\\);\\s*if reads\\.into_iter\\(\\)\\.any\\(\\|column\\| erased\\.covers\\(column\\)\\) \\{\\s*let kind = Kind::Incorrect\\(IncorrectKind::ErasedAggregateField\\);\\s*return Err",
+        "whole-row unit coverage includes every application field": "Self::WholeRow => true,"
+      },
+      "forbid": {
+        "a carry never reads the erased row identity": "row\\.(id|version)\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-api/src/purge_seal.rs"],
+      "require": {
+        "the purge seal binds every kept total identity": "(?s)for total in &receipt\\.kept_totals \\{\\s*put_bytes\\(&mut hash, &total\\.database_id\\);\\s*match &total\\.table.*?put_bytes\\(&mut hash, table\\.schema\\.as_bytes\\(\\)\\);\\s*put_bytes\\(&mut hash, table\\.name\\.as_bytes\\(\\)\\);.*?put_bytes\\(&mut hash, total\\.index\\.as_bytes\\(\\)\\);\\s*hash\\.update\\(total\\.generation\\.to_be_bytes\\(\\)\\);\\s*put_bytes\\(&mut hash, &total\\.projection\\);"
+      }
+    }
+  ]
+}

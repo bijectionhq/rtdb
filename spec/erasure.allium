@@ -122,6 +122,10 @@ entity EraseStatusAnswer {
     -- its fork family that resolved it (rule FamilyEraseCompletesInTwoPhases).
     -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
+    -- It also carries the owner, table incarnation and projection of each kept total confirmed by a place owner.
+    -- A kept summary may read counts and measures over fields outside the erased units' coverage.
+    -- A declaration retaining group keys or aggregate values covered by erasable units is refused ErasedAggregateField.
+    -- A kept summary never carries erased payload, a row identity, a source version or any unit.
     -- The held count is zero once the erase's batch is no longer retained.
     -- Every key-home object holds a copy in the serving region and one in the cell's recovery region, and nothing else crosses regions.
     -- An erase is purged only once every copy in every region is gone: its job covered the erase's position, and the recovery region's copy of every keyring it punctured holds the punctures.
