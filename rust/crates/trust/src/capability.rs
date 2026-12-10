@@ -14,7 +14,7 @@ use rtdb_crypto::{
 use rtdb_value::{
     error::{Anomaly, Result},
     key_range::{KeyRange, MAX_KEY_RANGE_BYTES},
-    labels::LabelScope,
+    labels::{LabelScope, ReaderScope},
     names::{CellName, PoolName, RootId},
     timestamp::Timestamp,
 };
@@ -64,6 +64,17 @@ pub enum LabelCoverage {
 }
 
 impl LabelCoverage {
+    /// Effective visibility on an admitted database. Label coverage cannot substitute for ReadProtected.
+    pub fn reader_scope(&self, rights: RightSet) -> ReaderScope {
+        if !rights.contains(Right::ReadProtected) {
+            return ReaderScope::PublicOnly;
+        }
+        match self {
+            Self::All => ReaderScope::Unrestricted,
+            Self::Only(labels) => ReaderScope::scoped(labels.clone()),
+        }
+    }
+
     pub fn valid(&self) -> bool {
         match self {
             Self::All => true,

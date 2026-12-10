@@ -2781,10 +2781,10 @@ class ShellTests(unittest.TestCase):
              "let head = streams.iter().map(|stream| stream.complete).max().unwrap_or(0);"),
             ("a page holds at most limit versions, its cursor the last version it emitted where more remain",
              "(false, Some(_), Some(group)) => group.cut.basis.position(),", "(false, Some(next), Some(_)) => next,"),
-            (rows, "append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;",
-             "if emitted.insert((write.table.clone(), write.event.iid)) { append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?; }"),
-            (rows, ".filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid))).collect();",
-             ".filter(|_write| true).collect();"),
+            (rows, "append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?;",
+             "if emitted.insert((write.table.clone(), write.event.iid)) { append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?; }"),
+            (rows, ".filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid)))",
+             ".filter(|_write| true)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6557,7 +6557,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
     def test_feed_rejects_a_page_from_another_head(self):
-        read = "change_page(self.0.change_source(&head), request).await"
+        read = "change_page(self.0.change_source(&head), request, &ReaderScope::Unrestricted).await"
         self.check_rejected_replacements(
             "change-feed", "the Multi feed reads each page on its selected head",
             read, (read.replace("&head", "&other_head"),),
@@ -6638,7 +6638,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
-        used = "let page = context.0.reading(self.changes_with_storage(request, &storage, cancellation)).await?;"
+        used = "let page = context.0.reading(self.changes_with_storage(request, &storage, scope, cancellation)).await?;"
         self.check_rejected_replacements(
             "change-feed", "feed reading and delivery share the same plaintext context",
             used, (used.replace("context.0.reading", "other_context.0.reading"),),
@@ -8204,7 +8204,7 @@ class ShellTests(unittest.TestCase):
              "if request.after > terminal {",
              "if request.after > terminal && false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "if self.sealed_changes_pool(id).await? != pool {",
+             "if self.sealed_read_scope(id).await? != (pool, scope) {",
              "if false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "page.sealed = Some(sealed_exactly(exact, &cut)?);",
@@ -8856,8 +8856,8 @@ class ShellTests(unittest.TestCase):
              "ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) else {",
              ("ReadConsistency::of(None, request.at, request.min_cut) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
-             "attachment.adapter_read_replica(queries, *read, until, read_evidence, &self.cancellation).await",
-             ("attachment.adapter_read(queries, request.at, read_evidence, &self.cancellation).await",)),
+             "attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation).await",
+             ("attachment.adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation).await",)),
             ("a followed handle is handed out only for a bounded read",
              "pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {",
              ("pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {",)),

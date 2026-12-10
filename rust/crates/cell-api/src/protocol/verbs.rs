@@ -5,6 +5,7 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
+use rtdb_value::labels::ReaderScope;
 use std::{collections::HashMap, future::Future, sync::Arc};
 
 use bytes::Bytes;
@@ -957,7 +958,7 @@ pub async fn sealed_changes(
     backend: &BoundHeads, request: proto::SealedChangesRequest,
 ) -> Result<proto::SealedChangesReply, Status> {
     directory::sealed_changes(&request)?;
-    let interests = InterestIndex::of(&request.interests, None)?;
+    let interests = InterestIndex::of(&request.interests, ReaderScope::Unrestricted)?;
     let answer = backend.sealed_changes(request.clone()).await;
     sealed_changes_reply(request, &interests, answer)
 }

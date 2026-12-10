@@ -30,7 +30,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi feed reads each page on its selected head": "(?s)impl FeedPort<'_>\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.0\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request\\)\\.await",
+        "the Multi feed reads each page on its selected head": "(?s)impl FeedPort<'_>\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.0\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request,\\s*&ReaderScope::Unrestricted\\)\\.await",
         "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*ChangeSource \\{ head, storage: &self\\.storage,"
       }
     },
@@ -56,7 +56,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.storage\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.changes_with_storage\\(request, &storage, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
+        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.storage\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.changes_with_storage\\(request, &storage, scope, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
       }
     },
     {
@@ -64,8 +64,8 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await",
-        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?database\\.serving\\(\\)\\.authorize_provisioned\\(principal\\.user_id\\(\\)\\)\\?;\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, read\\) = match self \\{.*?feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, read\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = self\\.ports\\(\\);\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
+        "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let scope = ports\\.principal\\.reader_scope\\(database\\.name\\(\\)\\);\\s*feed\\.changes_with_delivery\\(change, context, &scope, cancellation\\)\\.await",
+        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?database\\.serving\\(\\)\\.authorize_provisioned\\(principal\\.user_id\\(\\)\\)\\?;\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, read\\) = match self \\{.*?feed\\.changes_with_delivery\\(change, context, &scope, cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, read\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = self\\.ports\\(\\);\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
       }
     },
     {

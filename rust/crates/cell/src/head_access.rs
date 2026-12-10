@@ -151,13 +151,14 @@ fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Opti
 }
 pub struct Binding {
     pub database: Uuid,
+    pub name: String,
     pub pool: String,
     pub feed_key: Vec<u8>,
 }
 
 impl From<head_evidence::Binding> for Binding {
     fn from(binding: head_evidence::Binding) -> Self {
-        Self { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }
+        Self { database: binding.db.0, name: binding.name, pool: binding.pool.to_string(), feed_key: binding.feed_key }
     }
 }
 
@@ -242,7 +243,7 @@ impl HeadAccess {
                 return Ok(Err(BindingRefusal::Unauthorized));
             }
             let feed_key = named.map_or_else(Vec::new, |named| named.feed_key);
-            return Ok(Ok(Binding { database, pool: terminal.value.pool.to_string(), feed_key }));
+            return Ok(Ok(Binding { database, name: terminal.value.name, pool: terminal.value.pool.to_string(), feed_key }));
         }
         self.binding(database, user, may_read).await
     }

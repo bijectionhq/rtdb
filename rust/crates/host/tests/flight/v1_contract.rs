@@ -2185,3 +2185,110 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     assert!(refresh_calls.load(Ordering::Acquire) >= 2);
     running.stop().await;
 }
+
+#[tokio::test]
+async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf() {
+    use rtdb_crypto::signed::Signed;
+    use rtdb_trust::{
+        capability::{Chain, Coverage, Delegation, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::{names::{CellName, PoolName, RootId}, timestamp::Timestamp};
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut setup = V1::connect(&running.server, None).await;
+    let written = setup.transact(v1::TransactRequest {
+        key: vec![93; 16],
+        ops: vec![
+            v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
+                table: "public.protected_rows".into(),
+                change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
+            })) },
+            v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+                table: "public.protected_rows".into(),
+                rows: vec![v1::Row { cells: [
+                    ("_id".into(), integer_cell(1)),
+                    ("n".into(), integer_cell(13)),
+                    ("label".into(), scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![b"red".as_slice()])))),
+                ].into() }],
+                if_absent: false,
+            })) },
+        ],
+        ..Default::default()
+    }).await.unwrap();
+    assert!(matches!(written.outcome, Some(v1::receipt::Outcome::Then(_))));
+    setup.flight.update("INSERT INTO public_rows (_id, n) VALUES (1, 21)", None).await;
+
+    let node = &running.node;
+    let root_key = PoolSigner::new(1, &[11; 32]);
+    let delegate = PoolSigner::new(1, &[12; 32]);
+    let root_id = RootId::try_from("read-protected-test".to_owned()).unwrap();
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let pool = PoolName::try_from("pool".to_owned()).unwrap();
+    let read = RightSet::only(Right::Read);
+    let protected = read.with(Right::ReadProtected);
+    let root_set = RootSet::genesis().apply(RootTransition::Register {
+        id: root_id.clone(),
+        ceiling: RootCeiling { coverage: Coverage::Cell, rights: protected },
+        rule: RootRule::Single { key: root_key.slot().key().clone() },
+    }).unwrap();
+    let monotonic = node.monotonic();
+    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    roots.install(PoolRoots::new(pool, root_set, None), monotonic.now());
+
+    let database = node.catalog().database("xtdb").unwrap();
+    let subject = [13; 32];
+    let expires_at = Timestamp(node.now().0 + 100_000_000);
+    let root = RootRef::Operator(root_id);
+    let delegation = Delegation {
+        cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
+        delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected,
+        expires_at, access: None,
+    };
+    let parent_digest = Chain::link_digest(&delegation);
+    let first = Signed::sign(&delegation, &root_key).unwrap();
+    let cancel = tokio_util::sync::CancellationToken::new();
+
+    for (rights, expected) in [(read, Vec::new()), (protected, vec![13])] {
+        let leaf = Leaf {
+            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key: subject,
+            coverage: Coverage::Cell, rights, expires_at, access: None,
+        };
+        let signed = Signed::sign(&leaf, &delegate).unwrap();
+        let chain = Chain::delegated(cell.clone(), root.clone(), 1, first.clone(), Vec::new(), signed).unwrap();
+        let capability = roots.admit(&chain, subject, node.clock().now()).unwrap();
+        let principal = rtdb_auth::Principal::keyed(capability, node.memory()).unwrap();
+
+        // Flight SQL and pgwire both open sessions through this entry point.
+        let mut session = node.session("xtdb", principal.clone()).unwrap();
+        let mut rows = session.query_sql("SELECT n FROM protected_rows", Vec::new()).await.unwrap();
+        let mut results = Vec::new();
+        while let Some(batch) = rows.next_batch().await.unwrap() {
+            results.push(batch.as_record_batch());
+        }
+        assert_eq!(ints(&results), expected);
+        let mut rows = session.query_sql("SELECT n FROM public_rows", Vec::new()).await.unwrap();
+        assert_eq!(ints(&[rows.next_batch().await.unwrap().unwrap().as_record_batch()]), [21]);
+
+        let caller = rtdb_session::connection::Caller {
+            owner: rtdb_session::connection::CallerOwner::Anonymous, principal, mac: None,
+        };
+        let admitted = rtdb_session::admit(&caller, &database, Right::Read, node, &cancel).unwrap();
+        let view = admitted.query(
+            rtdb_cell::database_handle::read_selector::ReadSelector::linearizable(),
+            "SELECT n FROM protected_rows", false, node.now(),
+        ).await.unwrap();
+        let context = rtdb_session::StatementRead::admitted(
+            "xtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
+            node.wire_observation(None), &cancel,
+        ).unwrap();
+        let statement = context.prepare(rtdb_session::StatementOptions::default(), "SELECT n FROM protected_rows", None).unwrap();
+        let mut rows = context.execute(&statement, Vec::new()).await.unwrap();
+        let mut results = Vec::new();
+        while let Some(batch) = rows.next_batch().await.unwrap() {
+            results.push(batch.as_record_batch());
+        }
+        assert_eq!(ints(&results), expected);
+    }
+    running.stop().await;
+}

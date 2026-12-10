@@ -5,7 +5,6 @@ use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::Cut as Basis;
 use crate::portable::ReadFloor;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
-use rtdb_value::labels::ReaderScope;
 use rtdb_tx::values::TxOp;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
@@ -18,6 +17,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Principal, Right};
+use crate::admission::authorize_principal;
 use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture, serving::ServingAttachment};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 
@@ -47,17 +47,18 @@ impl Node {
         }
         if cancellation.is_cancelled() { return Err(cancelled()); }
         self.ensure_open()?;
-        let mut local = self.catalog().database(database).ok();
-        // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
-        if local.is_none() {
-            if self.catalog().reopen_settled(database, self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio()).await {
-                local = self.catalog().database(database).ok();
+        let local = match self.catalog().database(database) {
+            Ok(local) => local,
+            Err(_) => {
+                if !self.catalog().reopen_settled(database, self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT).into_tokio()).await {
+                    return Err(lost_placement(database));
+                }
+                self.catalog().database(database).map_err(|_| lost_placement(database))?
             }
-            if local.is_none() { return Err(lost_placement(database)); }
-        }
-        principal.authorize_right(database, right)?;
-        if let Some(local) = &local { local.serving().authorize_provisioned(principal.user_id())?; }
-        Ok(local)
+        };
+        authorize_principal(principal, &local, right, self.now())?;
+        local.serving().authorize_provisioned(principal.user_id())?;
+        Ok(Some(local))
     }
 
     pub(crate) async fn await_durable_source(
@@ -128,17 +129,18 @@ impl Node {
     }
 
     /// Builds a wire query context directly over the cell's admitted `read`, whose statements each open the tables they
-    /// scan, at its cut, with `current_time`, for a reader in `reader_scope`.
+    /// scan, at its cut, with `current_time`, under the admitted principal's row authority.
     pub async fn wire_query_context_at_read(
         &self, database: &str, principal: &Principal, read: HeldRead,
-        current_time: rtdb_value::instant_text::Instant, reader_scope: ReaderScope, cancellation: &CancellationToken,
+        current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, None)?;
         let cut = read.cut().system_time;
         let snapshot = crate::admitted_snapshot(read, held.storage())?;
         let settings = ReadSettings {
-            system_time_cap: Some(cut), reader_scope, ..ReadSettings::at(current_time, self.default_timezone())
+            system_time_cap: Some(cut), reader_scope: principal.reader_scope(database),
+            ..ReadSettings::at(current_time, self.default_timezone())
         };
         self.build_query_context(database, &held, snapshot, settings, false, None, cancellation).map(crate::StatementRead::new)
     }
@@ -167,7 +169,8 @@ impl Node {
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |snapshot: DatabaseSnapshot, guard| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.tx_basis()))?;
-            self.build_query_context(database, &held, snapshot, basis.read_settings(Some(guard)), include_virtual_providers, application_name, cancellation)
+            let settings = ReadSettings { reader_scope: principal.reader_scope(database), ..basis.read_settings(Some(guard)) };
+            self.build_query_context(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
         };
         let delivery = |attachment, inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
@@ -233,8 +236,8 @@ pub struct SessionPlacement {
 impl SessionPlacement {
     pub(crate) fn open(node: Node, database: String, identity: Arc<Principal>) -> Result<Session> {
         node.ensure_open()?;
-        identity.authorize_right(&database, Right::Read)?;
         let local = node.catalog().database(&database)?;
+        authorize_principal(&identity, &local, Right::Read, node.now())?;
         local.serving().authorize_provisioned(identity.user_id())?;
         let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(node.memory());

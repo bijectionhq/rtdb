@@ -79,3 +79,20 @@ A follower's role is its certificate's, never its configuration's: the issuance 
 Its AWS deploy is the `rtdb-pool` `<pool>-follower` service, sized by the read demand its pool's nodes publish, from zero to its pool class's ceiling (`control-plane.md`, "Follower count"), under a role granted a node's reads and no write but its own member record; it opens its pool's session-state key and never stages it.
 A follower's `FollowerAdapter` refuses writes, change feeds and linearizable reads `FOLLOWER_READS_ONLY`; its peer `FollowerHandler` (`rtdb-edge::relay`) accepts relays only from its pool's current nodes, and none once it drains.
 
+
+
+## Protected rows
+
+After database admission, the principal supplies its effective ReaderScope from the configured grant or capability leaf.
+The one visibility rule in `rtdb_value::labels` combines the reader scope with the table's visibility declaration at the admitted cut.
+Readers without ReadProtected see no rows of governed tables.
+A label-coverage restriction also filters governed winners whose nonempty binary label is outside its read set.
+Typed reads and the SQL partition resolver apply visibility before projections, predicates, limits or aggregates.
+For label-restricted typed totals and text scoring, index entries name candidate rows for the same visibility resolver.
+The signed contributions of admitted versions determine totals and corpus statistics, and an unrestricted total reads its sections directly.
+An invisible winning version still shadows the versions it supersedes.
+Typed read preparation returns the existing unavailable estimate if the requested work would include hidden versions.
+Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
+SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.
+A follower reads under the original caller's scope at its own admitted cut.
+Filtering preserves the existing wire shapes and cut evidence.

@@ -9,6 +9,7 @@
 //!
 //! A database of one shard reads one stream, which is [`change_page`] itself.
 
+use rtdb_value::labels::ReaderScope;
 use std::collections::{BTreeSet, BinaryHeap};
 
 use rtdb_cell::database_handle::{retained_batches::{AppliedBatch, FeedHistory}, sharded_read::PlacementChange};
@@ -76,14 +77,14 @@ fn placement_window(descending: bool, after: u64, through: u64, upper: u64) -> (
 /// map the feed reads through): the page carries those at versions in the window it covers, `(after, through]` going up
 /// and `(through, upper]` going down, so each is emitted once, ordered at its `Place` version, across pages.
 pub async fn merged_change_page(
-    streams: &[StreamFeed<'_>], request: &Changes, changes: impl Fn(u64, u64) -> Vec<PlacementChange>,
+    streams: &[StreamFeed<'_>], request: &Changes, scope: &ReaderScope, changes: impl Fn(u64, u64) -> Vec<PlacementChange>,
 ) -> Result<ChangePage> {
     let home = match streams {
         [] => return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream")),
         [one] => {
             let source = ChangeSource { head: one.source.head, storage: one.source.storage, memory: one.source.memory,
                 floor: one.source.floor, generation: one.source.generation };
-            return change_page(source, request).await;
+            return change_page(source, request, scope).await;
         }
         [home, ..] => home,
     };
@@ -138,17 +139,22 @@ pub async fn merged_change_page(
         for (index, batch) in parts {
             let source = &streams[*index].source;
             let writes: Vec<_> = batch.writes.iter()
-                .filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid))).collect();
+                .filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid)))
+                .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time))
+                .collect();
             let before = source.storage.point_histories(
                 source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES,
             ).await?;
             for write in &writes {
                 let previous = before.point(&write.table, write.event.iid)?;
-                append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
+                let previous: Vec<_> = previous.iter()
+                    .filter(|event| source.exposes_table(scope, &write.table, event.system_from)).cloned().collect();
+                append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?;
             }
             emitted.extend(writes.iter().map(|write| (write.table.clone(), write.event.iid)));
         }
+        if rows.is_empty() && *scope != ReaderScope::Unrestricted { continue; }
         let cut = parts.first().map(|(_, batch)| batch.cut)
             .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A merged version holds a batch"))?;
         page.push(ChangeGroup { cut, rows });

@@ -4,55 +4,42 @@
 //! over each partition's captured [`Snapshot`] and the statement's explicit [`ReaderScope`].
 
 use rtdb_fold_persisted::{live::IndexBatch, snapshot::Snapshot};
-use rtdb_value::{error::Result, id::TableRef, labels::{LabelScope, ReaderScope}};
+use rtdb_value::{error::Result, id::TableRef, labels::{ReaderScope, RowAccess}};
 
-/// Per-partition-scan visibility transient joining one partition's declared label column with [`ReaderScope`].
+/// Per-partition-scan visibility transient joining the declared label column with the reader's authority.
 #[derive(Clone, Debug)]
 pub struct RowVisibility {
-    state: VisibilityState,
-}
-
-#[derive(Clone, Debug)]
-enum VisibilityState {
-    Unrestricted,
-    Governed { column: String, labels: LabelScope },
+    column: Option<String>,
+    scope: ReaderScope,
 }
 
 impl RowVisibility {
-    /// Binds one partition scan's visibility policy from the partition's captured [`Snapshot`] and the statement's [`ReaderScope`].
     pub fn for_partition(snapshot: &Snapshot, table: &TableRef, scope: &ReaderScope) -> Self {
-        let state = match (scope, snapshot.label_column(table)) {
-            (ReaderScope::Scoped { labels }, Some(column)) => VisibilityState::Governed {
-                column: column.to_owned(),
-                labels: labels.clone(),
-            },
-            _ => VisibilityState::Unrestricted,
-        };
-        Self { state }
+        Self { column: snapshot.label_column(table).map(str::to_owned), scope: scope.clone() }
     }
 
-    pub fn is_governed(&self) -> bool {
-        matches!(self.state, VisibilityState::Governed { .. })
+    fn access(&self) -> RowAccess<'_> {
+        self.scope.for_table(self.column.is_some())
     }
 
-    /// The label column that must be decoded from put pages for this scan, if governed under a scoped reader.
+    pub fn is_hidden(&self) -> bool {
+        self.access() == RowAccess::Hidden
+    }
+
+    /// The label column that must be decoded from put pages.
     pub fn label_column(&self) -> Option<&str> {
-        match &self.state {
-            VisibilityState::Unrestricted => None,
-            VisibilityState::Governed { column, .. } => Some(column.as_str()),
+        match self.access() {
+            RowAccess::Labels(_) => self.column.as_deref(),
+            RowAccess::All | RowAccess::Hidden => None,
         }
     }
 
-    /// Whether a winning bitemporal event row in `batch` at `row` is visible to this reader.
-    ///
-    /// Called only on winning versions after bitemporal resolution, never falling back to older versions.
+    /// Called only on winning versions after bitemporal resolution.
     pub fn admits_winner(&self, batch: &IndexBatch, row: usize) -> Result<bool> {
-        let VisibilityState::Governed { column, labels } = &self.state else {
-            return Ok(true);
+        let label = match self.label_column() {
+            Some(column) => batch.view().put_binary_cell(row, column)?,
+            None => None,
         };
-        let Some(bytes) = batch.view().put_binary_cell(row, column)? else {
-            return Ok(false);
-        };
-        Ok(!bytes.is_empty() && labels.read.contains(bytes))
+        Ok(self.access().admits(label))
     }
 }

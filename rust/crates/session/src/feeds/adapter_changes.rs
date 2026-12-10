@@ -20,7 +20,7 @@ use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 use super::adapter_read::ADAPTER_READ_BYTES;
@@ -59,7 +59,7 @@ pub struct AdapterChangesRequest {
     pub ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>,
     pub after: u64,
     pub through: Option<u64>,
-    pub scope: Option<LabelScope>,
+    pub scope: ReaderScope,
 }
 
 /// A restore a cursor below the floor missed: back to the batch at `cap`, recorded at `at`. `cap_time` is the batch
@@ -94,7 +94,7 @@ pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
     let AdapterChangesRequest { table, ranges, after, through, scope } = request;
-    let (after, through, scope) = (*after, *through, scope.as_ref());
+    let (after, through) = (*after, *through);
     let current = head.cut();
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(ADAPTER_CHANGE_WINDOW));
@@ -183,18 +183,17 @@ pub async fn read_adapter_changes_from_floor(
                     let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
                     touches.push(AdapterTouch {
                         at, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
-                        visible: scope.is_none_or(|labels| readable_before(head, table, events, t_e, labels)),
+                        visible: readable_before(head, table, events, t_e, scope),
                         withheld, latest_erasure,
                     });
                 }
             }
             for (event, stamped, change) in changes {
-                let visible = match scope {
-                    None => true,
-                    Some(labels) => match &change {
-                        AdapterChange::Put { .. } => readable(head, table, event, labels),
-                        AdapterChange::Delete | AdapterChange::Erase { .. } => readable_before(head, table, events, event.system_from, labels),
-                    },
+                let visible = match &change {
+                    AdapterChange::Put { .. } => readable(head, table, event, scope),
+                    AdapterChange::Delete | AdapterChange::Erase { .. } => {
+                        readable_before(head, table, events, event.system_from, scope)
+                    }
                 };
                 let at = match stamped {
                     Some(at) => at,
@@ -217,7 +216,7 @@ pub async fn read_adapter_changes_from_floor(
             let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
             let latest_erasure = Some(at).filter(|position| *position <= through);
             touches.push(AdapterTouch {
-                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, visible: true, withheld, latest_erasure,
+                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
             });
             if point.is_some() { continue; }
             for (key, events) in held {
@@ -227,7 +226,7 @@ pub async fn read_adapter_changes_from_floor(
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
                     at, key: key.clone(), change,
-                    visible: scope.is_none_or(|labels| readable(head, table, event, labels)),
+                    visible: readable(head, table, event, scope),
                     withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),
                 });
             }
@@ -243,14 +242,28 @@ pub async fn read_adapter_changes_from_floor(
     Ok(AdapterChanges::Touches { seen, through, touches, times })
 }
 
-/// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.
-fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
-    rtdb_cell::database_handle::visibility::event_visible(head, table, event.system_from, event, labels)
+fn access_at<'a>(head: &CapturedHead, table: &TableRef, at: Timestamp, scope: &'a ReaderScope) -> RowAccess<'a> {
+    scope.for_table(rtdb_cell::database_handle::visibility::visibility_at(head, table, at).is_some())
 }
 
-/// Whether `labels` read any put of the newest-first history before `time`, so that its end is theirs to see.
-fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, labels: &LabelScope) -> bool {
-    events.iter().filter(|event| event.system_from < time).any(|event| readable(head, table, event, labels))
+fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
+    use rtdb_cell::database_handle::visibility::visibility_at;
+    let StoredOperation::Put(cells) = &event.operation else { return false };
+    let visibility = visibility_at(head, table, event.system_from);
+    if visibility.is_none() && matches!(scope, ReaderScope::Scoped { .. }) {
+        return false;
+    }
+    scope.for_table(visibility.is_some()).admits(visibility.and_then(|column| column.label(cells)))
+}
+
+/// A restricted feed sees a deletion only if it could read an earlier put of the key.
+fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, scope: &ReaderScope) -> bool {
+    match access_at(head, table, time, scope) {
+        RowAccess::Hidden => false,
+        RowAccess::All if !matches!(scope, ReaderScope::Scoped { .. }) => true,
+        RowAccess::All | RowAccess::Labels(_) => events.iter().filter(|event| event.system_from < time)
+            .any(|event| readable(head, table, event, scope)),
+    }
 }
 
 fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {

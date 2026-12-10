@@ -24,53 +24,51 @@ impl LabelScope {
     }
 }
 
-/// The principal's read scope, placed unchanged from auth admission.
-///
-/// An unrestricted reader is explicit ([`ReaderScope::Unrestricted`]).
+/// Effective row authority after the caller has been admitted to read a database.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ReaderScope {
-    /// Unrestricted full-read scope: every winning row version is visible.
     #[default]
+    PublicOnly,
     Unrestricted,
-    /// Label-scoped reader: a winning version of a governed table is visible iff its label is in `labels.read`.
     Scoped { labels: LabelScope },
 }
 
-impl ReaderScope {
-    pub fn unrestricted() -> Self {
-        Self::Unrestricted
-    }
+/// How the reader sees a table under the visibility declaration at the read cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowAccess<'a> {
+    All,
+    Hidden,
+    Labels(&'a BTreeSet<Vec<u8>>),
+}
 
+impl ReaderScope {
     pub fn scoped(labels: LabelScope) -> Self {
         Self::Scoped { labels }
     }
 
-    pub fn is_scoped(&self) -> bool {
-        matches!(self, Self::Scoped { .. })
+    pub fn for_table(&self, governed: bool) -> RowAccess<'_> {
+        match (self, governed) {
+            (_, false) | (Self::Unrestricted, true) => RowAccess::All,
+            (Self::PublicOnly, true) => RowAccess::Hidden,
+            (Self::Scoped { labels }, true) => RowAccess::Labels(&labels.read),
+        }
     }
+}
 
-    pub fn labels(&self) -> Option<&LabelScope> {
+impl RowAccess<'_> {
+    pub fn admits(self, label: Option<&[u8]>) -> bool {
         match self {
-            Self::Unrestricted => None,
-            Self::Scoped { labels } => Some(labels),
+            Self::All => true,
+            Self::Hidden => false,
+            Self::Labels(allowed) => label.is_some_and(|label| !label.is_empty() && allowed.contains(label)),
         }
     }
 
-    pub fn admits_bytes(&self, label: Option<&[u8]>) -> bool {
-        match self {
-            Self::Unrestricted => true,
-            Self::Scoped { labels } => label.is_some_and(|bytes| !bytes.is_empty() && labels.read.contains(bytes)),
-        }
-    }
-
-    pub fn admits_value(&self, value: &Value) -> bool {
-        match self {
-            Self::Unrestricted => true,
-            Self::Scoped { labels } => match value {
-                Value::Binary(bytes) | Value::FixedSizeBinary(bytes) if !bytes.is_empty() => labels.read.contains(bytes),
-                _ => false,
-            },
-        }
+    pub fn admits_cell(self, value: Option<&Value>) -> bool {
+        self.admits(match value {
+            Some(Value::Binary(label) | Value::FixedSizeBinary(label)) => Some(label),
+            _ => None,
+        })
     }
 }
 
@@ -98,11 +96,20 @@ mod tests {
             read: BTreeSet::from([vec![1]]),
             write: BTreeSet::new(),
         });
-        assert!(scope.admits_value(&Value::Binary(vec![1])));
-        assert!(scope.admits_value(&Value::FixedSizeBinary(vec![1])));
-        assert!(!scope.admits_value(&Value::Binary(vec![2])));
-        assert!(!scope.admits_value(&Value::Binary(vec![])));
-        assert!(!scope.admits_value(&Value::Null));
-        assert!(ReaderScope::unrestricted().admits_value(&Value::Null));
+        let access = scope.for_table(true);
+        assert!(access.admits_cell(Some(&Value::Binary(vec![1]))));
+        assert!(access.admits_cell(Some(&Value::FixedSizeBinary(vec![1]))));
+        assert!(!access.admits_cell(Some(&Value::Binary(vec![2]))));
+        assert!(!access.admits_cell(Some(&Value::Binary(vec![]))));
+        assert!(!access.admits_cell(Some(&Value::Null)));
+        assert!(ReaderScope::Unrestricted.for_table(true).admits(None));
+    }
+
+    #[test]
+    fn public_reads_admit_only_ungoverned_tables() {
+        let scope = ReaderScope::PublicOnly;
+        assert!(scope.for_table(false).admits(None));
+        assert!(!scope.for_table(true).admits(None));
+        assert!(!scope.for_table(true).admits(Some(b"label")));
     }
 }

@@ -192,6 +192,16 @@ entity SealedSnapshotRead {
     }
 }
 
+-- SQL, typed reads and change feeds apply the same protected row rule on writers, sealed histories and followers.
+-- A read without ReadProtected filters the rows of governed tables.
+-- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
+-- Filters, pagination and aggregates operate on rows admitted by visibility.
+-- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
+-- Physical read estimates that include hidden rows are not delivered to a restricted reader.
+-- Change feeds filter the keys and images of protected events as well as their row payloads.
+-- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
+-- Sealed reads use the request's authority.
+
 entity TypedFeedPage {
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.

@@ -1,3 +1,4 @@
+use rtdb_value::labels::{ReaderScope, RowAccess};
 use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -210,6 +211,11 @@ pub struct ChangeSource<'a> {
 }
 
 impl ChangeSource<'_> {
+    pub(super) fn exposes_table(&self, scope: &ReaderScope, table: &TableRef, at: Timestamp) -> bool {
+        let governed = rtdb_cell::database_handle::visibility::visibility_at(self.head, table, at).is_some();
+        scope.for_table(governed) == RowAccess::All
+    }
+
     fn through(&self) -> u64 { self.head.cut().basis.position() }
 
     pub async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<AppliedBatch>> {
@@ -220,7 +226,7 @@ impl ChangeSource<'_> {
 /// The bytes one change group may prefetch for its before images.
 pub const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
 
-pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
+pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &ReaderScope) -> Result<ChangePage> {
     let database_id = source.head.cut().basis.database_id();
     let position = |basis: Basis| {
         if basis.database_id() != database_id {
@@ -253,7 +259,10 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
     let mut page = Vec::new();
     let mut next = None;
     for batch in order {
-        let writes = &batch.writes;
+        let writes: Vec<_> = batch.writes.iter()
+            .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time))
+            .collect();
+        if writes.is_empty() && *scope != ReaderScope::Unrestricted { continue; }
         if page.len() == request.limit {
             next = Some(batch.cut.basis.position());
             break;
@@ -265,7 +274,9 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
         let mut rows = Vec::new();
         for write in writes {
             let previous = before.point(&write.table, write.event.iid)?;
-            append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
+            let previous: Vec<_> = previous.iter()
+                .filter(|event| source.exposes_table(scope, &write.table, event.system_from)).cloned().collect();
+            append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?;
         }
         page.push(ChangeGroup { cut: batch.cut, rows });
     }

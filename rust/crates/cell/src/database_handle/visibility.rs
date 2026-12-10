@@ -66,12 +66,17 @@ pub async fn check_hold(
 }
 
 pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Timestamp, event: &StoredEvent, labels: &LabelScope) -> bool {
-    visible_to_labels(visibility_at(head, table, at), event, labels)
+    visible_to_labels(
+        head.fold().meta.definition_at(table, at).filter(|definition| !definition.dropped)
+            .and_then(|definition| definition.visibility.as_ref()),
+        event,
+        labels,
+    )
 }
 
-fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
+pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
     head.fold().meta.definition_at(table, at)
-        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref())
+        .and_then(|definition| definition.visibility.as_ref())
 }
 
 /// The bytes reading a hold's publication row may take.

@@ -1,3 +1,4 @@
+use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor, read_definition};
 use rtdb_tx::typed::model::{Defined, TableName};
@@ -15,17 +16,22 @@ impl NodeHeads {
 
 impl BoundHeads {
     pub(super) async fn sealed_changes_pool(&self, id: uuid::Uuid) -> Reply<String> {
+        self.sealed_read_scope(id).await.map(|(pool, _)| pool)
+    }
+
+    pub(super) async fn sealed_read_scope(&self, id: uuid::Uuid) -> Reply<(String, ReaderScope)> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
-        if self.principal.is_capability() {
+        if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
-            Ok(watch.serving_pool().to_owned())
+            watch.confirm_database(&self.heads, &self.principal, id, capability.label_coverage()).await.map_err(|error| refusal(&error))?;
+            // The interval check binds the capability to this database; configured name rules never apply to a chain.
+            Ok((watch.serving_pool().to_owned(), capability.reader_scope()))
         } else {
             self.heads.access.sealed_binding(id, self.principal.user_id(), |name| {
                 self.principal.authorize_right(name, Right::Read).is_ok()
-            }).await.map_err(|error| refusal(&error))?.map(|binding| binding.pool).map_err(|failure| match failure {
+            }).await.map_err(|error| refusal(&error))?.map(|binding| (binding.pool, self.principal.reader_scope(&binding.name))).map_err(|failure| match failure {
                 BindingRefusal::Gone(gone) => crate::heads::name_gone(gone),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Empty {}),
             })
@@ -35,10 +41,9 @@ impl BoundHeads {
     pub(super) async fn sealed_changes_read(&self, request: proto::SealedChangesRequest) -> Reply<RowChangeResponse> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let scope = self.principal.labels_on("").scope().cloned();
-        let interests = &InterestIndex::of(&request.interests, scope).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let (pool, scope) = self.sealed_read_scope(id).await?;
+        let interests = &InterestIndex::of(&request.interests, scope.clone()).map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let database = DatabaseId(*id.as_bytes());
-        let pool = self.sealed_changes_pool(id).await?;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if interests.any_every_place() {
             return Err(Reason::Unauthorized(Empty {}));
@@ -78,7 +83,7 @@ impl BoundHeads {
         };
         sealed.check_family_closure().await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
-        if self.sealed_changes_pool(id).await? != pool {
+        if self.sealed_read_scope(id).await? != (pool, scope) {
             return Err(Reason::Unavailable(Empty {}));
         }
         Ok(response)

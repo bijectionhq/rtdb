@@ -22,7 +22,7 @@ impl BoundHeads {
             return Err(Reason::Unauthorized(Empty {}));
         }
         let tables: Vec<_> = queries.iter().map(|query| query.predicate.table.table_ref()).collect();
-        let pool = self.sealed_changes_pool(id).await?;
+        let (pool, scope) = self.sealed_read_scope(id).await?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
         let at = request.at;
@@ -34,7 +34,7 @@ impl BoundHeads {
             return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) }));
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
-        let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at)).await.map_err(|error| {
+        let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope).await.map_err(|error| {
             if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
                 Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
             } else {
@@ -58,7 +58,7 @@ impl BoundHeads {
         let page = typed_read_page(cut, &read, &tables, Some(evidence), request.preparation_estimate)?;
         // The hold and the authority are confirmed again after the read, so a page never outlives either.
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
-        if self.sealed_changes_pool(id).await? != pool {
+        if self.sealed_read_scope(id).await? != (pool, scope) {
             return Err(Reason::Unavailable(Empty {}));
         }
         sealed.check_family_closure().await.map_err(|error| refusal(&error))?;

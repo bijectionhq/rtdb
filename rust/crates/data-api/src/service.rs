@@ -313,7 +313,7 @@ impl DataService {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
-                ReaderTarget::Replica(attachment) => (Reading::Replica { attachment, read }, Held { _ingress: None, _active: None }),
+                ReaderTarget::Replica(attachment) => (Reading::Replica { attachment, read, name: name.clone() }, Held { _ingress: None, _active: None }),
                 ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
             None => {

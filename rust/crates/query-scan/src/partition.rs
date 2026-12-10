@@ -722,6 +722,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     pub async fn next_resolved_task(&mut self) -> Result<Option<ResolvedScanTask>> {
+        if self.visibility.is_hidden() { return Ok(None); }
         if !self.initialized { self.initialize().await?; }
         loop {
             self.read.evaluator.check_cancelled()?;

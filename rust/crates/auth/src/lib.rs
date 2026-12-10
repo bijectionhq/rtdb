@@ -20,7 +20,7 @@ use rtdb_trust::{
 };
 use rtdb_value::{
     error::{Anomaly, Code, ForbiddenKind, IncorrectKind, Kind, Result},
-    labels::LabelScope,
+    labels::{LabelScope, ReaderScope},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -1144,10 +1144,19 @@ impl Principal {
     pub fn labels_on(&self, database: &str) -> &LabelCoverage {
         match &self.authority {
             Authority::Configured { policy, .. } => policy.labels_on(database),
-            Authority::Capability { capability, .. } => match capability.coverage() {
-                Coverage::Database { labels, .. } => labels,
-                Coverage::Cell | Coverage::KeyRanges { .. } => &LabelCoverage::All,
-            },
+            Authority::Capability { capability, .. } => capability.label_coverage(),
+        }
+    }
+
+    /// The row visibility of this authority after admission to read the named database.
+    /// A proved account beside a chain does not contribute any configured rights.
+    pub fn reader_scope(&self, database: &str) -> ReaderScope {
+        match &self.authority {
+            Authority::Configured { policy, .. } => {
+                let grant = policy.grant_on(database);
+                grant.labels.reader_scope(grant.rights)
+            }
+            Authority::Capability { capability, .. } => capability.reader_scope(),
         }
     }
 

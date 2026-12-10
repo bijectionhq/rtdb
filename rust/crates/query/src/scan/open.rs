@@ -3,6 +3,7 @@ use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_value::labels::RowAccess;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
@@ -83,8 +84,10 @@ impl ScanCursor {
         }
         let name = scan.table.name.database.clone();
         let projection = ScanProjection;
-        let governed_scoped = execution.context.reader_scope().is_scoped()
-            && database_partitions.iter().any(|snapshot| snapshot.label_column(&scan.table.name.table).is_some());
+        let access = |snapshot: &Snapshot| {
+            execution.context.reader_scope().for_table(snapshot.label_column(&scan.table.name.table).is_some())
+        };
+        let governed_scoped = database_partitions.iter().any(|snapshot| access(snapshot) != RowAccess::All);
         let fragmenter = if governed_scoped || !accelerate { None } else { execution.context.catalog.fragmenter.clone() };
         let _gatherer_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<PointGatherer<'_>>()))?;
         let gatherers: Vec<_> = database_partitions.iter().map(|partition| PointGatherer {
@@ -110,6 +113,7 @@ impl ScanCursor {
         let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
         for (partition, gatherer) in gatherers.iter().enumerate() {
             let snapshot = gatherer.partition;
+            if access(snapshot) == RowAccess::Hidden { continue; }
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = database.share(partition).of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;

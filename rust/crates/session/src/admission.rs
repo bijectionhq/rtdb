@@ -15,6 +15,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Coverage, LabelCoverage, Principal, Right};
+use rtdb_value::labels::ReaderScope;
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
@@ -75,7 +76,7 @@ impl ServiceAdmission {
     }
 }
 
-fn authorize_principal(
+pub(crate) fn authorize_principal(
     principal: &Principal,
     database: &Database,
     right: Right,
@@ -86,11 +87,16 @@ fn authorize_principal(
         if !capability.rights().contains(right) {
             return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not grant the required right"));
         }
-        match capability.coverage() {
-            Coverage::Cell => Ok(()),
-            Coverage::Database { id, .. } if *id == database.database_id() => Ok(()),
-            Coverage::Database { .. } | Coverage::KeyRanges { .. } => Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database")),
+        let covered = match capability.coverage() {
+            Coverage::Cell => true,
+            Coverage::Database { id, .. } => *id == database.database_id(),
+            Coverage::KeyRanges { ranges } => database.serving().feed_key()
+                .is_some_and(|key| ranges.iter().any(|range| range.contains(key))),
+        };
+        if !covered {
+            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
         }
+        Ok(())
     } else {
         principal.authorize_right(database.name(), right)
     }
@@ -107,17 +113,16 @@ pub fn admit<'a>(
     let ports = Ports { database, node, principal: &caller.principal, cancellation };
     let admitted = match caller.principal.labels_on(database.name()) {
         LabelCoverage::All => Admitted::Unscoped(ports),
-        LabelCoverage::Only(labels) => Admitted::Labelled(
-            ports,
-            ServingScope {
-                labels: labels.clone(),
-                receipt_namespace: caller
-                    .principal
-                    .receipt_namespace_for(database.database_id(), &[], &LabelCoverage::Only(labels.clone()))
-                    .into_bytes(),
-                hold: None,
-            },
-        ),
+        LabelCoverage::Only(labels) => {
+            let mut labels = labels.clone();
+            if right == Right::Read && caller.principal.reader_scope(database.name()) == ReaderScope::PublicOnly {
+                labels.read.clear();
+            }
+            let receipt_namespace = caller.principal
+                .receipt_namespace_for(database.database_id(), &[], &LabelCoverage::Only(labels.clone()))
+                .into_bytes();
+            Admitted::Labelled(ports, ServingScope { labels, receipt_namespace, hold: None })
+        }
     };
     admitted.check_still_attached()?;
     Ok(admitted)
@@ -174,7 +179,11 @@ impl Admitted<'_> {
         self.check_still_attached()?;
         let query = ports.database.serving().query();
         match self {
-            Self::Unscoped(_) => query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await,
+            Self::Unscoped(_) => {
+                let mut admitted = query.admit_sql(at, ports.database.name(), sql, now, ports.cancellation).await?;
+                admitted.reader_scope = ports.principal.reader_scope(ports.database.name());
+                Ok(admitted)
+            }
             Self::Labelled(_, scope) => query.query_scoped(at, track_labels, now, scope, ports.cancellation).await,
         }
     }
@@ -206,7 +215,8 @@ impl Admitted<'_> {
                     .await
                     .ok_or_else(interrupted)??;
                 self.check_still_attached()?;
-                feed.changes_with_delivery(change, context, cancellation).await?
+                let scope = ports.principal.reader_scope(database.name());
+                feed.changes_with_delivery(change, context, &scope, cancellation).await?
             }
             Self::Labelled(_, scope) => {
                 let now = ports.node.now();

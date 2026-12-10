@@ -223,6 +223,14 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
         leaf.admitted = true
 }
 
+-- Row reads require Read.
+-- A protected row is a version of a table with a declared visibility column at the read cut.
+-- A missing, empty, or invalid label on a governed table does not make its row public.
+-- Its reader must also hold ReadProtected in the admitted leaf or the configured database grant.
+-- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.
+-- Label coverage further narrows which protected rows the reader may see.
+-- An account authenticated beside a chain contributes no configured authority to that chain.
+
 rule FeedKeyIntervalBindsItsDatabase {
     -- A capability whose coverage is feed-key intervals admits a database request only when the named database's immutable birth feed key lies inside one of the intervals.
     when: DatabaseCallRequested(capability, database)

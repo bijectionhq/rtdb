@@ -99,7 +99,7 @@ impl IndexSections {
     pub fn new(sections: Vec<Section>, mask: EraseMask, cut: u64) -> Self { Self { sections, mask, cut } }
 
     /// The read of these sections at their cut.
-    pub fn read(&self) -> IndexRead<'_> { IndexRead { sections: &self.sections, cut: self.cut, mask: &self.mask } }
+    pub fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.cut, &self.mask) }
 
     pub fn cut(&self) -> u64 { self.cut }
 }
@@ -294,8 +294,8 @@ mod tests {
         assert!(head.within(&prefix_range(b"c".to_vec())).is_empty());
         let mask = EraseMask::default();
         let sections = [head.section()];
-        let read = IndexRead { sections: &sections, cut: 4, mask: &mask };
+        let read = IndexRead::new(&sections, 4, &mask);
         assert_eq!(read.scan(&prefix_range(b"b".to_vec())).len(), 1, "the retracted version nets out at its retraction");
-        assert_eq!(IndexRead { sections: &sections, cut: 3, mask: &mask }.scan(&prefix_range(b"b".to_vec())).len(), 1);
+        assert_eq!(IndexRead::new(&sections, 3, &mask).scan(&prefix_range(b"b".to_vec())).len(), 1);
     }
 }

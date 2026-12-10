@@ -271,6 +271,17 @@ impl AdmittedCapability {
         }
     }
 
+    pub fn label_coverage(&self) -> &crate::capability::LabelCoverage {
+        match self.coverage() {
+            Coverage::Database { labels, .. } => labels,
+            Coverage::Cell | Coverage::KeyRanges { .. } => &crate::capability::LabelCoverage::All,
+        }
+    }
+
+    pub fn reader_scope(&self) -> rtdb_value::labels::ReaderScope {
+        self.label_coverage().reader_scope(self.rights())
+    }
+
     /// The access field of an assigned chain's leaf; absent under every other root.
     pub fn access(&self) -> Option<Access> {
         self.leaf.access

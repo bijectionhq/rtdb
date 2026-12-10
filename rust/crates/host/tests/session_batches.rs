@@ -24,7 +24,7 @@ async fn page_from_the_cap(until: u64) -> rtdb_session::feeds::ChangePage {
         after: Some(Basis::new([1; 16], 2)), until: Some(Basis::new([1; 16], until)),
         order: ChangeOrder::Ascending, images: ChangeImages::None, limit: 1, wait: std::time::Duration::ZERO,
     };
-    change_page(source, &request).await.unwrap()
+    change_page(source, &request, &rtdb_value::labels::ReaderScope::Unrestricted).await.unwrap()
 }
 
 #[tokio::test]

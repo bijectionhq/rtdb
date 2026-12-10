@@ -21,7 +21,7 @@ impl BoundHeads {
             let interval = watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             (watch.serving_pool().to_owned(), interval.start)
         } else {
-            let Binding { database: db, pool, feed_key: key } = self.heads.resolve(&self.principal, &request.database_id, None)
+            let Binding { database: db, pool, feed_key: key, .. } = self.heads.resolve(&self.principal, &request.database_id, None)
                 .await.map_err(|error| refusal(&error))??;
             (pool, feed_key::at_birth(&key, db))
         };

@@ -823,8 +823,24 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let submit = |retry: u8, ops| adapter::Submit {
         database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
     };
+    use rtdb_tx::transact::{CatalogEffect, Effects, GuardedWrite};
+    clock.store(102, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(9, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    clock.store(104, Ordering::SeqCst);
+    let declaration = GuardedWrite {
+        key: vec![93; 16], require: vec![], window: Default::default(), guards: vec![], requires: vec![],
+        then: CatalogEffect::Declare {
+            table: table().table_ref(),
+            change: fixtures::fold::label_visibility("value"),
+        }.into(),
+        otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+    };
+    assert_eq!(
+        writer.transact(declaration).await.unwrap().outcome,
+        rtdb_tx::transaction_api::settlement::Outcome::Then,
+    );
     clock.store(105, Ordering::SeqCst);
-    let below = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define(), put(b"a", b"1", b"unit-a")]),
+    let below = writer.adapter_submit(epoch, [4; 32], submit(1, vec![put(b"a", b"1", b"unit-a")]),
         adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
     clock.store(110, Ordering::SeqCst);
     let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"b", b"2", b"unit-b")]),
@@ -832,6 +848,23 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     clock.store(120, Ordering::SeqCst);
     let second = writer.adapter_submit(epoch, [4; 32], submit(3, vec![put(b"c", b"3", b"unit-c")]),
         adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    use rtdb_cell::database_handle::ReadConsistency;
+    let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, Some(second), None) else { unreachable!() };
+    let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
+    let query = rtdb_cell_api::protocol::typed_wire::query(&count_at(db, second).queries[0]).unwrap();
+    let follower = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(db.0).await).await.unwrap();
+    let follower = rtdb_session::serving::Attachment::new(follower, Arc::clone(&cell.memory));
+    for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
+        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
+        let live = rtdb_session::feeds::read_typed(&head, follower.files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
+        let (followed, _) = follower.adapter_read_replica(
+            vec![query.clone()], bound, until, rtdb_session::feeds::AdapterReadEvidence::None, &scope, &cancel,
+        ).await.unwrap();
+        for answer in [&live.answers[0].answer, &followed.answers[0].answer] {
+            assert!(matches!(answer, rtdb_tx::typed::query::Answer::Count(count) if *count == expected));
+        }
+    }
     writer.park().await.unwrap();
     drop(writer);
 
@@ -856,7 +889,20 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     }).await.unwrap();
     cell.logs().set_time(500_000_000);
 
-    let authorized = route.bind(reader(&["orders"]).await, None);
+    let read = RightSet::only(Right::Read);
+    let access = |rights| {
+        let policy = rtdb_auth::AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), rights)].into());
+        let user = rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("reader").unwrap());
+        rtdb_auth::Principal::configured(user, policy, &cell.memory).unwrap()
+    };
+    let restricted = route.bind(access(read), None);
+    let authorized = route.bind(access(read.with(Right::ReadProtected)), None);
+    let filtered = restricted.sealed_read(count_at(db, floor_pos)).await.unwrap();
+    assert_eq!(counted(&filtered), 0);
+    let filtered = page(restricted.sealed_changes(sealed_request(db, floor_pos, None, 10)).await.unwrap());
+    assert!(events(&filtered).is_empty());
+    let visible = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 10)).await.unwrap());
+    assert_eq!(events(&visible), [(second, b"c".to_vec(), "put")]);
     let at_floor = authorized.sealed_read(count_at(db, floor_pos)).await.unwrap();
     assert_eq!(at_floor.cut.as_ref().unwrap().position, floor_pos);
     assert_eq!(counted(&at_floor), 2, "the snapshot at the floor holds the rows written through it");

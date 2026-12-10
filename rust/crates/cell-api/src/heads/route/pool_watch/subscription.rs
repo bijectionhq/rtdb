@@ -39,6 +39,12 @@ impl PoolWatch {
     pub(in crate::heads::route) async fn confirm_interval(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<FeedInterval> {
+        self.confirm_database(node, principal, db, &LabelCoverage::All).await
+    }
+
+    pub(in crate::heads::route) async fn confirm_database(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
+    ) -> Result<FeedInterval> {
         let forbidden = || denied("The capability does not admit this database");
         let capability = principal.capability().ok_or_else(forbidden)?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
@@ -49,7 +55,7 @@ impl PoolWatch {
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
             birth_key: &interval.start,
-            labels: &LabelCoverage::All,
+            labels,
         };
         if !capability.rights_on(target, self.wall.now())?.contains(Right::Read) {
             return Err(forbidden());

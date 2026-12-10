@@ -1,3 +1,4 @@
+use rtdb_value::labels::ReaderScope;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
@@ -1137,7 +1138,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         if selection.every_place() && !grant.every_place {
             return Err(unauthorized());
         }
-        Ok(Admission { authority: chain, scope: None, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
+        Ok(Admission { authority: chain, scope: ReaderScope::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
     }
 
     async fn page(&self, read: verbs::FeedRead<'_, Vec<u8>>) -> Outcome<verbs::FeedPage> {
@@ -1612,7 +1613,7 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = feed_open(4);
-    let interests = InterestIndex::of(&[proto::Interest { id: 7, selection: Some(proto::Selection { ids_only: true, ..items_selection() }) }], None).unwrap();
+    let interests = InterestIndex::of(&[proto::Interest { id: 7, selection: Some(proto::Selection { ids_only: true, ..items_selection() }) }], ReaderScope::Unrestricted).unwrap();
     let mut page = proto::RowChangePage {
         after: 4,
         through: Some(cut(7)),
@@ -2986,7 +2987,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         interests: vec![proto::Interest { id: 9, selection: Some(proto::Selection { table: Some(table.clone()), ..Default::default() }) }],
         ..Default::default()
     };
-    let interests = InterestIndex::of(&request.interests, None).unwrap();
+    let interests = InterestIndex::of(&request.interests, ReaderScope::Unrestricted).unwrap();
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(directory::sealed_changes(&bad_bounds).is_err());
     let no_interest = proto::SealedChangesRequest { interests: Vec::new(), ..request.clone() };

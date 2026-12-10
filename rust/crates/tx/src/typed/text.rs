@@ -12,7 +12,7 @@ use rtdb_format::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{filter::ValidSelect, model::{F64, TextAnalyzer}};
+use super::{derive::sliced_entry_key, filter::ValidSelect, model::{F64, TextAnalyzer}};
 
 /// One version named by the query's postings, with its score at the read cut.
 #[derive(Debug, PartialEq, Eq)]
@@ -48,6 +48,18 @@ impl TextRead {
         let lo = self.documents.first()?.0.clone();
         let hi = self.postings.iter().filter_map(|ranges| ranges.last().map(|(_, hi)| hi)).max()?.clone();
         Some((lo, hi))
+    }
+
+    /// The indexed documents whose row visibility can affect the statistics at this cut.
+    pub fn document_rows(&self, read: &IndexRead<'_>) -> Result<BTreeSet<Vec<u8>>> {
+        self.documents.iter().flat_map(|range| read.scan_valid(range, self.window, self.now)).map(|entry| {
+            let row = || {
+                let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key)?)?;
+                let (id, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_DOCUMENT])?)?;
+                rest.is_empty().then(|| row_key(&place, &id))
+            };
+            row().ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid document entry"))
+        }).collect()
     }
 
     fn summary(&self, read: &IndexRead<'_>, ranges: &[KeyRange]) -> Summary {

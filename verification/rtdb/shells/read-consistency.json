@@ -31,7 +31,7 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "a replica-bound call answers only the bounded read it was bound to": "(?s)let read = match \\(&self\\.database, request\\.min_cut\\) \\{\\s*\\(Reading::Replica \\{ attachment, read \\}, _\\) => \\{\\s*attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &self\\.cancellation\\)\\.await\\s*\\}"
+        "a replica-bound call answers only the bounded read it was bound to": "(?s)let read = match \\(&self\\.database, request\\.min_cut\\) \\{\\s*\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &scope, &self\\.cancellation\\)\\.await\\s*\\}"
       }
     },
     {

@@ -85,7 +85,7 @@ pub async fn project_typed_changes<A>(
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
         for scope in read.interests.scopes(name) {
             let changes = source.touches(AdapterChangesRequest {
-                table: name.table_ref(), ranges: ranges.clone(), after: read.after, through: read.through, scope: scope.cloned(),
+                table: name.table_ref(), ranges: ranges.clone(), after: read.after, through: read.through, scope: scope.clone(),
             }).await?;
             match changes {
                 AdapterChanges::Restored { cap, at, cap_time } => {
@@ -341,7 +341,7 @@ mod tests {
 
     use super::*;
     use crate::protocol::interests::Admission;
-    use rtdb_value::labels::LabelScope;
+    use rtdb_value::labels::{LabelScope, ReaderScope};
 
     /// A source with no touches that records the key ranges each table's read asks for.
     #[derive(Default)]
@@ -386,17 +386,17 @@ mod tests {
     #[tokio::test]
     async fn a_feed_whose_interests_name_two_places_reads_only_their_keys() {
         let mut interests = InterestIndex::default();
-        interests.register(1, selection("items", &[b"home"]), Admission::request(None), None).unwrap();
-        interests.register(2, selection("items", &[b"away"]), Admission::request(None), None).unwrap();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(2, selection("items", &[b"away"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         assert_eq!(read(&interests).await, vec![("items".to_owned(), vec![place_range(b"away"), place_range(b"home")])]);
     }
 
     #[tokio::test]
     async fn an_every_place_interest_widens_its_table_to_every_key() {
         let mut interests = InterestIndex::default();
-        interests.register(1, selection("items", &[b"home"]), Admission::request(None), None).unwrap();
-        interests.register(2, selection("items", &[]), Admission::request(None), None).unwrap();
-        interests.register(3, selection("other", &[b"home"]), Admission::request(None), None).unwrap();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(2, selection("items", &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(3, selection("other", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         assert_eq!(read(&interests).await, vec![
             ("items".to_owned(), Vec::new()),
             ("other".to_owned(), vec![place_range(b"home")]),
@@ -405,7 +405,7 @@ mod tests {
 
     /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.
     #[derive(Default)]
-    struct Labelled(Mutex<Vec<Option<LabelScope>>>);
+    struct Labelled(Mutex<Vec<ReaderScope>>);
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
@@ -414,7 +414,7 @@ mod tests {
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
-            let denied = request.scope.as_ref().is_some_and(|scope| scope.read.contains(b"red".as_slice()));
+            let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
             let touch = rtdb_session::feeds::AdapterTouch {
                 at: 1,
@@ -432,14 +432,15 @@ mod tests {
     async fn each_interest_reads_a_touch_only_as_its_own_scope_reads_it() {
         let red = LabelScope { read: [b"red".to_vec()].into(), write: Default::default() };
         let mut interests = InterestIndex::default();
-        interests.register(1, selection("items", &[b"home"]), Admission::request(None), None).unwrap();
-        interests.register(2, selection("items", &[b"home"]), Admission::request(Some(red.clone())), None).unwrap();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(2, selection("items", &[b"home"]), Admission::request(ReaderScope::scoped(red.clone())), None).unwrap();
+        interests.register(3, selection("items", &[b"home"]), Admission::request(ReaderScope::PublicOnly), None).unwrap();
         let source = Labelled::default();
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0 };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
             panic!("expected a page")
         };
-        assert_eq!(source.0.into_inner().unwrap(), [None, Some(red)], "the table is read once per scope");
+        assert_eq!(source.0.into_inner().unwrap(), [ReaderScope::Unrestricted, ReaderScope::scoped(red), ReaderScope::PublicOnly], "the table is read once per scope");
         assert_eq!(page.groups.len(), 1);
         assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
     }

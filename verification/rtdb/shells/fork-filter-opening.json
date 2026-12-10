@@ -75,7 +75,7 @@
         "rust/crates/cell-api/src/heads/route/pool_watch/subscription.rs"
       ],
       "require": {
-        "the feed grant must cover the childs birth key and database": "let\\s+key\\s+=\\s+node\\.access\\.birth_feed_key\\(db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;\\s+let\\s+interval\\s+=\\s+database_interval\\(key\\);\\s+let\\s+target\\s+=\\s+AccessTarget::Database\\s+\\{\\s+id:\\s+\\*db\\.as_bytes\\(\\),\\s+birth_key:\\s+\\&interval\\.start,\\s+labels:\\s+\\&LabelCoverage::All,\\s+\\};\\s+if\\s+!capability\\.rights_on\\(target,\\s+self\\.wall\\.now\\(\\)\\)\\?\\.contains\\(Right::Read\\)\\s+\\{\\s+return\\s+Err\\(forbidden\\(\\)\\);\\s+\\}\\s+Ok\\(interval\\)"
+        "the feed grant must cover the childs birth key and database": "self\\.confirm_database\\(node,\\s*principal,\\s*db,\\s*&LabelCoverage::All\\)\\.await\\s*\\}[\\s\\S]*?fn\\s+confirm_database\\([^)]+\\)\\s*->\\s*Result<FeedInterval>\\s*\\{[\\s\\S]*?let\\s+key\\s+=\\s+node\\.access\\.birth_feed_key\\(db\\)\\.await\\?\\.ok_or_else\\(forbidden\\)\\?;\\s+let\\s+interval\\s+=\\s+database_interval\\(key\\);\\s+let\\s+target\\s+=\\s+AccessTarget::Database\\s+\\{\\s+id:\\s+\\*db\\.as_bytes\\(\\),\\s+birth_key:\\s+\\&interval\\.start,\\s+labels,\\s+\\};\\s+if\\s+!capability\\.rights_on\\(target,\\s+self\\.wall\\.now\\(\\)\\)\\?\\.contains\\(Right::Read\\)\\s+\\{\\s+return\\s+Err\\(forbidden\\(\\)\\);\\s+\\}\\s+Ok\\(interval\\)"
       }
     },
     {

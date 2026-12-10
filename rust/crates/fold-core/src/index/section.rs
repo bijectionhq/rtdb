@@ -390,9 +390,10 @@ fn take_bytes(rest: &mut &[u8]) -> Result<Vec<u8>> {
 /// Coverage is exact: the sections hold every version visible at the cut, so there is no tail to scan and nothing to
 /// decline.
 pub struct IndexRead<'a> {
-    pub sections: &'a [Section],
-    pub cut: u64,
-    pub mask: &'a EraseMask,
+    sections: &'a [Section],
+    cut: u64,
+    mask: &'a EraseMask,
+    admitted: Option<&'a BTreeSet<VersionId>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,7 +444,20 @@ impl PartialEq for Run<'_> {
 impl Eq for Run<'_> {}
 
 impl<'a> IndexRead<'a> {
-    fn counted(&self, entry: &SignedEntry) -> bool { entry.at <= self.cut && !self.mask.hides(&entry.version) }
+    pub fn new(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> Self {
+        Self { sections, cut, mask, admitted: None }
+    }
+
+    /// Applies to assertions and retractions alike, before any statistics are computed.
+    pub fn with_admitted_versions(self, admitted: Option<&'a BTreeSet<VersionId>>) -> Self {
+        Self { admitted, ..self }
+    }
+
+    fn counted(&self, entry: &SignedEntry) -> bool {
+        entry.at <= self.cut
+            && !self.mask.hides(&entry.version)
+            && self.admitted.is_none_or(|admitted| admitted.contains(&entry.version))
+    }
 
     /// Pulls visible entries from the range in the requested direction, netting each key and version as it arrives.
     pub fn entries<'read>(
@@ -556,7 +570,7 @@ mod tests {
         }
     }
 
-    fn read<'a>(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> IndexRead<'a> { IndexRead { sections, cut, mask } }
+    fn read<'a>(sections: &'a [Section], cut: u64, mask: &'a EraseMask) -> IndexRead<'a> { IndexRead::new(sections, cut, mask) }
 
     #[test]
     fn a_superseded_version_is_visible_before_its_retraction_and_hidden_from_it() {

@@ -26,6 +26,7 @@ use rtdb_cell::database_handle::{MinCut, ReplicaRead};
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
+use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_session::feeds::AdapterReadDelivery;
@@ -81,10 +82,17 @@ pub(crate) enum Reading {
     Catalog(Arc<Database>),
     /// Through pool ingress, the followed replica of a database another node may write, bound to the one bounded read
     /// it may answer: at or above that read's cut, once the replica has applied it, never at the replica's own head.
-    Replica { attachment: Arc<Attachment>, read: ReplicaRead },
+    Replica { attachment: Arc<Attachment>, read: ReplicaRead, name: String },
 }
 
 impl Reading {
+    fn name(&self) -> &str {
+        match self {
+            Self::Catalog(database) => database.name(),
+            Self::Replica { name, .. } => name,
+        }
+    }
+
     /// The catalog attachment a read runs on, which each delivered reply re-checks; a replica has none.
     pub(crate) fn catalog(&self) -> Option<&Arc<Database>> {
         match self {
@@ -275,16 +283,17 @@ impl ReadCall {
         };
         let wait = Duration::from_millis(u64::from(request.wait_millis)).min(verbs::MAX_READ_WAIT);
         let until = self.monotonic.now().saturating_add(wait);
+        let scope = self.principal.reader_scope(self.database.name());
         let read = match (&self.database, request.min_cut) {
-            (Reading::Replica { attachment, read }, _) => {
-                attachment.adapter_read_replica(queries, *read, until, read_evidence, &self.cancellation).await
+            (Reading::Replica { attachment, read, .. }, _) => {
+                attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation).await
             }
             (Reading::Catalog(_), Some(position)) => {
                 let min_cut = MinCut { position, until };
-                self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &self.cancellation).await
+                self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation).await
             }
             (Reading::Catalog(_), None) => {
-                self.attachment().adapter_read(queries, request.at, read_evidence, &self.cancellation).await
+                self.attachment().adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation).await
             }
         };
         let (read, view) = read.map_err(|error| read_cut_refusal(database, request.at, &error))?;
@@ -481,7 +490,7 @@ impl ChangeFeedPort for FeedPort {
         call.admit_every_place(selection.every_place())?;
         opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
             .map_err(|error| read_cut_refusal(opened.database_id(), None, &error))?;
-        let scope = call.principal.labels_on("").scope().cloned();
+        let scope = call.principal.reader_scope(call.database.name());
         let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
         Ok(Admission { authority: call, scope, lapses_at })
     }
@@ -912,7 +921,7 @@ mod tests {
 
         /// `attachment` bound to the bounded read `request` names.
         fn replica(attachment: Arc<Attachment>, request: &ReadRequest) -> Reading {
-            Reading::Replica { attachment, read: bounded(request) }
+            Reading::Replica { attachment, read: bounded(request), name: request.database.clone() }
         }
 
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
@@ -1085,7 +1094,7 @@ mod tests {
             let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
             tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
-                interests.register(1, every_row(), Admission { authority: interest, scope: None, lapses_at: None }, None).unwrap();
+                interests.register(1, every_row(), Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None).unwrap();
                 let open = typed_changes();
                 port.change_page(FeedRead { interests: &interests, after: 0, open: &open }).await
             })
@@ -1162,6 +1171,93 @@ mod tests {
             });
         }
 
+        #[tokio::test]
+        async fn protected_rows_are_filtered_from_data_reads_followers_and_each_changes_interest() {
+            use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
+            use rtdb_tx::{adapter_request as typed, transact::{CatalogEffect, Effects, GuardedWrite}};
+            use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+            use rtdb_cell_api::protocol::ChangeFeedPort;
+
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let registers = Registers::in_memory();
+            let (writer, epoch) = writer(&cell, &registers).await;
+            let cancellation = CancellationToken::new();
+            let table = TableName::new("app", "governed").unwrap();
+            let submit = |retry: u8, op| typed::Submit {
+                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None,
+            };
+            let define = submit(21, typed::Mutation::Define(TableDef {
+                table: table.clone(),
+                columns: vec![ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
+                indexes: Vec::new(), valid_time: false, expires: false,
+            }));
+            writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None, &cancellation).await.unwrap();
+            let declared = GuardedWrite {
+                key: vec![22; 16], require: vec![], window: Default::default(), guards: vec![], requires: vec![],
+                then: CatalogEffect::Declare {
+                    table: table.table_ref(),
+                    change: rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() }),
+                }.into(),
+                otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+            };
+            let declaration = writer.write().transact(declared.into(), &cancellation).await.unwrap();
+            assert_eq!(declaration.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+            let put = submit(23, typed::Mutation::Put {
+                table,
+                row: typed::PutRow {
+                    id: b"k".to_vec(), place: b"home".to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("label".into(), typed::Term::Value(Value::Binary(b"private".to_vec())))].into(),
+                },
+            });
+            let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, &cancellation).await.unwrap().0;
+            let at = receipt.basis.position();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
+            let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
+            let place = bytes::Bytes::from_static(b"home");
+            let request = ReadRequest {
+                database: "orders".into(), at: Some(at), wait_millis: 10_000,
+                queries: vec![proto::Query {
+                    predicate: Some(proto::Predicate { table: Some(wire_table.clone()), places: vec![place.clone()], ..Default::default() }),
+                    shape: Some(proto::query::Shape::Count(proto::Empty {})),
+                }],
+                ..read()
+            };
+            let selection = typed_wire::selection(&proto::Selection {
+                table: Some(wire_table), places: vec![place], ..Default::default()
+            }).unwrap();
+            let make_call = |rights| {
+                let principal = Principal::configured(
+                    AccountIdentity::Local(UserName::new("reader").unwrap()),
+                    AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), rights)].into()), &cell.memory,
+                ).unwrap();
+                Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), principal, cancellation.clone(), None)
+            };
+            let read = RightSet::only(Right::Read);
+            let mut interests = InterestIndex::default();
+            for (id, (rights, count)) in [(read, 0), (read.with(Right::ReadProtected), 1)].into_iter().enumerate() {
+                for attachment in [&writer, &follower] {
+                    let bound = make_call(rights).bind(replica(Arc::clone(attachment), &request), Right::Read).unwrap();
+                    let mut read = Arc::new(bound).checked_read(request.clone()).await.unwrap().chunks;
+                    let reply = read.next().await.unwrap().unwrap();
+                    assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
+                }
+                let bound = make_call(rights).bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
+                let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
+                let admission = port.admit(&proto::InterestAuthority::default(), &selection).await.unwrap();
+                interests.register(id as u64 + 1, selection.clone(), admission, None).unwrap();
+            }
+            let bound = make_call(read).bind(replica(writer, &request), Right::Read).unwrap();
+            let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
+            let page = port.change_page(FeedRead {
+                interests: &interests, after: declaration.basis.position(), open: &typed_changes(),
+            }).await.unwrap();
+            let FeedPage::Read(RowChangeResponse::Page(page)) = page else { panic!("expected Changes page") };
+            assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>(), [2]);
+        }
+
         /// A pool read of a database another node writes is served from its follower at an admitted cut at or above
         /// the min cut it must see; a min cut the follower has not applied is refused, never answered below it.
         #[tokio::test]
@@ -1233,11 +1329,11 @@ mod tests {
                 rtdb_session::feeds::AdapterReadEvidence::Digest,
                 rtdb_session::feeds::AdapterReadEvidence::Exact,
             ] {
-                let refused = follower.adapter_read(Vec::new(), None, evidence, &CancellationToken::new()).await.err()
+                let refused = follower.adapter_read(Vec::new(), None, evidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.err()
                     .expect("a replica refuses a head read");
                 assert_eq!(refused.code, rtdb_cell::errors::DATABASE_NOT_HELD);
             }
-            writer.adapter_read(Vec::new(), None, rtdb_session::feeds::AdapterReadEvidence::None, &CancellationToken::new())
+            writer.adapter_read(Vec::new(), None, rtdb_session::feeds::AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new())
                 .await.expect("the writer answers a head read at its confirmed head");
         }
 

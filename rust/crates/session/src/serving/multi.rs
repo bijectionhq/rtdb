@@ -1,3 +1,4 @@
+use rtdb_value::labels::ReaderScope;
 mod work_gate;
 
 use std::future::Future;
@@ -574,11 +575,11 @@ impl FeedPort<'_> {
                 let _registered = reads.attach().await.ok();
                 let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
                 return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
-                    || async move { self.merged_changes(reads, request, &self.0.storage).await }).await;
+                    || async move { self.merged_changes(reads, request, &self.0.storage, &ReaderScope::Unrestricted).await }).await;
             }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
-                change_page(self.0.change_source(&head), request).await
+                change_page(self.0.change_source(&head), request, &ReaderScope::Unrestricted).await
             }).await
         }).await
     }
@@ -587,6 +588,7 @@ impl FeedPort<'_> {
         &self,
         request: Changes,
         storage: &DatabaseFiles,
+        scope: &ReaderScope,
         cancellation: &CancellationToken,
     ) -> Result<ChangePage> {
         self.0.serve(async {
@@ -599,11 +601,11 @@ impl FeedPort<'_> {
                 let _registered = reads.attach().await.ok();
                 let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
                 return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
-                    || async move { self.merged_changes(reads, request, storage).await }).await;
+                    || async move { self.merged_changes(reads, request, storage, scope).await }).await;
             }
             request.poll_attachment(self.0.watch_applied(), || self.0.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.0.current_head().await?;
-                change_page(self.0.change_source_with(&head, storage), request).await
+                change_page(self.0.change_source_with(&head, storage), request, scope).await
             }).await
         }).await
     }
@@ -612,7 +614,7 @@ impl FeedPort<'_> {
     /// version `v_r`, home's first, each contributing above the version it was born at, merged by version under
     /// version cursors, which resume across a split and a merge alike.
     async fn merged_changes(
-        &self, reads: &sharded_read::ShardReads, request: &Changes, storage: &DatabaseFiles,
+        &self, reads: &sharded_read::ShardReads, request: &Changes, storage: &DatabaseFiles, scope: &ReaderScope,
     ) -> Result<ChangePage> {
         let fresh = reads.fresh(&reads.every_shard(), None).await?;
         let heads: Vec<(u64, CapturedHead)> = fresh.heads.into_iter()
@@ -620,14 +622,14 @@ impl FeedPort<'_> {
         let streams: Vec<StreamFeed<'_>> = heads.iter()
             .map(|(born, head)| StreamFeed { source: self.0.change_source_with(head, storage), born: *born, complete: fresh.version.0 })
             .collect();
-        merged_change_page(&streams, request, |after, through| reads.placement.changes(after, through)).await
+        merged_change_page(&streams, request, scope, |after, through| reads.placement.changes(after, through)).await
     }
 
     pub async fn changes_with_delivery(
-        &self, request: Changes, context: crate::StatementRead, cancellation: &CancellationToken,
+        &self, request: Changes, context: crate::StatementRead, scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(ChangePage, crate::StatementRead)> {
         let storage = self.0.storage.with_read_context_source(&context.0.read_context_source());
-        let page = context.0.reading(self.changes_with_storage(request, &storage, cancellation)).await?;
+        let page = context.0.reading(self.changes_with_storage(request, &storage, scope, cancellation)).await?;
         Ok((page, context))
     }
 }
@@ -715,10 +717,10 @@ impl Attachment {
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
     pub async fn adapter_read(
-        &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
+        &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, at, evidence, cancellation).await
+        self.typed_read(queries, at, evidence, scope, cancellation).await
     }
 
     /// Every query answered at the database's admitted cut, at or above `min_cut`: a followed database's applied head
@@ -726,9 +728,9 @@ impl Attachment {
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
     pub async fn adapter_read_at_least(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        cancellation: &CancellationToken,
+        scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, cancellation).await
+        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, scope, cancellation).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -736,19 +738,19 @@ impl Attachment {
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
+        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
             ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
             ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
         };
-        self.typed_read(queries, at, evidence, cancellation).await
+        self.typed_read(queries, at, evidence, scope, cancellation).await
     }
 
     async fn typed_read(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
-        cancellation: &CancellationToken,
+        scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
@@ -798,7 +800,7 @@ impl Attachment {
                                 .map_or((None, None), |cut| (Some(cut.digest()), Some(cut.witness))),
                         }
                     };
-                    let rows = read_typed_at(&head, &storage, &queries, cut, register).await?;
+                    let rows = read_typed_at(&head, &storage, &queries, cut, register, scope).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }).await
             }).await.ok_or_else(interrupted)??;
@@ -945,7 +947,7 @@ impl Attachment {
             ranges: Vec::new(),
             after: position - 1,
             through: Some(position),
-            scope: None,
+            scope: ReaderScope::Unrestricted,
         };
         Ok(match crate::feeds::read_adapter_changes(head, &self.storage, &request).await? {
             crate::feeds::AdapterChanges::Touches { touches, .. } => Some(

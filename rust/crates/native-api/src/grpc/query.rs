@@ -18,7 +18,7 @@ use rtdb_session::{
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
     error::{Anomaly, Result as ValueResult},
-    labels::{LabelScope, ReaderScope},
+    labels::LabelScope,
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -346,7 +346,7 @@ impl NativeService {
             read,
             Arc::clone(&replica.memory),
             clock,
-            ReaderScope::Unrestricted,
+            call.caller.principal.reader_scope(&call.database),
             self.node().wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
@@ -507,7 +507,6 @@ impl NativeService {
                     call.caller.principal.as_ref(),
                     read,
                     clock.into(),
-                    reader_scope,
                     &call.cancellation,
                 ))
                 .await

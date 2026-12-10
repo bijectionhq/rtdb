@@ -94,6 +94,12 @@ pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
     (trailing.is_empty() && !id.is_empty()).then(|| rtdb_format::place::row_key(&place, &id))
 }
 
+/// The ordered entry key before its version and valid-time suffix.
+pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
+    let (key, _) = ValidSlice::split(entry)?;
+    key.get(..key.len().checked_sub(VersionId::ENCODED)?)
+}
+
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
@@ -480,7 +486,7 @@ mod tests {
     fn hits(sections: &[Section], cut: u64, part: &[u8]) -> Vec<Vec<u8>> {
         let mask = EraseMask::default();
         let range = ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap();
-        IndexRead { sections, cut, mask: &mask }.scan(&range).into_iter()
+        IndexRead::new(sections, cut, &mask).scan(&range).into_iter()
             .map(|entry| entry_row(&entry.key, 1).unwrap()).collect()
     }
 
@@ -554,7 +560,7 @@ mod tests {
         let entries = derive_rows(&defined, 0, vec![before, after]).unwrap().into_values().next().unwrap();
         let sections = [Section::new(entries)];
         let ranges = [ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()];
-        let total = |cut, valid, now, mask| total::answer::<()>(&IndexRead { sections: &sections, cut, mask }, &ranges, valid, now, 1).unwrap();
+        let total = |cut, valid, now, mask| total::answer::<()>(&IndexRead::new(&sections, cut, mask), &ranges, valid, now, 1).unwrap();
         assert_eq!(total(1, ValidSelect::All, 10, &mask), Answer::Total { count: 1, sums: vec![7] });
         assert_eq!(total(2, ValidSelect::All, 20, &mask), Answer::Total { count: 3, sums: vec![25] });
         assert_eq!(total(2, ValidSelect::At(15), 20, &mask), Answer::Total { count: 1, sums: vec![11] });
@@ -585,7 +591,7 @@ mod tests {
         let places = [b"home".to_vec()].into();
         let hits = |cut, valid, now, query, mask: &EraseMask| {
             TextRead::new(&places, analyzer, query, &ValidSelect::At(valid), now)
-                .rank(&IndexRead { sections: &sections, cut, mask }).unwrap()
+                .rank(&IndexRead::new(&sections, cut, mask)).unwrap()
         };
         let unmasked = EraseMask::default();
         assert_eq!(hits(1, 15, 20, "FOX", &unmasked)[0].version, version_of(&older));
