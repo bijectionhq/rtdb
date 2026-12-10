@@ -32,6 +32,8 @@ pub const SHARD_LATE: Code = Code::new(super::SHARD_LATE, Kind::Conflict(Conflic
 pub const SHARD_LEASE_DUE: Code = Code::new(super::SHARD_LEASE_DUE, Kind::Busy(BusyKind::Busy));
 pub const SHARD_MISROUTED: Code = Code::new(super::SHARD_MISROUTED, Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::ShardMoved));
+/// No live data-plane node but the failed one can seat a successor (SHARD-v2 §7): the failover waits for the next round.
+pub const SEAT_NO_CANDIDATE: Code = Code::new("rtdb.shard/seat-no-candidate", Kind::Busy(BusyKind::Busy));
 /// A request the lane could route to no writer here, answered Busy. It is not [`SHARD_MOVED`], which a client reroutes on.
 pub const SHARD_MOVED_UNROUTED: Code = Code::new("rtdb.shard/unrouted", Kind::Busy(BusyKind::Busy));
 /// A shard's root, published to home, is not yet listed in home's root of roots (SHARD-v2 R4): home lists it at its next

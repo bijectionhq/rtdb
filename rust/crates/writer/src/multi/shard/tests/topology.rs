@@ -271,7 +271,7 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
 
     let nodes: Vec<String> = ["n1", "n2", "n3", "n4"].map(String::from).to_vec();
     let database_id = uuid::Uuid::from_u128(5);
-    let failed = successor_node(database_id, ShardId(1), &nodes, "").unwrap().clone();
+    let failed = successor_node(database_id, ShardId(1), 2, &nodes, "").unwrap().clone();
     let databases = Arc::clone(&database.databases) as Arc<dyn ShardDatabases>;
     let (over, successor_port) = fail_over_own(&database.home, Arc::clone(&databases), shard_database(ShardId(1)), ShardId(1), &nodes, &failed)
         .await.unwrap();
@@ -280,7 +280,7 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     assert_ne!(node, failed, "the successor runs on another node");
     let mut reversed = nodes.clone();
     reversed.reverse();
-    assert_eq!(successor_node(shard_database(ShardId(1)), ShardId(1), &reversed, &failed), successor_node(shard_database(ShardId(1)), ShardId(1), &nodes, &failed),
+    assert_eq!(successor_node(shard_database(ShardId(1)), ShardId(1), 2, &reversed, &failed), successor_node(shard_database(ShardId(1)), ShardId(1), 2, &nodes, &failed),
         "the ring chooses, not the list's order");
     assert!(database.home.complete_through(ShardId(1), stranded), "the fence voids the old epoch's unwritten versions (V5)");
 

@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/shard_node.rs"
+      ],
+      "require": {
+        "seat candidates come from the node's followed pool membership through the writer's port (SHARD-v2 §7)": "impl\\s+SeatCandidates\\s+for\\s+PoolSeatCandidates\\s*\\{\\s*fn\\s+live\\(&self\\)\\s*->\\s*Vec<String>\\s*\\{\\s*let\\s+Some\\(view\\)\\s*=\\s*self\\.membership\\.pool\\(&self\\.pool\\)\\s*else\\s*\\{\\s*return\\s+Vec::new\\(\\)\\s*\\};\\s*view\\.seat_candidates\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "a seat candidate is a live, undrained data-plane node of the pool view (SHARD-v2 §7)": "pub\\s+fn\\s+seat_candidates\\(&self,\\s*now:\\s*Millis\\)\\s*->\\s*Vec<NodeId>\\s*\\{\\s*self\\.live_nodes\\(now\\)\\s*\\.filter\\(\\|candidate\\|\\s*!candidate\\.record\\.draining\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the node's opener hands its writers the pool's seat candidates (SHARD-v2 §7)": "ports\\.seat_candidates\\s*=\\s*Some\\(rtdb_cell::shard_node::PoolSeatCandidates::new\\(\\s*Arc::clone\\(&membership\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/failover_driver.rs"
+      ],
+      "require": {
+        "a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)": "let\\s+nodes\\s*=\\s*self\\.candidates\\.live\\(\\);\\s*if\\s+nodes\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(Vec::new\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/topology.rs"
+      ],
+      "require": {
+        "the successor is the rendezvous first of the candidates for database, shard and new seat epoch, other than the failed node (SHARD-v2 §7)": "let\\s+key\\s*=\\s*format!\\(\"\\{database\\}/\\{\\}/\\{seat_epoch\\}\",\\s*shard\\.0\\);\\s*rtdb_value::rendezvous::rank\\(SHARD_FAILOVER_DOMAIN,\\s*&key,\\s*candidates,[\\s\\S]*?\\.find\\(\\|node\\|\\s*node\\.as_str\\(\\)\\s*!=\\s*failed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "a failover with no live candidate but the failed node refuses before its intent, takeover and fence (SHARD-v2 §7)": "let\\s+Some\\(successor\\)\\s*=\\s*node\\.as_deref\\(\\)\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::SEAT_NO_CANDIDATE,[^;]*?\\)\\);\\s*\\};\\s*if\\s+let\\s+Some\\(seating\\)\\s*=\\s*seating\\s*\\{[\\s\\S]*?let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;"
+      }
+    }
+  ]
+}

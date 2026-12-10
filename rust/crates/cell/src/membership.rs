@@ -298,6 +298,16 @@ impl PoolView {
         self.nodes.iter().filter(move |candidate| candidate.record.expires_at_millis > now)
     }
 
+    /// The nodes a failed shard may be re-seated on (SHARD-v2 §7): the live data-plane nodes that take placement, by node id.
+    /// [`live_nodes`](Self::live_nodes) holds only `Node` members (never workers, followers or control members) with an
+    /// unexpired lease, and the draining ones are left out, as the pool envelope's capacity estimate does.
+    pub fn seat_candidates(&self, now: Millis) -> Vec<NodeId> {
+        self.live_nodes(now)
+            .filter(|candidate| !candidate.record.draining())
+            .map(|candidate| candidate.key.node.clone())
+            .collect()
+    }
+
     /// How long after its publish this view answers lookups: through its summary's refresh deadline.
     fn staleness(&self) -> Millis { self.refresh_by().saturating_sub(self.updated_at()) }
 
@@ -788,6 +798,29 @@ mod tests {
             utilization: 0.0,
             writer_append_capacity: None,
         }
+    }
+
+    fn node_member(node: &str, expires_at: Millis, draining: bool) -> MemberRecord {
+        let mut record = node_record(node, expires_at);
+        if let MemberRole::Node { draining: flag, .. } = &mut record.role { *flag = draining; }
+        record
+    }
+
+    #[test]
+    fn seat_candidates_are_the_live_undrained_data_plane_nodes() {
+        let worker = MemberRecord {
+            role: MemberRole::Worker {
+                addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
+            },
+            ..node_record("worker", 100)
+        };
+        let members = vec![
+            node_member("live-a", 100, false), node_member("live-b", 100, false), node_member("draining", 100, true),
+            node_member("expired", 5, false), worker, follower("follower", false, 100, 0.0),
+        ];
+        let names: Vec<String> = view(100, members).seat_candidates(10).iter().map(|node| node.as_str().to_owned()).collect();
+        assert_eq!(names, ["live-a", "live-b"], "a worker, a follower, a draining node and an expired lease are no candidate");
+        assert!(view(100, Vec::new()).seat_candidates(10).is_empty(), "an empty pool has none");
     }
 
     async fn advertise(records: &ControlRecords, pool: &Pool, record: &MemberRecord) {

@@ -13,6 +13,7 @@ use super::remote_topology::Loopback;
 use super::*;
 use crate::multi::shard::collection_evidence::{CurrentIncarnation, ShardStorageView, home_line};
 use crate::multi::shard::failover_driver::{FailoverDriver, Intervals, SeatSource};
+use crate::multi::shard::seat_candidates::Candidates;
 use crate::multi::shard::{OwnStorage, Seat, fail_over_stalled};
 
 const COORDINATOR: ShardId = ShardId(1);
@@ -155,7 +156,8 @@ fn driver(loopback: &Loopback, home: &Arc<Home>, shards: &[ShardId]) -> Failover
     let fixed = seats(loopback, shards);
     let source: SeatSource = Box::new(move |_| fixed.clone());
     FailoverDriver {
-        home: Arc::clone(home), databases: loopback.shards(), seat_intents: None, database: loopback.database_of(1), node: "b".to_owned(),
+        home: Arc::clone(home), databases: loopback.shards(), seat_intents: None, candidates: Arc::new(Candidates::of(&["a", "b"])),
+        database: loopback.database_of(1), node: "b".to_owned(),
         intervals: Intervals { slot_window_max: Duration::from_millis(10), detection: DETECTION }, seats: Arc::new(source),
     }
 }

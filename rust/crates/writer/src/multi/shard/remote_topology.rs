@@ -386,7 +386,8 @@ pub(super) async fn received_handoff(placement: &ShardPlacement, home_log: &dyn 
 
 /// Fails over `shard`, whose writer on `failed` died at epoch `failed_epoch` (SHARD-v1 §9, SHARD-v2 §7): the head CAS
 /// that seats a new writer on its database fences the dead seat, home's fence bumps the epoch, and home counts the
-/// shard registered (the CAS completed). The successor runs on the node the ring ranks first (`FailedOver::node`); it
+/// shard registered (the CAS completed). The successor runs on the live candidate rendezvous ranks first for the database, the shard and the seat epoch
+/// (`FailedOver::node`, [`successor_node`]; `nodes` is [`super::SeatCandidates::live`]); it
 /// builds its port with [`super::OwnLogPort::over`], which registers it with home before it asks for a grant, and
 /// reopens. Keyed by `failed_epoch`: once the shard's epoch is past it the failover is done, and asked again this
 /// answers the epoch it holds without a second fence.
@@ -401,15 +402,19 @@ pub async fn fail_over_remote(
     if placement.stream_of(shard).map(|own| own.database()) != Some(database) {
         return Err(invalid("The shard's stream does not live in that database"));
     }
-    let node = successor_node(database, shard, nodes, failed).cloned();
+    let next = failed_epoch.checked_add(1)
+        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard's epoch is exhausted"))?;
+    let node = successor_node(database, shard, next, nodes, failed).cloned();
     match placement.epoch(shard) {
         Some(epoch) if epoch > failed_epoch => return Ok(FailedOver { shard, epoch, node }),
         Some(epoch) if epoch == failed_epoch => {}
         _ => return Err(invalid("The shard has no writer of that epoch to fail over")),
     }
-    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {
-        let next = failed_epoch.checked_add(1)
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard's epoch is exhausted"))?;
+    // No live candidate but the failed node: nothing is failed over, and the next round asks again (SHARD-v2 §7).
+    let Some(successor) = node.as_deref() else {
+        return Err(Anomaly::from_code(crate::multi::shard::errors::SEAT_NO_CANDIDATE, "No live node can seat the shard's successor"));
+    };
+    if let Some(seating) = seating {
         seating.record(shard, placement.ranges_of(shard), successor, next).await?;
     }
     let log = databases.take_over(database).await?;

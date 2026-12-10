@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::stage2b::parts_on;
 use super::*;
+use crate::multi::shard::seat_candidates::Candidates;
 use crate::multi::shard::{
     DropReplies, HomeEndpoint, HomeSide, LossyHome, ParticipantHead, ParticipantHeads, ReadTail, Resending, adopt_over,
     complete_registration, fail_over_remote, give_back_remote, merge_remote, prepare_own, Seat, split_remote,
@@ -345,7 +346,8 @@ async fn the_timer_fails_over_an_unregistered_shard_after_a_home_failover() {
     let seats = BTreeMap::from([(ShardId(2), Seat { database: loopback.database_of(2), node: "a".to_owned() })]);
     let source: SeatSource = Box::new(move |_| seats.clone());
     let _timer = FailoverDriver {
-        home: Arc::clone(&new_home), databases: loopback.shards(), seat_intents: None, database: loopback.database_of(1), node: "b".to_owned(),
+        home: Arc::clone(&new_home), databases: loopback.shards(), seat_intents: None, candidates: Arc::new(Candidates::of(&["a", "b"])),
+        database: loopback.database_of(1), node: "b".to_owned(),
         intervals: Intervals { slot_window_max: Duration::from_millis(10), detection: Duration::from_millis(50) }, seats: Arc::new(source),
     }.spawn();
     let registered = tokio::time::timeout(Duration::from_secs(5), async {
@@ -603,4 +605,86 @@ async fn a_database_id_that_was_disposed_of_is_refused_to_a_new_incarnation() {
     loopback.databases.dispose(old).await.unwrap();
     let refused = crate::multi::shard::remote_topology::refuse_disposed(home, loopback.databases.as_ref(), old).await.unwrap_err();
     assert!(refused.code == crate::multi::shard::errors::DATABASE_DISPOSED, "a disposed database's id is refused");
+}
+
+/// SHARD-v2 §7: a failed shard is re-seated on a live node that held no seat before, chosen from the pool's live nodes and
+/// not from the nodes placement already seats shards on.
+#[tokio::test]
+async fn a_failed_shard_is_reseated_on_a_live_node_that_held_no_seat_before() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let shard = ShardId(1);
+    let mut one = loopback.database.writer_on(shard, 1, Arc::clone(&ports[&shard]) as Arc<dyn ShardPort>).await;
+    one.transact(&[delete(b"a", ONE)]).await;
+    let placement = loopback.database.home.placement();
+    assert!(placement.shards().all(|shard| placement.seat_of(shard).is_none()), "no node holds a seat: placement has no ring to offer");
+
+    let live = ["a", "fresh-1", "fresh-2"].map(String::from).to_vec();
+    let failed = fail_over_remote(&loopback.database.home, &*loopback.shards(), loopback.database_of(1), shard, 1, &live, "a", None).await.unwrap();
+    let chosen = failed.node.clone().unwrap();
+    assert!(chosen == "fresh-1" || chosen == "fresh-2", "the successor is a live node that held no seat: {chosen}");
+    assert_eq!(loopback.database.home.placement().seat_of(shard), Some(chosen.as_str()), "the fence seats it");
+    assert_eq!(Some(&chosen), crate::multi::shard::successor_node(loopback.database_of(1), shard, 2, &live, "a"),
+        "the choice is the rendezvous one for the database, the shard and the new seat epoch");
+}
+
+/// SHARD-v2 §7: the failed node is never its own successor, and with no other live candidate nothing fails over: the
+/// failover answers busy, fences nothing and records no intent, and the next round asks again.
+#[tokio::test]
+async fn the_failed_node_is_never_chosen_and_no_candidate_fails_nothing_over() {
+    let database = Uuid::from_u128(7);
+    let nodes: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+    for epoch in 1..64 {
+        for shard in 1..4 {
+            let chosen = crate::multi::shard::successor_node(database, ShardId(shard), epoch, &nodes, "b");
+            assert!(chosen.is_some_and(|node| node != "b"), "the failed node is excluded at epoch {epoch}");
+        }
+    }
+    assert_eq!(crate::multi::shard::successor_node(database, ShardId(1), 2, &["b".to_owned()], "b"), None);
+    assert_eq!(crate::multi::shard::successor_node(database, ShardId(1), 2, &[], "b"), None);
+
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let shard = ShardId(1);
+    let mut one = loopback.database.writer_on(shard, 1, Arc::clone(&ports[&shard]) as Arc<dyn ShardPort>).await;
+    one.transact(&[delete(b"a", ONE)]).await;
+    let journal = Journal::new(&loopback.database.home);
+    let seating = || Some(crate::multi::shard::Seating { intents: &*journal as &dyn crate::multi::shard::SeatIntents, database: HOME_DATABASE });
+    for alone in [Vec::new(), vec!["a".to_owned()]] {
+        let refused = fail_over_remote(&loopback.database.home, &*loopback.shards(), loopback.database_of(1), shard, 1, &alone, "a", seating())
+            .await.unwrap_err();
+        assert_eq!(refused.code, crate::multi::shard::errors::SEAT_NO_CANDIDATE);
+    }
+    assert_eq!(loopback.database.home.placement().epoch(shard), Some(1), "no candidate fences nothing");
+    assert_eq!(journal.rows(), 0, "and records no intent");
+}
+
+/// SHARD-v2 §7: drivers that read the same live set choose the same node whatever order they list it in, so retries and
+/// competing drivers converge; the seat-epoch fence still decides which act wins.
+#[tokio::test]
+async fn two_drivers_over_the_same_live_set_pick_the_same_node() {
+    let database = Uuid::from_u128(9);
+    let one: Vec<String> = ["n1", "n2", "n3", "n4", "n5"].map(String::from).to_vec();
+    let mut other = one.clone();
+    other.reverse();
+    other.rotate_left(2);
+    for shard in 1..8 {
+        for epoch in 2..10 {
+            assert_eq!(
+                crate::multi::shard::successor_node(database, ShardId(shard), epoch, &one, "n3"),
+                crate::multi::shard::successor_node(database, ShardId(shard), epoch, &other, "n3"),
+            );
+        }
+    }
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let shard = ShardId(1);
+    let mut writer = loopback.database.writer_on(shard, 1, Arc::clone(&ports[&shard]) as Arc<dyn ShardPort>).await;
+    writer.transact(&[delete(b"a", ONE)]).await;
+    let live = ["a", "b", "c"].map(String::from).to_vec();
+    let mut shuffled = live.clone();
+    shuffled.reverse();
+    let first = fail_over_remote(&loopback.database.home, &*loopback.shards(), loopback.database_of(1), shard, 1, &live, "a", None).await.unwrap();
+    let second = fail_over_remote(&loopback.database.home, &*loopback.shards(), loopback.database_of(1), shard, 1, &shuffled, "a", None).await.unwrap();
+    assert_eq!(second, first, "a second driver, over the set in another order, answers the same node and epoch");
 }

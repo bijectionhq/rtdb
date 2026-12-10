@@ -204,14 +204,18 @@ pub struct Merged {
     pub ended: TransactState,
 }
 
-/// The node of `nodes`, the pool ring, that runs `shard`'s successor writer after a failover (SHARD-v1 §9, stage 1):
-/// the first by rendezvous rank of `database ‖ shard` other than `failed`, so every node that reads the same ring
-/// chooses the same one, whatever order it lists the ring in. `None` when no other node is on the ring.
+/// The node of `candidates`, the pool's live data-plane nodes ([`super::SeatCandidates`]), that runs `shard`'s successor
+/// writer after a failover (SHARD-v2 §7): the first by rendezvous rank of `database ‖ shard ‖ seat_epoch` other than
+/// `failed`, so every driver that reads the same candidates and the same epoch chooses the same one, whatever order it
+/// lists them in, and a retry converges on it. The seat-epoch fence still decides which driver's act wins. `None` when no
+/// candidate other than `failed` is live, and the caller then fails nothing over.
 const SHARD_FAILOVER_DOMAIN: &[u8] = b"rtdb.writer.shard-failover.v1\0";
 
-pub fn successor_node<'a>(database: uuid::Uuid, shard: ShardId, nodes: &'a [String], failed: &str) -> Option<&'a String> {
-    let key = format!("{database}/{}", shard.0);
-    rtdb_value::rendezvous::rank(SHARD_FAILOVER_DOMAIN, &key, nodes, |node| node.as_str()).into_iter().find(|node| node.as_str() != failed)
+pub fn successor_node<'a>(
+    database: uuid::Uuid, shard: ShardId, seat_epoch: u64, candidates: &'a [String], failed: &str,
+) -> Option<&'a String> {
+    let key = format!("{database}/{}/{seat_epoch}", shard.0);
+    rtdb_value::rendezvous::rank(SHARD_FAILOVER_DOMAIN, &key, candidates, |node| node.as_str()).into_iter().find(|node| node.as_str() != failed)
 }
 
 /// A shard writer failed over: its new epoch, and the node its successor runs on.

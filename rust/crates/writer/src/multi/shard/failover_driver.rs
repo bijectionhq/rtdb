@@ -9,7 +9,10 @@
 //!
 //! Both go through the one failover, [`fail_over_remote`](super::fail_over_remote): the `SeatHint` intent is recorded
 //! before the reseat, the head CAS and home's fence are keyed by the seat epoch, and the node's reconciler
-//! ([`ShardNode`](super::seated::ShardNode)) starts the successor from placement. The timer here only decides *when to
+//! ([`ShardNode`](super::seated::ShardNode)) starts the successor from placement. The successor is the live data-plane node
+//! of the pool's membership ([`SeatCandidates`]) that rendezvous ranks first for the database, the shard and the new seat
+//! epoch ([`successor_node`](super::successor_node)), so drivers that read the same view choose the same node; with no
+//! candidate the round fails nothing over. The timer here only decides *when to
 //! look*. A decision it triggers is fenced by the seat epoch and placement, and no round reads a clock to decide
 //! anything, so a round that runs late or twice changes nothing (the failover is keyed by epoch).
 //!
@@ -29,6 +32,7 @@ use super::home::Home;
 use super::own_log::ShardDatabases;
 use super::read::READ_PATIENCE;
 use super::remote_topology::{Seat, complete_registration, fail_over_stalled};
+use super::seat_candidates::SeatCandidates;
 use super::seat_intents::{SeatIntents, Seating};
 use super::topology::FailedOver;
 use super::writer::SLOT_WINDOW_MAX;
@@ -63,21 +67,14 @@ pub(super) fn seated_elsewhere(placement: &ShardPlacement, node: &str) -> BTreeM
         .collect()
 }
 
-/// The ring a successor is chosen from (SHARD-v1 §9): this node and every node placement seats a shard on.
-fn ring(placement: &ShardPlacement, node: &str) -> Vec<String> {
-    let mut nodes: Vec<String> = placement.shards().filter_map(|shard| placement.seat_of(shard).map(str::to_owned)).collect();
-    nodes.push(node.to_owned());
-    nodes.sort();
-    nodes.dedup();
-    nodes
-}
-
 /// What the driver runs over: home, the shards' databases and the node's seat journal.
 #[derive(Clone)]
 pub(super) struct FailoverDriver {
     pub home: Arc<Home>,
     pub databases: Arc<dyn ShardDatabases>,
     pub seat_intents: Option<Arc<dyn SeatIntents>>,
+    /// Where a successor is chosen from (SHARD-v2 §7): the pool's live data-plane nodes, read at each round.
+    pub candidates: Arc<dyn SeatCandidates>,
     pub database: Uuid,
     pub node: String,
     pub intervals: Intervals,
@@ -87,11 +84,12 @@ pub(super) struct FailoverDriver {
 impl FailoverDriver {
     /// The driver of a node's runtime: it fails over the shards placement seats on other nodes.
     pub(super) fn of_node(
-        home: Arc<Home>, databases: Arc<dyn ShardDatabases>, seat_intents: Option<Arc<dyn SeatIntents>>, database: Uuid, node: String,
+        home: Arc<Home>, databases: Arc<dyn ShardDatabases>, seat_intents: Option<Arc<dyn SeatIntents>>, candidates: Arc<dyn SeatCandidates>,
+        database: Uuid, node: String,
     ) -> Self {
         let own = node.clone();
         let seats: SeatSource = Box::new(move |placement| seated_elsewhere(placement, &own));
-        Self { home, databases, seat_intents, database, node, intervals: Intervals::default(), seats: Arc::new(seats) }
+        Self { home, databases, seat_intents, candidates, database, node, intervals: Intervals::default(), seats: Arc::new(seats) }
     }
 
     /// One round: the registration round, then the stalled round. A refusal is the round's alone; the next one asks again.
@@ -101,7 +99,12 @@ impl FailoverDriver {
         if seats.is_empty() {
             return Ok(Vec::new());
         }
-        let nodes = ring(&placement, &self.node);
+        // The successor is chosen from the pool's live data-plane nodes (SHARD-v2 §7). With none, nothing fails over and the
+        // next round asks again.
+        let nodes = self.candidates.live();
+        if nodes.is_empty() {
+            return Ok(Vec::new());
+        }
         let seating = self.seat_intents.as_deref().map(|intents| Seating { intents, database: self.database });
         let mut failed = Vec::new();
         if !self.home.unregistered().is_empty() {

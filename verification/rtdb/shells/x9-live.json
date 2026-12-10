@@ -46,7 +46,7 @@
         "rust/crates/writer/src/multi/shard/sharded.rs"
       ],
       "require": {
-        "the shard runtime starts the failover timer once, above one shard, where a node is named (SHARD-v2 §4 X9, §7)": "sharded\\._failover\\s*=\\s*sharded\\.node\\.clone\\(\\)\\.map\\(\\|node\\|\\s*super::failover_driver::FailoverDriver::of_node\\([\\s\\S]*?\\)\\.spawn\\(\\)\\);"
+        "the shard runtime starts the failover timer once, above one shard, where a node is named and the pool seat candidates are known (SHARD-v2 §4 X9, §7)": "sharded\\._failover\\s*=\\s*sharded\\.node\\.clone\\(\\)\\.zip\\(sharded\\.seat_candidates\\.clone\\(\\)\\)\\.map\\(\\|\\(node,\\s*candidates\\)\\|\\s*\\{\\s*super::failover_driver::FailoverDriver::of_node\\([\\s\\S]*?\\)\\.spawn\\(\\)\\s*\\}\\);"
       }
     }
   ]

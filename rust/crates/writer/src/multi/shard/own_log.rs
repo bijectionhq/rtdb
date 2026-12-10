@@ -536,7 +536,7 @@ pub async fn fail_over_own(
         let read = log.stream_end(shard, floor).await?;
         home.resolve_lost_own(shard, &read, None);
     }
-    Ok((FailedOver { shard, epoch, node: successor_node(database, shard, nodes, failed).cloned() }, port))
+    Ok((FailedOver { shard, epoch, node: successor_node(database, shard, epoch, nodes, failed).cloned() }, port))
 }
 
 /// The giver frames `frames` as stage 2's copied adopted tail ([`rtdb_tx::log_entry::copied_frame`]): a giver's own

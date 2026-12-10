@@ -5944,8 +5944,41 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
-            shell, "the shard runtime starts the failover timer once, above one shard, where a node is named (SHARD-v2 §4 X9, §7)",
+            shell, "the shard runtime starts the failover timer once, above one shard, where a node is named and the pool seat candidates are known (SHARD-v2 §4 X9, §7)",
             "super::failover_driver::FailoverDriver::of_node(", ("super::failover_driver::Unstarted::of_node(",))
+
+    def test_seat_failover_chooses_from_pool_membership_by_rendezvous(self):
+        shell = "seat-candidates"
+        for law, original, mutants in (
+            ("seat candidates come from the node's followed pool membership through the writer's port (SHARD-v2 §7)",
+             "view.seat_candidates(crate::wall_millis(self.wall.as_ref()))",
+             ("view.records().iter().map(|record| &record.node).collect::<Vec<_>>()",
+              "view.rank(\"\", 0, None).iter().map(|candidate| &candidate.key.node).collect::<Vec<_>>()")),
+            ("seat candidates come from the node's followed pool membership through the writer's port (SHARD-v2 §7)",
+             "let Some(view) = self.membership.pool(&self.pool) else { return Vec::new() };",
+             ("let view = self.membership.pools().remove(0);",)),
+            ("a seat candidate is a live, undrained data-plane node of the pool view (SHARD-v2 §7)",
+             ".filter(|candidate| !candidate.record.draining())", ("",)),
+            ("a seat candidate is a live, undrained data-plane node of the pool view (SHARD-v2 §7)",
+             "self.live_nodes(now)\n            .filter(|candidate| !candidate.record.draining())",
+             ("self.records().iter().filter(|record| record.expires_at_millis > now).map(|record| Candidate::of(record.clone())).collect::<Vec<_>>().iter()\n            .filter(|candidate| !candidate.record.draining())",)),
+            ("the node's opener hands its writers the pool's seat candidates (SHARD-v2 §7)",
+             "ports.seat_candidates = Some(", ("ports.seat_candidates = None; let _ = Some(",)),
+            ("a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)",
+             "let nodes = self.candidates.live();", ("let nodes = seated_nodes(&placement);",)),
+            ("a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)",
+             "if nodes.is_empty() {\n            return Ok(Vec::new());\n        }\n        let seating", ("let seating",)),
+            ("the successor is the rendezvous first of the candidates for database, shard and new seat epoch, other than the failed node (SHARD-v2 §7)",
+             'let key = format!("{database}/{}/{seat_epoch}", shard.0);',
+             ('let key = format!("{database}/{}", shard.0);', 'let key = format!("{database}/{seat_epoch}");')),
+            ("the successor is the rendezvous first of the candidates for database, shard and new seat epoch, other than the failed node (SHARD-v2 §7)",
+             "rtdb_value::rendezvous::rank(SHARD_FAILOVER_DOMAIN, &key, candidates, |node| node.as_str()).into_iter().find(|node| node.as_str() != failed)",
+             ("candidates.first()", "{ let mut sorted: Vec<&String> = candidates.iter().collect(); sorted.sort(); sorted.into_iter().find(|node| node.as_str() != failed) }",
+              "rtdb_value::rendezvous::rank(SHARD_FAILOVER_DOMAIN, &key, candidates, |node| node.as_str()).into_iter().next()")),
+            ("a failover with no live candidate but the failed node refuses before its intent, takeover and fence (SHARD-v2 §7)",
+             "let Some(successor) = node.as_deref() else {", ("let Some(successor) = node.as_deref().or(Some(failed)) else {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_a_move_s_participant_hold_serialises_writes_at_the_old_place(self):
         shell = "xact-hold"

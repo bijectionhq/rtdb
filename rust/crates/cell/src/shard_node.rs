@@ -22,11 +22,14 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::id::Place;
 use rtdb_value::{coord::DatabaseId, error::Result};
-use rtdb_writer::{DatabaseOpener, shard::{SeatIntents, Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated}};
+use rtdb_writer::{DatabaseOpener, shard::{SeatCandidates, SeatIntents, Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated}};
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use rtdb_effects::WallClock;
+
+use crate::membership::Membership;
 use crate::pool_reads::open_adapter_reader;
 use crate::followers::Followers;
 use crate::head_access::{SeatSnapshot, SeatView};
@@ -170,6 +173,26 @@ impl SeatIntents for PoolSeatIntents {
     async fn record(&self, database: Uuid, shard: ShardId, places: Vec<PlacedRange>, node: &str, seat_epoch: u64) -> Result<()> {
         let hint = SeatHint { database: Db(database), shard, places, node: NodeId::new(node), seat_epoch };
         self.routes.record_seat_hint(&self.pool, &hint).await
+    }
+}
+
+/// The pool's live data-plane nodes as seat failover's candidates (SHARD-v2 §7): the node's followed [`Membership`] view of its
+/// pool, read at each round through [`PoolView::seat_candidates`]. A pool whose view is not loaded yet has no candidate, and
+/// no failover happens until it does.
+pub struct PoolSeatCandidates {
+    membership: Arc<Membership>,
+    pool: Pool,
+    wall: Arc<dyn WallClock>,
+}
+
+impl PoolSeatCandidates {
+    pub fn new(membership: Arc<Membership>, pool: Pool, wall: Arc<dyn WallClock>) -> Arc<Self> { Arc::new(Self { membership, pool, wall }) }
+}
+
+impl SeatCandidates for PoolSeatCandidates {
+    fn live(&self) -> Vec<String> {
+        let Some(view) = self.membership.pool(&self.pool) else { return Vec::new() };
+        view.seat_candidates(crate::wall_millis(self.wall.as_ref())).iter().map(|node| node.as_str().to_owned()).collect()
     }
 }
 

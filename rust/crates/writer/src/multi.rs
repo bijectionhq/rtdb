@@ -151,6 +151,9 @@ pub struct MultiOptions {
     /// The node's private seat journal (SHARD-v2 R4): a split that seats a shard on another node appends its intent here
     /// before the `Place`. `None` where the process has no pool, and always at N = 1.
     pub seat_intents: Option<Arc<dyn shard::SeatIntents>>,
+    /// The pool's live data-plane nodes (SHARD-v2 §7): the nodes a failed shard may be re-seated on, which home's failover
+    /// timer chooses a successor from. `None` where the process has no pool, and always at N = 1; then no timer runs.
+    pub seat_candidates: Option<Arc<dyn shard::SeatCandidates>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

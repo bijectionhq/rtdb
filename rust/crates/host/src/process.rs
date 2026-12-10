@@ -521,6 +521,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 ports.shard_serving = Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>);
                 ports.seat_intents = Some(rtdb_cell::shard_node::PoolSeatIntents::new(settings.registers.control_records().seat_routes(), pool.clone())
                     as Arc<dyn rtdb_writer::shard::SeatIntents>);
+                ports.seat_candidates = Some(rtdb_cell::shard_node::PoolSeatCandidates::new(
+                    Arc::clone(&membership), pool.clone(), Arc::clone(effects.wall()),
+                ) as Arc<dyn rtdb_writer::shard::SeatCandidates>);
             }),
             None => opener,
         };

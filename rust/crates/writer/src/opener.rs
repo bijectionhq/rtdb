@@ -100,6 +100,9 @@ pub struct PoolPorts {
     /// The node's private seat journal, which the opener's writers record a remote seat's intent in before they commit its
     /// `Place` (SHARD-v2 R4); `None` where the node serves no remote shard.
     pub seat_intents: Option<Arc<dyn crate::shard::SeatIntents>>,
+    /// The pool's live data-plane nodes, which a database's failover timer re-seats a failed shard on (SHARD-v2 §7); `None`
+    /// where the node serves no remote shard.
+    pub seat_candidates: Option<Arc<dyn crate::shard::SeatCandidates>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -264,6 +267,7 @@ impl DatabaseOpener {
             node: self.ports.shard_node.clone(),
             serving: self.ports.shard_serving.clone(),
             seat_intents: self.ports.seat_intents.clone(),
+            seat_candidates: self.ports.seat_candidates.clone(),
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)
