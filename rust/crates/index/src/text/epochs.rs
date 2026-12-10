@@ -8,6 +8,7 @@ use imbl::OrdMap;
 use rtdb_text::score::{epoch::{STATISTICS_DIVISOR, StatisticsCheckpoint, StatisticsEpoch}, stability::CountBand};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use samples::{AxisValue, Samples};
 
@@ -95,6 +96,19 @@ struct PartitionAxes {
     documents: Version,
     length: Version,
     terms: BTreeMap<[u8; 32], Version>,
+    values: [u8; 32],
+}
+
+fn axis_values(documents: i128, length: i128, terms: impl IntoIterator<Item = ([u8; 32], i128)>) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.text-axis-values\0");
+    digest.update(documents.to_be_bytes());
+    digest.update(length.to_be_bytes());
+    for (term, value) in terms {
+        digest.update(term);
+        digest.update(value.to_be_bytes());
+    }
+    digest.finalize().into()
 }
 
 pub type TextEpochs = BTreeMap<(crate::section::SectionKey, Vec<u8>), EpochSelection>;
@@ -425,12 +439,14 @@ impl PlaceEpochs {
                 let mut selected_terms = BTreeMap::new();
                 for (index, term) in terms.iter().enumerate() {
                     if let Some((version, Some(df))) = epochs.terms.get(term.as_slice()).and_then(|axis| axis.at(at)) {
-                        selected_terms.insert(*term, version);
+                        selected_terms.insert(*term, (version, df));
                         frequent[index].insert(label);
                         statistics.frequencies[index] += df;
                     }
                 }
-                Some(PartitionAxes { documents, length, terms: selected_terms })
+                let values = axis_values(n, l, selected_terms.iter().map(|(term, (_, df))| (*term, *df)));
+                let terms = selected_terms.into_iter().map(|(term, (version, _))| (term, version)).collect();
+                Some(PartitionAxes { documents, length, terms, values })
             });
             versions.insert(label, published);
         }
@@ -890,17 +906,24 @@ impl CorpusEpochs {
     }
 
     fn first_axis_change(&self, selected: &PartitionAxes, since: Version, stale: Version) -> Option<Version> {
-        if self.documents.at(since).map(|(version, _)| version) != Some(selected.documents)
-            || self.length.at(since).map(|(version, _)| version) != Some(selected.length)
-        {
+        let Some((documents, n)) = self.documents.at(since) else { return Some(stale); };
+        let Some((length, l)) = self.length.at(since) else { return Some(stale); };
+        if documents != selected.documents || length != selected.length {
             return Some(stale);
         }
-        let terms = selected.terms.iter().filter_map(|(term, at)| {
+        let mut earliest = self.first_after(since);
+        let mut values = Vec::with_capacity(selected.terms.len());
+        for (term, at) in &selected.terms {
             let Some(axis) = self.terms.get(term.as_slice()) else { return Some(stale); };
-            if axis.at(since).and_then(|(version, value)| value.map(|_| version)) != Some(*at) { return Some(stale); }
-            axis.first_after(since)
-        });
-        self.first_after(since).into_iter().chain(terms).min()
+            let Some((version, Some(df))) = axis.at(since) else { return Some(stale); };
+            if version != *at { return Some(stale); }
+            values.push((*term, df));
+            earliest = earliest.into_iter().chain(axis.first_after(since)).min();
+        }
+        if axis_values(n, l, values) != selected.values {
+            return Some(stale);
+        }
+        earliest
     }
 
     pub fn validate(&self, through: Version) -> Result<()> {
@@ -1102,6 +1125,40 @@ mod tests {
         let layout: AxisLayout<i128> = bincode::deserialize(&encoded).unwrap();
         assert_eq!(layout.values[&Version(50)].value, 7);
         assert_eq!(layout.values[&Version(50)].clock, Some(Timestamp(500)));
+        Ok(())
+    }
+
+    #[test]
+    fn erasure_witness_binds_values_only_of_its_selected_axes() -> Result<()> {
+        let changed = [1; 32];
+        let unchanged = [2; 32];
+        let before = PlaceEpochs::from_partitions(cut(10, 100), None, BTreeMap::from([(None, delta(CorpusDelta {
+            documents: 10_000, length: 10_000,
+            frequencies: BTreeMap::from([(changed.to_vec(), 5000), (unchanged.to_vec(), 6000)]),
+        }))]))?;
+        let select = |epochs: &PlaceEpochs, at, terms: &[[u8; 32]]| {
+            epochs.select(Version(at), 100, Some([None]), terms, 1).unwrap().unwrap().epochs
+        };
+        let observes_term = select(&before, 10, &[changed]);
+        let other_term = select(&before, 10, &[unchanged]);
+        let corrected = before.apply_erasure(cut(11, 110), BTreeMap::from([(None, ErasePartition {
+            published: vec![SampleSubtraction {
+                axis: StatisticsAxis::Frequency(changed), from: Version(10), through: Version(10), count: 1,
+            }],
+            live: PartitionDelta::default(),
+        })]), Version(0))?;
+        assert_eq!(corrected.first_change(&observes_term, Version(10), Version(11)), Some(Version(11)));
+        assert_eq!(corrected.first_change(&other_term, Version(10), Version(11)), None);
+        let refreshed = select(&corrected, 11, &[changed]);
+        assert_eq!(corrected.first_change(&refreshed, Version(11), Version(11)), None);
+        let documents = corrected.apply_erasure(cut(12, 120), BTreeMap::from([(None, ErasePartition {
+            published: vec![SampleSubtraction {
+                axis: StatisticsAxis::Documents, from: Version(10), through: Version(10), count: 1,
+            }],
+            live: PartitionDelta::default(),
+        })]), Version(0))?;
+        assert_eq!(documents.first_change(&other_term, Version(10), Version(12)), Some(Version(12)));
+        assert_eq!(documents.first_change(&refreshed, Version(11), Version(12)), Some(Version(12)));
         Ok(())
     }
 

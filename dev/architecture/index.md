@@ -315,6 +315,8 @@ BM25 combines the permitted label images and counts rare contributions exactly f
 When the combined df exceeds the independently published document count, inverse document frequency uses df as its corpus size.
 The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
 The same witnessed guard and live matcher observe posting changes and advances of the scoring axes named by the read.
+The witness also binds a digest of those axes' effective values, so correcting an original sample invalidates evidence sealed for its earlier value at the same publication version.
+The private witness encoding is `rtdb.witness\x05`, and older seals require a fresh read.
 The witness has no epoch dependency for the exact rare-term contribution.
 A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
 Private overlays and valid-time tables use their exact admitted corpus.

@@ -658,8 +658,11 @@ mod witness_tests {
             footprint,
         )).unwrap();
         let encoded = witness.encode().unwrap().unwrap();
-        assert_eq!(&encoded[..13], b"rtdb.witness\x04");
+        assert_eq!(&encoded[..13], b"rtdb.witness\x05");
         assert_eq!(&encoded[13..], legacy_payload);
         assert_eq!(WitnessEvidence::<WitnessSelection, SummaryWitness>::decode(&encoded).unwrap(), witness);
+        let mut previous_layout = encoded;
+        previous_layout[12] = 4;
+        assert!(WitnessEvidence::<WitnessSelection, SummaryWitness>::decode(&previous_layout).is_err());
     }
 }

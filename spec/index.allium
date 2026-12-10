@@ -173,6 +173,8 @@ rule ReadTotal {
 -- Scores are exact and deterministic against those epoch statistics and their inputs have the stated drift bound against the live corpus.
 -- A witnessed guard or interest rechecks for an admitted posting change or an advance of any named epoch.
 -- The witness names the scoring denominators and only the frequent-term epochs the query scored with.
+-- The witness binds the corrected values of those named samples as well as their publication versions.
+-- A correction to any of those values invalidates the dependent witness even when the publication version is unchanged.
 -- Pattern terms also depend on their admitted dictionary range, and a query that can match with no operand depends on its admitted document candidates.
 -- A read combines at most 64 place and label partitions, counting admitted labels with no published image as zero-valued dependencies for a ready place.
 -- A read over that limit reports the fallback and scores its exact admitted section corpus.
