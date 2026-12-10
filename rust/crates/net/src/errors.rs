@@ -3,7 +3,6 @@
 use rtdb_value::error::{Code, IncorrectKind, Kind, UnavailableKind};
 
 pub const ADDRESS_KIND: Code = Code::new("rtdb.net/address-kind", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MISSING_SERVER_NAME: Code = Code::new("rtdb.net/missing-server-name", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STREAM_SEVERED: Code = Code::new("rtdb.net/stream-severed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LISTENER_CLOSED: Code = Code::new("rtdb.net/listener-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TLS_ACCEPT_FAILED: Code = Code::new("rtdb.net/tls-accept-failed", Kind::Unavailable(UnavailableKind::Unavailable));

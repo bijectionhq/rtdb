@@ -1014,7 +1014,6 @@
    "rtdb.net/connection-refused",
    "rtdb.net/dial-failed",
    "rtdb.net/listener-closed",
-   "rtdb.net/missing-server-name",
    "rtdb.net/resolve-failed",
    "rtdb.net/stream-severed",
    "rtdb.net/tls-accept-failed",
@@ -11484,6 +11483,12 @@
     "error.code rtdb.server/listener"
    ],
    "reason": "RTDB-P2 removes private listener diagnostics and the test-only startup discriminator after the listeners move to rtdb-net."
+  },
+  {
+   "names": [
+    "error.code rtdb.net/missing-server-name"
+   ],
+   "reason": "TLS upgrades require an explicit ServerName and the network layer reports transport errors after the hard cutover."
   }
  ]
 }
