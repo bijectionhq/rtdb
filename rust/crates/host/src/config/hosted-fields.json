@@ -36,7 +36,6 @@
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "peerCache": {"enabled": true, "timeout": true},
   "modules": [{"$tags": {
-    "!CloudWatch": {"namespace": true},
     "!AzureMonitor": {"connectionString": true}
   }}],
   "nodeId": true,

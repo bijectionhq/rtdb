@@ -106,6 +106,20 @@ run "the_cell_root_names_no_pool" {
   }
 }
 
+run "the_cell_renders_node_metrics_beside_secret_engine_settings" {
+  command = apply
+  variables {
+    node_configuration_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:node-engine-fixture"
+  }
+  assert {
+    condition = (
+      output.pool_contract.node_configuration_secret == var.node_configuration_secret &&
+      yamldecode(output.pool_contract.deployment).deployment.cloud.metrics.namespace == "rtdb.metrics"
+    )
+    error_message = "The cell renders the node's CloudWatch destination in the deployment document even when its engine settings come from a secret."
+  }
+}
+
 run "the_cell_composes_logkeeper_by_zone" {
   command = apply
   assert {

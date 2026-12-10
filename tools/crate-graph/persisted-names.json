@@ -6189,6 +6189,7 @@
    "Charset=kebab-case",
    "Chart=snake_case",
    "Cloud=camelCase",
+   "CloudMetrics=camelCase",
    "CloudObjects=camelCase",
    "Config=camelCase",
    "ConflictKind=kebab-case",

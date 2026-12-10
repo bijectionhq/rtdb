@@ -17,6 +17,7 @@ deployment:
       replicaBucket: replica
       kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
       replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0
+    metrics: {namespace: rtdb.test.metrics}
 process:
   node:
     peer: 0.0.0.0:3001
@@ -27,6 +28,8 @@ process:
     engine:
       server: {host: 127.0.0.1, port: 0}
 ";
+
+const CLOUD_METRICS: &str = "    metrics: {namespace: rtdb.test.metrics}\n";
 
 fn local(process: &str) -> String {
     format!("\
@@ -63,6 +66,45 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
     assert_eq!(sections.agent.park_after, AgentOptions::default().park_after);
     assert_eq!(sections.max_nodes, std::num::NonZeroU32::new(12), "the pool envelope's node bound is the pool root's");
+    assert!(matches!(
+        sections.configuration.modules.as_slice(),
+        [ModuleSettings::CloudWatch { namespace }] if namespace == "rtdb.test.metrics"
+    ));
+}
+
+#[test]
+fn a_cloud_document_requires_a_valid_cloudwatch_destination() {
+    for metrics in ["", "    metrics: {}\n", "    metrics: null\n"] {
+        let document = CLOUD.replace(CLOUD_METRICS, metrics);
+        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG);
+    }
+
+    let too_long = "x".repeat(256);
+    for namespace in ["", "   ", ":custom", "AWS/EC2", "snow☃", "bad|name", too_long.as_str()] {
+        let document = CLOUD.replace(CLOUD_METRICS, &format!("    metrics: {{namespace: '{namespace}'}}\n"));
+        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG, "{namespace:?}");
+    }
+}
+
+#[test]
+fn a_node_engine_cannot_select_its_cloudwatch_destination() {
+    let document = format!("{CLOUD}      modules: [!CloudWatch {{namespace: other.metrics}}]\n");
+    let config = Config::decode(&document).unwrap();
+    assert!(config.spec(UNIX_EPOCH).is_err());
+}
+
+#[test]
+fn a_cloud_node_keeps_its_cloudwatch_destination_with_an_azure_monitor_module() {
+    let document = format!("{CLOUD}      modules: [!AzureMonitor {{connectionString: fixture}}]\n");
+    let config = Config::decode(&document).unwrap();
+    let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH).unwrap() else {
+        panic!("expected Role::Node");
+    };
+    assert!(matches!(
+        sections.configuration.modules.as_slice(),
+        [ModuleSettings::AzureMonitor { .. }, ModuleSettings::CloudWatch { namespace }]
+            if namespace == "rtdb.test.metrics"
+    ));
 }
 
 #[test]
@@ -99,6 +141,7 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
         panic!("expected Role::Node");
     };
     assert_eq!(sections.agent.park_after, None, "a local node never parks unless told to");
+    assert!(sections.configuration.modules.is_empty());
 
     let relative = local(LOCAL_NODE).replace("keys: {directory: /var/lib/rtdb/keys}", "keys: {directory: keys}");
     assert_eq!(Config::decode(&relative).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);

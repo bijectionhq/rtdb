@@ -1,9 +1,8 @@
 //! The one configuration document (Pass O §2, §3.3): `Config { deployment, process }`, YAML with no unknown field.
 //!
-//! The deployment names the real media ([`Deployment`]); the process names the role and that role's own sections. A
-//! node's and a worker's serving-engine settings are the document's `engine` mapping, decoded by
-//! `NodeConfiguration::from_engine`; it names no medium. No flag carries configuration, and no document selects memory
-//! media.
+//! The deployment names the real media ([`Deployment`]) and the cloud nodes' CloudWatch destination.
+//! The process names the role and its settings, including the `engine` mapping decoded by
+//! `NodeConfiguration::from_engine`.
 
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
@@ -13,8 +12,8 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_cell::zone_peers;
 use rtdb_edge::ingress::IngressOptions;
+use rtdb_host::config::{ModuleSettings, NodeConfiguration};
 use rtdb_host::config::yaml::Yaml;
-use rtdb_host::config::NodeConfiguration;
 use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
@@ -302,6 +301,11 @@ impl NodeProcess {
                 return Err(invalid("A node with pgwire off names no engine server section"));
             }
             Pgwire::Off => configuration.server = None,
+        }
+        if let Deployment::Cloud(cloud) = deployment {
+            configuration.modules.push(ModuleSettings::CloudWatch {
+                namespace: cloud.metrics.namespace.as_str().to_owned(),
+            });
         }
         let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;

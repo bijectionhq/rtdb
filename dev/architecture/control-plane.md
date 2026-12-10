@@ -47,7 +47,11 @@ A node's one routing point for a client's bounded read is `PoolAdapter::reader` 
 There, before choosing between the follower its pool places the database's reads on and its own followed replica, the node counts the read (`rtdb-host::read_demand::PoolReadDemand::place`), so a read relayed to a follower and one the node serves itself count alike.
 A read a pool member relayed to the node is served there uncounted: the node that relayed it counted it.
 A linearizable read has no `ReplicaRead`, goes to the writer, and never counts.
-Each node publishes its count through its metric registry as the shared series `rtdb.pool.bounded_reads`, tagged `cell` and `pool` and no `node-id` (`rtdb-metrics::MetricScope::Shared`); its engine's CloudWatch exporter sends it once a minute as `rtdb.pool.bounded_reads.count` (namespace `rtdb.metrics`, unit `Count`), so the per-minute `Sum` over the pool's nodes is the pool's bounded reads that minute.
+Each node registers the shared series `rtdb.pool.bounded_reads` with the `cell` and `pool` dimensions (`rtdb-metrics::MetricScope::Shared`).
+The cell renders `deployment.cloud.metrics.namespace` as `rtdb.metrics` in the non-secret deployment document.
+Cloud configuration requires this destination, so a node always starts its CloudWatch exporter even when a secret supplies its engine settings.
+The exporter publishes `rtdb.pool.bounded_reads.count` once a minute with unit `Count`, so the per-minute `Sum` over the pool's nodes is the pool's bounded read demand.
+The pool's IAM grant and alarms use the namespace from the same deployment document.
 A follower counts nothing and publishes nothing.
 
 Nodes always run, so the demand series exists while the pool has no follower, and the floor is zero (`pool-classes.json` `followers.min`, the release manifest's `pool_classes`).

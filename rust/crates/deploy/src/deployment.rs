@@ -1,8 +1,8 @@
-//! Which real media a process runs on (Pass O §2, §3.3): a sealed [`Deployment`], cloud or local, with no memory
-//! variant. Memory media are code-built (`rtdb_host::memory::MemoryMedia`), never selected by a document.
+//! The media and services of a process's sealed [`Deployment`] (Pass O §2, §3.3), cloud or local.
+//! In-memory media are supplied by code through `rtdb_host::memory::MemoryMedia`.
 //!
-//! "A cloud deployment keeps its keys under KMS" is a type: [`Cloud::keys`] is a [`KmsKeyHome`], and [`Local::keys`] a
-//! [`FileKeyHome`]; there is no field combination to refuse at run time.
+//! A cloud deployment keeps its keys under KMS and requires a CloudWatch destination for its nodes' metrics.
+//! A local deployment keeps its keys on disk.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +18,7 @@ pub enum Deployment {
 }
 
 /// A cell in the cloud: registers in an S3 bucket, the storage domain's objects at a provider, its key home in key
-/// buckets under a multi-Region AWS KMS key.
+/// buckets under a multi-Region AWS KMS key, and the CloudWatch namespace its nodes publish their metrics to.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Cloud {
@@ -32,6 +32,41 @@ pub struct Cloud {
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub objects: CloudObjects,
     pub keys: KmsKeyHome,
+    pub metrics: CloudMetrics,
+}
+
+/// The CloudWatch destination every cloud node uses for its metrics, including its pool's read demand.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloudMetrics {
+    pub namespace: MetricNamespace,
+}
+
+/// A custom CloudWatch namespace for a cloud deployment.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct MetricNamespace(String);
+
+impl TryFrom<String> for MetricNamespace {
+    type Error = String;
+
+    fn try_from(namespace: String) -> std::result::Result<Self, String> {
+        if namespace.trim().is_empty()
+            || namespace.len() > 255
+            || namespace.starts_with(':')
+            || namespace.starts_with("AWS/")
+            || !namespace.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-_/#: ".contains(&byte))
+        {
+            return Err(format!("Invalid custom CloudWatch namespace {namespace:?}"));
+        }
+        Ok(Self(namespace))
+    }
+}
+
+impl MetricNamespace {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// A cell on one machine's disk: registers, objects and keys under absolute local directories, and a pre-issued

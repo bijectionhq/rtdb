@@ -37,6 +37,10 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `allow_domain_rebind` | Break-glass: let the control role delete any pool's storage-domain binding.
 |===
 
+The cell renders `deployment.cloud.metrics.namespace: rtdb.metrics` in the shared deployment document for every pool.
+Each cloud node starts a CloudWatch exporter for that namespace, including when `node_configuration_secret` supplies its engine settings.
+Remove any old `!CloudWatch` entry from the engine settings when upgrading the image and modules together.
+
 == Outputs
 
 [cols="1,3"]

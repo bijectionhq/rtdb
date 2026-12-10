@@ -8,6 +8,7 @@ use super::invalid;
 use rtdb_value::error::Result;
 
 /// The structural contract of a node's and a worker's engine settings, shared with the image release's label.
+/// A cloud node gets its CloudWatch destination from the deployment document.
 pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
 
 #[cfg(any(feature = "multi", test))]
@@ -60,6 +61,7 @@ mod tests {
             "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
             "peerCache: {enabled: false, timeout: PT1S}",
+            "modules: [!AzureMonitor {connectionString: fixture}]",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
         }
@@ -85,6 +87,7 @@ mod tests {
             "defaultKafkaErasure: true",
             "skipDbs: [fixture]",
             "modules: [!Other {}]",
+            "modules: [!CloudWatch {namespace: rtdb.metrics}]",
         ] {
             assert!(check(&parse_yaml(yaml).unwrap()).is_err());
         }

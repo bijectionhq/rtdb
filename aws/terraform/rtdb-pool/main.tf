@@ -29,12 +29,12 @@ locals {
     followers = local.class.followers
   }
 
-  # Where a node publishes its metrics (its engine's `modules`), its pool's read demand among them, and what the
-  # follower service's scaling alarms read: the counter `rtdb.pool.bounded_reads` of its cell and pool, every client
+  # The deployment's CloudWatch namespace is shared by the node exporter, the node's IAM grant and the follower
+  # alarms. They read the counter `rtdb.pool.bounded_reads` of the node's cell and pool, which counts every client
   # read bounded by its own cut that a node routes, whether to a follower or to its own replica (R13b). The CloudWatch
   # exporter names it with its `.count` suffix, one point per node per minute and no node dimension, so its Sum over a
   # minute is the pool's bounded reads that minute. Nodes always run, so the series exists while no follower does.
-  metrics_namespace = "rtdb.metrics"
+  metrics_namespace = yamldecode(var.cell.deployment).deployment.cloud.metrics.namespace
   pool_demand       = "rtdb.pool.bounded_reads.count"
 
   # Follower scaling (R13b): the number of followers is the number of `followers.target`-wide bands a minute's demand
@@ -73,7 +73,6 @@ locals {
   # a client's authority is a capability chain from a registered root, admitted against the key its TLS connection
   # proved (Pass M §3.1). There is no root user and no stored password.
   node_settings = <<-YAML
-    modules: [!CloudWatch {namespace: ${local.metrics_namespace}}]
     diskCache:
       path: ${local.cache}
       maxSizeBytes: 8589934592

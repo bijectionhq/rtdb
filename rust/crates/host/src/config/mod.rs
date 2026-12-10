@@ -167,6 +167,7 @@ impl NodeConfiguration {
     /// A node's or worker's engine settings, the `engine` mapping of its configuration document. They name no medium:
     /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
     /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
+    /// CloudWatch export comes from the deployment document.
     #[cfg(feature = "multi")]
     pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
         if value.is_null() { value = Yaml::Mapping(Default::default()); }

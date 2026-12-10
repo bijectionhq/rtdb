@@ -23,7 +23,7 @@ variables {
     node_roles     = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
     domain         = "main"
     key_homes      = ["arn:aws:s3:::rtdb-test-keys-123456789012-eu-north-1/keys/main", "arn:aws:s3:::rtdb-test-keys-123456789012-eu-west-1/keys/main"]
-    deployment     = "deployment:\n  cloud:\n    domain: main\n"
+    deployment     = "deployment:\n  cloud:\n    domain: main\n    metrics: {namespace: rtdb.test.metrics}\n"
     trust          = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     launcher       = "exec /usr/local/bin/rtdb run --config \"$PWD/config.yaml\""
     domain_storage = "domainStorage:\n  collectionInterval: PT10M\n  jobInterval: PT30S\n"
@@ -150,7 +150,7 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   }
   assert {
     condition = alltrue([for alarm in [aws_cloudwatch_metric_alarm.follower_demand, aws_cloudwatch_metric_alarm.follower_idle] : (
-      alarm.namespace == "rtdb.metrics" &&
+      alarm.namespace == "rtdb.test.metrics" &&
       alarm.metric_name == "rtdb.pool.bounded_reads.count" &&
       alarm.statistic == "Sum" &&
       alarm.period == 60 &&
@@ -208,8 +208,10 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   }
   assert {
     condition = (
-      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "!CloudWatch {namespace: rtdb.metrics}") &&
-      one([for statement in jsondecode(aws_iam_role_policy.node_pool.policy).Statement : statement.Condition.StringEquals["cloudwatch:namespace"] if statement.Action == "cloudwatch:PutMetricData"]) == "rtdb.metrics" &&
+      one([for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
+        yamldecode(entry.value).deployment.cloud.metrics.namespace if entry.name == "RTDB_DEPLOYMENT"
+      ]) == "rtdb.test.metrics" &&
+      one([for statement in jsondecode(aws_iam_role_policy.node_pool.policy).Statement : statement.Condition.StringEquals["cloudwatch:namespace"] if statement.Action == "cloudwatch:PutMetricData"]) == "rtdb.test.metrics" &&
       !strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "CloudWatch") &&
       !strcontains(aws_iam_role_policy.follower_pool.policy, "cloudwatch:")
     )

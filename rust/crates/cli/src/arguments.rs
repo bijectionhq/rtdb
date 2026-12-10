@@ -27,11 +27,12 @@ Usage: rtdb --build-info\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
   deployment: {cloud: {trust, identity: {issued: {url}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3 | azure | gcs: ...}, keys: {primaryBucket, replicaBucket,\n\
-    kmsKeyArn, replicaKmsKeyArn}}}\n\
+    kmsKeyArn, replicaKmsKeyArn}, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {follower: {peer, cache,\n\
     ...}} | {ingress: {cell, listen, ...}} | {control: {listen, ...}}\n\
 A follower serves the reads its pool's nodes relay to it; writes and change feeds stay on the database's writer.\n\
+A cloud node publishes metrics to the CloudWatch namespace its deployment names.\n\
 A node's, a worker's and a follower's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\
 loopback; only they take --ready-file (written once the process serves) and --parent-stdin (stop when stdin closes).\n\
 A node places segments on the keepers that advertise themselves under hint/<cell>/ in the registers; keepers.quietMs is\n\

@@ -245,6 +245,8 @@ entity ReadFollowerScaling {
     -- Each node counts every client read it routes that is bounded by its own min cut or exact position (OnlyBoundedReadsPlaced), once, at its one routing point, before it chooses between a follower and its own replica, so a read relayed to a follower and one the node serves itself count alike.
     -- A read a pool member relayed to a node was counted by the node that relayed it, and is not counted again.
     -- Each node publishes its count as one series its pool's nodes share, tagged with its cell and pool and no member; their sum per minute is the pool's demand.
+    -- Every deployed cloud node requires the CloudWatch destination from the non-secret deployment document and publishes there even when a secret supplies its engine settings.
+    -- The node's publishing grant and its pool's follower alarms use that same namespace.
     -- Nodes always run, so the demand is observed while the pool has no follower: the floor is zero (pool_classes followers min).
     -- Sustained demand sets the follower count to the number of the class's target-wide bands the demand reaches, from one up to the class's ceiling; sustained idleness sets it to zero; a lower count is set at most once a cooldown, and no window both starts and stops followers.
     -- While the pool has no follower, its nodes serve every bounded read from their own replicas.

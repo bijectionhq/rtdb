@@ -39,7 +39,7 @@ locals {
   })
 
   # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
-  # bucket, the keepers' zones and `q`, and the storage domain's objects and its key home under the domain's KMS keys.
+  # bucket, the keepers' zones and `q`, the storage domain's media, and the nodes' CloudWatch destination.
   # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
   deployment = <<-YAML
     deployment:
@@ -61,6 +61,7 @@ locals {
           replicaBucket: ${aws_s3_bucket.replica_keys.bucket}
           kmsKeyArn: ${aws_kms_key.domain.arn}
           replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
+        metrics: {namespace: rtdb.metrics}
   YAML
 
   # The engine's `domainStorage` settings every storage-backed process of every pool reads (node, worker); the media
