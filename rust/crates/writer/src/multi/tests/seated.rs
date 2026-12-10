@@ -3318,6 +3318,31 @@ async fn a_stopped_owner_holds_back_the_feed_s_progress() {
         "no feed progress, hence no page, past a stopped owner");
 }
 
+/// SHARD-v2 R58: a feed over places on one shard is bounded by that owner's complete-through alone, so a stalled shard that
+/// owns none of the places holds it back no more than it holds back a read of those places; the unselected feed still waits.
+/// The fixtures are the two-shard ones above (unrun): shard 1 owns the place, home is the stalled other shard.
+#[tokio::test]
+async fn a_feed_over_places_on_one_shard_ignores_a_stalled_other_shard() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, placed, homed, _) = two_shards_written(&cell, &log).await;
+    let mut reads = WriterCore::shard_reads(&writer).unwrap();
+    let selected = std::collections::BTreeSet::from([Place::At([0x50, 0, 0, 0])]);
+    let owners = reads.owners_of_places(Some(&selected), Version(0), Version(homed)).unwrap();
+    assert_eq!(owners, std::collections::BTreeSet::from([ShardId(1)]), "the place's owner is shard 1, whatever home wrote later");
+    assert_eq!(reads.owners_of_places(None, Version(0), Version(homed)).unwrap(), reads.every_shard(), "no selection follows every shard");
+    reads.readers.remove(&ShardId::HOME);
+    let read = reads.fresh(&owners, None).await.unwrap();
+    assert_eq!(read.version, Version(placed), "the feed's progress is shard 1's, with home stalled");
+    assert_eq!(reads.fresh(&reads.every_shard(), None).await.unwrap_err().code.name, crate::multi::shard::SHARD_INCOMPLETE,
+        "a feed that selects no place still waits for the stalled shard");
+    let at_home = std::collections::BTreeSet::from([Place::Home]);
+    assert_eq!(reads.owners_of_places(Some(&at_home), Version(0), Version(homed)).unwrap(), std::collections::BTreeSet::from([ShardId::HOME]));
+}
+
 #[tokio::test]
 async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     use rtdb_format::log_record::shard::ShardId;

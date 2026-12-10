@@ -571,7 +571,18 @@ impl PlacedDatabase {
         // SHARD-v2 section 3: home writes its backstop Mark while a feed is registered, as the SQL feed asks.
         let _registered = reads.attach().await.ok();
         let admission = self.handle.admit_replica_read(None).await?;
-        let through_all = reads.fresh(&reads.every_shard(), None).await?;
+        let row_iids = home.row_iids(&request.table);
+        // SHARD-v2 R58: a feed over explicit places is bounded by those places' owners alone, and an idle owner advances by
+        // observation: it is complete through the newest durable Mark once home's accounting lists no grant of it unframed
+        // (V5'), with nothing written. A feed over keys, or of the whole table, follows every shard as before.
+        let selected: Option<std::collections::BTreeSet<rtdb_value::id::Place>> = rtdb_value::place::places_of_ranges(&request.ranges)
+            .map(|names| names.into_iter().map(|name| row_iids.place(&rtdb_value::id::EntityId::Binary(name))).collect());
+        let after = rtdb_value::coord::Version(request.after);
+        let window_end = rtdb_value::coord::Version(reads.placement.version().max(request.after));
+        let scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;
+        let scoped = scope != reads.every_shard();
+        let basis = if scoped { reads.placement.mark_w().map(rtdb_value::coord::Version) } else { None };
+        let through_all = reads.fresh(&scope, basis).await?;
         let mut heads = Vec::with_capacity(through_all.heads.len());
         for part in through_all.heads {
             let head = CapturedHead::from(part.head);
@@ -580,7 +591,12 @@ impl PlacedDatabase {
             heads.push((part.shard, head));
         }
         let owners: Vec<_> = heads.iter().map(|(shard, head)| crate::feeds::OwnerFeed { shard: *shard, head }).collect();
-        let row_iids = home.row_iids(&request.table);
+        // Home's own head holds the restores and the floor, read as home published it where home is not an owner of the feed.
+        let home_head = match heads.iter().find(|(shard, _)| *shard == ShardId::HOME) {
+            Some((_, head)) => head.clone(),
+            None => admission.mask(home),
+        };
+        let line = HomeLine { reads: &reads };
         let owns = |shard: ShardId, touch: &crate::feeds::AdapterTouch| -> Result<bool> {
             // A touch of no place (a range erase named by no key) is home's alone.
             let Some((name, _)) = rtdb_value::place::split_key(&touch.key) else { return Ok(shard == ShardId::HOME) };
@@ -588,7 +604,8 @@ impl PlacedDatabase {
             Ok(reads.owner_at(place, rtdb_value::coord::Version(touch.at))?.shard == shard)
         };
         crate::feeds::read_adapter_changes_merged(
-            &owners, &self.storage, request, through_all.version.0, owns, |after, through| reads.placement.changes(after, through),
+            &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,
+            |after, through| reads.placement.changes(after, through),
         ).await
     }
 
@@ -879,5 +896,21 @@ impl MultiFollower {
         }
         self.serving.confirm_linearizable().await?;
         Ok(ReadSelector { point: ReadPoint::Head, ..at })
+    }
+}
+
+/// Home's clock over the version line for a feed that reads some owners only (SHARD-v2 R58): the time home granted at a version,
+/// whichever stream holds the batch there, as a pinned cut reads it (`ShardReader::cut_time`).
+struct HomeLine<'a> {
+    reads: &'a rtdb_writer::shard::ShardReads,
+}
+
+#[async_trait::async_trait]
+impl crate::feeds::LineClock for HomeLine<'_> {
+    async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
+        match self.reads.readers.values().next() {
+            Some(reader) => reader.cut_time(rtdb_value::coord::Version(version)).await,
+            None => Ok(None),
+        }
     }
 }

@@ -387,6 +387,20 @@ impl ShardPlacement {
         })
     }
 
+    /// Every shard that owned `place` at `after` or at some version of `(after, through]` (SHARD-v2 R58): the owners a
+    /// feed of that window over `place` reads, whose complete-through bounds it. A window that starts below the version
+    /// the map stands at begins there, since a trimmed trail names no older owner. Home alone for a database of one
+    /// shard, which folded no `Place`.
+    pub fn owners_between(&self, place: Place, after: u64, through: u64) -> Result<std::collections::BTreeSet<ShardId>> {
+        let floor = self.trail.0.first().map_or(self.version, |step| step.version);
+        let start = after.max(floor);
+        let mut owners = std::collections::BTreeSet::from([self.owner_at(place, start)?.shard]);
+        for step in self.trail.0.iter().filter(|step| start < step.version && step.version <= through) {
+            owners.insert(self.owner_at(place, step.version)?.shard);
+        }
+        Ok(owners)
+    }
+
     /// The placement changes of the `Place` records at versions in `(after, through]`, in version order, each once
     /// (SHARD-v2 ix-interface 3): what a change feed emits for that window. Answered from the `Place` records this map
     /// folded, so a window below the version a restored map stands at holds none of what the trimmed log held.
@@ -723,6 +737,21 @@ mod tests {
         assert!(placement.is_absent());
         assert_eq!(placement.owner(Place::Home), Owner { shard: ShardId::HOME, epoch: None });
         assert_eq!(placement.owner(at(7)).shard, ShardId::HOME);
+    }
+
+    // Fixtures are guesses (unrun): the prefix range [0, 0x1000) goes to shard 1 at version 10 and to shard 2 at 14.
+    #[test]
+    fn a_window_over_a_place_names_every_owner_it_had_in_the_window_and_home_alone_at_one_shard() {
+        use std::collections::BTreeSet;
+        let mut placement = ShardPlacement::default();
+        assert_eq!(placement.owners_between(at(5), 0, 100).unwrap(), BTreeSet::from([ShardId::HOME]));
+        placement.place(&[prefixes(0, Some(0x1000))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[prefixes(0, Some(0x1000))], ShardId(2), 1, 14).unwrap();
+        let owners = |after, through| placement.owners_between(at(5), after, through).unwrap();
+        assert_eq!(owners(10, 13), BTreeSet::from([ShardId(1)]), "between the two Places: shard 1 alone");
+        assert_eq!(owners(12, 20), BTreeSet::from([ShardId(1), ShardId(2)]), "a move inside the window names the giver and the receiver");
+        assert_eq!(owners(14, 20), BTreeSet::from([ShardId(2)]));
+        assert_eq!(placement.owners_between(at(0x2000), 0, 20).unwrap(), BTreeSet::from([ShardId::HOME]), "a place no Place named stays home's");
     }
 
     #[test]

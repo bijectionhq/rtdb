@@ -493,6 +493,20 @@ impl ShardReads {
     /// The version `shard` was born at: it contributes to the change feed only above it.
     pub fn born(&self, shard: ShardId) -> Version { self.born.get(&shard).copied().unwrap_or(Version(0)) }
 
+    /// The shards a read or feed over `places` waits on (SHARD-v2 R58, RECONCILED-52 item 3): the owners of those places
+    /// at `after` and at every version of `(after, through]`, never every shard. No places is every shard's, as a feed
+    /// that selects none follows the whole table. A stalled shard that owns none of the places holds nothing back.
+    pub fn owners_of_places(
+        &self, places: Option<&BTreeSet<rtdb_value::id::Place>>, after: Version, through: Version,
+    ) -> Result<BTreeSet<ShardId>> {
+        let Some(places) = places.filter(|places| !places.is_empty()) else { return Ok(self.every_shard()) };
+        let mut owners = BTreeSet::new();
+        for place in places {
+            owners.extend(self.placement.owners_between(*place, after.0, through.0)?);
+        }
+        Ok(owners)
+    }
+
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a follower or a feed that sees
     /// only logs needs before it proves every shard complete through `through`. Returns the `w` of the newest durable
     /// Mark; refused Busy ([`SHARD_INCOMPLETE`]) where no writer runs here to ask home through.

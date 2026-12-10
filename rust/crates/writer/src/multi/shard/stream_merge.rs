@@ -69,13 +69,25 @@ impl FollowerMerge {
 /// complete through (V5'): a stream with no frame above `after` reaches `after`, which the caller has folded. Refuses a
 /// stream out of version order, and two streams holding one version: both break V1, which no follower repairs.
 pub fn merge_streams(reads: &[StreamRead], marks: &Marks, after: Version) -> Result<FollowerMerge> {
-    let reached = reads.iter().map(|read| (read.shard, read.reached().max(after))).collect();
+    merge_streams_over(reads, marks, after, None)
+}
+
+/// [`merge_streams`] over the streams of `scope` alone (SHARD-v2 R58): the frontier is the version the Marks prove those
+/// streams complete through, so a stalled stream outside `scope` holds nothing back, and only frames of `scope` are merged.
+/// `None` is every stream. A stream of `scope` that `reads` omits is a stream the caller did not read, which the frontier
+/// treats as reaching nothing above `after`.
+pub fn merge_streams_over(
+    reads: &[StreamRead], marks: &Marks, after: Version, scope: Option<&std::collections::BTreeSet<ShardId>>,
+) -> Result<FollowerMerge> {
+    let selected = |shard: &ShardId| scope.is_none_or(|scope| scope.contains(shard));
+    let reached = reads.iter().filter(|read| selected(&read.shard)).map(|read| (read.shard, read.reached().max(after))).collect();
     let frontier = marks.frontier(&reached, after);
     let mut frames = Vec::new();
     for read in reads {
         if read.frames.windows(2).any(|pair| pair[0].version >= pair[1].version) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, format!("Stream {} is out of version order", read.shard.0)));
         }
+        if !selected(&read.shard) { continue; }
         frames.extend(read.frames.iter().filter(|frame| after < frame.version && frame.version <= frontier).map(|frame| (read.shard, frame.clone())));
     }
     frames.sort_by_key(|(_, frame)| frame.version);
@@ -119,6 +131,17 @@ impl super::super::WriterCore {
     pub async fn follower_merge_with(
         &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
     ) -> Result<FollowerMerge> {
+        self.follower_merge_over(owner, databases, after, None).await
+    }
+
+    /// [`Self::follower_merge_with`] over the streams of `scope` alone (SHARD-v2 R58): only those shards' own databases are
+    /// read, and the frontier is bounded by their complete-through, so a feed over the places of some owners never waits on, or
+    /// reads, the log of a shard that owns none of them. Home's log is always read, since it holds the Marks and the fences.
+    /// `None` is every stream.
+    pub async fn follower_merge_over(
+        &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
+        scope: Option<&std::collections::BTreeSet<ShardId>>,
+    ) -> Result<FollowerMerge> {
         use super::StreamTail as _;
         let state = self.follower_state(owner)?;
         let placement = state.transactions.head().meta.shard_placement().clone();
@@ -136,7 +159,8 @@ impl super::super::WriterCore {
             shard: ShardId::HOME, frames: home.into_iter().filter(|frame| frame.version > after).collect(), fenced_through: Version(0),
         }];
         let shards: Vec<ShardId> = placement.shards()
-            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
+            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty())
+            .filter(|shard| scope.is_none_or(|scope| scope.contains(shard))).collect();
         for shard in shards {
             let own = placement.stream_of(shard)
                 .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A placed shard's stream lives in a database of its own"))?;
@@ -144,7 +168,7 @@ impl super::super::WriterCore {
             let frames = super::own_tail(reader.as_ref(), shard, after, everything).await?;
             reads.push(StreamRead { shard, frames, fenced_through: fenced.get(&shard).copied().unwrap_or(Version(0)) });
         }
-        merge_streams(&reads, &marks, after)
+        merge_streams_over(&reads, &marks, after, scope)
     }
 }
 
@@ -179,6 +203,25 @@ mod tests {
             "the participant's writes come from the Xact while its copy is absent");
         let with = merge_streams(&[read(0, vec![copy]), read(1, vec![xact])], &through(20), Version(0)).unwrap();
         assert_eq!(with.shares(), without.shares(), "and once its copy is in, they are emitted once, not twice");
+    }
+
+    /// SHARD-v2 R58: the frontier of a merge over some streams is what the Marks prove those streams complete through. Fixtures are
+    /// guesses (unrun): shard 2 has not reached its grant at 18, shard 1 has.
+    #[test]
+    fn a_merge_over_one_shard_s_stream_is_not_held_back_by_a_stalled_other_shard() {
+        use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
+        let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
+        let home = vec![frame(20, ShardRecord::Mark { w: 20, lease_v: 0, lease_t: 0, last_grant: LastGrant::Full(vec![grant(1, 18), grant(2, 18)]) })];
+        let marks = Marks::read(&home, None);
+        let void = |version: u64| frame(version, ShardRecord::Copy { v: version - 1, kind: CopyKind::Void });
+        let reads = [read(0, home), read(1, vec![void(18)]), read(2, vec![])];
+        assert_eq!(merge_streams(&reads, &marks, Version(0)).unwrap().frontier, Version(0), "shard 2 reached nothing: the whole line stops");
+        let one = std::collections::BTreeSet::from([ShardId(1)]);
+        let scoped = merge_streams_over(&reads, &marks, Version(0), Some(&one)).unwrap();
+        assert_eq!(scoped.frontier, Version(20), "shard 1 reached its grant: its places are complete through the Mark");
+        assert!(scoped.frames.iter().all(|(shard, _)| *shard == ShardId(1)), "only the selected stream's frames are merged");
+        let both = std::collections::BTreeSet::from([ShardId(1), ShardId(2)]);
+        assert_eq!(merge_streams_over(&reads, &marks, Version(0), Some(&both)).unwrap().frontier, Version(0), "selecting the stalled shard stops it");
     }
 
     #[test]

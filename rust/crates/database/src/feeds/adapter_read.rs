@@ -26,7 +26,7 @@ use rtdb_typed::{
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut},
     error::{Anomaly, Result},
-    id::{EntityId, TableRef, TypedRange},
+    id::{EntityId, Place, TableRef, TypedRange},
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
     place::split_key,
     labels::{ReaderScope, RowAccess},
@@ -120,7 +120,8 @@ pub(crate) async fn read_typed_at(
     let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
         .filter(|table| !head.row_iids(table).class().is_home()).collect();
     if !placed_tables.is_empty() && !head.shard_placement().is_absent() {
-        source.open_placed(&placed_tables, &admission).await?;
+        let roots = read_roots(head, queries, &placed_tables);
+        source.open_placed(&placed_tables, roots.as_ref(), &admission).await?;
         // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
         // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
         cut = source.cut;
@@ -135,6 +136,20 @@ pub(crate) async fn read_typed_at(
         register, answers: result.answers, frame_digest: None, exact_seal: None, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
     })
+}
+
+/// The places a read of `placed` tables names (SHARD-v2 R58): the explicit places of every query of a placed table, so the read
+/// waits only on their owners. `None` where a query of a placed table follows every place or a place family, or names none.
+fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Option<BTreeSet<Place>> {
+    let mut roots = BTreeSet::new();
+    for query in queries {
+        let table = query.predicate.table.table_ref();
+        if !placed.contains(&table) { continue; }
+        if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }
+        let iids = head.row_iids(&table);
+        roots.extend(query.predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
+    }
+    (!roots.is_empty()).then_some(roots)
 }
 
 struct DurableSections<'a> {
@@ -174,10 +189,13 @@ impl DurableSections<'_> {
 
     /// Pins every shard at this read's cut and holds each owner's head, for the reads of `tables`. The cut's system time
     /// becomes the pinned cut's own ([`PinnedCut::time`]), home's time of the version line at the cut.
-    async fn open_placed(&mut self, tables: &[TableRef], budget: &ReadBudget) -> Result<()> {
+    async fn open_placed(&mut self, tables: &[TableRef], roots: Option<&BTreeSet<Place>>, budget: &ReadBudget) -> Result<()> {
         let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
         admission.require_cut(self.cut.basis.position())?;
-        let cut = reads.pin_cut(&reads.every_shard(), self.cut.basis.version()).await?;
+        // SHARD-v2 R58 (RECONCILED-52 item 3): the cut waits only on the owners of the read's roots, the places its queries name;
+        // a read that follows every place or a family waits on every shard.
+        let owners = reads.owners_of_places(roots, self.cut.basis.version(), self.cut.basis.version())?;
+        let cut = reads.pin_cut(&owners, self.cut.basis.version()).await?;
         let source = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
         self.cut.system_time = cut.time(&source).await?;
         let mut heads = BTreeMap::new();

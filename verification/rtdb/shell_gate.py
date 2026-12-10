@@ -6002,6 +6002,12 @@ class ShellTests(unittest.TestCase):
              "marks.frontier(&reached, after)", "marks.frontier(&reached, Version(0))"),
             ("the frontier is the least completeness of the streams, never below after",
              "read.reached().max(after)", "read.reached()"),
+            ("the frontier is the least completeness of the streams, never below after",
+             "reads.iter().filter(|read| selected(&read.shard))", "reads.iter()"),
+            ("a merge over some streams delivers only the frames of the streams it selects (SHARD-v2 R58)",
+             "if !selected(&read.shard) { continue; }", ""),
+            ("a feed over the places of some owners reads only those owners' own logs, home's always (SHARD-v2 R58)",
+             ".filter(|shard| scope.is_none_or(|scope| scope.contains(shard)))", ""),
             ("a stream out of version order is refused",
              "pair[0].version >= pair[1].version", "pair[0].version > pair[1].version"),
             ("only frames above after and at or below the frontier are delivered, sorted by version",
@@ -7761,8 +7767,8 @@ class ShellTests(unittest.TestCase):
              '.any(|held| *held == touch)',
              ('.any(|held| false)',)),
             ("the window's ends and every touch's time are the version line's, not a stream's (SHARD-v2 typed reads, R36)",
-             'let through_time = line_time(&source, owners, through).await?;',
-             ('let through_time = home.head.cut().system_time;',)),
+             'let through_time = line_time(&source, owners, line, through).await?;',
+             ('let through_time = home.cut().system_time;',)),
             ('the placement changes of the window come with the page (SHARD-v2 typed reads)',
              'placements: placements(after, through),',
              ('placements: Vec::new(),',)),
@@ -7770,8 +7776,8 @@ class ShellTests(unittest.TestCase):
              'Ok(reads.owner_at(place, rtdb_value::coord::Version(touch.at))?.shard == shard)',
              ('Ok(true)', 'Ok(reads.owner(place).shard == shard)')),
             ("the feed passes no version above the one every shard is complete through, home's Mark (V5', SHARD-v2 typed reads)",
-             '&owners, &self.storage, request, through_all.version.0, owns,',
-             ('&owners, &self.storage, request, u64::MAX, owns,',)),
+             '&home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,',
+             ('&home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, u64::MAX, owns,',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
@@ -7835,6 +7841,34 @@ class ShellTests(unittest.TestCase):
              "Ok(Decision::NotYet { .. }) => {\n                return Ok(Decided::Missed(BTreeSet::new()));\n            }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_feed_or_read_over_places_waits_only_on_those_places_owners(self):
+        shell = "owner-scoped-reads"
+        for law, original, mutants in (
+            ("a feed or read over places waits on the owners of those places over its window, and over no places on every shard (SHARD-v2 R58)",
+             "owners.extend(self.placement.owners_between(*place, after.0, through.0)?);",
+             ("owners.extend([self.placement.owner(*place).shard]);", "owners.extend(self.placement.owners_between(*place, through.0, through.0)?);")),
+            ("a feed or read over places waits on the owners of those places over its window, and over no places on every shard (SHARD-v2 R58)",
+             "else { return Ok(self.every_shard()) };", ("else { return Ok(BTreeSet::new()) };",)),
+            ("the owners of a place over a window are its owner at the window's start and at every Place inside it (SHARD-v2 R58)",
+             "start < step.version && step.version <= through", ("start < step.version && step.version < through", "false")),
+            ("the owners of a place over a window are its owner at the window's start and at every Place inside it (SHARD-v2 R58)",
+             "std::collections::BTreeSet::from([self.owner_at(place, start)?.shard]);", ("std::collections::BTreeSet::new();",)),
+            ("a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)",
+             "let through_all = reads.fresh(&scope, basis).await?;", ("let through_all = reads.fresh(&reads.every_shard(), basis).await?;",)),
+            ("a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)",
+             "let scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;", ("let scope = reads.every_shard();",)),
+            ("the places a feed selects are the places its key ranges name whole, and any other range follows every shard (SHARD-v2 R58)",
+             "rtdb_value::place::places_of_ranges(&request.ranges)", ("None::<std::collections::BTreeSet<Vec<u8>>>",)),
+            ("a placed typed read pins and waits on the owners of the places its queries name, never every shard unless a query follows every place (SHARD-v2 R58)",
+             "let cut = reads.pin_cut(&owners, self.cut.basis.version()).await?;", ("let cut = reads.pin_cut(&reads.every_shard(), self.cut.basis.version()).await?;",)),
+            ("a query of a placed table that follows every place or a family makes the read wait on every shard (SHARD-v2 R58)",
+             "if query.predicate.every_place() || !query.predicate.families.is_empty() { return None; }",
+             ("if !query.predicate.families.is_empty() { return None; }", "if query.predicate.every_place() { return None; }")),
+            ("a range selects a place only where it is exactly that place's key range (SHARD-v2 R58)",
+             "if !id.is_empty() || place_key_range(place)?.1 != *end { return None; }", ("if !id.is_empty() { return None; }", "")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"

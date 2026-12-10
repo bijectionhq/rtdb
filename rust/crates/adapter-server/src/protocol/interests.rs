@@ -115,18 +115,7 @@ pub enum TableRead {
 /// The storage keys of `place`'s rows: every key with its length and bytes as prefix ([`rtdb_value::place::row_key`]),
 /// or none when no storage key can hold a place that long.
 fn place_keys(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
-    u16::try_from(place.len()).ok()?;
-    let start = rtdb_value::place::row_key(place, &[]);
-    let mut end = start.clone();
-    while end.last() == Some(&u8::MAX) { end.pop(); }
-    let end = match end.last_mut() {
-        Some(last) => {
-            *last += 1;
-            Some(end)
-        }
-        None => None,
-    };
-    Some((start, end))
+    rtdb_value::place::place_key_range(place)
 }
 
 /// A registration under an id that is already live.

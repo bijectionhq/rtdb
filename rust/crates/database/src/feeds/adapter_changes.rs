@@ -121,10 +121,25 @@ pub struct OwnerFeed<'a> {
     pub head: &'a CapturedHead,
 }
 
+/// The version line's system time as home keeps it, for a feed over some owners only (SHARD-v2 R58): a stream outside the
+/// feed may hold the batch a window's end names, so the feed asks home, which grants every version, rather than the streams
+/// it reads.
+#[async_trait::async_trait]
+pub trait LineClock: Send + Sync {
+    /// The system time of the version line at `version`, `None` where home holds none for it (it resumed since).
+    async fn time_at(&self, version: u64) -> Result<Option<Timestamp>>;
+}
+
 /// The system time of the version line at `version`: the greatest time any stream records at it (SHARD-v2 ix-cut, R36),
-/// the one answer every owner's part of a page agrees on, whichever streams hold a batch at the version itself.
-async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], version: u64) -> Result<Timestamp> {
+/// the one answer every owner's part of a page agrees on, whichever streams hold a batch at the version itself. A feed over
+/// some owners asks home's `line` first, since the batch at `version` may lie on a stream it does not read.
+async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, version: u64) -> Result<Timestamp> {
     if version == 0 { return Ok(Timestamp::MIN); }
+    if let Some(line) = line
+        && let Some(time) = line.time_at(version).await?
+    {
+        return Ok(time);
+    }
     let mut time = Timestamp::MIN;
     for owner in owners {
         time = time.max(source.cut_time(owner.head.fold(), rtdb_value::coord::Version(version)).await?);
@@ -132,9 +147,11 @@ async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], version: u6
     Ok(time)
 }
 
-/// The touches of a table placed across shards in `(request.after, through]`, `owners` being every stream of the database,
-/// home first, each complete through `complete` (V5', the version home's Mark vouches for: the page passes no version a
-/// stream may still write at or below).
+/// The touches of a table placed across shards in `(request.after, through]`, `owners` being the streams the feed reads: every
+/// stream of the database, or only the owners of the places it selects (SHARD-v2 R58), each complete through `complete` (V5',
+/// the version home's Mark vouches for: the page passes no version a stream may still write at or below). `home` is home's
+/// head, which holds the restores and the history floor whether or not home is among `owners`; `line` is `Some` for a feed over
+/// some owners only, whose window ends may lie on a stream it does not read.
 ///
 /// - One version line: each owner's touches are read in the one window (its ends' times are the line's, not a stream's), kept
 ///   only where `owns` says the stream owned the key's place at the touch's version, and merged by version. A touch two streams
@@ -145,10 +162,13 @@ async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], version: u6
 ///
 /// The shard layer orders nothing here: the order is each touch's own position.
 pub async fn read_adapter_changes_merged(
-    owners: &[OwnerFeed<'_>], storage: &DatabaseFiles, request: &AdapterChangesRequest, complete: u64,
+    home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
+    request: &AdapterChangesRequest, complete: u64,
     owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placements: impl Fn(u64, u64) -> Vec<PlacementChange>,
 ) -> Result<AdapterChanges> {
-    let home = owners.first().ok_or_else(|| Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream"))?;
+    if owners.is_empty() {
+        return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream"));
+    }
     let after = request.after;
     if after > complete {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the version every shard is complete through"));
@@ -156,19 +176,19 @@ pub async fn read_adapter_changes_merged(
     let mut budget = storage.read_budget()?;
     let source = ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
     let upper = request.through.unwrap_or(complete).min(complete).min(after.saturating_add(CHANGE_WINDOW));
-    let history = FeedHistory::from_head(home.head);
+    let history = FeedHistory::from_head(home);
     if let Some(mark) = history.restore(after, upper.max(after)) {
-        let cap_time = if mark.position == 0 { None } else { Some(line_time(&source, owners, mark.position).await?) };
+        let cap_time = if mark.position == 0 { None } else { Some(line_time(&source, owners, line, mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
-    let floor_time = owners.iter().map(|owner| owner.head.history_floor()).max().unwrap_or(Timestamp::MIN);
-    let after_time = line_time(&source, owners, after).await?;
+    let floor_time = owners.iter().map(|owner| owner.head.history_floor()).chain([home.history_floor()]).max().unwrap_or(Timestamp::MIN);
+    let after_time = line_time(&source, owners, line, after).await?;
     if after != 0 && after_time < floor_time {
-        let floor = storage.batch_at(home.head, floor_time).await?.saturating_add(1);
-        return expired_floor(home.head, storage, &history, home.head.cut(), floor).await;
+        let floor = storage.batch_at(home, floor_time).await?.saturating_add(1);
+        return expired_floor(home, storage, &history, home.cut(), floor).await;
     }
     let through = history.bound(after, upper.max(after))?.through;
-    let through_time = line_time(&source, owners, through).await?;
+    let through_time = line_time(&source, owners, line, through).await?;
     let mut touches = Vec::new();
     for owner in owners {
         for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time).await? {
@@ -183,7 +203,7 @@ pub async fn read_adapter_changes_merged(
     let mut times = BTreeMap::from([(through, through_time)]);
     for at in unique.iter().map(|touch| touch.at).collect::<BTreeSet<_>>() {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
-            entry.insert(line_time(&source, owners, at).await?);
+            entry.insert(line_time(&source, owners, line, at).await?);
         }
     }
     Ok(AdapterChanges::Touches {

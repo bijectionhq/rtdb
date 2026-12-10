@@ -28,6 +28,37 @@ pub fn split_key(key: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((place, &key[2 + length..]))
 }
 
+/// The storage-key range of every row of `place`: the keys that carry its length and bytes as prefix, `[start, end)` with the
+/// end the prefix's successor, unbounded where the prefix is all `0xff`. `None` where no storage key can hold a place that long.
+pub fn place_key_range(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    u16::try_from(place.len()).ok()?;
+    let start = row_key(place, &[]);
+    let mut end = start.clone();
+    while end.last() == Some(&u8::MAX) { end.pop(); }
+    let end = match end.last_mut() {
+        Some(last) => {
+            *last += 1;
+            Some(end)
+        }
+        None => None,
+    };
+    Some((start, end))
+}
+
+/// The places `ranges` select (SHARD-v2 R58): `Some` only where every range is exactly one place's key range
+/// ([`place_key_range`]), which is what a feed over explicit places reads; any other range selects keys, not places, so the
+/// feed is bounded by every owner. `None` for no ranges.
+pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSet<Vec<u8>>> {
+    if ranges.is_empty() { return None; }
+    let mut places = BTreeSet::new();
+    for (start, end) in ranges {
+        let (place, id) = split_key(start)?;
+        if !id.is_empty() || place_key_range(place)?.1 != *end { return None; }
+        places.insert(place.to_vec());
+    }
+    Some(places)
+}
+
 /// The most explicit places one selector names.
 pub const MAX_SELECTOR_PLACES: usize = 64;
 
@@ -103,6 +134,16 @@ impl Selector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranges_of_whole_places_select_those_places_and_any_other_range_selects_none() {
+        let range = |place: &[u8]| place_key_range(place).unwrap();
+        assert_eq!(places_of_ranges(&[range(b"a"), range(b"b")]), Some(BTreeSet::from([b"a".to_vec(), b"b".to_vec()])));
+        assert_eq!(places_of_ranges(&[]), None, "no range names no place");
+        assert_eq!(places_of_ranges(&[(row_key(b"a", b"x"), None)]), None, "a range that starts inside a place is a key range");
+        assert_eq!(places_of_ranges(&[(row_key(b"a", &[]), None)]), None, "a place's range ends at its prefix's successor");
+        assert_eq!(places_of_ranges(&[range(b"a"), (Vec::new(), None)]), None, "one key range among places selects keys");
+    }
 
     fn places(places: &[&[u8]]) -> Selector { Selector::Places(places.iter().map(|place| place.to_vec()).collect()) }
 
