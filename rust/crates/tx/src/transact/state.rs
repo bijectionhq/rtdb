@@ -4,6 +4,9 @@
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_fold_persisted::sections::TextEraseCorrections;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use super::db_writer::{
@@ -207,6 +210,45 @@ impl TransactState {
             head, memory, owed_notice: None,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
             index_reads: None,
+        }
+    }
+
+    /// Authors corrections for an already routed share over this owner's pinned predecessor.
+    /// The caller authenticates the grant and owner, and carries the returned section in that owner's decision.
+    pub async fn author_owner_text_erase(
+        &self, buffers: &Arc<BufferPool>, owner: ShardId, share: &ResolvedTransact,
+    ) -> Result<Option<TextEraseCorrections>> {
+        if self.head.meta.shard_placement().is_absent() || share.text_erase().is_some() {
+            return Err(invalid_record());
+        }
+        if !share.effects.iter().any(Effect::is_erase) || !db_writer::admits_text_erase(&self.head.meta) {
+            return Ok(None);
+        }
+        let receipt = &share.receipt;
+        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+        let row = if share.receipt_elsewhere() {
+            None
+        } else {
+            Some(StoredReceipt::of(receipt.clone(), share)?.row(share.receipt_namespace)?)
+        };
+        let floor = self.head.catalog().fold().read_floor();
+        let record = RecordBody {
+            metadata: &share.metadata, effects: &share.effects, text_erase: None,
+            text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines,
+        };
+        let predecessor = self.head.cut();
+        let mut held = ReadSet::empty(predecessor);
+        let mut admission = read_admission(INDEX_READ_BYTES)?;
+        loop {
+            let (staged, missing) = {
+                let reads = Reads::new(&held, &self.head);
+                let staged = stage(&self.head, cut, share.commit_ts, record, row.clone(), floor, &self.memory, share.adapter_frame(), &reads);
+                (staged, reads.misses())
+            };
+            if missing.is_empty() {
+                return staged.map(|staged| staged.sections.text_erase);
+            }
+            held.merge(prefetch(&self.head, buffers, &missing, predecessor, &mut admission).await?)?;
         }
     }
 

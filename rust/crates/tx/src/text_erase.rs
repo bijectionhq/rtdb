@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place_key}, sections::TextEraseSources};
+use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place, sql_place_key}, sections::TextEraseSources};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
-use rtdb_value::{error::Result, id::Iid, timestamp::Timestamp};
+use rtdb_value::{coord::TimedCut, error::Result, id::Iid, timestamp::Timestamp};
 
 use crate::{transact::{Effect, invalid_record}, typed::derive::erased_epoch_place};
 
@@ -67,4 +68,26 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
         }
     }
     Ok(corrections)
+}
+
+/// Complete-place corrections cover only a place held in full by this author at the granted cut.
+pub(crate) fn check_owner(
+    base: &HeadState, write: &StagedWrite, cut: TimedCut, owner: ShardId, sources: &TextEraseSources,
+) -> Result<()> {
+    let snapshot = base.snapshot();
+    let placement = base.meta.shard_placement();
+    for (key, name) in sources.keys() {
+        let table = &key.table;
+        let class = write.tables().get(table).map_or_else(|| snapshot.placement(table), |written| written.placement());
+        let keys = snapshot.lineage_keys();
+        let place = if rtdb_typed::model::typed_table(&table.schema, &table.table) {
+            crate::typed::placer::place_in(keys, class, name)
+        } else {
+            sql_place(keys, class, name)
+        };
+        if placement.require_sole_owner_at(place, cut.basis.position())?.shard != owner {
+            return Err(invalid_record());
+        }
+    }
+    Ok(())
 }

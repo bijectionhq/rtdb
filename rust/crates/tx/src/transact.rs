@@ -795,6 +795,19 @@ impl ResolvedTransact {
         self.appended.as_ref()?.text_erase.as_ref()
     }
 
+    /// Attaches the correction authenticated by this owner's ordered share before replay.
+    pub fn with_owner_text_erase(mut self, evidence: rtdb_fold_persisted::sections::TextEraseCorrections) -> Result<Self> {
+        let cut = Cut { basis: self.receipt.basis, system_time: self.receipt.system_time };
+        if evidence.cut() != cut || !evidence.has_sources()
+            || self.appended.as_ref().is_some_and(|sections| !sections.routed || sections.text_erase.is_some())
+        {
+            return Err(invalid_record());
+        }
+        let sections = self.appended.get_or_insert_with(|| MetadataSections { routed: true, ..MetadataSections::default() });
+        sections.text_erase = Some(evidence);
+        Ok(self)
+    }
+
     pub(crate) fn text_writes(&self) -> Option<&rtdb_fold_persisted::sections::TextWriteUpdates> {
         self.appended.as_ref()?.text_writes.as_ref()
     }

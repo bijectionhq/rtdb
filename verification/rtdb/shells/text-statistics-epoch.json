@@ -2,6 +2,38 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a routed share stages correction authoring at its own predecessor": "(?s)pub async fn author_owner_text_erase\\(.*?let cut = Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\};.*?text_writes: RecordTextWrites::AuthorOwner\\(owner\\).*?let reads = Reads::new\\(&held, &self\\.head\\);.*?stage\\(&self\\.head, cut, share\\.commit_ts, record,.*?return staged\\.map\\(\\|staged\\| staged\\.sections\\.text_erase\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "explicit owner authoring validates its planned places and joins same-cut writes": "(?s)RecordTextWrites::AuthorOwner\\(owner\\) if admits_corrections => \\{\\s*retiring = crate::text_erase::plan\\(base, &write, effects\\)\\?;\\s*crate::text_erase::check_owner\\(base, &write, cut, owner, &retiring\\)\\?;\\s*TextPublication::Author \\{ writes: &mut authored, sql: &mut sql, erases: &mut retiring \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/text_erase.rs"
+      ],
+      "require": {
+        "authoring refuses a place held partly or wholly by another owner": "(?s)pub\\(crate\\) fn check_owner\\(.*?for \\(key, name\\) in sources\\.keys\\(\\).*?if placement\\.require_sole_owner_at\\(place, cut\\.basis\\.position\\(\\)\\)\\?\\.shard != owner \\{\\s*return Err\\(invalid_record\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a share accepts one source correction at its own receipt cut": "(?s)pub fn with_owner_text_erase\\(.*?if evidence\\.cut\\(\\) != cut \\|\\| !evidence\\.has_sources\\(\\)\\s*\\|\\| self\\.appended\\.as_ref\\(\\)\\.is_some_and\\(\\|sections\\| !sections\\.routed \\|\\| sections\\.text_erase\\.is_some\\(\\)\\).*?return Err\\(invalid_record\\(\\)\\);.*?sections\\.text_erase = Some\\(evidence\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/text/src/score/epoch.rs"
       ],
       "require": {

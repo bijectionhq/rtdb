@@ -11,6 +11,7 @@ use rtdb_fold_persisted::census;
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::log_record::shard::ShardId;
 pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::meta::{CountRange, IndexDefinition};
 use rtdb_fold_persisted::history::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, group_counts_table};
@@ -496,7 +497,13 @@ pub(crate) struct RecordBody<'a> {
 #[derive(Clone, Copy)]
 pub(crate) enum RecordTextWrites<'a> {
     Author,
+    AuthorOwner(ShardId),
     Carried(Option<&'a TextWriteUpdates>),
+}
+
+pub(super) fn admits_text_erase(head: &DbHead) -> bool {
+    head.admitted_schemas().schemas()
+        .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
 }
 
 /// Stages `record` and the receipt row at `cut` over `base`. Both the leader's resolve and a
@@ -682,24 +689,29 @@ fn stage_over(
     let mut authored = TextWriteProjections::new();
     let mut sql = SqlTextWriteProjections::new();
     let mut retiring = TextEraseSources::new();
+    let authors_local_writes = before.shard_placement().is_absent() && before.admitted_schemas().schemas()
+        .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID);
+    let admits_corrections = admits_text_erase(before);
     let publication = match text_writes {
-        RecordTextWrites::Author if before.shard_placement().is_absent() && before.admitted_schemas().schemas()
-            .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID) => {
-            if effects.iter().any(Effect::is_erase) && before.admitted_schemas().schemas()
-                .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
-            {
+        RecordTextWrites::Author if authors_local_writes => {
+            if admits_corrections && effects.iter().any(Effect::is_erase) {
                 retiring = crate::text_erase::plan(base, &write, effects)?;
             }
             TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
         }
+        RecordTextWrites::AuthorOwner(owner) if admits_corrections => {
+            retiring = crate::text_erase::plan(base, &write, effects)?;
+            crate::text_erase::check_owner(base, &write, cut, owner, &retiring)?;
+            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
+        }
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
-        RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
+        RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) | RecordTextWrites::Carried(None) => TextPublication::Derived,
     };
     let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication)?;
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
-        RecordTextWrites::Author => None,
+        RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
     sections.row_addresses = authored_row_addresses(base, before, &meta, cut, effects)?;
     let authored_erase = (!retiring.is_empty()).then(|| before.prepare_text_erase(cut, retiring)).transpose()?;

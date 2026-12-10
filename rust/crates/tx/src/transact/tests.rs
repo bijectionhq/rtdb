@@ -686,6 +686,87 @@ fn whole_place_text_evidence_refuses_each_partial_owner_of_a_split_place() -> Re
     Ok(())
 }
 
+#[tokio::test]
+async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_fold_persisted::{live::sql_placed, sections::TextEraseCorrections};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_history::admission::SchemaAdmitted;
+    use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
+    use rtdb_value::{id::PlacementClass, schema::Schema};
+
+    let receipt = receipt(b"key");
+    let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
+    let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+    let table = TableRef::new("public", "docs");
+    let class = PlacementClass::PlaceBy { column: "_id".to_owned() };
+    let id = EntityId::String("erased".into());
+    let keys = rtdb_keys::memory::lineage_keys();
+    let (place, cell) = sql_placed(&keys, &table, &class, &id, None)?;
+    let Place::At(prefix) = cell.place() else { panic!("expected a placed row") };
+    let iid = rtdb_fold_persisted::live::row_iid(&keys, &table, &class, &id, None)?;
+    let mark = EraseMark { time: Timestamp(19), ordinal: 1 };
+    let source = VersionId { iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal };
+    let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
+    let owner = ShardId(1);
+    let place_end = u32::from_be_bytes(prefix).checked_add(1).map(u32::to_be_bytes);
+    let placement = ShardRecord::Place {
+        places: vec![PlaceRange::Prefixes { start: prefix, end: place_end }],
+        shard: owner, epoch: 1, seat: None,
+    };
+    let mut meta = DbHead::genesis(before.basis.database_id()).advance(before)?
+        .fold_shard_record(&placement, 1)?
+        .admit_schemas(
+            SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
+            &rtdb_fold_persisted::catalog::roots::host_inventory(),
+        )?;
+    meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, BTreeMap::from([
+        (source, (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() },
+            expiries: BTreeMap::new(),
+        })),
+    ]))?);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+        keys,
+    ).with_declared_placements(&BTreeMap::from([(table.clone(), class)]))?;
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
+        effects: vec![Effect::EraseVersions {
+            table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
+        }],
+        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+    };
+    let placement = head.meta.shard_placement();
+    let elsewhere = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
+    let share = tx.retaining_places(&head, &OwnedBy { placement, shard: owner })?;
+    let state = TransactState::new(head.clone(), Arc::clone(&memory));
+    assert!(state.author_owner_text_erase(&buffers, ShardId::HOME, &elsewhere).await?.is_none());
+    assert!(state.author_owner_text_erase(&buffers, ShardId::HOME, &share).await.is_err());
+    let evidence = state.author_owner_text_erase(&buffers, owner, &share).await?.unwrap();
+    assert_eq!(evidence.cut(), erase);
+    assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
+    assert_eq!(state.cut(), before);
+    assert!(state.head().meta.text_epochs(&key, &place).unwrap().contains_source_version(source));
+
+    let encoded = evidence.encode()?;
+    let share = share.with_owner_text_erase(TextEraseCorrections::try_decode(&encoded)?)?;
+    assert!(share.clone().with_owner_text_erase(evidence).is_err());
+    let mut masks = LineageErasures::default();
+    masks.erase_version(&table, iid, mark, erase.system_time);
+    let mut replay = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
+    replay.apply_prefetched(&buffers, erase.basis.position(), TransactionRecord::Tx(share)).await?;
+    let corrected = replay.head().meta.text_epochs(&key, &place).unwrap();
+    assert!(!corrected.contains_source_version(source));
+    assert_eq!(corrected.statistics(before.basis.version(), &[]).unwrap().1.documents, 0);
+    Ok(())
+}
+
 #[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
     let place = b"here".to_vec();
