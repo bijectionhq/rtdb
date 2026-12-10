@@ -6277,12 +6277,47 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_change_scan_reads_historical_owners_from_the_trail_within_bounded_work(self):
+        shell = "change-scan"
+        for law, original, mutants in (
+            ("the live scan admits an event only where the owner holds its cell at the pinned cut",
+             "scan(shard, events, after, limits, reader, |address| admits(placement, shard, cut, address))",
+             ("scan(shard, events, after, limits, reader, |address| admits_historical(placement, shard, cut, address))",
+              "scan(shard, events, after, limits, reader, |address| Ok(true))")),
+            ("the historical scan admits an event where the owner held a copy of its cell from the commit to the cut (SHARD-v2 R61)",
+             "scan(shard, events, after, limits, reader, |address| admits_historical(placement, shard, cut, address))",
+             ("scan(shard, events, after, limits, reader, |address| admits(placement, shard, cut, address))",
+              "scan(shard, events, after, limits, reader, |address| Ok(true))")),
+            ("a historical owner is found from the placement trail, from the event's commit to the cut",
+             "Ok(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?.contains(&shard))",
+             ("Ok(placement.cell_owners_between(address.cell, cut.0, cut.0)?.contains(&shard))",
+              "Ok(placement.cell_owners_between(address.cell, 0, 0)?.contains(&shard))")),
+            ("the owners of a page are asked once per cell and commit, from the trail, never by walking the log",
+             "if asked.insert((address.cell, address.position.at)) {\n            owners.extend(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?);",
+             ("if asked.insert((address.cell, address.position.at)) {\n            owners.extend(placement.cell_owners_between(address.cell, cut.0, cut.0)?);",
+              "if false {\n            owners.extend(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?);")),
+            ("a page examines a bounded number of events, and always one, whatever it admits (SHARD-v2 R61)",
+             "if examined >= limits.examined.max(1) {\n            page.exhausted = false;",
+             ("if false {\n            page.exhausted = false;", "if examined > limits.examined.max(1) {\n            page.exhausted = false;",
+              "if examined >= limits.examined {\n            page.exhausted = false;")),
+            ("an event's position is its commit and the original writer receipt its address was signed with",
+             "address: EventAddress { position: EventPosition { at: commit.version(), key: receipt }, cell: row.cell },",
+             ("address: EventAddress { position: EventPosition { at: commit.version(), key: [0; 32] }, cell: row.cell },",)),
+            ("a routing-only section proves no receipt, so it names its commit and invents no position",
+             "let Some(rows) = commit.positioned_rows() else {\n            found.unpositioned.push(commit.version());",
+             ("let Some(rows) = commit.positioned_rows() else {\n            continue; // (",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "an event's position never derives from its index in a section: no independent position hash",
+            "for (row, receipt) in rows {", ("for (index, (row, receipt)) in rows.enumerate() {",))
+
     def test_a_change_scan_admits_a_marker_only_to_a_reader_covering_the_table(self):
         shell = "change-scan"
         for law, original, mutants in (
             ("a reader is admitted to a marker by the table its address names (SHARD-v2 R61)",
-             "if admits(placement, shard, cut, &event.address)? && admits_reader(reader, &event.access) {",
-             ("if admits(placement, shard, cut, &event.address)? {",)),
+             "if admit(&event.address)? && admits_reader(reader, &event.access) {",
+             ("if admit(&event.address)? {",)),
             ("a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event",
              "!access.governed || matches!(reader, ReaderScope::Unrestricted)",
              ("!access.governed || !matches!(reader, ReaderScope::PublicOnly)",

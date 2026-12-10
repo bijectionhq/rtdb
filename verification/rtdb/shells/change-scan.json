@@ -10,13 +10,21 @@
         "a page always holds an event if the owner has one": "if !page\\.events\\.is_empty\\(\\) && \\(page\\.events\\.len\\(\\) >= limits\\.events",
         "a merged page ends at the least position an unfinished owner reached": "let bound = pages\\.iter\\(\\)\\.filter\\(\\|page\\| !page\\.exhausted\\)\\.filter_map\\(\\|page\\| page\\.through\\)\\.min\\(\\);",
         "no event above the bound is merged": "if bound\\.is_none_or\\(\\|bound\\| event\\.address\\.position <= bound\\) \\{",
-        "a reader is admitted to a marker by the table its address names (SHARD-v2 R61)": "if admits\\(placement, shard, cut, &event\\.address\\)\\? && admits_reader\\(reader, &event\\.access\\) \\{",
+        "a reader is admitted to a marker by the table its address names (SHARD-v2 R61)": "if admit\\(&event\\.address\\)\\? && admits_reader\\(reader, &event\\.access\\) \\{",
         "a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event": "!access\\.governed \\|\\| matches!\\(reader, ReaderScope::Unrestricted\\)",
-        "a delivered marker is the position and the table, never the cell": "Marker \\{ position: self\\.address\\.position, table: self\\.table\\.clone\\(\\) \\}"
+        "a delivered marker is the position and the table, never the cell": "Marker \\{ position: self\\.address\\.position, table: self\\.table\\.clone\\(\\) \\}",
+        "the live scan admits an event only where the owner holds its cell at the pinned cut": "scan\\(shard, events, after, limits, reader, \\|address\\| admits\\(placement, shard, cut, address\\)\\)",
+        "the historical scan admits an event where the owner held a copy of its cell from the commit to the cut (SHARD-v2 R61)": "scan\\(shard, events, after, limits, reader, \\|address\\| admits_historical\\(placement, shard, cut, address\\)\\)",
+        "a historical owner is found from the placement trail, from the event's commit to the cut": "Ok\\(placement\\.cell_owners_between\\(address\\.cell, address\\.position\\.at\\.0, cut\\.0\\)\\?\\.contains\\(&shard\\)\\)",
+        "the owners of a page are asked once per cell and commit, from the trail, never by walking the log": "if asked\\.insert\\(\\(address\\.cell, address\\.position\\.at\\)\\) \\{\\s*owners\\.extend\\(placement\\.cell_owners_between\\(address\\.cell, address\\.position\\.at\\.0, cut\\.0\\)\\?\\);",
+        "a page examines a bounded number of events, and always one, whatever it admits (SHARD-v2 R61)": "if examined >= limits\\.examined\\.max\\(1\\) \\{\\s*page\\.exhausted = false;",
+        "an event's position is its commit and the original writer receipt its address was signed with": "address: EventAddress \\{ position: EventPosition \\{ at: commit\\.version\\(\\), key: receipt \\}, cell: row\\.cell \\},",
+        "a routing-only section proves no receipt, so it names its commit and invents no position": "let Some\\(rows\\) = commit\\.positioned_rows\\(\\) else \\{\\s*found\\.unpositioned\\.push\\(commit\\.version\\(\\)\\);"
       },
       "forbid": {
         "the cell stays internal: the delivered marker has no cell field": "pub struct Marker \\{[^}]*\\bcell\\b",
-        "no row key or label in an address's access": "pub (row_key|label)\\b"
+        "no row key or label in an address's access": "pub (row_key|label)\\b",
+        "an event's position never derives from its index in a section: no independent position hash": "Sha256|\\.enumerate\\(\\)"
       }
     }
   ]

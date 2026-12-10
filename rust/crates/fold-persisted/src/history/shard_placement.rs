@@ -628,6 +628,25 @@ impl ShardPlacement {
         Ok(owners)
     }
 
+    /// Every shard that owned `cell` at `after` or at some version of `(after, through]` (SHARD-v2 R61): the owners whose copy of an
+    /// event of that cell a feed over that window may have to read, a retired giver included. The cell form of
+    /// [`Self::owners_between`], with its flooring: a window that starts below the version the map stands at begins there. The work is
+    /// one lookup per placement step in the window ([`Self::steps_between`]), never a walk of the log.
+    pub fn cell_owners_between(&self, cell: Cell, after: u64, through: u64) -> Result<std::collections::BTreeSet<ShardId>> {
+        let floor = self.trail.0.first().map_or(self.version, |step| step.version);
+        let start = after.max(floor);
+        let mut owners = std::collections::BTreeSet::from([self.owner_at(cell, start)?.shard]);
+        for step in self.trail.0.iter().filter(|step| step.version > start && step.version <= through) {
+            owners.insert(self.owner_at(cell, step.version)?.shard);
+        }
+        Ok(owners)
+    }
+
+    /// How many placement steps lie in `(after, through]`: the bound on the work of [`Self::cell_owners_between`] per cell.
+    pub fn steps_between(&self, after: u64, through: u64) -> usize {
+        self.trail.0.iter().filter(|step| after < step.version && step.version <= through).count()
+    }
+
     /// Whether this map folded a `Place` at a version in `(after, through]`: a map that stands at `after` and was not handed
     /// that `Place` names its shard's cells at `through` by an older map than the cut's (SHARD-v2 R57 §4).
     pub fn placed_between(&self, after: u64, through: u64) -> bool {
@@ -1133,6 +1152,24 @@ mod tests {
         assert_eq!(owners(12, 20), BTreeSet::from([ShardId(1), ShardId(2)]), "a move inside the window names the giver and the receiver");
         assert_eq!(owners(14, 20), BTreeSet::from([ShardId(2)]));
         assert_eq!(placement.owners_between(at(0x2000), 0, 20).unwrap(), BTreeSet::from([ShardId::HOME]), "a place no Place named stays home's");
+    }
+
+    // SHARD-v2 R61. Fixtures are guesses (unrun): as above, the prefix range [0, 0x1000) goes to shard 1 at version 10 and to shard 2 at 14.
+    #[test]
+    fn a_cell_names_every_owner_it_had_in_a_window_by_one_lookup_per_placement_step() {
+        use std::collections::BTreeSet;
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(0, Some(0x1000))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[prefixes(0, Some(0x1000))], ShardId(2), 1, 14).unwrap();
+        let owners = |cell, after, through| placement.cell_owners_between(cell, after, through).unwrap();
+        assert_eq!(owners(cell(5, 3), 10, 13), BTreeSet::from([ShardId(1)]));
+        assert_eq!(owners(cell(5, 3), 12, 20), BTreeSet::from([ShardId(1), ShardId(2)]), "a move inside the window names the giver and the receiver");
+        assert_eq!(owners(cell(5, 3), 14, 20), BTreeSet::from([ShardId(2)]));
+        assert_eq!(owners(cell(0x2000, 0), 0, 20), BTreeSet::from([ShardId::HOME]), "a cell no Place named stays home's");
+        assert_eq!(owners(Cell::Home, 0, 20), BTreeSet::from([ShardId::HOME]));
+        assert_eq!(placement.steps_between(12, 20), 1);
+        assert_eq!(placement.steps_between(9, 20), 2);
+        assert_eq!(placement.steps_between(14, 20), 0, "the window is open below and closed above");
     }
 
     #[test]

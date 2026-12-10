@@ -122,7 +122,9 @@ async fn a_placed_typed_write_appends_the_payload_free_address_of_its_row_with_t
     assert_eq!(row.owner, 2, "the owner at the commit's cut");
     assert_eq!(two.head().meta.shard_placement().owner(row.cell).shard, ShardId(2), "its cell routes to the owner");
     assert!(!row.governed);
-    let events = crate::address_events(&addresses);
+    let found = crate::address_events(&addresses);
+    assert!(found.unpositioned.is_empty(), "a placed write signs its addresses with the original writer receipts");
+    let events = found.events;
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].address.cell, row.cell);
 }
