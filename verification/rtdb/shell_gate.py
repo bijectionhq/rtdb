@@ -6474,6 +6474,16 @@ class ShellTests(unittest.TestCase):
     def test_a_kept_event_settles_once_per_place_and_only_an_authenticated_identity_settles(self):
         shell = "kept-settlement"
         for law, original, mutants in (
+            ("an inherited mask settles each row's counted event from the evidence captured before it, one per projection counting the row, through the settle-once ledger (SHARD-v2 R44)",
+             "next = next.settle_kept_event(&event, floor)?;", ("next = next.keep_total_count(&event.table, &event.place, event.projection, 1, floor)?;", "let _ = &event;")),
+            ("an inherited mask settles each row's counted event from the evidence captured before it, one per projection counting the row, through the settle-once ledger (SHARD-v2 R44)",
+             "for projection in &row.projections {", ("for projection in row.projections.iter().take(1) {",)),
+            ("the mask's event is the evidence's own: the row's version and admitted deadline, under the mask's record and owner (SHARD-v2 R44)",
+             "version: row.version, deadline: row.deadline,", ("version: row.version, deadline: None,", "version: (0, 0), deadline: row.deadline,")),
+            ("a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)",
+             "if event.unexpired_at(ending.effective.0) {", ("if true {", "if event.unexpired_at(i64::MIN) {")),
+            ("a row of another generation than the head's is counted by no section (SHARD-v2 R44)",
+             "if next.table(&row.table).map(|definition| definition.generation) != Some(row.generation) {", ("if false {",)),
             ("a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)",
              "let key = (section, event.place.clone(), event.id());",
              ("let key = (section, event.place.clone(), [0; 32]);", "let key = (section, Vec::new(), event.id());")),

@@ -11,7 +11,11 @@
         "an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)": "let key = \\(evidence\\.cut\\(\\)\\.basis\\.position\\(\\), owner\\);\\s*if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
         "applied corrections are recorded in the ledger": "erasure\\.settled_corrections\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
         "compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)": "self\\.settled_events = std::mem::take\\(&mut self\\.settled_events\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
-        "compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)": "self\\.settled_corrections = std::mem::take\\(&mut self\\.settled_corrections\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);"
+        "compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)": "self\\.settled_corrections = std::mem::take\\(&mut self\\.settled_corrections\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
+        "an inherited mask settles each row's counted event from the evidence captured before it, one per projection counting the row, through the settle-once ledger (SHARD-v2 R44)": "for\\ projection\\ in\\ \\&row\\.projections\\ \\{[\\s\\S]*?next\\ =\\ next\\.settle_kept_event\\(\\&event,\\ floor\\)\\?;",
+        "the mask's event is the evidence's own: the row's version and admitted deadline, under the mask's record and owner (SHARD-v2 R44)": "version:\\ row\\.version,\\ deadline:\\ row\\.deadline,",
+        "a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)": "if\\ event\\.unexpired_at\\(ending\\.effective\\.0\\)\\ \\{",
+        "a row of another generation than the head's is counted by no section (SHARD-v2 R44)": "if\\ next\\.table\\(\\&row\\.table\\)\\.map\\(\\|definition\\|\\ definition\\.generation\\)\\ !=\\ Some\\(row\\.generation\\)\\ \\{"
       }
     },
     {

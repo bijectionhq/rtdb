@@ -65,6 +65,40 @@ impl Erasure {
 /// The settle-once ledger entries of some logical places, keyed as a head holds them: projection section, place, event identity.
 pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 32]), Timestamp>;
 
+/// What an inherited family mask ends of one counted row, captured at the row's owner **before** the mask makes the row's image
+/// unreachable (SHARD-v2 R44): the identity of the counted event and its expiry evidence, with no content. A folded total's signed
+/// entry keeps no real expiry (it is `i64::MAX` there), so the owner's own pre-mask head is the only place this evidence lives; a
+/// mask carries it to be settled with the reflected ancestor prefix, once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaskedRow {
+    pub table: TableRef,
+    /// The table's generation at the cut the evidence was captured at.
+    pub generation: u64,
+    /// The row's logical place.
+    pub place: Vec<u8>,
+    /// The row's iid.
+    pub row: [u8; 16],
+    /// The visible version the mask ends: its system time in microseconds and its event ordinal.
+    pub version: (i64, u64),
+    /// The row's admitted expiry deadline in microseconds, `None` for a row that does not expire.
+    pub deadline: Option<i64>,
+    /// The identity of each kept-total projection section counting the row.
+    pub projections: Vec<[u8; 32]>,
+}
+
+/// The ordered ending a mask settles its rows under (SHARD-v2 R44).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaskEnding {
+    pub database: [u8; 16],
+    /// The version of the record that ends the rows: the mask's own.
+    pub ended_at: u64,
+    /// The shard whose head settles: the owner of the rows' cells.
+    pub owner: u32,
+    /// The instant the original family mask took effect. A row whose deadline it had reached expired before the mask ended it,
+    /// and the expiry fold counted it: only a row unexpired at it is counted by the mask.
+    pub effective: Timestamp,
+}
+
 impl DbHead {
     /// Applies `owner`'s numeric text-erase corrections `evidence` at this head's cut once (SHARD-v2 R51): the settle-once
     /// seam for an owner's authenticated evidence, keyed by (decision version, owner). Entries below `floor` are compacted
@@ -103,6 +137,32 @@ impl DbHead {
         let erasure = &mut next.index_mut().erasure;
         erasure.settled_events.insert(key, time);
         erasure.compact_settlements(floor);
+        Ok(next)
+    }
+
+    /// Settles the rows an inherited mask ends (SHARD-v2 R44): each row's counted event, one per kept-total projection counting it,
+    /// into the settle-once ledger and the partial at its place ([`Self::settle_kept_event`]), at the mask's own record. The rows
+    /// are the evidence the owner captured before the mask ([`MaskedRow`]), so the settlement needs no image the mask made
+    /// unreachable. A row the original mask found expired (`ending.effective` reached its deadline) is the expiry fold's and counts
+    /// nothing; a row of another generation than this head's is not counted by any section here. Applied again, whether by a
+    /// replay, a handoff's carry or a repeated mask, it settles nothing.
+    pub fn settle_masked_rows(&self, ending: &MaskEnding, rows: &[MaskedRow], floor: Timestamp) -> Result<Self> {
+        let mut next = self.clone();
+        for row in rows {
+            if next.table(&row.table).map(|definition| definition.generation) != Some(row.generation) {
+                continue;
+            }
+            for projection in &row.projections {
+                let event = rtdb_index::kept_total::KeptEvent {
+                    database: ending.database, ended_at: ending.ended_at, owner: ending.owner, table: row.table.clone(),
+                    generation: row.generation, projection: *projection, place: row.place.clone(), row: row.row,
+                    version: row.version, deadline: row.deadline,
+                };
+                if event.unexpired_at(ending.effective.0) {
+                    next = next.settle_kept_event(&event, floor)?;
+                }
+            }
+        }
         Ok(next)
     }
 
@@ -570,6 +630,44 @@ mod tests {
         assert_eq!(receiver.with_carried_settlements(moved, &carried).erasure().settled_events, receiver.erasure().settled_events,
             "a repeated handoff changes nothing");
         assert!(meta.with_carried_settlements(|_, place| place == b"us", &carried).erasure().settled_events.is_empty());
+    }
+
+    /// SHARD-v2 R44: the rows an inherited mask ends are settled from the payload-free evidence the owner captured BEFORE the mask:
+    /// the evidence stands alone (it holds no image), the mask is recorded, and settling it once counts each unexpired row's event
+    /// once per projection; settling it again (a replay, a repeated mask, a handoff's carry) counts nothing; a row the original
+    /// mask found expired is the expiry fold's and a row of another generation is no section's here. GUESSED fixture (unrun): as
+    /// `a_kept_event_settles_once_per_place_and_its_ledger_is_durable_and_carried_with_the_place`.
+    #[test]
+    fn an_inherited_mask_settles_the_evidence_captured_before_it_once() {
+        use rtdb_value::schema::Schema;
+        let table = TableRef::new("app", "rows");
+        let meta = erase(&DbHead::genesis(INC), 5, 100)
+            .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
+        let generation = meta.table(&table).unwrap().generation;
+        let section = |projection: u8| SectionKey { table: table.clone(), generation, identity: [projection; 32] };
+        let total = |head: &DbHead, projection: u8| head.kept_erased_total(&section(projection), b"eu", Timestamp::MAX, Timestamp::MAX).unwrap().count;
+        let row = |id: u8, deadline: Option<i64>, generation: u64| MaskedRow {
+            table: table.clone(), generation, place: b"eu".to_vec(), row: [id; 16], version: (90, 1), deadline,
+            projections: vec![[7; 32], [8; 32]],
+        };
+        // Captured before the mask: owned evidence, no image, no head.
+        let evidence = vec![row(1, None, generation), row(2, Some(500), generation), row(3, Some(50), generation), row(4, None, generation + 1)];
+        let ending = MaskEnding { database: INC, ended_at: 6, owner: 1, effective: Timestamp(100) };
+
+        let masked = meta.record_lineage_masks(&[([9; 16], 4)]);
+        let settled = masked.settle_masked_rows(&ending, &evidence, Timestamp::MIN).unwrap();
+        assert_eq!((total(&settled, 7), total(&settled, 8)), (2, 2),
+            "the unexpired rows count once per projection; the expired one is the expiry fold's and the stale generation no section's");
+        assert!(settled.kept_event_settled(&rtdb_index::kept_total::KeptEvent {
+            database: INC, ended_at: 6, owner: 1, table: table.clone(), generation, projection: [7; 32], place: b"eu".to_vec(),
+            row: [2; 16], version: (90, 1), deadline: Some(500),
+        }));
+        let again = settled.settle_masked_rows(&ending, &evidence, Timestamp::MIN).unwrap();
+        assert_eq!((total(&again, 7), total(&again, 8)), (2, 2), "a replay or a repeated mask counts nothing");
+        let remasked = settled.settle_masked_rows(&MaskEnding { ended_at: 9, owner: 2, ..ending }, &evidence, Timestamp::MIN).unwrap();
+        assert_eq!(total(&remasked, 7), 2, "another ending of the same events names the same identities");
+        let restored = Erasure::try_decode(&settled.erasure().encode().unwrap()).unwrap();
+        assert_eq!(restored.settled_events, settled.erasure().settled_events, "the settlement is durable");
     }
 
     /// SHARD-v2 R51: an owner's corrections apply once per (decision version, owner): applying them again is a no-op, another
