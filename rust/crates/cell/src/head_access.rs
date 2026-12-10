@@ -34,7 +34,7 @@ pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspe
 pub use row_deadlines::{
     ARMED_DEADLINE_SCAN, DeadlineOwners, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingRowDues, PendingRowDuesError, PendingRowPosition,
 };
-pub use crate::fired_dues::{FiredDuePosition, FiredSelection, FiredTables};
+pub use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::{

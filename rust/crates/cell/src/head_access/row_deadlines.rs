@@ -104,10 +104,13 @@ pub trait DeadlineOwners: Send + Sync {
     async fn deadline_database(&self, home: Db, row_key: &[u8]) -> Result<Option<Db>>;
 }
 
-/// Decides whether a caller may list fired deadlines of a database.
+/// Decides whether a caller may see one fired deadline: the caller's authority over its table and database.
+///
+/// The paged read applies it to every index entry before the entry is counted, verified or named by a position
+/// (SHARD-v2 R30), so a refused entry never shapes a page's order, boundary or token.
 #[async_trait::async_trait]
 pub trait FiredDueGate: Send {
-    async fn admits(&mut self, db: Db) -> Result<bool>;
+    async fn admits(&mut self, due: &FiredDue) -> Result<bool>;
 }
 
 /// The most due-queue index entries one page of armed deadlines examines.
@@ -188,7 +191,15 @@ impl HeadAccess {
     /// head read and one slot read of its database, and the selection's entries are the only ones listed, so a page
     /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
     /// spurious is forgotten (and recorded again if a head CAS made it pending meanwhile), so it costs one page once.
-    /// `admits` filters by database (the caller's capability); an entry it refuses is examined but not listed.
+    ///
+    /// The index is one key space for every holder of a sharded database's slots, so one position orders the page across
+    /// holders and a split between pages moves no entry's place in that order; each entry is verified at the database
+    /// that owns its row's place when it is read ([`DeadlineOwners`]), so a slot is listed from one holder only and a
+    /// giver's stale copy is never read (SHARD-v2 R30). At one shard the position and the behaviour are as before.
+    ///
+    /// `admits` is the caller's authority and is applied to each entry first, before it is counted, verified or named
+    /// by a position: an entry it refuses is skipped as though the index did not hold it, so it never shapes the order,
+    /// a page boundary or the resume position, and a caller's tokens are those of an index without its refused entries.
     pub async fn fired_row_deadlines(
         &self, pool: &str, selection: &FiredSelection<'_>, resume: Option<&FiredDuePosition>, limit: usize,
         mut admits: impl FiredDueGate,
@@ -200,17 +211,21 @@ impl HeadAccess {
         }
         let mut dues = Vec::new();
         let mut examined = 0;
+        // `scan` walks the index; `after` is the position of the last entry the caller may see, the only one a token names.
+        let mut scan = resume.cloned();
         let mut after = resume.cloned();
         loop {
             let want = (FIRED_DEADLINE_SCAN - examined).min(crate::fired_dues::LIST_PAGE);
-            let entries = fired.row_page(&pool, selection, after.as_ref(), want).await?;
+            let entries = fired.row_page(&pool, selection, scan.as_ref(), want).await?;
             let complete = entries.len() < want;
             for entry in entries {
+                scan = FiredDuePosition::from_name(entry.name.clone());
+                let Some(due) = entry.due else { continue };
+                if !admits.admits(&due).await? { continue; }
                 examined += 1;
-                after = FiredDuePosition::from_name(entry.name);
-                let Some(due) = entry.due.filter(|due| selection.admits(due)) else { continue };
+                after = scan.clone();
+                if !selection.admits(&due) { continue; }
                 let Some(due) = self.verified_fired(&pool, due).await? else { continue };
-                if !admits.admits(due.db).await? { continue; }
                 dues.push(due);
                 if dues.len() >= limit {
                     return Ok(FiredDuePage { dues, resume: after });

@@ -611,11 +611,14 @@ impl ResolvedTransact {
     pub fn retaining_places_and_routers(
         &self, head: &HeadState, owns: impl Fn(Place) -> bool, places: fn(&[u8]) -> Place,
     ) -> Result<Self> {
-        use crate::typed::router_places::router_place;
+        use crate::typed::{hold_places::hold_place, router_places::router_place};
+        // A router row lies at its generation's place and a held copy at its source place (SHARD-v2 R33): each follows
+        // its logical place, never the key's iid prefix.
+        let logical = |effect: &Effect| router_place(effect).or_else(|| hold_place(effect));
         let mut retained = self.retaining_places(head, &owns)?;
-        retained.effects.retain(|effect| router_place(effect).is_none());
+        retained.effects.retain(|effect| logical(effect).is_none());
         retained.effects.extend(self.effects.iter()
-            .filter(|effect| router_place(effect).is_some_and(|place| owns(places(&place)))).cloned());
+            .filter(|effect| logical(effect).is_some_and(|place| owns(places(&place)))).cloned());
         Ok(retained)
     }
 

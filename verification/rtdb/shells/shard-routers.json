@@ -29,8 +29,8 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "router_place\\(effect\\)\\.is_some_and\\(\\|place\\| owns\\(places\\(&place\\)\\)\\)",
-        "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| router_place\\(effect\\)\\.is_none\\(\\)\\);"
+        "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "logical\\(effect\\)\\.is_some_and\\(\\|place\\| owns\\(places\\(&place\\)\\)\\)",
+        "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);"
       }
     },
     {

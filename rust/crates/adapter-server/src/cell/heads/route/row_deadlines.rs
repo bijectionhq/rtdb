@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDueGate, FiredDuePosition, FiredKey, FiredRow, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer, RowRange};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredKey, FiredRow, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer, RowRange};
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -199,7 +199,8 @@ impl BoundHeads {
         }
         #[async_trait::async_trait]
         impl FiredDueGate for CapabilityGate<'_> {
-            async fn admits(&mut self, db: Db) -> rtdb_value::error::Result<bool> {
+            async fn admits(&mut self, due: &FiredDue) -> rtdb_value::error::Result<bool> {
+                let db = due.db;
                 if let Some(&known) = self.readable.get(&db) { return Ok(known); }
                 let birth_key = self.access.birth_feed_key(db.0).await?;
                 let reads = match birth_key.as_deref() {

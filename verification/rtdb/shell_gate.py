@@ -6017,6 +6017,33 @@ class ShellTests(unittest.TestCase):
                 original, (replacement,),
             )
 
+    def test_a_fired_deadline_page_filters_before_it_merges_and_a_held_copy_follows_its_place(self):
+        shell = "shard-holder-reads"
+        gate = "if !admits.admits(&due).await? { continue; }"
+        for law, original, mutants in (
+            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
+             gate, ("", "examined += 1;\n                " + gate, "if false && !admits.admits(&due).await? { continue; }")),
+            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
+             "after = scan.clone();", ("after = FiredDuePosition::from_name(entry.name.clone());", "")),
+            ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
+             "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
+            ("a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)",
+             "router_place(effect).or_else(|| hold_place(effect))", ("router_place(effect)",)),
+            ("a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)",
+             "retained.effects.retain(|effect| logical(effect).is_none());", ("retained.effects.retain(|effect| router_place(effect).is_none());",)),
+            ("only a copy in sys.held names a hold place (SHARD-v2 R33)",
+             "if *table != held_table().table.table_ref() {\n        return None;\n    }", ("",)),
+            ("a held copy's place is its source_place column (SHARD-v2 R33)",
+             "Some(Value::Binary(place)) => Some(place.clone()),", ("Some(Value::Binary(_)) => Some(Vec::new()),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)",
+            "                dues.push(due);\n                if dues.len() >= limit {",
+            ("                if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? { continue; }\n"
+             "                dues.push(due);\n                if dues.len() >= limit {",),
+        )
+
     def test_a_row_deadline_slot_moves_with_its_place_and_a_missing_one_is_a_fault(self):
         shell = "shard-slots-move"
         for law, original, replacement in (
@@ -6111,9 +6138,9 @@ class ShellTests(unittest.TestCase):
             ("a copied tail folds a router generation by its logical place (SHARD-v2 ix-routers I3)",
              "placement.owner(place).shard == own, self.typed_places)?;", ("placement.owner(place).shard == own, |_| Place::Home)?;",)),
             ("a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)",
-             "router_place(effect).is_some_and(|place| owns(places(&place)))", ("router_place(effect).is_some_and(|_| owns(Place::Home))",)),
+             "logical(effect).is_some_and(|place| owns(places(&place)))", ("logical(effect).is_some_and(|_| owns(Place::Home))",)),
             ("the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)",
-             "retained.effects.retain(|effect| router_place(effect).is_none());", ("retained.effects.retain(|_| true);",)),
+             "retained.effects.retain(|effect| logical(effect).is_none());", ("retained.effects.retain(|_| true);",)),
             ("a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)",
              "let owner = self.home.placement().owner(located).shard;", ("let owner = ShardId::HOME;",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",

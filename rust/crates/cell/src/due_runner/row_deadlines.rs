@@ -530,6 +530,131 @@ mod tests {
         });
     }
 
+    /// SHARD-v2 R30: the paged fired-deadline read over two shard holders lists every slot once, in index order, across
+    /// page boundaries and across a split between pages, and a caller refused a table sees none of its slots and tokens
+    /// identical to those of a pool that holds none of them.
+    #[test]
+    fn paging_fired_deadlines_across_two_shard_holders_lists_each_slot_once_and_a_refused_table_shapes_no_token() {
+        use crate::head_access::{DeadlineOwners, FiredDueGate, HeadAccess};
+
+        struct SinglePool(PoolLog);
+        impl crate::PoolLogs for SinglePool {
+            fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+        }
+        /// The placement owner of each row, as a split moves it.
+        struct Owners(Arc<std::sync::Mutex<BTreeMap<Vec<u8>, Db>>>);
+        #[async_trait::async_trait]
+        impl DeadlineOwners for Owners {
+            async fn deadline_database(&self, _: Db, row_key: &[u8]) -> Result<Option<Db>> {
+                Ok(self.0.lock().unwrap().get(row_key).copied())
+            }
+        }
+        /// A caller whose authority does not reach the table `ranges_b`.
+        struct Refuses;
+        #[async_trait::async_trait]
+        impl FiredDueGate for Refuses {
+            async fn admits(&mut self, due: &FiredDue) -> Result<bool> { Ok(due.timer.table.table != "ranges_b") }
+        }
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let runs = det.block_on(async move {
+            let mut runs = Vec::new();
+            for with_refused_table in [false, true] {
+                let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
+                let pool = Pool::new("pool");
+                let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
+                let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+                let registers = Registers::new(objects.clone());
+                let raw = Arc::new(FireStore {
+                    inner: LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)),
+                    fail_publication: Arc::new(AtomicBool::new(false)),
+                    fail_adoption: None,
+                });
+                let tier = LogTier::new(
+                    keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
+                    Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+                    keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+                ).unwrap().with_feed_key_lookup(raw);
+                let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+                    .with_scoped_heads(tier.scoped_heads());
+
+                // Two shard holders under one home. Each row is `(table, key, event, holders of its slot)`: `e` is held by
+                // both, the giver's copy and the receiver's carried one, as a split leaves them.
+                let (home, shard_two, shard_three) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(12)), Db(Uuid::from_u128(13)));
+                let mut rows: Vec<(&str, &str, u128, Vec<Db>)> = vec![
+                    ("ranges_a", "a", 1, vec![shard_two]), ("ranges_a", "b", 2, vec![shard_three]),
+                    ("ranges_c", "c", 3, vec![shard_two]), ("ranges_c", "d", 4, vec![shard_three]),
+                    ("ranges_c", "e", 5, vec![shard_two, shard_three]), ("ranges_c", "f", 6, vec![shard_three]),
+                ];
+                if with_refused_table {
+                    rows.push(("ranges_b", "s1", 7, vec![shard_two]));
+                    rows.push(("ranges_b", "s2", 8, vec![shard_three]));
+                }
+                let timer = |table: &str, key: &str, event: u128| RowDeadlineTimer {
+                    target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+                    table: TableRef::new("app", table), row_key: key.as_bytes().to_vec(), role: "ready".into(), at_micros: 0,
+                    event_id: Uuid::from_u128(event),
+                };
+                for holder in [shard_two, shard_three] {
+                    let log = logs.database(holder.0);
+                    let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+                    let memory = MemoryBudget::new(1 << 20);
+                    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, holder);
+                    let mut staged = BTreeMap::new();
+                    for (table, key, event, _) in rows.iter().filter(|row| row.3.contains(&holder)) {
+                        let mut slots = Slots::default();
+                        slots.edit("ready", Edit::Set { at_micros: 0 }, || Uuid::from_u128(*event)).unwrap();
+                        staged.insert(RowAddress { table: TableRef::new("app", table), row_key: key.as_bytes().to_vec() }, slots);
+                    }
+                    let roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
+                    log.compare_row_deadline_roots(created, roots).await.unwrap();
+                }
+                for (table, key, event, holders) in &rows {
+                    let due = crate::due::RowDeadlineDue::from(&timer(table, key, *event));
+                    for holder in holders {
+                        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(*holder), &due).await.unwrap());
+                    }
+                }
+                let mut backfill = crate::fired_dues::FamilyBackfill::default();
+                registers.fired_dues().backfill_family_page(&pool, &mut backfill).await.unwrap();
+
+                // The placement owner of each row: shard 2 holds a, c and e; shard 3 the rest.
+                let owners = Arc::new(std::sync::Mutex::new(BTreeMap::from([
+                    (b"a".to_vec(), shard_two), (b"b".to_vec(), shard_three), (b"c".to_vec(), shard_two),
+                    (b"d".to_vec(), shard_three), (b"e".to_vec(), shard_two), (b"f".to_vec(), shard_three),
+                    (b"s1".to_vec(), shard_two), (b"s2".to_vec(), shard_three),
+                ])));
+                let heads = HeadAccess::new(registers.clone(), Arc::new(SinglePool(logs.clone())), None, Cell::new(cell_id.as_str()));
+                heads.install_deadline_owners(Arc::new(Owners(Arc::clone(&owners))));
+
+                let family = TableRef::new("app", "ranges_");
+                let selection = FiredSelection { table: FiredTables::Prefix(&family), purpose: "ready", row_key_prefix: b"" };
+                let (mut listed, mut tokens, mut resume, mut pages) = (Vec::new(), Vec::new(), None, 0);
+                loop {
+                    let page = heads.fired_row_deadlines(pool.as_str(), &selection, resume.as_ref(), 2, Refuses).await.unwrap();
+                    listed.extend(page.dues.into_iter().map(|due| due.row.row.row_key));
+                    tokens.push(page.resume.as_ref().map(|position| position.name().to_owned()));
+                    pages += 1;
+                    if pages == 1 {
+                        // A split between pages moves e's place to shard 3, whose carried copy is read from then on.
+                        owners.lock().unwrap().insert(b"e".to_vec(), shard_three);
+                    }
+                    match page.resume { Some(next) => resume = Some(next), None => break }
+                }
+                runs.push((listed, tokens));
+            }
+            runs
+        });
+        let expected: Vec<Vec<u8>> = [b"a", b"b", b"c", b"d", b"e", b"f"].iter().map(|key| key.to_vec()).collect();
+        assert_eq!(runs[0].0, expected, "every slot once, in index order, across pages and a split between them");
+        assert_eq!(runs[1].0, expected, "a caller refused ranges_b sees none of its slots");
+        assert_eq!(runs[0].1, runs[1].1, "its tokens are those of a pool that holds no ranges_b slot");
+    }
+
     #[test]
     fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -1322,7 +1447,7 @@ mod tests {
         struct AdmitAll;
         #[async_trait::async_trait]
         impl crate::head_access::FiredDueGate for AdmitAll {
-            async fn admits(&mut self, _: Db) -> Result<bool> { Ok(true) }
+            async fn admits(&mut self, _: &FiredDue) -> Result<bool> { Ok(true) }
         }
         let page_all = async |table: FiredTables<'_>, purpose: &str, prefix: &[u8], limit: usize| {
             let mut keys = Vec::new();

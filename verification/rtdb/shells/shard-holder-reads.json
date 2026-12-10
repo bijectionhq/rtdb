@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)": "let Some\\(due\\) = entry\\.due else \\{ continue \\};\\s*if !admits\\.admits\\(&due\\)\\.await\\? \\{ continue; \\}\\s*examined \\+= 1;\\s*after = scan\\.clone\\(\\);",
+        "a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)": "fired\\.row_page\\(&pool, selection, scan\\.as_ref\\(\\), want\\)\\.await\\?;"
+      },
+      "forbid": {
+        "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)": "verified_fired\\([^\\n]*\\n(?:[^\\n]*\\n){0,4}[^\\n]*admits\\.admits\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)": "let logical = \\|effect: &Effect\\| router_place\\(effect\\)\\.or_else\\(\\|\\| hold_place\\(effect\\)\\);\\s*let mut retained = self\\.retaining_places\\(head, &owns\\)\\?;\\s*retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);\\s*retained\\.effects\\.extend\\(self\\.effects\\.iter\\(\\)\\s*\\.filter\\(\\|effect\\| logical\\(effect\\)\\.is_some_and\\(\\|place\\| owns\\(places\\(&place\\)\\)\\)\\)\\.cloned\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/hold_places.rs"
+      ],
+      "require": {
+        "only a copy in sys.held names a hold place (SHARD-v2 R33)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) \\{\\s*return None;\\s*\\}",
+        "a held copy's place is its source_place column (SHARD-v2 R33)": "Some\\(Value::Binary\\(place\\)\\) => Some\\(place\\.clone\\(\\)\\),"
+      }
+    }
+  ]
+}

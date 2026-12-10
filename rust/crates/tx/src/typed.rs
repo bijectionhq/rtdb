@@ -3,6 +3,7 @@
 
 pub mod cells;
 pub mod derive;
+pub mod hold_places;
 pub mod router_places;
 pub mod routers;
 pub mod router_maintenance;

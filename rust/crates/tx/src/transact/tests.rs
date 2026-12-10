@@ -450,6 +450,47 @@ fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
     Ok(())
 }
 
+/// A held copy of a source-place hold is retained where its source place lies, so a split that moves the place moves the
+/// copy with it, and the giver keeps none (SHARD-v2 R33).
+#[test]
+fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let copy = |place: &[u8], id: &[u8]| Effect::Put {
+        table: rtdb_typed::model::held_table().table.table_ref(), valid: Interval::ALL,
+        cells: StructFields::from([
+            ("_id".into(), Value::Binary(id.to_vec())), ("source_place".into(), Value::Binary(place.to_vec())),
+        ]),
+    };
+    let (alpha, beta) = (copy(b"alpha", b"1"), copy(b"beta", b"2"));
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
+        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, appended: None,
+    };
+    let two = Place::At([2; 4]);
+    let places = |name: &[u8]| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
+    let held = |owned: Place| -> Result<Vec<Effect>> {
+        Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
+    };
+    let (shard_two, home) = (held(two)?, held(Place::Home)?);
+    assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "shard 2 holds the copy at its place only");
+    assert!(home.contains(&beta) && !home.contains(&alpha), "home holds the copies of places it locates at Home only");
+    // After a split moves alpha's place from shard 2 to shard 3, the copy follows it.
+    let three = Place::At([3; 4]);
+    let moved = |name: &[u8]| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
+    let receiver = tx.retaining_places_and_routers(&head, |place| place == three, moved)?;
+    assert!(receiver.effects().contains(&alpha));
+    let giver = tx.retaining_places_and_routers(&head, |place| place == two, moved)?;
+    assert!(!giver.effects().contains(&alpha));
+    Ok(())
+}
+
 #[test]
 fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history_and_any_other_reads_nothing() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
