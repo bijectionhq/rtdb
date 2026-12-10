@@ -66,6 +66,7 @@ rtdb-search.workspace = true
 rtdb-tx.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
+rtdb-grpc.workspace = true
 rtdb-resolve.workspace = true
 rtdb-pgwire.workspace = true
 rtdb-tls.workspace = true

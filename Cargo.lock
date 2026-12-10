@@ -4294,6 +4294,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-grpc",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-keys",
@@ -4422,6 +4423,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
+ "rtdb-grpc",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
@@ -4762,10 +4764,22 @@ dependencies = [
 name = "rtdb-grpc"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "http",
  "prost",
+ "rtdb-auth",
+ "rtdb-budget",
+ "rtdb-cell",
+ "rtdb-crypto",
+ "rtdb-effects",
+ "rtdb-session",
  "rtdb-value",
  "rtdb-wire",
+ "tokio",
+ "tokio-util",
  "tonic",
+ "tower",
+ "zeroize",
 ]
 
 [[package]]
@@ -4834,6 +4848,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-grpc",
  "rtdb-history",
  "rtdb-identity",
  "rtdb-keys",

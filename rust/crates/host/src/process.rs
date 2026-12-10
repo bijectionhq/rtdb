@@ -295,7 +295,7 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
     /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
     /// never comes here: the data service sends it to the writer ([`rtdb_data_api::AdapterIngress::writer`]).
     async fn reader(
-        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_cell::database_handle::ReplicaRead,
     ) -> Result<rtdb_data_api::ReaderTarget> {
         let agent = self.agent()?;
@@ -310,7 +310,7 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
     }
 
     async fn writer(
-        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         purpose: rtdb_data_api::WriterPurpose,
     ) -> Result<rtdb_data_api::WriterTarget> {
         let agent = self.agent()?;

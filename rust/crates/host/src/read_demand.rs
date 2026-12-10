@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rtdb_cell::database_handle::ReplicaRead;
-use rtdb_session::admission::origin::RequestOrigin;
+use rtdb_grpc::origin::RequestOrigin;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::Result;
 

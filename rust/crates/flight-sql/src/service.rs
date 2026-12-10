@@ -103,7 +103,7 @@ impl Call {
         } else { None };
         if let Some(cutoff) = &cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
-            headers.insert(rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
+            headers.insert(rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER, wire.to_string().parse().map_err(arrow)?);
         }
         Ok((headers, cutoff))
     }
@@ -193,7 +193,7 @@ impl Service {
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        let transport = request.extensions().get::<rtdb_session::admission::origin::Connection>();
+        let transport = request.extensions().get::<rtdb_grpc::origin::Connection>();
         if transport.is_some_and(|transport| transport.origin.relayed) {
             return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
         }
@@ -305,8 +305,8 @@ impl Service {
             attachment.serving().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let delivery_route = request.metadata().get(rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER);
-        let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_session::admission::origin::ISOLATED_WATCH_FORWARD);
+        let delivery_route = request.metadata().get(rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER);
+        let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
         let trace_parent = request.metadata().get("traceparent")
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
@@ -322,7 +322,7 @@ impl Service {
         &self,
         raw: &[u8],
         credentials: &login::Credentials<'_>,
-        transport: Option<&rtdb_session::admission::origin::Connection>,
+        transport: Option<&rtdb_grpc::origin::Connection>,
         peer: Option<&str>,
     ) -> Result<Arc<Caller<rtdb_auth::Principal>>, Status> {
         let chains = self.0.chains.as_ref()

@@ -33,6 +33,7 @@ rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-native-api.workspace = true
 rtdb-session.workspace = true
+rtdb-grpc.workspace = true
 rtdb-source-state.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true

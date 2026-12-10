@@ -3,7 +3,7 @@ use rtdb_auth::{Authenticator, Principal};
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
-use rtdb_session::admission::login::{self, Credentials};
+use rtdb_grpc::login::{self, Credentials};
 use rtdb_session::connection::{Caller, CallerOwner};
 use crate::sessions::FlightSessionKeyring;
 
@@ -31,7 +31,7 @@ impl Authentication {
 #[cfg(test)]
 mod tests {
     use rtdb_auth::Method;
-    use rtdb_session::admission::login::auth_error;
+    use rtdb_grpc::login::auth_error;
     use rtdb_value::error::Anomaly;
     use zeroize::Zeroizing;
 

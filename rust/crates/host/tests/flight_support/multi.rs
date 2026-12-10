@@ -17,7 +17,7 @@ use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
 use rtdb_cell_api::{CellRoutes, CellService};
 use rtdb_data_api::{DataRoutes, DataService};
 use rtdb_native_api::grpc::{ExactReplicaResolver, GrpcServices, NativeService};
-use rtdb_session::admission::grpc::AdmissionLayer;
+use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;

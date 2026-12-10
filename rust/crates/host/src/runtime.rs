@@ -279,7 +279,7 @@ impl ServerDriver {
             // listener, routed by path, behind the shared gRPC admission.
             #[cfg(feature = "multi")]
             let driver = {
-                let admission = rtdb_session::admission::grpc::AdmissionLayer::new(
+                let admission = rtdb_grpc::admission::AdmissionLayer::new(
                     auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
                     cancellation.child_token(), maximum_concurrent_calls,
                 );

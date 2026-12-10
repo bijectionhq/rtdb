@@ -225,7 +225,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 **Crates.** `rtdb-adapter-api`, `rtdb-cell-api`, `rtdb-data-api`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
-**Owns.** `rtdb-grpc` owns the shared gRPC Status rendering helpers.
+**Owns.** `rtdb-grpc` owns listener admission, header login, request origin and the shared gRPC Status rendering helpers.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
 Flight SQL, pgwire, `rtdb-data-api` and `rtdb-cell-api` translate wire requests and responses at session and cell ports.
 `rtdb-data-api` serves the `rtdb.data.v1` tonic gRPC protocol strictly through `rtdb-session` ports.

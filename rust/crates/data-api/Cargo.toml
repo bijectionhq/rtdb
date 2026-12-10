@@ -23,6 +23,7 @@ rtdb-cell.workspace = true
 rtdb-cell-api.workspace = true
 rtdb-effects.workspace = true
 rtdb-session.workspace = true
+rtdb-grpc.workspace = true
 rtdb-tx.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true

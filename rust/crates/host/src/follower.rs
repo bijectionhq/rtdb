@@ -76,7 +76,7 @@ impl rtdb_data_api::AdapterIngress for FollowerAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     async fn reader(
-        &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+        &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_cell::database_handle::ReplicaRead,
     ) -> Result<rtdb_data_api::ReaderTarget> {
         let reads = self.reads.get()
@@ -86,7 +86,7 @@ impl rtdb_data_api::AdapterIngress for FollowerAdapter {
     }
 
     async fn writer(
-        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose,
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose,
     ) -> Result<rtdb_data_api::WriterTarget> {
         Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves bounded reads only; writes, change feeds and linearizable reads go to the database's writer"))
     }
@@ -270,7 +270,7 @@ fn io(error: std::io::Error) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_data_api::AdapterIngress;
-    use rtdb_session::admission::origin::RequestOrigin;
+    use rtdb_grpc::origin::RequestOrigin;
 
     fn principal() -> Arc<rtdb_auth::Principal> {
         rtdb_auth::Principal::configured(

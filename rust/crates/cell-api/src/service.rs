@@ -1,7 +1,7 @@
 //! The passive tonic gRPC service `rtdb.cell.v1.Cell` (Pass N §3.3): the cell's lifecycle actions, its directory
 //! reads (heads, seals after a cut, restore chains, fork-filter openings, grant roots, the pool feed's position, poll
 //! and head replay, serving scopes) and the watch session that carries database subscriptions and the pool feed,
-//! served on the pool's one HTTP/2 listener behind the shared admission ([`rtdb_session::admission::grpc`]).
+//! served on the pool's one HTTP/2 listener behind the shared admission ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC decodes its typed request, binds the cell route it drives to the admitted principal (and, for a directory
 //! read, the request's `writer_epoch`), and answers through the transport-free verbs ([`crate::protocol::verbs`]). A
@@ -21,9 +21,9 @@ use rtdb_adapter_api::cell_paths;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
-use rtdb_session::admission::{
-    chain::ChainAdmission,
-    grpc::{Admitted, AdmittedRoutes, PublicCall, Route},
+use rtdb_session::admission::chain::ChainAdmission;
+use rtdb_grpc::{
+    admission::{Admitted, AdmittedRoutes, PublicCall, Route},
     origin::RequestOrigin,
 };
 use rtdb_value::error::Anomaly;
@@ -71,12 +71,12 @@ struct Inner {
 }
 
 /// The passive tonic service of `rtdb.cell.v1.Cell`. The listener serves it only behind its admission
-/// ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
+/// ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
 pub struct CellService(Arc<Inner>);
 
 impl CellService {
-    /// `chains` is the listener admission's ([`rtdb_session::admission::grpc::AdmissionLayer::chains`]).
+    /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
     pub fn new(routes: CellRoutes, chains: Option<ChainAdmission>, wall: Arc<dyn WallClock>) -> Self {
         Self(Arc::new(Inner { routes, chains, wall }))
     }

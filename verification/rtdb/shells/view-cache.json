@@ -225,7 +225,7 @@
         "rust/crates/native-api/src/transact.rs"
       ],
       "require": {
-        "decoding a receipt anchor reads no database": "pub\\s+fn\\s+status_anchor\\(request:\\s*\\&mut\\s+proto::TxStatusRequest,\\s*memory:\\s*\\&Arc<MemoryBudget>\\)\\s*\\->\\s*Result<Option<Anchor>,\\s*Status>\\s*\\{\\s*request\\.anchor\\.take\\(\\)\\.map\\(\\|anchor\\|\\s*decode_anchor\\(anchor,\\s*memory\\)\\)\\.transpose\\(\\)\\s*\\}\\s*fn\\s+decode_anchor\\(anchor:\\s*proto::Anchor,\\s*memory:\\s*\\&Arc<MemoryBudget>\\)\\s*\\->\\s*Result<Anchor,\\s*Status>\\s*\\{\\s*let\\s+locality\\s*=\\s*anchor\\.locality\\.ok_or_else\\(\\|\\|\\s*error::incorrect\\(\"An\\s+anchor\\s+needs\\s+a\\s+locality\\s+value\"\\)\\)\\?;\\s*Ok\\(Anchor\\s*\\{\\s*group:\\s*anchor\\.group,\\s*locality:\\s*entity\\(Some\\(locality\\),\\s*memory\\)\\?\\s*\\}\\)\\s*\\}"
+        "decoding a receipt anchor reads no database": "pub\\s+fn\\s+status_anchor\\(request:\\s*\\&mut\\s+proto::TxStatusRequest,\\s*memory:\\s*\\&Arc<MemoryBudget>\\)\\s*\\->\\s*Result<Option<Anchor>,\\s*Status>\\s*\\{\\s*request\\.anchor\\.take\\(\\)\\.map\\(\\|anchor\\|\\s*decode_anchor\\(anchor,\\s*memory\\)\\)\\.transpose\\(\\)\\s*\\}\\s*fn\\s+decode_anchor\\(anchor:\\s*proto::Anchor,\\s*memory:\\s*\\&Arc<MemoryBudget>\\)\\s*\\->\\s*Result<Anchor,\\s*Status>\\s*\\{\\s*let\\s+locality\\s*=\\s*anchor\\.locality\\.ok_or_else\\(\\|\\|\\s*status::incorrect\\(\"An\\s+anchor\\s+needs\\s+a\\s+locality\\s+value\"\\)\\)\\?;\\s*Ok\\(Anchor\\s*\\{\\s*group:\\s*anchor\\.group,\\s*locality:\\s*entity\\(Some\\(locality\\),\\s*memory\\)\\?\\s*\\}\\)\\s*\\}"
       }
     },
     {

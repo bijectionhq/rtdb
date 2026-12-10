@@ -75,7 +75,7 @@ The control process wakes every pool's monitors after publication, and the backs
 The current root version accompanies a stale refusal when the root still exists.
 Registration, widening and removal remain control-operator operations.
 
-The root set is public verification material: `rtdb.cell.v1.Cell/GrantRoots` answers any client of a node's listener on `rtdb_session::admission::grpc::Route::Public`, which reads no credential or chain and builds no principal (the handler holds a `PublicCall`, not an `Admitted`), under the listener's concurrent-call limit; no separate unauthenticated rate limit exists.
+The root set is public verification material: `rtdb.cell.v1.Cell/GrantRoots` answers any client of a node's listener on `rtdb_grpc::admission::Route::Public`, which reads no credential or chain and builds no principal (the handler holds a `PublicCall`, not an `Admitted`), under the listener's concurrent-call limit; no separate unauthenticated rate limit exists.
 It answers the fresh `PoolRoots` the node admits under (`TrustRootFreshness::observed`): the cell set's version, then for the pool's signer and each cell root its id, installing version, rule and maximum scope, as JSON public keys and scopes, so a client starting cold learns the version its chain names and the rule its rotation is signed under.
 The maximum scope is served because admission checks every link against it and a rotation restates it; it is an identifier set, never authority.
 Integrity is the server-authenticated TLS of the cell CA plus each rotation's own signatures under the rule it replaces, and the set carries no private key, seed or token (`RootSetIsPublicVerificationMaterial`).

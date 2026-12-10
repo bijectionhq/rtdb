@@ -279,7 +279,7 @@ impl rtdb_data_api::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
-        &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+        &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
@@ -289,7 +289,7 @@ impl rtdb_data_api::AdapterIngress for PoolRoute {
         ))))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
         Ok(rtdb_data_api::WriterTarget::Peer(Box::new(ingress)))
@@ -372,7 +372,7 @@ impl rtdb_data_api::AdapterIngress for FollowerRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
-        &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
@@ -381,7 +381,7 @@ impl rtdb_data_api::AdapterIngress for FollowerRoute {
         Ok(rtdb_data_api::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
         panic!("no write reaches a follower")
     }
 }
@@ -402,7 +402,7 @@ impl rtdb_data_api::AdapterIngress for RelayToFollower {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
-        &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
@@ -410,7 +410,7 @@ impl rtdb_data_api::AdapterIngress for RelayToFollower {
         Ok(rtdb_data_api::ReaderTarget::Peer(Box::new(ingress)))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
         panic!("this test writes nothing")
     }
 }
@@ -476,14 +476,14 @@ impl rtdb_data_api::AdapterIngress for CountingNode {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
-        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         self.replica_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(rtdb_value::error::Anomaly::gone("This test's replica serves no read"))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
         self.writer_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
@@ -955,7 +955,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     use rtdb_crypto::signed::Signed;
     use rtdb_effects::system;
     use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
-    use rtdb_session::admission::grpc::AdmissionLayer;
+    use rtdb_grpc::admission::AdmissionLayer;
     use rtdb_store::register::{Cell as CellId, NodeId, Pool, RegisterStore};
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, AssignmentRoot},

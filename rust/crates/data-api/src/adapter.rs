@@ -39,7 +39,8 @@ use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 
-use rtdb_session::admission::{chain::ChainAdmission, origin::RequestOrigin};
+use rtdb_grpc::origin::RequestOrigin;
+use rtdb_session::admission::chain::ChainAdmission;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {

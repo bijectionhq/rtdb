@@ -9,7 +9,7 @@ use rtdb_auth::Authenticator;
 use rtdb_session::host::SessionHost;
 use rtdb_effects::WallClock;
 use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
-use rtdb_session::admission::origin::{Connection, RequestOrigin};
+use rtdb_grpc::origin::{Connection, RequestOrigin};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};

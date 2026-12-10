@@ -1,6 +1,6 @@
 //! The passive tonic gRPC service `rtdb.data.v1.Data` (Pass N §3.3): typed-table reads, submits, the typed change
 //! feed, holds, writer handoff, erase status, and the data directory reads, served on the pool's one HTTP/2 listener
-//! behind the shared admission ([`rtdb_session::admission::grpc`]).
+//! behind the shared admission ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC decodes its typed request, resolves the database its `database` field names (on this node's catalog, or
 //! through pool ingress, which may relay a writer call to the writer's node over [`rtdb_adapter_api::DataClient`]),
@@ -35,8 +35,8 @@ use rtdb_cell_api::protocol::{
     verbs,
 };
 use rtdb_session::admission::chain::ChainAdmission;
-use rtdb_session::admission::grpc::{Admitted, AdmittedRoutes, Route};
-use rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
+use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
+use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_value::error::Anomaly;
@@ -90,12 +90,12 @@ struct Inner {
 }
 
 /// The passive tonic service of `rtdb.data.v1.Data`. The listener serves it only behind its admission
-/// ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
+/// ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
 pub struct DataService(Arc<Inner>);
 
 impl DataService {
-    /// `chains` is the listener admission's ([`rtdb_session::admission::grpc::AdmissionLayer::chains`]).
+    /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
     pub fn new(node: Node, routes: DataRoutes, chains: Option<ChainAdmission>) -> Self {
         Self(Arc::new(Inner { node, routes, chains }))
     }

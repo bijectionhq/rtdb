@@ -1,6 +1,6 @@
 //! The passive tonic gRPC service `rtdb.v1.Rtdb` (Pass N §3.3): native SQL reads, transactions, receipt reads and the
 //! change feed, through the session, served on the pool's one HTTP/2 listener behind the shared admission
-//! ([`rtdb_session::admission::grpc`]).
+//! ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC reads its admitted caller from the request extensions, binds the call to the database its typed `database`
 //! field names, and admits it through the session ([`rtdb_session::admit`]) on this node's catalog. A query naming a
@@ -26,8 +26,8 @@ use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::routed_answer_cutoff};
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_session::admission::grpc::{self as admission, AdmittedRoutes, Route};
-use rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
+use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
+use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
@@ -195,7 +195,7 @@ fn prepare_read(
 }
 
 /// The passive tonic service of `rtdb.v1.Rtdb`, through the session on this node's catalog. The listener serves it only
-/// behind its admission ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
+/// behind its admission ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
 pub struct NativeService {
     pub(crate) sessions: SessionHost,

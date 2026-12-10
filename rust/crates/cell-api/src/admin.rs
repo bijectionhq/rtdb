@@ -1,6 +1,6 @@
 //! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): deployment
 //! creation and deletion through the cell's lifecycle route, behind the shared admission
-//! ([`rtdb_session::admission::grpc`]). Its client is [`rtdb_adapter_api::AdminClient`].
+//! ([`rtdb_grpc::admission`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
 //! Each call is authorized by the host's deployment administration grant ([`DeploymentAdminAuthority`]) before it
 //! reaches the cell. The grant-root reads and edits the package also declares run only on the cell control listener
@@ -16,7 +16,7 @@ use std::{
 
 use rtdb_auth::Principal;
 use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle as _, deployment_id};
-use rtdb_session::admission::grpc::{Admitted, AdmittedRoutes, Route};
+use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
 use tonic::{
@@ -47,7 +47,7 @@ pub struct AdminRoutes {
 }
 
 /// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
-/// ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
+/// ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
 pub struct AdminService(Arc<AdminRoutes>);
 

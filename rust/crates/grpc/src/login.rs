@@ -2,7 +2,7 @@
 //!
 //! Flight SQL and the gRPC services parse the same `authorization` and `x-rtdb-capability-chain` headers and run the
 //! same rule's method; this module is that one owner. A capability chain is authority, not a credential: it is admitted
-//! by [`super::chain::ChainAdmission`], and the credentials beside it only decide its bearer ([`Credentials::chain_login`]).
+//! by [`rtdb_session::admission::chain::ChainAdmission`], and the credentials beside it only decide its bearer ([`Credentials::chain_login`]).
 
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory};
 use tonic::Status;
 use zeroize::Zeroizing;
 
-use super::chain::ChainLogin;
+use rtdb_session::admission::chain::ChainLogin;
 
 /// The request's one capability chain header, bounded; `None` without one.
 pub fn capability_chain(headers: &http::HeaderMap) -> Result<Option<&[u8]>, Status> {

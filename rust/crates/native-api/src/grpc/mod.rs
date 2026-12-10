@@ -3,7 +3,7 @@
 //!
 //! `GrpcPathRouter` routes requests by gRPC service prefix (`/rtdb.v1.Rtdb/`,
 //! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, `/rtdb.admin.v1.Admin/`, or Flight SQL) on one HTTP/2 listener; every gRPC service is served
-//! behind the listener's admission (`rtdb_session::admission::grpc`).
+//! behind the listener's admission (`rtdb_grpc::admission`).
 //! An unassembled service is absent (`None`) and answers with typed `UNIMPLEMENTED`
 //! carrying `rtdb-error-bin` (Amendment 9).
 
@@ -33,7 +33,7 @@ use futures::Future;
 use rtdb_value::error::{Anomaly, Code};
 use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
 use tonic::body::Body;
-use rtdb_session::admission::grpc::AdmittedService;
+use rtdb_grpc::admission::AdmittedService;
 use tower::Service;
 
 use session_service::{MAX_CHANGE_GROUPS, MAX_PAGE_ROWS, MAX_WAIT};

@@ -216,7 +216,7 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     let root = RejectedGrantRoot { id: "operator", version: 3, current_version: Some(5), pool: None };
     let error = Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "rejected")
         .with_rejected_grant_root(root);
-    let status = rtdb_session::admission::login::auth_error(error);
+    let status = rtdb_grpc::login::auth_error(error);
     assert_eq!(status.code(), Code::Unauthenticated);
     assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&status).unwrap().rejected_grant_root(), Some(root));
     let status = status_from_external(status, RefusalEffect::NotApplied);
