@@ -276,7 +276,7 @@ pub(in crate) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u
     Ok(())
 }
 
-/// The witnessed guards of `request` judged over every owner at the ordered predecessor (SHARD-v2 R43), `None` where the request
+/// The witnessed guards of `request`, and the witnesses its answer guards carry (SHARD-v2 R38), judged over every owner at the ordered predecessor (SHARD-v2 R43), `None` where the request
 /// has none or the database has no placement (N = 1: the decision evaluates the witness at its own head, as today).
 ///
 /// Every owner of the database, a membership owner that receives no share and writes nothing included, supplies its part of each
@@ -291,9 +291,10 @@ pub(super) async fn judge_witnessed(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
     typed_places: rtdb_tx::typed::placer::TypedPlaces,
 ) -> Result<Option<GuardedWrite>> {
-    use rtdb_tx::transact::{OwnerJudgment, judge_unchanged_witness_parts};
+    use rtdb_tx::transact::{OwnerJudgment, OwnerKeptPartials, judge_unchanged_witness_parts};
     let witnessed: Vec<_> = request.opened_witnesses().collect();
-    if witnessed.is_empty() {
+    let answered: Vec<_> = request.opened_answers().collect();
+    if witnessed.is_empty() && answered.is_empty() {
         return Ok(None);
     }
     let head = pipeline.read_head(request)?;
@@ -318,7 +319,11 @@ pub(super) async fn judge_witnessed(
     let scope = request.read_scope().unwrap_or(&unrestricted);
     let invalid = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness);
     let mut judged = request.clone();
-    for (sealed, witness) in witnessed {
+    // A witnessed guard, and the witness an answer guard carries (SHARD-v2 R38): each is judged once over every owner's part
+    // at the one pinned predecessor, by the common merge.
+    let evidence = witnessed.iter().map(|(sealed, witness)| (*sealed, *witness))
+        .chain(answered.iter().map(|(sealed, answer)| (*sealed, answer.witness())));
+    for (sealed, witness) in evidence {
         let mut parts = Vec::with_capacity(heads.len());
         let mut unreadable = false;
         for (shard, owner_head) in &heads {
@@ -340,7 +345,48 @@ pub(super) async fn judge_witnessed(
         };
         judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
     }
+    if !answered.is_empty() {
+        // The signed kept-count partials of the same owners at the same pin: an answer a changed witness flags is re-evaluated
+        // over their sum (SHARD-v2 R57 §3.1), with the rows read across the owners at `v - 1` by the decision's read rounds.
+        let partials = OwnerPartials { heads, placement, locator: locator.clone(), before };
+        judged = judged.with_owner_kept(OwnerKeptPartials(Arc::new(partials)));
+    }
     Ok(Some(judged))
+}
+
+/// Every owner's signed kept-count partials at the ordered predecessor `before` (SHARD-v2 R57 §3.1, R38, R45): the heads the
+/// decision collected beside its own, each holding the partial of the places it owned there.
+pub(crate) struct OwnerPartials {
+    pub(crate) heads: Vec<(ShardId, HeadState)>,
+    pub(crate) placement: rtdb_fold_persisted::history::ShardPlacement,
+    pub(crate) locator: rtdb_tx::typed::placer::Locator,
+    pub(crate) before: Version,
+}
+
+impl rtdb_tx::transact::OwnerKept for OwnerPartials {
+    fn places(&self, section: &rtdb_index::section::SectionKey, through: Timestamp) -> Vec<Vec<u8>> {
+        let places: BTreeSet<Vec<u8>> = self.heads.iter()
+            .flat_map(|(_, head)| head.meta.kept_erased_places(section, through).map(<[u8]>::to_vec).collect::<Vec<_>>())
+            .collect();
+        places.into_iter().collect()
+    }
+
+    /// Each owner's partial of the place, own and absorbed, merged by admission time (never one owner's alone). Only the owners of
+    /// the place at the pinned predecessor contribute, as a read sums them ([`crate::tiling`]).
+    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: Timestamp) -> Result<Vec<(Timestamp, u64)>> {
+        let at = self.locator.place(&section.table, place);
+        let owners = self.placement.owner_shards_at(at, self.before.0)?;
+        let mut merged: BTreeMap<Timestamp, u64> = BTreeMap::new();
+        for (shard, head) in &self.heads {
+            if !owners.contains(shard) {
+                continue;
+            }
+            for (time, count) in head.meta.kept_count_timeline(section, place, through) {
+                *merged.entry(time).or_default() += count;
+            }
+        }
+        Ok(merged.into_iter().collect())
+    }
 }
 
 /// Today's read rounds (`resolve_rounds`), each round's keys read where they lie (§6.3 step 3): this shard's own at its

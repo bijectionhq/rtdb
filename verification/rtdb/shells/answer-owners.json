@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "an answer guard's witness is judged by the common merge over every owner at the one pinned predecessor (SHARD-v2 R38)": "\\.chain\\(answered\\.iter\\(\\)\\.map\\(\\|\\(sealed, answer\\)\\| \\(\\*sealed, answer\\.witness\\(\\)\\)\\)\\);",
+        "the signed kept-count partials of the same owners at the same pin accompany an answer (SHARD-v2 R45)": "let partials = OwnerPartials \\{ heads, placement, locator: locator\\.clone\\(\\), before \\};",
+        "only the owners of a place at the pinned predecessor contribute its partial, never a giver's remnant": "if !owners\\.contains\\(shard\\) \\{\\s*continue;\\s*\\}",
+        "the owners of a place are named at the pinned predecessor, and a place whose owners cannot be named refuses": "let owners = self\\.placement\\.owner_shards_at\\(at, self\\.before\\.0\\)\\?;",
+        "every owner's partial of a place is summed, own and absorbed, merged by admission time": "\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),",
+        "a placed database's residue is the sum of every owner's partial, never the deciding head's alone": "if let Some\\(owners\\) = owner_kept \\{",
+        "an owner's timeline is refused rather than left out": "owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\)"
+      }
+    }
+  ]
+}

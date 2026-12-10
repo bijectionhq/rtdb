@@ -170,7 +170,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             publication_manifest: None, publication_intent: None, publication_settlement: None,
-            witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), closed_ancestors: false, submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None, closed_ancestors: false, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,
@@ -877,4 +877,26 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
     let removals = super::db_writer::row_removals(cut, &metadata, &[]);
     assert_eq!(removals.tables, [typed, TableRef::new("app", "recreated")].into(), "a drop, and a drop the record redefines after");
     Ok(())
+}
+
+/// SHARD-v2 R38, R45: the owners' evidence of a placed database rides on the request without touching its canonical bytes, and an
+/// answer that did not open is not evidence a shard collects parts for (unrun; fixture guessed from `request_value`).
+#[test]
+fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
+    struct NoPartials;
+    impl OwnerKept for NoPartials {
+        fn places(&self, _: &rtdb_index::section::SectionKey, _: Timestamp) -> Vec<Vec<u8>> { Vec::new() }
+        fn timeline(&self, _: &rtdb_index::section::SectionKey, _: &[u8], _: Timestamp) -> Result<Vec<(Timestamp, u64)>> { Ok(Vec::new()) }
+    }
+    let plain = request_value(vec![7; 16]);
+    let mut judged = plain.clone()
+        .with_owner_judgment(vec![1], OwnerJudgment::Invalid)
+        .with_owner_kept(OwnerKeptPartials(std::sync::Arc::new(NoPartials)));
+    assert_eq!(judged.canonical_request().unwrap(), plain.canonical_request().unwrap(), "owner evidence is excluded from the canonical bytes");
+    let invalid = Anomaly::from_code(
+        rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness).code(), "an answer that does not open",
+    );
+    judged.adapter.as_mut().unwrap().answers.insert(vec![9], Err(invalid));
+    assert_eq!(judged.opened_answers().count(), 0, "only an answer that opened is collected");
+    assert!(judged.adapter.as_ref().unwrap().owner_kept.is_some());
 }

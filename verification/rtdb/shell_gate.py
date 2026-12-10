@@ -5711,6 +5711,35 @@ class ShellTests(unittest.TestCase):
             shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
             "Some(Ok(_)) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
 
+    def test_an_answer_guard_is_judged_over_every_owner_and_sums_every_owners_signed_partial(self):
+        shell = "answer-owners"
+        for law, original, mutants in (
+            ("an answer guard's witness is judged by the common merge over every owner at the one pinned predecessor (SHARD-v2 R38)",
+             ".chain(answered.iter().map(|(sealed, answer)| (*sealed, answer.witness())));",
+             (";", ".chain(answered.iter().take(0).map(|(sealed, answer)| (*sealed, answer.witness())));")),
+            ("the signed kept-count partials of the same owners at the same pin accompany an answer (SHARD-v2 R45)",
+             "let partials = OwnerPartials { heads, placement, locator: locator.clone(), before };",
+             ("let partials = OwnerPartials { heads: heads.into_iter().take(1).collect(), placement, locator: locator.clone(), before };",)),
+            ("only the owners of a place at the pinned predecessor contribute its partial, never a giver's remnant",
+             "if !owners.contains(shard) {\n                continue;\n            }", ("",)),
+            ("the owners of a place are named at the pinned predecessor, and a place whose owners cannot be named refuses",
+             "let owners = self.placement.owner_shards_at(at, self.before.0)?;",
+             ("let owners = self.placement.owner_shards_at(at, u64::MAX).unwrap_or_default();",)),
+            ("every owner's partial of a place is summed, own and absorbed, merged by admission time",
+             "*merged.entry(time).or_default() += count;", ("merged.insert(time, count);",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("the decision takes the owners' judgment of an answer guard's witness in place of its own head's",
+             "request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",
+             ("None, request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),",)),
+            ("a placed database's residue is the sum of every owner's partial, never the deciding head's alone",
+             "if let Some(owners) = owner_kept {", ("if let Some(owners) = None::<&dyn super::OwnerKept> {",)),
+            ("an owner's timeline is refused rather than left out",
+             "owners.timeline(section, &place, through)?.into_iter()", ("owners.timeline(section, &place, through).unwrap_or_default().into_iter()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_cursor_hold_clamps_every_owner_until_its_fixed_deadline(self):
         shell = "cursor-hold"
         for law, original, mutants in (
@@ -13779,7 +13808,7 @@ class ShellTests(unittest.TestCase):
              "places: places.clone(), families: BTreeSet::new(), filter: query.predicate.row_filter().cloned()",
              "places: places.clone(), families: query.predicate.families.clone(), filter: query.predicate.row_filter().cloned()"),
             ("ordered total replay admits carries only from current cleared members",
-             " && members.as_ref().is_none_or(|members| members.contains(*place))", ""),
+             " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
             ("embedded total replay admits carries only from current cleared members",
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
             ("membership replay uses the declared group and the registry scope",

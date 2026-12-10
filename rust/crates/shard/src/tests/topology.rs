@@ -971,6 +971,45 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     assert_eq!(two.head().meta.moved_carries(|_, _| true), changed);
 }
 
+/// SHARD-v2 R38, R45: an answer guard's exact total sums the signed kept-count partial of each owner of a place at the one pinned
+/// predecessor, listed once, and never a partial a non-owner still shows (a giver's remnant). (Fixture guessed, unrun: shard 1 owns
+/// `moved` by `slot_places`, home owns `other`.)
+#[tokio::test]
+async fn an_answer_guards_kept_total_sums_the_partials_of_the_places_owners_only() {
+    use rtdb_fold_persisted::history::KeptCarries;
+    use rtdb_tx::transact::OwnerKept;
+    use crate::writer::OwnerPartials;
+    use rtdb_value::timestamp::Timestamp;
+    fn hold(writer: &mut ShardWriter, carries: &KeptCarries) {
+        let head = writer.head().clone();
+        let meta = head.meta.with_handed_carries(|_, _| true, carries).unwrap();
+        writer.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
+    }
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(slot_places);
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    one.catch_up().await.unwrap();
+    let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), Timestamp(time));
+    // Home shows a stale partial of `moved`, which shard 1 owns at the cut, and holds `other`'s own.
+    hold(&mut home, &KeptCarries::from([(at(b"moved", 100), 7), (at(b"other", 100), 2)]));
+    hold(&mut one, &KeptCarries::from([(at(b"moved", 100), 3), (at(b"moved", 200), 4)]));
+    let before = one.head().cut().basis.version();
+    let partials = OwnerPartials {
+        heads: vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())],
+        placement: database.home.placement(),
+        locator: rtdb_tx::typed::placer::Locator::new(home.head(), slot_places),
+        before,
+    };
+    let through = Timestamp(1_000);
+    assert_eq!(partials.places(&key, through), vec![b"moved".to_vec(), b"other".to_vec()], "each place is listed once");
+    assert_eq!(partials.timeline(&key, b"moved", through).unwrap(), vec![(Timestamp(100), 3), (Timestamp(200), 4)],
+        "the owner's partial alone: a non-owner's remnant is never summed");
+    assert_eq!(partials.timeline(&key, b"other", through).unwrap(), vec![(Timestamp(100), 2)]);
+    assert_eq!(partials.timeline(&key, b"moved", Timestamp(150)).unwrap(), vec![(Timestamp(100), 3)], "only what was counted by the cut's time");
+}
+
 /// A receiver holds nothing before the `Place` that names it (`require_placed`), carries included.
 #[tokio::test]
 async fn a_receiver_holds_no_carry_before_its_place() {

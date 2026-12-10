@@ -263,7 +263,13 @@ impl ViewPredecessor {
             if let adapter::Guard::Answer { sealed } = guard {
                 if predecessor.answers.contains_key(sealed) { continue; }
                 let result = match (assigned, request.answers.get(sealed)) {
-                    (Some(time), Some(Ok(answer))) => answer_changed(view, &predecessor.definitions, answer, request.visibility.read_scope(), time)?,
+                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them
+                    // (SHARD-v2 R38): the witness's verdict is theirs, and an answer a changed witness flags is re-evaluated
+                    // exactly over every owner's rows and signed kept-count partials.
+                    (Some(time), Some(Ok(answer))) => answer_changed(
+                        view, &predecessor.definitions, answer, request.visibility.read_scope(), time,
+                        request.owner_judgments.get(sealed).copied(), request.owner_kept.as_ref().map(|kept| kept.0.as_ref()),
+                    )?,
                     (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,
@@ -523,9 +529,14 @@ fn witnessed_changes(
 
 fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
-    scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
+    scope: &rtdb_value::labels::ReaderScope, time: Timestamp, judged: Option<super::OwnerJudgment>,
+    owner_kept: Option<&dyn super::OwnerKept>,
 ) -> Result<WitnessCheck> {
-    let check = witnessed_changes(view, definitions, answer.witness(), scope)?;
+    let check = match judged {
+        Some(super::OwnerJudgment::Invalid) => WitnessCheck::Invalid,
+        Some(super::OwnerJudgment::Checked { first, expiry }) => WitnessCheck::Checked { first, expiry },
+        None => witnessed_changes(view, definitions, answer.witness(), scope)?,
+    };
     let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
     let query = answer.query();
     let table = &query.predicate.table;
@@ -567,10 +578,18 @@ fn answer_changed(
         let through = view.cut.system_time;
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
         let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section, valid_until| {
-            let places: BTreeSet<_> = view.meta().kept_erased_places(section, through)
-                .filter(|place| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(*place))
-                    && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place))
-                .collect();
+            let admitted = |place: &[u8]| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
+                && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
+            // A placed database's residue of a place is the sum of every owner's signed partial at the one pinned predecessor
+            // (SHARD-v2 R57 §3.1, R38), never the deciding head's alone.
+            if let Some(owners) = owner_kept {
+                let places: BTreeSet<Vec<u8>> = owners.places(section, through).into_iter().filter(|place| admitted(place)).collect();
+                return places.into_iter().try_fold(0, |count, place| {
+                    let kept = rtdb_index::total::kept_total(owners.timeline(section, &place, through)?.into_iter(), valid_until)?;
+                    rtdb_index::total::add_kept(count, kept.count)
+                });
+            }
+            let places: BTreeSet<_> = view.meta().kept_erased_places(section, through).filter(|place| admitted(place)).collect();
             places.into_iter().try_fold(0, |count, place| {
                 let kept = view.meta().kept_erased_total(section, place, through, valid_until)?;
                 rtdb_index::total::add_kept(count, kept.count)

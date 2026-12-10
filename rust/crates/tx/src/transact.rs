@@ -87,6 +87,10 @@ pub struct AdapterSubmission {
     /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
     /// decision takes in place of evaluating the witness at its own head. Request-local, excluded from canonical bytes.
     pub(crate) owner_judgments: std::collections::BTreeMap<Vec<u8>, OwnerJudgment>,
+    /// The signed kept-count partials of every owner of a placed database at the ordered predecessor (SHARD-v2 R38, R45), which
+    /// an answer guard's exact re-evaluation sums in place of the deciding head's own partial. Request-local, excluded from
+    /// canonical bytes. `None` at N = 1: the head's partial is the whole.
+    pub(crate) owner_kept: Option<OwnerKeptPartials>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
 }
@@ -99,6 +103,25 @@ pub enum OwnerJudgment {
     Invalid,
     /// Every owner's part was merged and judged once: the first conflicting version, and the earliest row expiry observed.
     Checked { first: Option<rtdb_value::coord::Version>, expiry: Option<Timestamp> },
+}
+
+/// Every owner's signed kept-count partials at one pinned predecessor (SHARD-v2 R57 §3.1, R38, R45): the residue of an erased,
+/// expired place is the sum of the partials of every owner it had at the cut, never the deciding head's alone. The shard writer
+/// that collected the owners' heads at the decision's predecessor supplies it with an answer guard's judgment.
+pub trait OwnerKept: Send + Sync {
+    /// The places of `section` some owner holds a kept count of at or before `through`, each listed once.
+    fn places(&self, section: &rtdb_index::section::SectionKey, through: Timestamp) -> Vec<Vec<u8>>;
+    /// The kept counts of `place` at or before `through`, by admission time, summed over the owners of the place.
+    /// Refused where the owners of the place at the pinned predecessor cannot be named: a partial is never left out.
+    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: Timestamp) -> rtdb_value::error::Result<Vec<(Timestamp, u64)>>;
+}
+
+/// A shared [`OwnerKept`].
+#[derive(Clone)]
+pub struct OwnerKeptPartials(pub std::sync::Arc<dyn OwnerKept>);
+
+impl std::fmt::Debug for OwnerKeptPartials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("OwnerKeptPartials(..)") }
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -181,7 +204,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, submit, publication_manifest, publication_intent, publication_settlement: None, visibility,
-                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), closed_ancestors: false,
+                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None, closed_ancestors: false,
             }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
@@ -230,6 +253,21 @@ impl GuardedWrite {
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
     pub fn read_scope(&self) -> Option<&rtdb_value::labels::ReaderScope> {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
+    }
+
+    /// The answer guards of this request that opened to a recorded answer, by their seal: the evidence a placed database's
+    /// owners each read their part of at the decision's predecessor (SHARD-v2 R38). Empty for a request with no answer guard.
+    pub fn opened_answers(&self) -> impl Iterator<Item = (&[u8], &rtdb_typed::recorded_answer::RecordedAnswer)> {
+        self.adapter.iter().flat_map(|adapter| adapter.answers.iter())
+            .filter_map(|(sealed, opened)| opened.as_ref().ok().map(|answer| (sealed.as_slice(), answer)))
+    }
+
+    /// Records every owner's kept-count partials at the decision's predecessor, which an answer guard's exact re-evaluation sums.
+    pub fn with_owner_kept(mut self, kept: OwnerKeptPartials) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.owner_kept = Some(kept);
+        }
+        self
     }
 
     /// Records the owners' judgment of the witnessed guard `sealed`, which the decision takes as the guard's answer.
