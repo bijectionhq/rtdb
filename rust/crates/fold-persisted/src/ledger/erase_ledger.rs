@@ -94,14 +94,17 @@ impl Entry {
     /// Reads this entry, `issuer`'s at `position`, into `erased`, the masks of `issuer`'s ledger: its subjects and exact
     /// versions, the units it closed, and, for an erase `issuer` issued itself, the family erase every other member
     /// owes a resolution; for a member's resolution, the family erases it resolves.
-    pub fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) {
+    fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) -> Result<()> {
+        let deadline = self.inflight()?.deadline(self.t_e);
         erased.add(subjects);
         erased.record_exact_boundary(subjects, rtdb_value::coord::Version(position));
-        erased.close_units(self.units.iter().copied());
+        erased.record_inflight_until(self.t_e, deadline);
+        erased.close_units(self.units.iter().copied(), deadline);
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());
         }
         for (family, at) in &self.resolves { erased.resolve(*family, *at); }
+        Ok(())
     }
 
     pub fn scope(&self) -> Vec<Uuid> {
@@ -757,8 +760,7 @@ impl ErasureReader {
             let mut erased = LineageErasures::default();
             for &position in &positions {
                 let (entry, subjects) = subjects(store, domain, *db, position).await?;
-                entry.read_into(&mut erased, *db, position, &subjects);
-                erased.record_inflight_until(entry.t_e, entry.inflight()?.deadline(entry.t_e));
+                entry.read_into(&mut erased, *db, position, &subjects)?;
                 within(erased.subjects(), limit)?;
             }
             read.insert(*db, CapturedLedger { positions, masks: erased });
@@ -808,7 +810,7 @@ impl ErasureReader {
                 moved = true;
                 for position in listed_through(store, domain, db, mark).await?.into_iter().filter(|position| Some(*position) > *newest) {
                     let (entry, subjects) = subjects(store, domain, db, position).await?;
-                    entry.read_into(&mut delta, db, position, &subjects);
+                    entry.read_into(&mut delta, db, position, &subjects)?;
                     within(delta.subjects(), limit)?;
                 }
             }
@@ -851,7 +853,7 @@ pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mar
             if through.is_none_or(|through| position > through) { continue; }
             let (entry, subjects) = subjects(store, domain, *db, position).await?;
             let mut read = LineageErasures::default();
-            entry.read_into(&mut read, *db, position, &subjects);
+            entry.read_into(&mut read, *db, position, &subjects)?;
             if index == 0 { erased.extend(&read); } else { erased.extend_inherited(&read); }
             within(erased.subjects(), limit)?;
         }
@@ -1190,14 +1192,22 @@ mod tests {
         let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
         member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
 
-        write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], None, EraseInflight::default())
+        let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
+        let deadline = recorded.deadline(Timestamp(60));
+        let captured = member.mark();
+        write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], None, recorded)
             .await.unwrap();
         let unraised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(!unraised.closes(&gone), "the entry alone, its mark unraised, is not yet the family's closure");
 
         marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+        let remasked = member.remasked(&captured, &unraised, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
         let raised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
+        let unrecorded = |_| panic!("the erase's entry supplies the in-flight deadline");
+        assert_eq!(unraised.earliest_unheld_deadline(&unraised, unrecorded), None);
+        assert_eq!(raised.earliest_unheld_deadline(&unraised, unrecorded), Some(deadline));
+        assert_eq!(remasked.earliest_unheld_deadline(&unraised, unrecorded), Some(deadline));
     }
 
     #[tokio::test]

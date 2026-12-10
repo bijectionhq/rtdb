@@ -1286,7 +1286,7 @@ mod tests {
             batches: BTreeMap::new(),
         };
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"closed").0]);
+        masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
 
         assert!(masks.table(&table).is_none());
         let masked = frozen.masking_erased(&masks, &memory).unwrap();

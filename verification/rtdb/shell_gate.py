@@ -3638,13 +3638,15 @@ class ShellTests(unittest.TestCase):
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
              "inflight_micros, units, resolves, shards, kept_totals }", "inflight_micros, units: Vec::new(), resolves, shards, kept_totals }"),
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
-             "entry.read_into(&mut erased, *db, position, &subjects);", "let _ = (&entry, &subjects);"),
+             "entry.read_into(&mut erased, *db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
-             "entry.read_into(&mut delta, db, position, &subjects);", "let _ = (&entry, &subjects);"),
+             "entry.read_into(&mut delta, db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
+            ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
+             "erased.close_units(self.units.iter().copied(), deadline);", ""),
             ("a descendant's lineage erasures hold every closure of each ledger it merges (R5b)",
-             "        self.closed.extend(other.closed.iter().copied());\n", ""),
+             "            self.close_units([unit], deadline);\n", ""),
             ("a unit is closed exactly when an erase of the chain named its digest (R5b)",
-             "{ self.closed.contains(unit) }", "{ self.closed.is_empty() && unit.is_empty() }"),
+             "{ self.closed.contains_key(unit) }", "{ self.closed.is_empty() && unit.is_empty() }"),
             ("an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)",
              "    let owed = OwedNotice::with_units(owed, at, t_e, units);\n", ""),
             ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
@@ -13013,6 +13015,24 @@ class ShellTests(unittest.TestCase):
             shell, "the deadline spans all recorded admissions above the held mask",
             "self.inflight_until.range((from, Included(t_e))).map(|(_, until)| *until).chain([retained]).min()",
             ("Some(retained)",),
+        )
+        for original, mutants in (
+            ("let deadline = self.inflight()?.deadline(self.t_e);", ("let deadline = Timestamp::MAX;",)),
+            ("erased.close_units(self.units.iter().copied(), deadline);", ("",)),
+            ("entry.read_into(&mut delta, db, position, &subjects)?;", ("",)),
+        ):
+            self.check_rejected_replacements(shell, "every ledger admission records its own deadline at the retained time", original, mutants)
+        self.check_rejected_replacements(
+            shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
+            "return missed_units.min();", ("return None;",),
+        )
+        self.check_rejected_replacements(
+            shell, "joining a closure preserves the earliest recorded deadline of each unit",
+            "*earliest = (*earliest).min(deadline);", ("*earliest = deadline;",),
+        )
+        self.check_rejected_replacements(
+            shell, "the deadline spans all recorded admissions above the held mask",
+            "}).chain(missed_units).min()", ("}).min()",),
         )
         self.check_rejected_replacements(
             shell, "an erase closed above the work basis forces the earliest timestamp",

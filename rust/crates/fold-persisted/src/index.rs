@@ -593,7 +593,7 @@ mod tests {
                 &BTreeMap::from([(table.clone(), Arc::new(segment))]),
             ).unwrap();
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"closed").0]);
+        masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
         let snapshot = snapshot.with_lineage_erasures(Arc::new(masks));
         let hidden = derive::version_of(&closed);
         let redacted = SignedEntry { version: hidden, ..entry(b"hidden", 1, 1, Sign::Plus) };

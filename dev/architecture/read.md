@@ -243,6 +243,7 @@ Where a retained address is available after erasure, the row event can carry tha
 Both use the same family admission and recheck it before releasing a page.
 A later family erase applies to unsharded sealed reads at every retained cut, including when the sealed member cannot append.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
+In-flight admission also checks the recorded deadline of each newly closed unit, including an issuer's erase with no matching row coordinates.
 Decoded typed history and SQL scans compare put attachments to the unit digests in their admitted family mask.
 A unit match becomes a tombstone at the original version's coordinate and valid-time interval before row selection.
 Projected reads fetch the unit column for the mask even when the caller omits it.

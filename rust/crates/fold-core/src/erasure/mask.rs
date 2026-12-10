@@ -103,8 +103,8 @@ pub struct LineageErasures {
     /// The family erases, by issuer and position, that the reading database's own ledger resolved.
     resolved: BTreeSet<([u8; 16], u64)>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
-    /// (`rtdb_value::unit_digest::UnitDigest`): no database reading these erasures lands a row carrying one.
-    closed: BTreeSet<[u8; 32]>,
+    /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
+    closed: BTreeMap<[u8; 32], Timestamp>,
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
     inherited: BTreeMap<TableRef, Timestamp>,
@@ -240,17 +240,20 @@ impl LineageErasures {
         self.exact_boundaries.get(table)
     }
 
-    /// Closes `units`, the digests of the units one erase by unit erased.
-    pub fn close_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>) {
-        self.closed.extend(units);
+    /// Closes `units` under the bound recorded on the erase that closed them.
+    pub fn close_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>, deadline: Timestamp) {
+        for unit in units {
+            let earliest = self.closed.entry(unit).or_insert(deadline);
+            *earliest = (*earliest).min(deadline);
+        }
     }
 
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
-    pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains(unit) }
+    pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }
 
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
 
-    pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.iter().copied() }
+    pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.keys().copied() }
 
     /// An inherited mask can reach versions beyond the coordinates in the issuer's ledger.
     pub fn has_inherited_unit_masks(&self) -> bool { !self.family.is_empty() }
@@ -281,7 +284,7 @@ impl LineageErasures {
 
     /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
     pub fn family_advanced_since(&self, captured: &Self) -> bool {
-        !self.closed.is_subset(&captured.closed) || !self.resolved.is_subset(&captured.resolved)
+        self.closed.keys().any(|unit| !captured.closes(unit)) || !self.resolved.is_subset(&captured.resolved)
     }
 
     /// Commits to the erasure admission a paged read must retain across calls.
@@ -296,7 +299,7 @@ impl LineageErasures {
             digest.update(position.to_be_bytes());
         }
         digest.update((self.closed.len() as u64).to_be_bytes());
-        for unit in &self.closed { digest.update(unit); }
+        for unit in self.closed.keys() { digest.update(unit); }
         digest.update((self.resolved.len() as u64).to_be_bytes());
         for (database, position) in &self.resolved {
             digest.update(database);
@@ -332,7 +335,9 @@ impl LineageErasures {
 
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
-        self.closed.extend(other.closed.iter().copied());
+        for (&unit, &deadline) in &other.closed {
+            self.close_units([unit], deadline);
+        }
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);
         }
@@ -381,11 +386,16 @@ impl LineageErasures {
     }
 
     /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
-    /// an earlier `t_e`, or not at all. Each erase's own recorded deadline counts, and `unrecorded` gives one for an
-    /// erase that recorded none. Masks that read every ledger through the same entries hold the same erases.
+    /// an earlier `t_e`, or not at all, or `held` has yet to close a unit digest. Each erase's own recorded deadline
+    /// counts, and `unrecorded` gives one for a coordinate erase that recorded none.
     pub fn earliest_unheld_deadline(&self, held: &Self, unrecorded: impl Fn(Timestamp) -> Timestamp) -> Option<Timestamp> {
         use std::ops::Bound::{Excluded, Included, Unbounded};
-        if self.own_read_through == held.own_read_through && self.read_through == held.read_through { return None; }
+        let missed_units = self.closed.iter().filter_map(|(unit, deadline)| {
+            (!held.closes(unit)).then_some(*deadline)
+        });
+        if self.own_read_through == held.own_read_through && self.read_through == held.read_through {
+            return missed_units.min();
+        }
         let mut missed: BTreeSet<(Option<Timestamp>, Timestamp)> = self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
             iids.erased.iter().map(|(iid, mark)| (iid, &mark.time)).filter_map(move |(iid, t_e)| {
@@ -403,7 +413,7 @@ impl LineageErasures {
             let from = through.map_or(Unbounded, Excluded);
             let retained = self.inflight_until.get(&t_e).copied().unwrap_or_else(|| unrecorded(t_e));
             self.inflight_until.range((from, Included(t_e))).map(|(_, until)| *until).chain([retained]).min()
-        }).min()
+        }).chain(missed_units).min()
     }
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
@@ -550,7 +560,7 @@ mod tests {
     fn a_unit_an_ancestors_erase_closed_is_closed_for_every_reader_of_its_ledger_and_no_other_unit_is() {
         let (gone, kept) = ([1; 32], [2; 32]);
         let mut root = LineageErasures::default();
-        root.close_units([gone]);
+        root.close_units([gone], Timestamp(40));
         assert!(root.closes(&gone));
         assert!(!root.closes(&kept));
         assert!(!root.is_empty(), "an erase that reached no version still closes its unit");
@@ -565,11 +575,29 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_unit_only_erase_uses_the_earliest_recorded_deadline() {
+        let (held_unit, missed_unit) = ([1; 32], [2; 32]);
+        let mut held = LineageErasures::default();
+        held.close_units([held_unit], Timestamp(20));
+        let mut ancestor = held.clone();
+        ancestor.close_units([missed_unit], Timestamp(40));
+        let mut resolution = LineageErasures::default();
+        resolution.close_units([missed_unit], Timestamp(60));
+
+        let mut current = resolution.clone();
+        current.extend_inherited(&ancestor);
+        current.extend(&resolution);
+        let unrecorded = |_| panic!("a closed unit always has a recorded deadline");
+        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(40)));
+        assert_eq!(current.earliest_unheld_deadline(&current, unrecorded), None);
+    }
+
+    #[test]
     fn a_family_erase_is_owed_by_every_other_member_until_its_own_ledger_resolves_it() {
         let root = [1; 16];
         let (gone, other) = ([7; 32], [8; 32]);
         let mut issued = LineageErasures::default();
-        issued.close_units([gone]);
+        issued.close_units([gone], Timestamp(40));
         issued.issue_family(root, 5, [gone]);
         issued.issue_family(root, 6, []);
         let mut own = LineageErasures::default();
@@ -583,7 +611,7 @@ mod tests {
         assert!(fork.closes(&gone) && !fork.closes(&other));
 
         let mut parent = LineageErasures::default();
-        parent.close_units([gone]);
+        parent.close_units([gone], Timestamp(50));
         parent.resolve(root, 5);
         let mut grandchild = LineageErasures::default();
         grandchild.extend_inherited(&issued);
@@ -591,7 +619,7 @@ mod tests {
         assert_eq!(grandchild.unresolved().len(), 1, "an ancestor's resolution covers only the ancestor's own history");
 
         let mut resolution = LineageErasures::default();
-        resolution.close_units([gone]);
+        resolution.close_units([gone], Timestamp(50));
         resolution.resolve(root, 5);
         fork.extend(&resolution);
         assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");

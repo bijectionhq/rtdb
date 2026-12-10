@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn a_captured_closed_unit_masks_a_typed_put_without_a_members_exact_resolution() {
         let mut masks = LineageErasures::default();
-        masks.close_units([UnitDigest::of(b"closed").0]);
+        masks.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
         let table = TableRef::new("app", "rows");
         let make = |attachments: &[&[u8]]| StoredEvent {
             position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
