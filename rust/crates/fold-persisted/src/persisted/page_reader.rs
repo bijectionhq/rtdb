@@ -585,6 +585,7 @@ pub(crate) struct KeyedPage {
     pub(crate) page: usize,
     pub(crate) keys: Option<(Vec<u8>, Vec<u8>)>,
     pub(crate) iids: Option<(Iid, Iid)>,
+    pub(crate) max_system_from: Option<Timestamp>,
 }
 
 impl KeyedPage {
@@ -594,6 +595,8 @@ impl KeyedPage {
             .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
         self.iids = self.iids.zip(other.iids)
             .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
+        self.max_system_from = self.max_system_from.zip(other.max_system_from)
+            .map(|(left, right)| left.max(right));
     }
 }
 
@@ -610,7 +613,8 @@ impl KeyedTrie {
                 .map(|(min, max)| (min.to_vec(), max.to_vec()));
             let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())
                 .and_then(|(min, max)| Some((Iid(min.try_into().ok()?), Iid(max.try_into().ok()?))));
-            let leaf = KeyedPage { page: *data_page_index, keys, iids };
+            let max_system_from = statistics.root_column("_system_from").and_then(|column| column.max_timestamp());
+            let leaf = KeyedPage { page: *data_page_index, keys, iids, max_system_from };
             pages.entry(*data_page_index).and_modify(|page| page.widen(&leaf)).or_insert(leaf);
         }
         let file = PageReader::for_trie(storage, slug, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;

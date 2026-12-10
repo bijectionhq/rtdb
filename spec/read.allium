@@ -100,6 +100,8 @@ entity ReadSession {
 entity TypedRead {
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
+    -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
+    -- A key settles at an erase or when the versions already read cover every valid instant.
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
     -- An empty intersection seeks nothing.

@@ -1634,8 +1634,8 @@ impl<'a> Reader<'a> {
     /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
     /// whose IID bounds may hold one of them, each version `versions` keeps charged to `charge`. Every page decoded is
     /// recorded in `decoded` with its row count.
-    /// Each source offers a key's versions newest first, so a key the live index settles is read from the files without
-    /// holding or charging the versions it supersedes.
+    /// A visible history can omit a data page once every selected key it could hold settles above the page's upper
+    /// system-time bound. Retained histories keep their full page footprint.
     async fn seek_histories(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::page_reader::KeyedTrie], iids: &[Iid],
         decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions, charge: &mut ChargeEvent<'_>,
@@ -1659,11 +1659,15 @@ impl<'a> Reader<'a> {
             }
         }
         for (trie, keyed) in keyed.iter_mut().enumerate() {
-            let pages = keyed.pages.iter()
+            let mut pages = keyed.pages.iter()
                 .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
-                .map(|page| page.page)
+                .map(|page| (page.page, page.iids, page.max_system_from))
                 .collect::<Vec<_>>();
-            for page in pages {
+            if versions == SeekVersions::Visible {
+                pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
+            }
+            for (page, bounds, newest) in pages {
+                if !needs_history_page(iids, &histories, bounds, newest) { continue; }
                 let events = keyed.events(page, &self.memory, None).await?;
                 decoded.insert((trie, page), events.len() as u64);
                 let mut held = Vec::new();
@@ -1782,6 +1786,20 @@ enum SoughtHistory {
     Visible(visible::VisibleHistory),
 }
 
+fn needs_history_page(
+    iids: &[Iid], histories: &[SoughtHistory], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
+) -> bool {
+    let (first, last) = bounds.unwrap_or((Iid::MIN, Iid::MAX));
+    let start = iids.partition_point(|iid| *iid < first);
+    let end = iids.partition_point(|iid| *iid <= last);
+    histories[start..end].iter().any(|history| match (history, newest) {
+        (SoughtHistory::Visible(history), Some(newest)) => {
+            history.settled_system_from().is_none_or(|settled| newest >= settled)
+        }
+        _ => true,
+    })
+}
+
 impl SoughtHistory {
     fn of(versions: SeekVersions) -> Self {
         match versions {
@@ -1894,6 +1912,23 @@ mod tests {
             system_from: Timestamp(system_from), valid_time: rtdb_value::time::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
             operation: StoredOperation::Put(cells), recency: None,
         }
+    }
+
+    #[test]
+    fn a_history_page_is_omitted_only_below_every_selected_iids_settling_version() {
+        let iids = [Iid([1; 16]), Iid([2; 16])];
+        let mut covered = visible::VisibleHistory::default();
+        covered.insert(put(1, 100, (i64::MIN, i64::MAX), StructFields::new()));
+        let mut partial = visible::VisibleHistory::default();
+        partial.insert(put(2, 101, (0, i64::MAX), StructFields::new()));
+        let histories = [SoughtHistory::Visible(covered), SoughtHistory::Visible(partial)];
+        let first_only = Some((iids[0], iids[0]));
+
+        assert!(!needs_history_page(&iids, &histories, first_only, Some(Timestamp(99))));
+        assert!(needs_history_page(&iids, &histories, first_only, Some(Timestamp(100))));
+        assert!(needs_history_page(&iids, &histories, first_only, None));
+        assert!(needs_history_page(&iids, &histories, None, Some(Timestamp(99))));
+        assert!(needs_history_page(&iids[..1], &[SoughtHistory::Retained(Vec::new())], first_only, Some(Timestamp(99))));
     }
 
     #[test]

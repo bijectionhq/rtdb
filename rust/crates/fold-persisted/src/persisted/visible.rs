@@ -32,6 +32,11 @@ pub(super) struct VisibleHistory {
 }
 
 impl VisibleHistory {
+    /// Once the history covers every valid instant, only versions at or above this system time can affect it.
+    pub(super) fn settled_system_from(&self) -> Option<Timestamp> {
+        self.events.last().filter(|_| self.settled).map(|event| event.system_from)
+    }
+
     /// Whether a version with `header` could still be seen at the cut: any version while the history is unsettled, and
     /// after, only one newer than the version that settled it.
     pub(super) fn wants(&self, header: &EventHeader) -> bool {
