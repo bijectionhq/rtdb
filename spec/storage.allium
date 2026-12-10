@@ -1,6 +1,7 @@
 -- allium: 3
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
 -- storage fencing, and read-tier access over the ObjectStore and KeyService premises.
+-- Peer-cache affinity uses nonzero UUID cache lifetimes and skips invalid roster entries.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

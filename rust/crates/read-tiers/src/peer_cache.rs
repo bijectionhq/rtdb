@@ -3,12 +3,13 @@
 //! Peers serve only stored sealed bytes: they hold no keys and see no plaintext.
 //! The peer TLS server and wire framing live outside storage (in pass N / host).
 
-use std::{fmt, ops::Range, sync::Arc, time::Duration};
+use std::{ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_blob::{error::Result, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_value::names::NodeId;
 use tokio::sync::Semaphore;
 
 /// Domain separator for zone peer-cache rendezvous ranking.
@@ -16,16 +17,6 @@ pub const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.unit-store.peer-cache.v1\0";
 
 /// The largest range one peer request may ask for.
 pub const MAX_PEER_RANGE_BYTES: usize = 8 << 20;
-
-/// A node or worker of the zone, identified by the lifetime of its caches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NodeId(pub u128);
-
-impl fmt::Display for NodeId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{:032x}", self.0)
-    }
-}
 
 /// Passive port: the zone's peers that serve their caches, as the control plane knows them now.
 pub trait ZonePeers: Send + Sync {
@@ -96,7 +87,7 @@ impl PeerFetch {
             .peers()
             .into_iter()
             .filter(|(node, _)| *node != self.this)
-            .map(|(node, address)| (node.to_string(), address))
+            .map(|(node, address)| (peer_rank_id(node), address))
             .collect();
         rtdb_value::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| node.as_str())
             .first()
@@ -147,5 +138,20 @@ impl PeerFetch {
                 None
             }
         }
+    }
+}
+
+fn peer_rank_id(node: NodeId) -> String {
+    node.as_uuid().simple().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_peer_rank_keeps_the_same_node_id_bytes() {
+        let id = NodeId::new("00112233-4455-6677-8899-aabbccddeeff".parse().unwrap()).unwrap();
+        assert_eq!(peer_rank_id(id).as_bytes(), b"00112233445566778899aabbccddeeff");
     }
 }

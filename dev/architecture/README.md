@@ -68,6 +68,7 @@ Observation recorders and exporters belong at the roots.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
+The peer cache ranks validated cache lifetimes using the shared `rtdb-value::names::NodeId` and the existing compact UUID encoding.
 `rtdb-store` owns the generic conditional register primitive.
 A create-only put claims an absent key.
 A matching put replaces the value identified by the observed tag.

@@ -180,7 +180,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let peer_address = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&peer_address, advertise_host.as_deref())?;
     let cache = match (server.disk_cache(), cache_root) {
-        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.hyphenated().to_string()),
+        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.as_uuid().hyphenated().to_string()),
         _ => None,
     };
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();

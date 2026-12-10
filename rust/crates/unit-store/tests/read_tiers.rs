@@ -14,9 +14,10 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
 };
 use rtdb_read_tiers::{DiskCache, Geometry};
+use rtdb_value::names::NodeId;
 use rtdb_unit_store::retirement::ObjectRetirement;
 use rtdb_store::{ObjectRead, ExpectedObject, sha256};
-use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
+use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
 use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
@@ -164,8 +165,8 @@ impl Domain {
 
     /// Lets `node` ask its one zone peer through `transport`, charging what is in flight to `memory`.
     fn consult_within(&self, node: &Node, transport: Arc<dyn PeerTransport>, config: PeerCacheConfig, memory: Arc<MemoryBudget>) {
-        let zone = Zone(vec![(NodeId(1), "10.0.0.1:3003".to_owned()), (NodeId(2), "10.0.0.2:3003".to_owned())]);
-        node.cache.consult_peers(Arc::new(PeerFetch::new(NodeId(1), Arc::new(zone), transport, config, memory))).unwrap();
+        let zone = Zone(vec![(NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), "10.0.0.1:3003".to_owned()), (NodeId::new(uuid::Uuid::from_u128(2)).unwrap(), "10.0.0.2:3003".to_owned())]);
+        node.cache.consult_peers(Arc::new(PeerFetch::new(NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), Arc::new(zone), transport, config, memory))).unwrap();
     }
 }
 

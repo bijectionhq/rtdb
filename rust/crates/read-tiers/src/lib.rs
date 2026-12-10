@@ -12,7 +12,7 @@ pub mod read_tiers;
 pub use cache::CacheBudget;
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};
 pub use peer_cache::{
-    MAX_PEER_RANGE_BYTES, NodeId, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch,
+    MAX_PEER_RANGE_BYTES, PEER_CACHE_DOMAIN, PeerBytes, PeerCacheConfig, PeerFetch,
     PeerTransport, ZonePeers,
 };
 pub use read_tiers::ReadTiers;
@@ -41,6 +41,12 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     use super::*;
+
+    use rtdb_value::names::NodeId;
+
+    fn node_id(id: u8) -> NodeId {
+        NodeId::new(format!("00000000-0000-0000-0000-{id:012x}").parse().unwrap()).unwrap()
+    }
 
     struct StaticPeers(Vec<(NodeId, String)>);
     impl ZonePeers for StaticPeers {
@@ -86,8 +92,8 @@ mod tests {
         map.insert(ns.join(&bad_key).unwrap(), bad_peer_bytes);
 
         let peer = PeerFetch::new(
-            NodeId(1),
-            Arc::new(StaticPeers(vec![(NodeId(2), "127.0.0.1:3003".to_owned())])),
+            node_id(1),
+            Arc::new(StaticPeers(vec![(node_id(2), "127.0.0.1:3003".to_owned())])),
             Arc::new(MapTransport { objects: map }),
             PeerCacheConfig { timeout: Duration::from_secs(1), ..PeerCacheConfig::default() },
             Arc::clone(&memory),

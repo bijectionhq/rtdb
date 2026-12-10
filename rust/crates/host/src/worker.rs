@@ -71,7 +71,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     let (mut cache, mut peer_cache) = (None, None);
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
-        cache = Some(lifetime.hyphenated().to_string());
+        cache = Some(lifetime.as_uuid().hyphenated().to_string());
         if let Some(bind) = peer_cache_bind {
             let peer = PeerCache {
                 network: network.clone(),

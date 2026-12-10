@@ -19,7 +19,6 @@ use std::time::Duration;
 use futures::{StreamExt, stream};
 use parking_lot::RwLock;
 use rtdb_effects::WallClock;
-use rtdb_read_tiers::peer_cache::NodeId as CacheId;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead, Tagged};
 use crate::records::{
@@ -29,7 +28,7 @@ use crate::records::{
 use crate::registers::Registers;
 use crate::registers::ring_position;
 use rtdb_blob::Tag;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, names};
 use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};
@@ -166,7 +165,7 @@ pub struct PoolView {
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
-type CachePeers = BTreeMap<CacheId, (String, Millis)>;
+type CachePeers = BTreeMap<names::NodeId, (String, Millis)>;
 
 // The maximum expiry in each subtree lets a node find its predecessor through expired runs.
 struct RingExpiry {
@@ -234,9 +233,10 @@ impl PoolView {
             if record.draining() { continue; }
             let Some(addr) = record.peer_cache() else { continue; };
             let Ok(id) = uuid::Uuid::try_parse(record.rank_id()) else { continue; };
+            let Ok(id) = names::NodeId::new(id) else { continue; };
             let expires_at = record.expires_at_millis;
             let peers = cache_zones.entry(record.zone.clone()).or_default();
-            peers.entry(CacheId(id.as_u128())).and_modify(|entry| {
+            peers.entry(id).and_modify(|entry| {
                 if entry.1 < expires_at { *entry = (addr.to_owned(), expires_at); }
             }).or_insert_with(|| (addr.to_owned(), expires_at));
         }
@@ -376,7 +376,7 @@ impl PoolView {
             .take(REFRESHERS).cloned().collect()
     }
 
-    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(CacheId, String)> {
+    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(names::NodeId, String)> {
         self.cache_zones.get(zone).into_iter().flatten()
             .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, addr.clone())).collect()
     }
@@ -899,9 +899,12 @@ mod tests {
         let draining = view(10, vec![worker(true)]);
         assert!(draining.cache_peers("a", 5).is_empty());
         let active = view(10, vec![worker(false)]);
-        assert_eq!(active.cache_peers("a", 5), vec![(CacheId(id.as_u128()), "mem://worker-cache".to_owned())]);
+        assert_eq!(active.cache_peers("a", 5), vec![(names::NodeId::new(id).unwrap(), "mem://worker-cache".to_owned())]);
         assert!(active.cache_peers("b", 5).is_empty());
         assert!(active.cache_peers("a", 20).is_empty());
+
+        let nil = MemberRecord { node: NodeId::new(uuid::Uuid::nil().to_string()), ..worker(false) };
+        assert!(view(10, vec![nil]).cache_peers("a", 5).is_empty());
     }
 
     #[test]

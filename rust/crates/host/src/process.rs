@@ -34,7 +34,6 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
@@ -587,7 +586,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let mut agent_options = settings.agent;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
         let lifetime = zone_peers::cache_lifetime(&root)?;
-        agent_options.cache = Some(lifetime.hyphenated().to_string());
+        agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());
         if let Some(bind) = settings.peer_cache {
             let peer = PeerCache {
                 network: settings.network.clone(),
@@ -734,7 +733,7 @@ pub(crate) struct PeerCache<'a> {
     pub(crate) settings: &'a PeerCacheSettings,
     pub(crate) cache: Arc<DiskCache>,
     /// The cache's lifetime, from [`zone_peers::cache_lifetime`].
-    pub(crate) lifetime: Uuid,
+    pub(crate) lifetime: rtdb_value::names::NodeId,
     pub(crate) memory: &'a Arc<MemoryBudget>,
     /// Where the verified peer-cache listener binds.
     pub(crate) bind: SocketAddr,
@@ -773,7 +772,7 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
     let advertised = advertised(&listener.local_addr(), peer.advertise_host)?;
     crate::peer_cache_server::attach_peer_cache(
         peer.network.clone(), peer.settings.timeout, &peer.cache,
-        zone_peers::peer_node(peer.lifetime), peers, client, peer.memory,
+        peer.lifetime, peers, client, peer.memory,
     )?;
     tasks.spawn(crate::peer_cache_server::serve_peer_cache(listener, server, peer.cache, peer.network.monotonic().clone(), cancellation));
     Ok(Some(advertised))
