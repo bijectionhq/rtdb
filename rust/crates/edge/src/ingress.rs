@@ -61,24 +61,13 @@ impl Default for IngressOptions {
 }
 
 pub struct Ingress {
-    network: Arc<dyn Network>,
     router: CellRouter,
     seats: SeatView,
-    options: IngressOptions,
-    connections: Arc<Semaphore>,
-    per_pool: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Ingress {
-    pub fn new(network: Arc<dyn Network>, router: CellRouter, seats: SeatView, options: IngressOptions) -> Result<Arc<Self>> {
-        if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
-            return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
-        }
-        Ok(Arc::new(Self {
-            network, router, seats,
-            connections: Arc::new(Semaphore::new(options.maximum_connections)), per_pool: Mutex::default(),
-            options,
-        }))
+    pub fn new(router: CellRouter, seats: SeatView) -> Self {
+        Self { router, seats }
     }
 
     /// Forwards an admitted request using its resolved pool and database and its logical anchor place.
@@ -89,6 +78,27 @@ impl Ingress {
         Sent: Future<Output = Result<SeatReply<T>>>,
     {
         self.router.forward_by_hint(&self.seats, pool, database, place, forward).await
+    }
+}
+
+pub struct Splice {
+    network: Arc<dyn Network>,
+    router: CellRouter,
+    options: IngressOptions,
+    connections: Arc<Semaphore>,
+    per_pool: Mutex<BTreeMap<String, usize>>,
+}
+
+impl Splice {
+    pub fn new(network: Arc<dyn Network>, router: CellRouter, options: IngressOptions) -> Result<Arc<Self>> {
+        if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
+            return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
+        }
+        Ok(Arc::new(Self {
+            network, router,
+            connections: Arc::new(Semaphore::new(options.maximum_connections)), per_pool: Mutex::default(),
+            options,
+        }))
     }
 
     async fn splice(self: &Arc<Self>, mut client: NetStream) -> Result<()> {
@@ -137,15 +147,15 @@ impl Ingress {
         let count = counts.entry(name.to_owned()).or_default();
         if *count >= self.options.maximum_connections_per_pool { return None; }
         *count += 1;
-        Some(PoolConnection { ingress: Arc::clone(self), name: name.to_owned() })
+        Some(PoolConnection { splice: Arc::clone(self), name: name.to_owned() })
     }
 }
 
-struct PoolConnection { ingress: Arc<Ingress>, name: String }
+struct PoolConnection { splice: Arc<Splice>, name: String }
 
 impl Drop for PoolConnection {
     fn drop(&mut self) {
-        let mut counts = self.ingress.per_pool.lock();
+        let mut counts = self.splice.per_pool.lock();
         if let Some(count) = counts.get_mut(&self.name) {
             *count -= 1;
             if *count == 0 { counts.remove(&self.name); }
@@ -154,19 +164,19 @@ impl Drop for PoolConnection {
 }
 
 /// Serves clients on `listener` until cancelled. pgwire and Flight SQL listeners are served alike.
-pub async fn serve(listener: Box<dyn BoundListener>, ingress: Arc<Ingress>, cancellation: CancellationToken) -> Result<()> {
+pub async fn serve(listener: Box<dyn BoundListener>, splice: Arc<Splice>, cancellation: CancellationToken) -> Result<()> {
     let listening = Listening::new(
         listener,
         ListenerMode::Plain,
-        AcceptConfig { max_connections: ingress.options.maximum_connections, ..Default::default() },
+        AcceptConfig { max_connections: splice.options.maximum_connections, ..Default::default() },
         Arc::new(AcceptMetrics::default()),
-        ingress.network.monotonic().clone(),
+        splice.network.monotonic().clone(),
         cancellation,
-    ).with_permits(ingress.connections.clone()).with_shutdown_grace(ingress.options.shutdown_grace);
+    ).with_permits(splice.connections.clone()).with_shutdown_grace(splice.options.shutdown_grace);
     listening.run(move |client| {
-        let ingress = ingress.clone();
+        let splice = splice.clone();
         async move {
-            if let Err(error) = ingress.splice(client).await {
+            if let Err(error) = splice.splice(client).await {
                 tracing::debug!(target: "rtdb_multi::ingress", code = %error.code.name, "Edge connection ended");
             }
         }

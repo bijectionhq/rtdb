@@ -14,7 +14,7 @@ use rtdb_value::{
 };
 
 pub(super) struct SeatRequests {
-    pub ingress: Arc<Ingress>,
+    pub ingress: Ingress,
     pub dialer: Dialer,
     pub memory: Arc<MemoryBudget>,
 }

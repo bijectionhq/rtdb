@@ -190,7 +190,6 @@ The supervised route reader folds the pool's private pages into the shared node 
 `SeatedFollowers` reads the current level on startup and on a wake, then follows home for the candidate databases with hints naming this node.
 It arms the home head's applied watch before reading placement, so a placement that follows its hint wakes the pass even when the hints are unchanged.
 The reconciler starts and stops from home's placement alone and retries unavailable heads and witness settlement on its existing interval.
-Ingress follows the private seat records for the pools in its membership view.
 The SNI splice selects the pool and passes TLS to the serving node.
 After admission, the placed attachment resolves the transaction or receipt's anchor with the database's lineage and passes its bound pool and database to `Ingress::forward_by_hint`.
 The request-aware ingress selects the hint covering the anchor and sends `ForwardSeat` through the authenticated peer front over `Network` using ALPN `rtdb-seat/1`.

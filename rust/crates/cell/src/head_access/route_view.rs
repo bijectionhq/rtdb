@@ -9,7 +9,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::{membership::Membership, records::{ControlRecords, RouteChanges, RoutePosition, Routes, SeatHint}};
+use crate::records::{ControlRecords, RouteChanges, RoutePosition, SeatHint};
 
 const PAGE_LIMIT: usize = 1024;
 const MAX_WAITERS: usize = 256;
@@ -55,67 +55,6 @@ impl SeatView {
             Arc::make_mut(current).insert(pool, seats);
             true
         });
-    }
-
-    fn retain_pools(&self, pools: &[Pool]) {
-        self.state.send_if_modified(|current| {
-            if current.keys().all(|pool| pools.binary_search(pool).is_ok()) { return false; }
-            Arc::make_mut(current).retain(|pool, _| pools.binary_search(pool).is_ok());
-            true
-        });
-    }
-}
-
-enum SeatScope {
-    Pool(Pool),
-    Ingress(Arc<Membership>),
-}
-
-/// Supplies private journal pages to the shared route monitor of a node or trusted ingress.
-pub struct SeatViewFollower {
-    routes: Routes,
-    view: SeatView,
-    scope: SeatScope,
-}
-
-impl SeatViewFollower {
-    pub fn ingress(routes: Routes, view: SeatView, membership: Arc<Membership>) -> Self {
-        Self { routes, view, scope: SeatScope::Ingress(membership) }
-    }
-
-    pub async fn run(self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
-        loop {
-            tokio::select! {
-                _ = cancelled.cancelled() => return,
-                () = self.refresh() => {}
-            }
-            tokio::select! {
-                _ = cancelled.cancelled() => return,
-                _ = clock.sleep(SEAT_REFRESH_INTERVAL) => {}
-            }
-        }
-    }
-
-    async fn refresh(&self) {
-        match &self.scope {
-            SeatScope::Pool(pool) => {
-                self.install(pool, self.routes.seat_hints_in_pool(pool).await);
-            }
-            SeatScope::Ingress(membership) => {
-                let pools = membership.pool_ids();
-                self.view.retain_pools(&pools);
-                stream::iter(&pools).for_each_concurrent(POOL_READS, |pool| async move {
-                    self.install(pool, self.routes.seat_hints_in_pool(pool).await);
-                }).await;
-            }
-        }
-    }
-
-    fn install(&self, pool: &Pool, hints: Result<Vec<SeatHint>>) {
-        match hints {
-            Ok(hints) => self.view.install(pool.clone(), hints),
-            Err(error) => tracing::warn!(%pool, code = %error.code.name, "Could not refresh the shard seat view"),
-        }
     }
 }
 
@@ -241,8 +180,21 @@ impl RouteViewFollower {
 
     async fn follow_seats(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
         let Some(pool) = &self.seated_pool else { return; };
-        SeatViewFollower { routes: self.records.seat_routes(), view: self.view.seats.clone(),
-            scope: SeatScope::Pool(pool.clone()) }.run(clock, cancelled).await;
+        let routes = self.records.seat_routes();
+        loop {
+            let hints = tokio::select! {
+                _ = cancelled.cancelled() => return,
+                hints = routes.seat_hints_in_pool(pool) => hints,
+            };
+            match hints {
+                Ok(hints) => self.view.seats.install(pool.clone(), hints),
+                Err(error) => tracing::warn!(%pool, code = %error.code.name, "Could not refresh the shard seat view"),
+            }
+            tokio::select! {
+                _ = cancelled.cancelled() => return,
+                _ = clock.sleep(SEAT_REFRESH_INTERVAL) => {}
+            }
+        }
     }
 
     async fn follow_routes(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
@@ -285,6 +237,7 @@ impl RouteViewFollower {
 mod tests {
     use futures::{pin_mut, poll};
     use rtdb_effects::system::SystemEffects;
+    use rtdb_store::register::NodeId;
 
     use super::*;
 
@@ -304,6 +257,30 @@ mod tests {
         assert_eq!(view.subscribe().borrow()[&pool][&hint.database], [hint.clone()]);
         view.install(pool, vec![hint]);
         assert!(!waiter.has_changed().unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_pool_follower_installs_the_same_hint_for_routing_and_discovery() {
+        let records = crate::registers::Registers::in_memory().control_records();
+        let pool = Pool::new("one");
+        let place = Place::At(10u32.to_be_bytes());
+        let hint = SeatHint {
+            database: Db(uuid::Uuid::from_u128(1)), shard: rtdb_format::log_record::shard::ShardId(1),
+            places: vec![rtdb_fold_persisted::history::PlacedRange::Prefixes { start: 10, end: None }],
+            node: NodeId::new("remote"), seat_epoch: 2,
+        };
+        records.seat_routes().record_seat_hint(&pool, &hint).await.unwrap();
+        let view = Arc::new(RouteView::default());
+        let follower = RouteViewFollower { records, cell: Cell::new("cell"), view: view.clone(), seated_pool: Some(pool.clone()) };
+        let mut discovery = view.seats.subscribe();
+        let cancel = CancellationToken::new();
+        let clock = Arc::new(SystemEffects::new());
+        let task = tokio::spawn(follower.run(clock, cancel.clone()));
+        tokio::time::timeout(Duration::from_secs(5), discovery.changed()).await.unwrap().unwrap();
+        assert_eq!(view.seats.hint_for(&pool, hint.database, place), Some(hint.clone()));
+        assert_eq!(discovery.borrow()[&pool][&hint.database], [hint]);
+        cancel.cancel();
+        task.await.unwrap();
     }
 
     #[tokio::test]

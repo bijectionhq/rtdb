@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_cell::routing::CellRouter;
-use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
+use rtdb_edge::ingress::{Splice, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::records::{MemberRecord, MemberRole};
@@ -50,7 +50,7 @@ impl Cluster {
         records.members().create(&key, &record).await.unwrap();
     }
 
-    async fn ingress(&self, network: Arc<dyn Network>, node_client_port: u16) -> Arc<Ingress> {
+    async fn ingress(&self, network: Arc<dyn Network>, node_client_port: u16) -> Arc<Splice> {
         let wall = rtdb_effects::system::wall();
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
@@ -60,7 +60,7 @@ impl Cluster {
             &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
         ).await.unwrap();
-        Ingress::new(network, routes, Default::default(), options).unwrap()
+        Splice::new(network, routes, options).unwrap()
     }
 }
 

@@ -749,7 +749,7 @@ rule SeatedNodeAnswersMovedForAStaleHint {
 
 rule RouteAdmittedAnchor {
     -- The TLS-terminating pool node resolves the admitted database and computes its anchor in the database's lineage.
-    -- Ingress selects the first seat from its pool's private in-memory directory.
+    -- Request-aware ingress selects the first seat from the pool node's private in-memory directory shared with seat discovery.
     -- One same-pool member with a registered identity may forward the admitted request and its decision visibility to the selected member.
     -- The seated node checks the home placement and running epoch before execution.
     -- Only a pre-admission placement refusal permits one redirect.

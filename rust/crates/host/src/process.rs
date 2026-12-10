@@ -41,7 +41,7 @@ use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
-use rtdb_edge::ingress::Ingress;
+use rtdb_edge::ingress::{Ingress, Splice};
 use rtdb_cell::peer::advertised;
 use rtdb_cell::peer::node::{AdapterIngress, NodeHandler, ShardPorts};
 use rtdb_net::{NetAddress, NetStream, Network};
@@ -600,10 +600,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     let seated_requests = if seated.is_some() {
         let cell = rtdb_cell::peer::own_cell(&settings.identity.scope());
-        let options = rtdb_edge::ingress::IngressOptions::default();
-        let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(effects.wall()))
+        let router = CellRouter::new(registers.clone(), cell, Duration::ZERO, None, Arc::clone(effects.wall()))
             .with_membership(Arc::clone(&membership));
-        let ingress = Ingress::new(settings.network.clone(), router, settings.heads.access().seat_view(), options)?;
+        let ingress = Ingress::new(router, settings.heads.access().seat_view());
         let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
         Some(crate::seat_requests::SeatRequests { ingress, dialer, memory: Arc::clone(&settings.memory) })
     } else {
@@ -703,11 +702,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust)?;
     let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall));
     let membership = Arc::clone(router.membership());
-    let seats = rtdb_cell::head_access::SeatView::default();
-    let seat_follower = rtdb_cell::head_access::SeatViewFollower::ingress(
-        registers.control_records().seat_routes(), seats.clone(), Arc::clone(&membership),
-    );
-    let ingress = Ingress::new(network.clone(), router, seats, options)?;
+    let splice = Splice::new(network.clone(), router, options)?;
     let mut listeners = Vec::with_capacity(listen_addrs.len());
     let mut bound = Vec::with_capacity(listen_addrs.len());
     for addr in listen_addrs {
@@ -718,14 +713,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
     for listener in listeners {
-        driver.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
-    }
-    {
-        let (clock, cancellation) = (Arc::clone(effects.monotonic()), cancellation.clone());
-        driver.spawn(async move {
-            seat_follower.run(clock.as_ref(), &cancellation).await;
-            Ok(())
-        });
+        driver.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&splice), cancellation.clone()));
     }
     {
         let cancellation = cancellation.clone();
