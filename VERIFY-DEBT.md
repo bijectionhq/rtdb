@@ -1631,6 +1631,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(format): relocate table storage keys` (r3-paging 6). Built: no. From repo root, run `cargo test --locked -p rtdb-format --test persistence`, `cargo test --locked -p rtdb-format table_keys` and `cargo test --locked -p rtdb-format --test trie_names`.
 
+- `fix(grpc): require a connection egress fence on data and Flight requests` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc router`, `cargo test --locked -p rtdb-host --features multi --test flight every_data_rpc_refuses_a_request_without_an_egress_fence` and `cargo test --locked -p rtdb-host --features multi --test flight answer`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

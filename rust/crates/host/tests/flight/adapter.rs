@@ -1618,3 +1618,32 @@ mod erase {
         running.stop().await;
     }
 }
+
+#[tokio::test]
+async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
+    use rtdb_adapter_server::data::service::DataService;
+    use tonic::{body::Body, server::NamedService};
+    use tower::Service;
+
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut service = DataService::new(running.node.clone(), DataRoutes::Catalog, None);
+    let contract = include_str!("../../../../proto/rtdb.data.v1.proto");
+    let methods: Vec<_> = contract.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("rpc "))
+        .map(|rpc| rpc.split_once('(').unwrap().0)
+        .collect();
+    assert!(!methods.is_empty());
+    for method in methods {
+        let request = http::Request::builder()
+            .uri(format!("/{}/{method}", DataService::NAME))
+            .body(Body::empty())
+            .unwrap();
+        let response = service.call(request).await.unwrap();
+        let status = tonic::Status::from_header_map(response.headers()).unwrap();
+        assert_eq!(status.code(), tonic::Code::Unavailable, "{method}");
+        let failure = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
+        assert_eq!(failure.effect(), rtdb_value::error::OutcomeEffect::NotApplied, "{method}");
+        assert_eq!(failure.message.as_deref(), Some("The request has no answer-egress fence"));
+    }
+    running.stop().await;
+}

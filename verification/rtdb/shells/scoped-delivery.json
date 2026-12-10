@@ -54,7 +54,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "the read handoff still checks its custody delivery grant": "if let Some\\(grant\\) = first_grant \\{\\s*handoff\\(&admitted, grant\\.into_transport\\(\\), cutoff\\.clone\\(\\)\\)\\?;\\s*\\}\\s*yield first;[\\s\\S]*?let view = delivery\\.lock\\(\\)\\.unwrap\\(\\)\\.take\\(\\);\\s*if let Some\\(view\\) = view \\{\\s*let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&admitted, grant\\.into_transport\\(\\), cutoff\\.clone\\(\\)\\)\\?;\\s*\\}\\s*yield reply;"
+        "the read handoff still checks its custody delivery grant": "if let Some\\(grant\\) = first_grant \\{\\s*handoff\\(&egress, grant\\.into_transport\\(\\), cutoff\\.clone\\(\\)\\)\\?;\\s*\\}\\s*yield first;[\\s\\S]*?let view = delivery\\.lock\\(\\)\\.unwrap\\(\\)\\.take\\(\\);\\s*if let Some\\(view\\) = view \\{\\s*let grant = read_grant\\(&admitted, view\\.as_ref\\(\\)\\)\\.await\\?;\\s*service\\.check_read\\(&admitted, &database\\)\\?;\\s*handoff\\(&egress, grant\\.into_transport\\(\\), cutoff\\.clone\\(\\)\\)\\?;\\s*\\}\\s*yield reply;"
       }
     },
     {

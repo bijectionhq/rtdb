@@ -2,6 +2,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
+use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallClock;
 use rtdb_grpc::{
@@ -30,12 +31,14 @@ pub struct ServerStatus {
     pub stopped: bool,
 }
 
+type GuardedTransport = EgressIo<NetStream>;
+
 #[derive(Clone)]
 pub struct ServerHandle {
     address: SocketAddr,
     cancellation: CancellationToken,
     status: watch::Receiver<ServerStatus>,
-    ingress: ConnectionIngress,
+    ingress: ConnectionIngress<GuardedTransport>,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
 }
 
@@ -54,22 +57,42 @@ impl ServerHandle {
     }
 
     pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
-        self.ingress.serve(stream, RequestOrigin { proof, remote, relayed: true })
+        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: true })
     }
 
     pub fn serve_connection(&self, stream: NetStream, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
-        self.ingress.serve(stream, RequestOrigin { proof, remote, relayed: false })
+        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: false })
+    }
+
+    fn serve_pooled(&self, stream: NetStream, origin: RequestOrigin) -> Result<()> {
+        let fence = Arc::new(ConnectionEgress::default());
+        let stream = EgressIo::new(stream, Arc::clone(&fence));
+        let mut extensions = http::Extensions::new();
+        extensions.insert(fence);
+        self.ingress.serve(stream, origin, extensions)
     }
 
     pub async fn listen(&self, listener: Listening) -> Result<()> {
-        self.ingress.clone().listen(listener).await
+        let handle = self.clone();
+        listener.run(
+            move |stream| {
+                let handle = handle.clone();
+                async move {
+                    if let Ok(proof) = stream.connection_proof() {
+                        let remote = stream.peer_addr().as_tcp();
+                        let _ = handle.serve_connection(stream, remote, proof);
+                    }
+                }
+            },
+            |_| async {},
+        ).await
     }
 }
 
 pub struct ServerDriver {
-    listener: Option<(ConnectionIngress, Listening)>,
+    listener: Option<(ServerHandle, Listening)>,
     service: Service,
-    incoming: Option<Incoming>,
+    incoming: Option<Incoming<GuardedTransport>>,
     grpc: GrpcPathRouter,
 }
 
@@ -98,7 +121,7 @@ impl ServerDriver {
         let (handle, mut driver) = Self::open(transport, ports, sessions, authenticator, clock)?;
         let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..AcceptConfig::default() };
         let listener = Listening::new(listener, mode, config, Arc::new(AcceptMetrics::default()), monotonic, handle.cancellation.clone());
-        driver.listener = Some((handle.ingress.clone(), listener));
+        driver.listener = Some((handle.clone(), listener));
         Ok((handle, driver))
     }
 
@@ -132,7 +155,7 @@ impl ServerDriver {
             .max_decoding_message_size(self.service.request_bytes())
             .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
         let mut router = std::mem::take(&mut self.grpc);
-        router.register_flight(flight);
+        router.register_flight::<_, Arc<ConnectionEgress>>(flight);
         let serving = self.incoming.take().expect("unstarted Flight driver").serve(router);
         let listener = self.listener.take();
         let listening = async {

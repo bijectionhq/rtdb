@@ -65,7 +65,7 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     _reservation: Arc<MemoryReservation>,
-    egress: Option<Arc<rtdb_cell::database_handle::delivery::egress::ConnectionEgress>>,
+    egress: Arc<rtdb_cell::database_handle::delivery::egress::ConnectionEgress>,
     routed_delivery: bool,
 }
 
@@ -89,11 +89,7 @@ impl Call {
     }
 
     pub(crate) fn handoff(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<(), Status> {
-        if let Some(egress) = &self.egress { return egress.admit(grant, relay).map_err(status); }
-        grant.check().map_err(status)?;
-        if grant.is_bounded() || relay.is_some() { return Err(Status::unavailable("Flight answer transport has no delivery fence")); }
-        grant.observe_answer();
-        Ok(())
+        self.egress.admit(grant, relay).map_err(status)
     }
 
     pub(crate) fn delivery_headers(
@@ -195,8 +191,9 @@ impl Service {
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        let transport = request.extensions().get::<rtdb_grpc::origin::Connection>();
-        if transport.is_some_and(|transport| transport.origin.relayed) {
+        let egress = rtdb_grpc::router::require_egress::<Arc<_>>(request.extensions())?.clone();
+        let transport = request.extensions().get::<rtdb_grpc::origin::RequestOrigin>();
+        if transport.is_some_and(|transport| transport.relayed) {
             return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
         }
         let sessions = &self.0.sessions;
@@ -243,7 +240,7 @@ impl Service {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
             if let Some(capability) = session.caller.principal.capability()
-                && transport.and_then(|transport| transport.origin.proof.key()) != Some(capability.subject_key())
+                && transport.and_then(|transport| transport.proof.key()) != Some(capability.subject_key())
             {
                 return Err(Status::permission_denied("The capability does not match the connection key"));
             }
@@ -268,7 +265,7 @@ impl Service {
                 let peer = verifier.verify(proof, &attachment).map_err(login::auth_error)?;
                 (Some(peer.to_string()), Some(attachment))
             } else {
-                (transport.and_then(|transport| transport.origin.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
+                (transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
             };
             let caller = match chain {
                 Some(raw) => self.0.cancellation.run_until_cancelled(self.admit_chain(raw, &credentials, transport, peer.as_deref()))
@@ -313,7 +310,7 @@ impl Service {
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             trace_parent, admission, _lease: lease, _active_call: active_call, _reservation: reservation,
-            egress: transport.map(|transport| transport.egress.clone()),
+            egress,
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
         };
         self.publish(); Ok(call)
@@ -324,12 +321,12 @@ impl Service {
         &self,
         raw: &[u8],
         credentials: &login::Credentials<'_>,
-        transport: Option<&rtdb_grpc::origin::Connection>,
+        transport: Option<&rtdb_grpc::origin::RequestOrigin>,
         peer: Option<&str>,
     ) -> Result<Arc<Caller<rtdb_auth::Principal>>, Status> {
         let chains = self.0.chains.as_ref()
             .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
-        let origin = &transport.ok_or_else(|| login::unauthenticated("A capability chain requires a direct connection"))?.origin;
+        let origin = transport.ok_or_else(|| login::unauthenticated("A capability chain requires a direct connection"))?;
         let bearer = chains.bearer(credentials.chain_login(peer)?).await.map_err(login::auth_error)?;
         let principal = chains.admit(raw, origin.proof, bearer, self.0.node.clock().now()).await.map_err(login::auth_error)?;
         if principal.capability().is_some_and(|capability| origin.proof.key() != Some(capability.subject_key())) {

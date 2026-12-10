@@ -25,7 +25,7 @@ use futures::Stream;
 use prost::Message;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::routed_answer_cutoff};
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
@@ -73,6 +73,7 @@ pub struct NativeCall {
     pub database: String,
     pub cancellation: CancellationToken,
     admitted: admission::Admitted,
+    egress: Arc<ConnectionEgress>,
     reservation: Arc<MemoryReservation>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
@@ -80,7 +81,7 @@ pub struct NativeCall {
 
 impl NativeCall {
     /// The call `admitted` makes on `database`, charging its `request_bytes` request to the call's memory scope.
-    fn new(admitted: admission::Admitted, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
+    fn new(admitted: admission::Admitted, egress: Arc<ConnectionEgress>, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
         if database.is_empty() {
             return Err(status::incorrect("An rtdb.v1 request names its database"));
         }
@@ -97,6 +98,7 @@ impl NativeCall {
             database,
             cancellation: admitted.cancellation().clone(),
             admitted,
+            egress,
             reservation,
             monotonic: node.monotonic(),
             wall: Arc::clone(node.clock()),
@@ -138,7 +140,7 @@ impl NativeCall {
 
     /// Hands one answer frame to the connection's answer egress under `grant` and, on a routed call, `cutoff`.
     pub fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.admitted.connection().egress.admit(grant, cutoff).map_err(rtdb_wire::grpc::anomaly)
+        self.egress.admit(grant, cutoff).map_err(rtdb_wire::grpc::anomaly)
     }
 
     /// Runs `work` until the call is cancelled.
@@ -312,35 +314,37 @@ impl NativeService {
             .ok_or_else(|| status::map_status(placement_changed()))
     }
 
-    fn call(&self, admitted: admission::Admitted, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
-        NativeCall::new(admitted, database, request_bytes, self.node())
+    fn call<T>(&self, request: &Request<T>, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
+        let admitted = admission::Admitted::of(request)?;
+        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        NativeCall::new(admitted, egress, database, request_bytes, self.node())
     }
 
     async fn query(&self, request: Request<proto::QueryRequest>) -> Result<Response<Output<proto::QueryFrame>>, Status> {
-        let admitted = admission::Admitted::of(&request)?;
+        let body = request.get_ref();
+        let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
-        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
         self.v1_query(call, body).await
     }
 
     async fn changes(&self, request: Request<proto::ChangesRequest>) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
-        let admitted = admission::Admitted::of(&request)?;
+        let body = request.get_ref();
+        let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
-        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
         self.v1_changes(call, body).await
     }
 
     async fn transact(&self, request: Request<proto::TransactRequest>) -> Result<Response<proto::Receipt>, Status> {
-        let admitted = admission::Admitted::of(&request)?;
+        let body = request.get_ref();
+        let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
-        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
         call.run(self.v1_transact(&call, body)).await.map(Response::new)
     }
 
     async fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {
-        let admitted = admission::Admitted::of(&request)?;
+        let body = request.get_ref();
+        let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
-        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
         call.run(self.v1_tx_status(&call, body)).await.map(Response::new)
     }
 
@@ -446,6 +450,9 @@ impl Service<http::Request<Body>> for NativeService {
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        if let Err(status) = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions()) {
+            return Box::pin(async move { Ok(status.into_http()) });
+        }
         let service = self.clone();
         match request.uri().path() {
             native_paths::QUERY => server_streaming!(service, request, query, proto::QueryRequest, proto::QueryFrame),

@@ -1,11 +1,10 @@
 //! Where a request came from, as the listener proved it (Pass N §2 `ConnectionProof`, §3.3).
 //!
-//! The accept loop that owns a connection records its [`Connection`] once; every call multiplexed on it reads the
-//! same value from its request extensions, whatever protocol serves the call.
+//! The accept loop records the [`RequestOrigin`] once.
+//! Every multiplexed call reads it from its request extensions.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::net::SocketAddr;
 
-use rtdb_cell::database_handle::delivery::egress::ConnectionEgress;
 use rtdb_crypto::ConnectionProof;
 
 /// A gateway's request marker: its value is `forward` when the gateway routes the call's answers, so each answer is
@@ -21,11 +20,4 @@ pub struct RequestOrigin {
     pub proof: ConnectionProof,
     pub remote: Option<SocketAddr>,
     pub relayed: bool,
-}
-
-/// One accepted connection: its origin, and the answer-egress fence every call on it admits its delivery grants to.
-#[derive(Clone)]
-pub struct Connection {
-    pub origin: RequestOrigin,
-    pub egress: Arc<ConnectionEgress>,
 }

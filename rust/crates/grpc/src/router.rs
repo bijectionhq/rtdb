@@ -9,7 +9,7 @@ use rtdb_value::error::Anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, util::BoxCloneSyncService};
 
-use crate::admission::AdmittedService;
+use crate::{admission::AdmittedService, server::ConnectionExtensions};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -25,13 +25,23 @@ impl GrpcPathRouter {
     }
 
     /// Register the Flight service, which performs admission inside its session protocol.
-    pub fn register_flight<S>(&mut self, service: S)
+    pub fn register_flight<S, E>(&mut self, service: S)
     where
         S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
             + NamedService + Clone + Send + Sync + 'static,
         S::Future: Send + 'static,
+        E: Clone + Send + Sync + 'static,
     {
-        self.insert(S::NAME, BoxCloneSyncService::new(service));
+        let gated = tower::service_fn(move |request: http::Request<Body>| {
+            let mut service = service.clone();
+            async move {
+                match require_egress::<E>(request.extensions()) {
+                    Ok(_) => service.call(request).await,
+                    Err(status) => Ok(status.into_http()),
+                }
+            }
+        });
+        self.insert(S::NAME, BoxCloneSyncService::new(gated));
     }
 
     fn insert(&mut self, name: &'static str, service: HttpService) {
@@ -52,7 +62,10 @@ where
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, request: http::Request<B>) -> Self::Future {
+    fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
+        if let Some(ConnectionExtensions(extensions)) = request.extensions_mut().remove::<ConnectionExtensions>() {
+            request.extensions_mut().extend(extensions);
+        }
         let service = request.uri().path().strip_prefix('/')
             .and_then(|path| path.split_once('/'))
             .and_then(|(name, _)| self.services.get(name));
@@ -69,9 +82,20 @@ where
     }
 }
 
+/// Obtain the transport's answer-egress fence before serving a data request.
+pub fn require_egress<E: Send + Sync + 'static>(extensions: &http::Extensions) -> Result<&E, tonic::Status> {
+    extensions.get().ok_or_else(|| rtdb_wire::grpc::anomaly(Anomaly::from_code(
+        crate::errors::MISSING_EGRESS,
+        "The request has no answer-egress fence",
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Clone)]
+    struct Fence;
 
     #[derive(Clone)]
     struct FlightProbe;
@@ -97,17 +121,42 @@ mod tests {
     #[tokio::test]
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
         let mut router = GrpcPathRouter::default();
-        router.register_flight(FlightProbe);
+        router.register_flight::<_, Fence>(FlightProbe);
         for path in ["/rtdb.cell.v1.Cell/Heads", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
             let request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
             let response = router.call(request).await.unwrap();
             assert_eq!(response.headers()["grpc-status"], "12");
             assert!(response.headers().contains_key("rtdb-error-bin"));
         }
-        let flight = http::Request::builder()
+        let mut flight = http::Request::builder()
             .uri("/arrow.flight.protocol.FlightService/Handshake")
             .body(Body::empty())
             .unwrap();
+        flight.extensions_mut().insert(Fence);
         assert!(!router.call(flight).await.unwrap().headers().contains_key("rtdb-error-bin"));
     }
+
+    #[tokio::test]
+    async fn every_flight_rpc_refuses_a_request_without_an_egress_fence() {
+        let mut router = GrpcPathRouter::default();
+        router.register_flight::<_, Fence>(FlightProbe);
+        for method in [
+            "Handshake", "ListFlights", "GetFlightInfo", "PollFlightInfo", "GetSchema",
+            "DoGet", "DoPut", "DoExchange", "DoAction", "ListActions",
+        ] {
+            let request = http::Request::builder()
+                .uri(format!("/{}/{method}", FlightProbe::NAME))
+                .body(Body::empty())
+                .unwrap();
+            let response = router.call(request).await.unwrap();
+            assert_eq!(response.headers()["grpc-status"], "14", "{method}");
+            let status = tonic::Status::from_header_map(response.headers()).unwrap();
+            let anomaly = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
+            assert_eq!(anomaly.kind, rtdb_value::error::Kind::Unavailable(
+                rtdb_value::error::UnavailableKind::Unavailable,
+            ), "{method}");
+            assert_eq!(anomaly.message.as_deref(), Some("The request has no answer-egress fence"));
+        }
+    }
+
 }

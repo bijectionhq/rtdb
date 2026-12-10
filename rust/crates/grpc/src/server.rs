@@ -1,63 +1,54 @@
 //! HTTP/2 carriage for accepted streams, from either a listener or a peer relay.
 
 use std::{
-    future::Future, io, pin::Pin, sync::Arc,
+    future::Future, io, pin::Pin,
     task::{Context, Poll},
 };
 
 use futures::StreamExt as _;
-use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
-use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::mpsc};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{service::Routes, transport::server::Connected};
 
-use crate::{origin::{Connection, RequestOrigin}, router::GrpcPathRouter};
+use crate::{origin::RequestOrigin, router::GrpcPathRouter};
 
 #[derive(Clone)]
-pub struct ConnectionIngress {
-    connections: mpsc::Sender<ConnectionIo>,
+pub(crate) struct ConnectionExtensions(pub http::Extensions);
+
+pub struct ConnectionIngress<S> {
+    connections: mpsc::Sender<ConnectionIo<S>>,
     cancellation: CancellationToken,
 }
 
-impl ConnectionIngress {
-    pub fn serve(&self, stream: NetStream, origin: RequestOrigin) -> Result<()> {
+impl<S> Clone for ConnectionIngress<S> {
+    fn clone(&self) -> Self {
+        Self { connections: self.connections.clone(), cancellation: self.cancellation.clone() }
+    }
+}
+
+impl<S> ConnectionIngress<S> {
+    pub fn serve(&self, stream: S, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+        extensions.insert(origin);
         self.connections.try_send(ConnectionIo {
-            stream: EgressIo::new(stream, Arc::new(ConnectionEgress::default())),
+            stream,
             cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
-            origin,
+            extensions: ConnectionExtensions(extensions),
         }).map_err(|_| network("The pool Flight listener cannot accept this connection"))
     }
-
-    pub async fn listen(self, listener: Listening) -> Result<()> {
-        listener.run(
-            move |stream| {
-                let ingress = self.clone();
-                async move {
-                    if let Ok(proof) = stream.connection_proof() {
-                        let remote = stream.peer_addr().as_tcp();
-                        let _ = ingress.serve(stream, RequestOrigin {
-                            proof,
-                            remote,
-                            relayed: false,
-                        });
-                    }
-                }
-            },
-            |_| async {},
-        ).await
-    }
 }
 
-pub struct Incoming {
-    connections: mpsc::Receiver<ConnectionIo>,
+pub struct Incoming<S> {
+    connections: mpsc::Receiver<ConnectionIo<S>>,
     cancellation: CancellationToken,
 }
 
-impl Incoming {
-    pub fn channel(cancellation: CancellationToken) -> (ConnectionIngress, Self) {
+impl<S> Incoming<S>
+where
+    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+{
+    pub fn channel(cancellation: CancellationToken) -> (ConnectionIngress<S>, Self) {
         let (send, receive) = mpsc::channel(32);
         (
             ConnectionIngress { connections: send, cancellation: cancellation.clone() },
@@ -77,21 +68,21 @@ impl Incoming {
     }
 }
 
-struct ConnectionIo {
-    stream: EgressIo<NetStream>,
+struct ConnectionIo<S> {
+    stream: S,
     cancellation: Pin<Box<dyn Future<Output = ()> + Send>>,
-    origin: RequestOrigin,
+    extensions: ConnectionExtensions,
 }
 
-impl Connected for ConnectionIo {
-    type ConnectInfo = Connection;
+impl<S> Connected for ConnectionIo<S> {
+    type ConnectInfo = ConnectionExtensions;
 
     fn connect_info(&self) -> Self::ConnectInfo {
-        Connection { origin: self.origin, egress: Arc::clone(self.stream.egress()) }
+        self.extensions.clone()
     }
 }
 
-impl ConnectionIo {
+impl<S> ConnectionIo<S> {
     fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
         if self.cancellation.as_mut().poll(cx).is_ready() {
             return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Flight server stopped"));
@@ -100,14 +91,14 @@ impl ConnectionIo {
     }
 }
 
-impl AsyncRead for ConnectionIo {
+impl<S: AsyncRead + Unpin> AsyncRead for ConnectionIo<S> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         self.check(cx)?;
         Pin::new(&mut self.stream).poll_read(cx, buffer)
     }
 }
 
-impl AsyncWrite for ConnectionIo {
+impl<S: AsyncWrite + Unpin> AsyncWrite for ConnectionIo<S> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         self.check(cx)?;
         Pin::new(&mut self.stream).poll_write(cx, bytes)

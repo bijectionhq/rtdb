@@ -1,6 +1,6 @@
 //! The one admission in front of every gRPC service on the shared HTTP/2 listener (Pass N §2 `Admission`, §3.3).
 //!
-//! The listener's accepted connection publishes its [`Connection`] as tonic connect info, so every request carries it in
+//! The listener's accepted connection publishes its [`RequestOrigin`] as tonic connect info, so every request carries it in
 //! its extensions. [`Admission`] reads it with the request's `authorization` and `x-rtdb-capability-chain` headers, logs
 //! the caller in once, reserves the call's memory and inserts the resulting [`Admitted`] into the request extensions.
 //! A [`Route::Public`] path answers public verification material: it reads no credential and logs no caller in, and its
@@ -22,7 +22,7 @@ use rtdb_auth::chain::ChainAdmission;
 
 use super::{
     login::{self, Credentials},
-    origin::{Connection, GATEWAY_ANSWER_DEADLINE_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin},
+    origin::{GATEWAY_ANSWER_DEADLINE_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin},
 };
 
 type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
@@ -58,7 +58,7 @@ pub trait AdmittedRoutes {
 #[derive(Clone)]
 pub struct Admitted {
     principal: Arc<Principal>,
-    connection: Connection,
+    origin: RequestOrigin,
     routed_delivery: bool,
     memory: Arc<MemoryBudget>,
     scope: Arc<CallScope>,
@@ -86,12 +86,8 @@ impl Admitted {
         &self.principal
     }
 
-    pub fn connection(&self) -> &Connection {
-        &self.connection
-    }
-
     pub fn origin(&self) -> RequestOrigin {
-        self.connection.origin
+        self.origin
     }
 
     /// Whether a gateway routes this call's answers, so each answer is fenced by a routed cutoff.
@@ -198,13 +194,12 @@ impl AdmissionLayer {
         AdmittedService(BoxCloneSyncService::new(self.layer(service)), S::NAME)
     }
 
-    async fn admission(&self, headers: &http::HeaderMap, connection: Option<&Connection>, route: Route) -> Result<Entered, Status> {
+    async fn admission(&self, headers: &http::HeaderMap, origin: Option<&RequestOrigin>, route: Route) -> Result<Entered, Status> {
         let inner = &self.0;
         if inner.cancellation.is_cancelled() {
             return Err(Status::unavailable("The listener is stopping"));
         }
-        let connection = connection.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
-        let origin = connection.origin;
+        let origin = origin.copied().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
         if origin.relayed && route != Route::Writer {
             return Err(Status::permission_denied("The peer relay serves only writer calls"));
         }
@@ -260,7 +255,7 @@ impl AdmissionLayer {
             return Err(Status::permission_denied("The capability does not match the connection key"));
         }
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Entered::Caller(Admitted { principal, connection, routed_delivery, memory: Arc::clone(memory), scope }))
+        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope }))
     }
 }
 
@@ -297,7 +292,7 @@ where
         let mut inner = self.inner.clone();
         Box::pin(async move {
             let Some(route) = S::route(request.uri().path()) else { return inner.call(request).await };
-            let admitted = layer.admission(request.headers(), request.extensions().get::<Connection>(), route).await;
+            let admitted = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route).await;
             match admitted {
                 Ok(Entered::Caller(admitted)) => {
                     request.extensions_mut().insert(admitted);
@@ -342,7 +337,6 @@ mod tests {
     use std::{net::SocketAddr, time::Duration};
 
     use rtdb_auth::AuthConfig;
-    use rtdb_cell::database_handle::delivery::egress::ConnectionEgress;
     use rtdb_crypto::ConnectionProof;
 
     use super::*;
@@ -400,9 +394,10 @@ mod tests {
     fn request(path: &str, relayed: bool, proof: ConnectionProof) -> http::Request<Body> {
         let mut request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
         request.headers_mut().insert("authorization", "Basic eHRkYjo=".parse().unwrap());
-        request.extensions_mut().insert(Connection {
-            origin: RequestOrigin { proof, remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))), relayed },
-            egress: Arc::new(ConnectionEgress::default()),
+        request.extensions_mut().insert(RequestOrigin {
+            proof,
+            remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))),
+            relayed,
         });
         request
     }

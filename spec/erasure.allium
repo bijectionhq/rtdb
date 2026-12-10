@@ -262,6 +262,9 @@ rule EveryMemberResolvesTheFamilyErase {
     -- Bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
     -- A replica can mask an earlier applied cut with the member's durable resolution without folding its batch.
     -- A held answer is refused at delivery if it missed a family closure or the member's resolution.
+    -- The HTTP/2 carriage installs the accepted connection's answer-egress fence on each request.
+    -- Each Data, Native and Flight SQL RPC refuses a request without that fence before dispatch.
+    -- The fence guards the same connection that carries the reply.
     -- A terminal member cannot append a resolution after sealing, so a later unresolved erase refuses its sealed reads while the member retains history.
     -- A suspended member admits the resolution, which is an erasure.
     -- A sharded member is one member whose own log is the single version line (SHARD-v2 R5c).

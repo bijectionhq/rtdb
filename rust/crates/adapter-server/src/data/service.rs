@@ -23,7 +23,7 @@ use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_cell::database_handle::ReadConsistency;
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::routed_answer_cutoff};
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::protocol::{
     ReadStream, RefusalEffect, lower_submit_branches,
@@ -169,8 +169,8 @@ async fn read_grant(admitted: &Admitted, view: &dyn AdapterReadDelivery) -> Resu
 }
 
 /// Hands a page to the connection's answer egress under its custody grant and, on a routed call, the routed cutoff.
-fn handoff(admitted: &Admitted, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-    admitted.connection().egress.admit(grant, cutoff).map_err(pre)
+fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
+    egress.admit(grant, cutoff).map_err(pre)
 }
 
 /// The request `message` relayed to the writer's node, under the caller's own credentials.
@@ -351,6 +351,7 @@ impl DataService {
     }
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
         let (request_metadata, _, mut body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
@@ -408,7 +409,7 @@ impl DataService {
                 service.check_read(&admitted, &database)?;
             }
             if let Some(grant) = first_grant {
-                handoff(&admitted, grant.into_transport(), cutoff.clone())?;
+                handoff(&egress, grant.into_transport(), cutoff.clone())?;
             }
             yield first;
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
@@ -416,7 +417,7 @@ impl DataService {
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
                     service.check_read(&admitted, &database)?;
-                    handoff(&admitted, grant.into_transport(), cutoff.clone())?;
+                    handoff(&egress, grant.into_transport(), cutoff.clone())?;
                 }
                 yield reply;
             }
@@ -834,6 +835,9 @@ impl Service<http::Request<Body>> for DataService {
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        if let Err(status) = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions()) {
+            return Box::pin(async move { Ok(Self::refusal(status).into_http()) });
+        }
         let service = self.clone();
         match request.uri().path() {
             data_paths::READ => {

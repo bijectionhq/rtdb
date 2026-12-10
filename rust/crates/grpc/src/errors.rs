@@ -78,3 +78,8 @@ pub const TRANSPORT: Code = Code::new(
     "rtdb.flight-sql/transport",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
+
+pub const MISSING_EGRESS: Code = Code::new(
+    "rtdb.grpc/missing-egress",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);

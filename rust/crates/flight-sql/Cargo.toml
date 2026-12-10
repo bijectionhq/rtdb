@@ -10,6 +10,7 @@ publish.workspace = true
 multi = ["tonic/tls-aws-lc", "tonic/tls-native-roots"]
 
 [dependencies]
+http.workspace = true
 rtdb-lang.workspace = true
 rtdb-net.workspace = true
 rtdb-budget.workspace = true
