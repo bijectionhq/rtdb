@@ -2,20 +2,23 @@
 //! OAuth `TokenSource` Monitor (Pass F §1.7, §2, §3.4, M22, I10-07, I10-13, I10-15, I10-16,
 //! I10-37, I10-39).
 //!
-//! Every outbound TCP, TLS, HTTP, and OAuth connection requires a [`Destination`] admitted
-//! against the node's [`EgressPolicy`] before any socket opens, and a [`NonZeroTimeout`].
+//! [`External`] checks the configured [`EgressPolicy`] for source and third-party destinations.
+//! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
+//! Connections use the injected network port and a [`NonZeroTimeout`].
 
 pub mod connector;
 pub mod egress;
 pub mod http_client;
+pub mod infrastructure;
 pub mod oauth;
 pub mod security;
 pub mod timeout;
 pub mod errors;
 
-pub use connector::OutboundConnector;
+pub use connector::External;
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
+pub use infrastructure::{Infrastructure, InfrastructureEndpoint, MetadataDestination, MetadataService};
 pub use oauth::{OAuthClientConfig, OAuthToken, TokenSource};
 pub use security::{ClientIdentity, TransportSecurity, TrustAnchors};
 pub use timeout::NonZeroTimeout;

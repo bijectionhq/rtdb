@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_record_decode::Decoder;
 use rtdb_source_state::{
     Cursor, Evidence, EvidenceDetail, FrontierFixed, KafkaSite, OwnedBinding, PgSite,
@@ -153,7 +153,7 @@ impl SourceKind for FaultyKind {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn rtdb_effects::Monotonic>,
     ) -> Result<Box<dyn UpstreamReader>, SourceFault> {
         let kind = self.inner.id();
@@ -184,7 +184,7 @@ impl SourceKind for FaultyKind {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn rtdb_effects::Monotonic>,
     ) -> std::result::Result<ProbeOutcome, UpstreamOutage> {
         let kind = self.inner.id();
@@ -208,7 +208,7 @@ impl SourceKind for FaultyKind {
         &self,
         lease: &UpstreamLease,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
     ) -> std::result::Result<LeaseReleaseOutcome, UpstreamOutage> {
         let kind = self.inner.id();
         let site = CallSite::new("source", "release", format!("{kind:?}"));

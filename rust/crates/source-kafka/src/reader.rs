@@ -10,7 +10,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_effects::Monotonic;
-use rtdb_outbound::{HttpClient, OAuthClientConfig, OutboundConnector, TokenSource};
+use rtdb_outbound::{HttpClient, OAuthClientConfig, External, TokenSource};
 use rtdb_record_decode::{RawRecord, RecordOrigin, ResolvedSchema};
 use rtdb_source::{
     CommittedThrough, KafkaCredential, KafkaErrorInput, KafkaSasl, SourceFault, UpstreamEvent,
@@ -33,7 +33,7 @@ use crate::{
 pub struct KafkaUpstreamReader {
     settings: KafkaSourceSettings,
     credential: KafkaCredential,
-    connector: OutboundConnector,
+    connector: External,
     oauth: Option<Arc<TokenSource>>,
     registry: Option<SchemaRegistryClient>,
     upstream: UpstreamId,
@@ -51,7 +51,7 @@ impl KafkaUpstreamReader {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &KafkaCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn Monotonic>,
     ) -> Result<Self, SourceFault> {
         let settings = KafkaSourceSettings::decode_and_validate(&binding.settings)?;
@@ -319,13 +319,13 @@ impl UpstreamReader for KafkaUpstreamReader {
     }
 }
 
-fn kafka_http(connector: &OutboundConnector) -> HttpClient {
+fn kafka_http(connector: &External) -> HttpClient {
     HttpClient::new(connector.clone(), rtdb_budget::memory::MemoryBudget::new(8 << 20))
 }
 
 pub(crate) fn build_broker_oauth(
     sasl: &KafkaSasl,
-    connector: &OutboundConnector,
+    connector: &External,
     clock: &Arc<dyn Monotonic>,
 ) -> Result<Option<Arc<TokenSource>>, SourceFault> {
     let KafkaSasl::OAuthBearer {
@@ -370,7 +370,7 @@ pub(crate) fn build_broker_oauth(
 pub(crate) async fn connect_any_bootstrap(
     credential: &KafkaCredential,
     oauth: Option<&TokenSource>,
-    connector: &OutboundConnector,
+    connector: &External,
 ) -> Result<BrokerConnection, SourceFault> {
     let mut last_err = None;
     for (host, port) in &credential.bootstrap_servers {
@@ -405,7 +405,7 @@ pub(crate) async fn ensure_leader_conn<'a>(
     metadata: &TopicMetadata,
     credential: &KafkaCredential,
     oauth: Option<&TokenSource>,
-    connector: &OutboundConnector,
+    connector: &External,
     pool: &'a mut BTreeMap<i32, BrokerConnection>,
 ) -> Result<&'a mut BrokerConnection, SourceFault> {
     if !pool.contains_key(&leader_id) {

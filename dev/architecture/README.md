@@ -89,7 +89,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-tls` decodes PEM key material, the runtime's only key format, and validates certificate paths.
 `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision, and TLS handshakes over TCP and memory streams.
 The `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
-`rtdb-outbound` owns verified outbound TLS/plaintext transport security, node egress policy (`EgressPolicy`/`Destination`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
+`rtdb-outbound` owns verified outbound TLS/plaintext transport security, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 The `rtdb-log` Logkeeper adapter implements the identity subject codec for its transport.
 Filesystem and cloud adapters carry bytes.

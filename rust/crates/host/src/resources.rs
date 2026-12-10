@@ -148,7 +148,7 @@ pub(crate) fn source_runtime_with(
         Arc::clone(effects.entropy()),
         incidents,
         Arc::new(rtdb_source::SecretVaultCredentials::new(Arc::clone(credentials))),
-        rtdb_outbound::OutboundConnector::new(Arc::new(egress), network),
+        rtdb_outbound::External::new(Arc::new(egress), network),
         Arc::new(rtdb_source::MapperRegistry::new(std::iter::empty())),
         rtdb_source::SupervisionPolicy::default(),
     );

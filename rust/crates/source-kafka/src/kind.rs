@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_effects::Monotonic;
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_record_decode::{DecodeContext, Decoder, primitive::KafkaRecordDecoder};
 use rtdb_source::{
     KafkaErrorInput, LeaseReleaseOutcome, ProbeOutcome, SourceFault, SourceKind, TypedCredential,
@@ -69,7 +69,7 @@ impl SourceKind for KafkaSourceKind {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn Monotonic>,
     ) -> Result<Box<dyn UpstreamReader>, SourceFault> {
         let TypedCredential::Kafka(kafka_cred) = credential else {
@@ -97,7 +97,7 @@ impl SourceKind for KafkaSourceKind {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn Monotonic>,
     ) -> std::result::Result<ProbeOutcome, UpstreamOutage> {
         let TypedCredential::Kafka(kafka_cred) = credential else {
@@ -257,7 +257,7 @@ impl SourceKind for KafkaSourceKind {
         &self,
         _lease: &UpstreamLease,
         _credential: &TypedCredential,
-        _connector: &OutboundConnector,
+        _connector: &External,
     ) -> std::result::Result<LeaseReleaseOutcome, UpstreamOutage> {
         // Kafka holds no upstream lease (M17, X7-r).
         Ok(LeaseReleaseOutcome::AlreadyGone)

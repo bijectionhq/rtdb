@@ -616,7 +616,7 @@ impl SourceRuntime for SourceKinds {
 mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_observe::IncidentSink;
-    use rtdb_outbound::{EgressPolicy, OutboundConnector};
+    use rtdb_outbound::{EgressPolicy, External};
     use rtdb_source_state::{
         CredentialRef, DecodeEnvironment, MapperSpec, OwnedBindingState, RefusalPolicy,
         SourceKindId,
@@ -671,7 +671,7 @@ mod tests {
             Arc::clone(det.effects().entropy()),
             Arc::clone(&incidents) as Arc<dyn IncidentSink>,
             Arc::new(DummyCreds),
-            OutboundConnector::new(Arc::new(EgressPolicy::default()),
+            External::new(Arc::new(EgressPolicy::default()),
             Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(det.effects().monotonic())))),
             Arc::new(crate::MapperRegistry::default()),
             SupervisionPolicy::default(),

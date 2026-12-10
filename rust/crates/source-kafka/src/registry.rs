@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_effects::Monotonic;
 use rtdb_outbound::{
-    HttpAuth, HttpExchange, HttpMethod, HttpRequest, OAuthClientConfig, OutboundConnector,
+    HttpAuth, HttpExchange, HttpMethod, HttpRequest, OAuthClientConfig, External,
     TokenSource,
 };
 use rtdb_record_decode::ResolvedSchema;
@@ -32,7 +32,7 @@ pub fn strip_confluent_wire_header(bytes: &[u8]) -> Option<(i32, &[u8])> {
 /// immutable numeric schema ID (never by mutable subject/latest!).
 pub struct SchemaRegistryClient {
     credential: SchemaRegistryCredential,
-    connector: OutboundConnector,
+    connector: External,
     http: Arc<dyn HttpExchange>,
     oauth: Option<Arc<TokenSource>>,
     cache: BTreeMap<i32, ResolvedSchema>,
@@ -41,7 +41,7 @@ pub struct SchemaRegistryClient {
 impl SchemaRegistryClient {
     pub fn new(
         credential: SchemaRegistryCredential,
-        connector: OutboundConnector,
+        connector: External,
         clock: Arc<dyn Monotonic>,
         http: Arc<dyn HttpExchange>,
     ) -> Result<Self, SourceFault> {

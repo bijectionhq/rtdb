@@ -104,47 +104,9 @@ impl EgressPolicy {
 
     /// Admits an HTTP or HTTPS URL (Schema Registry or OAuth token endpoint) against this policy.
     pub fn admit_url(&self, raw: &str) -> Result<Destination> {
-        let parsed = Url::parse(raw).map_err(|e| {
-            Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, format!("Invalid outbound URL {raw:?}: {e}"))
-        })?;
-        let scheme = match parsed.scheme() {
-            "https" => DestinationScheme::Https,
-            "http" => {
-                if !self.allow_plaintext {
-                    return Err(egress_denied(format!(
-                        "Plaintext HTTP URL {raw:?} is forbidden by egress policy"
-                    )));
-                }
-                DestinationScheme::Http
-            }
-            other => {
-                return Err(egress_denied(format!(
-                    "Unsupported outbound URL scheme {other:?}"
-                )));
-            }
-        };
-        if !parsed.username().is_empty() || parsed.password().is_some() {
-            return Err(egress_denied("Outbound URL must not embed credentials in userinfo"));
-        }
-        let host = parsed
-            .host_str()
-            .ok_or_else(|| egress_denied("Outbound URL is missing host"))?
-            .trim_start_matches('[')
-            .trim_end_matches(']');
-        let port = parsed
-            .port_or_known_default()
-            .ok_or_else(|| egress_denied("Outbound URL is missing port"))?;
-        self.check_host_and_port(host, port)?;
-        let path_and_query = match parsed.query() {
-            Some(q) => format!("{}?{q}", parsed.path()),
-            None => parsed.path().to_owned(),
-        };
-        Ok(Destination {
-            scheme,
-            host: host.to_owned(),
-            port,
-            path_and_query: Some(path_and_query),
-        })
+        let destination = Destination::parse_http(raw)?;
+        self.check_destination(&destination)?;
+        Ok(destination)
     }
 
     /// Verifies a resolved [`SocketAddr`] immediately before opening a TCP socket, blocking DNS
@@ -181,6 +143,9 @@ impl EgressPolicy {
                 "Outbound port {port} is not permitted by egress policy"
             )));
         }
+        if is_metadata_host(host) {
+            return Err(egress_denied("Instance metadata requires an infrastructure metadata grant"));
+        }
         if let Ok(ip) = host.parse::<IpAddr>() {
             self.check_ip(ip)?;
         }
@@ -188,6 +153,7 @@ impl EgressPolicy {
     }
 
     fn check_ip(&self, ip: IpAddr) -> Result<()> {
+        let ip = ip.to_canonical();
         if is_always_blocked_ip(ip) {
             return Err(egress_denied(format!(
                 "Outbound address {ip} is in a blocked link-local, multicast, or unspecified range"
@@ -207,8 +173,12 @@ impl EgressPolicy {
     }
 }
 
-fn is_always_blocked_ip(ip: IpAddr) -> bool {
-    match ip {
+pub(crate) fn is_metadata_host(host: &str) -> bool {
+    matches!(host.trim_end_matches('.').to_ascii_lowercase().as_str(), "metadata" | "metadata.google.internal")
+}
+
+pub(crate) fn is_always_blocked_ip(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
         IpAddr::V4(v4) => {
             v4.is_unspecified()
                 || v4.is_broadcast()
@@ -217,10 +187,8 @@ fn is_always_blocked_ip(ip: IpAddr) -> bool {
                 || is_cgnat(v4)
         }
         IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_always_blocked_ip(IpAddr::V4(mapped));
-            }
             v6.is_unspecified() || v6.is_multicast() || is_v6_link_local(v6)
+                || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)
         }
     }
 }
@@ -254,13 +222,47 @@ pub(crate) fn egress_denied(message: impl Into<String>) -> Anomaly {
 /// Constructible ONLY through [`EgressPolicy::admit_tcp`] or [`EgressPolicy::admit_url`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Destination {
-    scheme: DestinationScheme,
-    host: String,
-    port: u16,
-    path_and_query: Option<String>,
+    pub(crate) scheme: DestinationScheme,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) path_and_query: Option<String>,
 }
 
 impl Destination {
+    pub(crate) fn parse_http(raw: &str) -> Result<Self> {
+        let url = Url::parse(raw).map_err(|error| egress_denied(format!("Invalid outbound URL: {error}")))?;
+        let scheme = match url.scheme() {
+            "https" => DestinationScheme::Https,
+            "http" => DestinationScheme::Http,
+            _ => return Err(egress_denied("Unsupported outbound URL scheme")),
+        };
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(egress_denied("Outbound URL must not embed credentials in userinfo"));
+        }
+        let host = url.host_str().ok_or_else(|| egress_denied("Outbound URL is missing host"))?
+            .trim_start_matches('[').trim_end_matches(']');
+        let port = url.port_or_known_default().filter(|port| *port != 0)
+            .ok_or_else(|| egress_denied("Outbound URL requires a non-zero port"))?;
+        let path = match url.query() {
+            Some(query) => format!("{}?{query}", url.path()),
+            None => url.path().to_owned(),
+        };
+        Ok(Self { scheme, host: host.into(), port, path_and_query: Some(path) })
+    }
+
+    pub(crate) fn same_origin(&self, other: &Self) -> bool {
+        (self.scheme, self.host(), self.port) == (other.scheme, other.host(), other.port)
+    }
+
+    pub(crate) fn http_authority(&self) -> String {
+        match (self.scheme, self.port) {
+            (DestinationScheme::Http, 80) | (DestinationScheme::Https, 443) => {
+                if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() }
+            }
+            _ => self.authority(),
+        }
+    }
+
     pub const fn scheme(&self) -> DestinationScheme {
         self.scheme
     }

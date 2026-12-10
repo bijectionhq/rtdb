@@ -6,7 +6,7 @@ use bytes::{Buf, BufMut, BytesMut};
 use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::{backend, frontend};
 use rtdb_net::NetStream;
-use rtdb_outbound::{NonZeroTimeout, OutboundConnector, TransportSecurity};
+use rtdb_outbound::{NonZeroTimeout, External, TransportSecurity};
 use rtdb_source::{PgCredential, PgErrorInput};
 use rtdb_source_state::RtdbCheck;
 use tokio::{
@@ -64,7 +64,7 @@ impl PgConnection {
     /// `NonZeroTimeout`, and SCRAM-SHA-256 / TLS-protected cleartext authentication.
     pub async fn connect(
         credential: &PgCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         replication: bool,
     ) -> Result<Self, PgWireError> {
         let plaintext = !credential.transport.is_verified_tls();

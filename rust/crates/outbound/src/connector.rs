@@ -7,18 +7,18 @@ use crate::{Destination, EgressPolicy, NonZeroTimeout, TransportSecurity};
 
 /// Passive connector for destinations admitted by the node's egress policy.
 #[derive(Clone)]
-pub struct OutboundConnector {
+pub struct External {
     policy: Arc<EgressPolicy>,
     network: Arc<dyn Network>,
 }
 
-impl fmt::Debug for OutboundConnector {
+impl fmt::Debug for External {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OutboundConnector").field("policy", &self.policy).finish_non_exhaustive()
+        f.debug_struct("External").field("policy", &self.policy).finish_non_exhaustive()
     }
 }
 
-impl OutboundConnector {
+impl External {
     pub fn new(policy: Arc<EgressPolicy>, network: Arc<dyn Network>) -> Self {
         Self { policy, network }
     }
@@ -39,32 +39,9 @@ impl OutboundConnector {
         connect_timeout: NonZeroTimeout,
     ) -> Result<NetStream> {
         self.policy.check_destination(destination)?;
-        let authority = destination.authority();
-        let within = connect_timeout.as_duration();
-        let clock = self.network.monotonic();
-        let deadline = clock.now().saturating_add(within);
-        let addresses = self.network.resolve(destination.host(), destination.port(), within).await
-            .map_err(|error| transport_error(format!("DNS lookup failed for {authority}: {error}")))?;
-        for address in &addresses {
-            if let Some(socket) = address.as_tcp() {
-                if socket.port() != destination.port() {
-                    return Err(crate::egress::egress_denied("Resolved address changed the admitted port"));
-                }
-                self.policy.admit_socket_addr(socket)?;
-            }
-        }
-        let mut last_error = transport_error(format!("No reachable address for {authority}"));
-        for address in addresses {
-            let remaining = deadline - clock.now();
-            if remaining.is_zero() {
-                return Err(transport_error(format!("Connection timed out for {authority}")));
-            }
-            match self.network.dial(&address, remaining).await {
-                Ok(stream) => return Ok(stream),
-                Err(error) => last_error = transport_error(format!("Failed to dial {address}: {error}")),
-            }
-        }
-        Err(last_error)
+        dial_resolved(self.network.as_ref(), destination, connect_timeout, |address| {
+            self.policy.admit_socket_addr(address).map(drop)
+        }).await
     }
 
     pub async fn connect(
@@ -93,10 +70,53 @@ impl OutboundConnector {
         security: &TransportSecurity,
         handshake_timeout: NonZeroTimeout,
     ) -> Result<NetStream> {
-        let (config, server_name) = security.build_rustls_config(destination.host())?;
-        stream.secure_client(server_name, config, handshake_timeout.as_duration()).await
-            .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
+        secure(stream, destination, security, handshake_timeout).await
     }
+}
+
+pub(crate) async fn dial_resolved(
+    network: &dyn Network,
+    destination: &Destination,
+    timeout: NonZeroTimeout,
+    check: impl Fn(std::net::SocketAddr) -> Result<()>,
+) -> Result<NetStream> {
+    let authority = destination.authority();
+    let within = timeout.as_duration();
+    let clock = network.monotonic();
+    let deadline = clock.now().saturating_add(within);
+    let addresses = network.resolve(destination.host(), destination.port(), within).await
+        .map_err(|error| transport_error(format!("DNS lookup failed for {authority}: {error}")))?;
+    for address in &addresses {
+        if let Some(socket) = address.as_tcp() {
+            if socket.port() != destination.port() {
+                return Err(crate::egress::egress_denied("Resolved address changed the admitted port"));
+            }
+            check(socket)?;
+        }
+    }
+    let mut last_error = transport_error(format!("No reachable address for {authority}"));
+    for address in addresses {
+        let remaining = deadline - clock.now();
+        if remaining.is_zero() {
+            return Err(transport_error(format!("Connection timed out for {authority}")));
+        }
+        match network.dial(&address, remaining).await {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = transport_error(format!("Failed to dial {address}: {error}")),
+        }
+    }
+    Err(last_error)
+}
+
+pub(crate) async fn secure(
+    stream: NetStream,
+    destination: &Destination,
+    security: &TransportSecurity,
+    timeout: NonZeroTimeout,
+) -> Result<NetStream> {
+    let (config, server_name) = security.build_rustls_config(destination.host())?;
+    stream.secure_client(server_name, config, timeout.as_duration()).await
+        .map_err(|error| transport_error(format!("TLS handshake failed for {}: {error}", destination.authority())))
 }
 
 pub(crate) fn transport_error(message: impl Into<String>) -> Anomaly {
@@ -156,7 +176,7 @@ mod tests {
             });
             let policy = Arc::new(EgressPolicy { allowed_hosts: vec![crate::HostRule::Any], ..EgressPolicy::default() });
             let destination = policy.admit_tcp("service.example", 443, false).unwrap();
-            let connector = OutboundConnector::new(policy, network.clone());
+            let connector = External::new(policy, network.clone());
             let result = connector.connect_tcp(&destination, NonZeroTimeout::from_secs(2).unwrap()).await;
             assert_eq!(result.is_ok(), expected_dials == 1);
             assert_eq!(network.resolutions.load(Ordering::SeqCst), 1);

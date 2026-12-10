@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use rtdb_effects::{Entropy, Monotonic, WallClock};
 use rtdb_observe::IncidentSink;
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_record_decode::{Decoder, RawRecord};
 use rtdb_source_state::{
     Cursor, Evidence, EvidenceDetail, FrontierFixed, KafkaSite, OwnedBinding, PendingRelease,
@@ -94,7 +94,7 @@ pub trait SourceKind: Send + Sync {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn Monotonic>,
     ) -> Result<Box<dyn UpstreamReader>, SourceFault>;
 
@@ -104,7 +104,7 @@ pub trait SourceKind: Send + Sync {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         clock: &Arc<dyn Monotonic>,
     ) -> std::result::Result<ProbeOutcome, UpstreamOutage>;
 
@@ -114,7 +114,7 @@ pub trait SourceKind: Send + Sync {
         &self,
         lease: &UpstreamLease,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
     ) -> std::result::Result<LeaseReleaseOutcome, UpstreamOutage>;
 }
 
@@ -131,7 +131,7 @@ pub struct SourceKinds {
     entropy: Arc<dyn Entropy>,
     incidents: Arc<dyn IncidentSink>,
     credentials: Arc<dyn SourceCredentials>,
-    connector: OutboundConnector,
+    connector: External,
     mappers: Arc<MapperRegistry>,
     supervision: SupervisionPolicy,
 }
@@ -145,7 +145,7 @@ impl SourceKinds {
         entropy: Arc<dyn Entropy>,
         incidents: Arc<dyn IncidentSink>,
         credentials: Arc<dyn SourceCredentials>,
-        connector: OutboundConnector,
+        connector: External,
         mappers: Arc<MapperRegistry>,
         supervision: SupervisionPolicy,
     ) -> Self {
@@ -190,7 +190,7 @@ impl SourceKinds {
         &self.credentials
     }
 
-    pub fn connector(&self) -> &OutboundConnector {
+    pub fn connector(&self) -> &External {
         &self.connector
     }
 

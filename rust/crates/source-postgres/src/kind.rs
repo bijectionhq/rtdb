@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_effects::Monotonic;
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_record_decode::{DecodeContext, Decoder};
 use rtdb_source::{
     LeaseReleaseOutcome, PgErrorInput, ProbeOutcome, SourceFault, SourceKind, TypedCredential,
@@ -60,7 +60,7 @@ impl SourceKind for PostgresSourceKind {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         _clock: &Arc<dyn Monotonic>,
     ) -> Result<Box<dyn UpstreamReader>, SourceFault> {
         let TypedCredential::Postgres(pg_cred) = credential else {
@@ -89,7 +89,7 @@ impl SourceKind for PostgresSourceKind {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
         _clock: &Arc<dyn Monotonic>,
     ) -> std::result::Result<ProbeOutcome, UpstreamOutage> {
         let TypedCredential::Postgres(pg_cred) = credential else {
@@ -157,7 +157,7 @@ impl SourceKind for PostgresSourceKind {
         &self,
         lease: &UpstreamLease,
         credential: &TypedCredential,
-        connector: &OutboundConnector,
+        connector: &External,
     ) -> std::result::Result<LeaseReleaseOutcome, UpstreamOutage> {
         let TypedCredential::Postgres(pg_cred) = credential else {
             return Ok(LeaseReleaseOutcome::StillHeld(Evidence::pg(

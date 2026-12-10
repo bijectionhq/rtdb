@@ -3,8 +3,10 @@
 -- Covers bindings, inclusive per-lane cursors, bind-time frontiers, single-position upstream acknowledgement,
 -- supervision and fault classification, payload-free quarantine, replay over erases, upstream lease release,
 -- and stateless wake probing.
--- Every upstream destination (Postgres host, broker, schema registry, token endpoint) is admitted against the node's
--- configured egress policy before a socket opens.
+-- External grants admit source destinations (Postgres hosts, brokers, schema registries and token endpoints) against the configured egress policy.
+-- External grants always refuse instance metadata.
+-- Infrastructure grants admit only the exact configured HTTP origins.
+-- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.
 -- If any address in a resolution is refused, no address in that resolution is dialed.
 -- A dial uses only a resolved and admitted address.
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.

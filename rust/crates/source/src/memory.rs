@@ -9,7 +9,7 @@ use std::{
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::Monotonic;
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_record_decode::{
     DecodeError, DecodedRow, Decoder, RawRecord, json::decode_schemaless_json,
 };
@@ -159,7 +159,7 @@ impl SourceKind for MemorySourceKind {
         _binding: &OwnedBinding,
         _cursor: Option<&Cursor>,
         _credential: &TypedCredential,
-        _connector: &OutboundConnector,
+        _connector: &External,
         _clock: &Arc<dyn Monotonic>,
     ) -> Result<Box<dyn UpstreamReader>, SourceFault> {
         Ok(Box::new(MemoryUpstreamReader {
@@ -174,7 +174,7 @@ impl SourceKind for MemorySourceKind {
         _binding: &OwnedBinding,
         _cursor: Option<&Cursor>,
         _credential: &TypedCredential,
-        _connector: &OutboundConnector,
+        _connector: &External,
         _clock: &Arc<dyn Monotonic>,
     ) -> std::result::Result<ProbeOutcome, UpstreamOutage> {
         if self.events.lock().is_empty() {
@@ -188,7 +188,7 @@ impl SourceKind for MemorySourceKind {
         &self,
         lease: &UpstreamLease,
         _credential: &TypedCredential,
-        _connector: &OutboundConnector,
+        _connector: &External,
     ) -> std::result::Result<LeaseReleaseOutcome, UpstreamOutage> {
         self.released.lock().push(lease.clone());
         Ok(LeaseReleaseOutcome::Released)

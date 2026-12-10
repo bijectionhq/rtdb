@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use bytes::{Buf, BufMut, BytesMut};
 use rtdb_net::NetStream;
-use rtdb_outbound::{NonZeroTimeout, OutboundConnector, TokenSource, TransportSecurity};
+use rtdb_outbound::{NonZeroTimeout, External, TokenSource, TransportSecurity};
 use rtdb_source::{KafkaErrorInput, KafkaSasl};
 use rtdb_source_state::{KafkaSite, RtdbCheck};
 use tokio::{
@@ -123,7 +123,7 @@ impl BrokerConnection {
         transport: &TransportSecurity,
         sasl: &KafkaSasl,
         oauth: Option<&TokenSource>,
-        connector: &OutboundConnector,
+        connector: &External,
         connect_timeout: NonZeroTimeout,
         request_timeout: NonZeroTimeout,
     ) -> Result<Self, KafkaWireError> {

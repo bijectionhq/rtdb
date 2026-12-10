@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use async_trait::async_trait;
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_record_decode::{RawRecord, RecordOrigin};
 use rtdb_source::{
     CommittedThrough, PgCredential, PgErrorInput, SourceFault, UpstreamEvent, UpstreamReader,
@@ -46,7 +46,7 @@ impl PgUpstreamReader {
         binding: &OwnedBinding,
         cursor: Option<&Cursor>,
         credential: &PgCredential,
-        connector: &OutboundConnector,
+        connector: &External,
     ) -> Result<Self, SourceFault> {
         let settings = PgSourceSettings::decode_and_validate(&binding.settings)?;
         let lease = binding

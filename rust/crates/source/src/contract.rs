@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_effects::Monotonic;
-use rtdb_outbound::OutboundConnector;
+use rtdb_outbound::External;
 use rtdb_source_state::{OwnedBinding, UpstreamLease};
 
 use crate::{LeaseReleaseOutcome, ProbeOutcome, SourceKind, TypedCredential};
@@ -15,7 +15,7 @@ pub async fn exercise(
     kind: &dyn SourceKind,
     binding: &OwnedBinding,
     credential: &TypedCredential,
-    connector: &OutboundConnector,
+    connector: &External,
     clock: &Arc<dyn Monotonic>,
     lease: &UpstreamLease,
 ) {
@@ -103,7 +103,7 @@ mod tests {
         let consultation = det.consultation();
         let binding = sample_binding();
         let cred = sample_credential();
-        let connector = OutboundConnector::new(Arc::new(EgressPolicy::default()),
+        let connector = External::new(Arc::new(EgressPolicy::default()),
             Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))));
         let lease = UpstreamLease::postgres_slot([1; 16], 1);
 
@@ -132,7 +132,7 @@ mod tests {
         let consultation = det.consultation();
         let binding = sample_binding();
         let cred = sample_credential();
-        let connector = OutboundConnector::new(Arc::new(EgressPolicy::default()),
+        let connector = External::new(Arc::new(EgressPolicy::default()),
             Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))));
 
         det.block_on(async move {

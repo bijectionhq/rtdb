@@ -229,7 +229,7 @@ fn url_encode(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EgressPolicy, HostRule, HttpClient, OutboundConnector};
+    use crate::{EgressPolicy, HostRule, HttpClient, External};
 
     #[test]
     fn oauth_token_source_requires_verified_tls_and_non_empty_credentials() {
@@ -247,7 +247,7 @@ mod tests {
         )
         .unwrap();
         let network = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(det.effects().monotonic())));
-        let http = Arc::new(HttpClient::new(OutboundConnector::new(policy, network), rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+        let http = Arc::new(HttpClient::new(External::new(policy, network), rtdb_budget::memory::MemoryBudget::new(1 << 20)));
         let cfg = OAuthClientConfig {
             token_endpoint: dest,
             security: TransportSecurity::Plaintext,
