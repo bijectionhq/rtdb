@@ -4848,9 +4848,9 @@ class ShellTests(unittest.TestCase):
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
              "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
-             "self.set_next(next(group_last)?);", "self.set_next(first);"),
+             "self.set_next(next(last)?);", "self.set_next(first);"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
-             "                    if let Ok(head) = self.db_log.head().await {\n                        self.set_next(next(head)?);\n                    }\n", ""),
+             "                if let Ok(head) = self.db_log.head().await {\n                    self.set_next(next(head)?);\n                }\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -5389,14 +5389,15 @@ class ShellTests(unittest.TestCase):
 
     def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
         shell = "row-settle"
-        settles = ("a shard's append settles the deadline edits of its frames in the append that holds them, and the pool forgets "
-                   "what they ended once it is durable (SHARD-v2 R12)")
-        alone = "a frame that edits row deadlines lands in a group of its own, so its reservation is bound to its own record (SHARD-v2 R12)"
+        settles = ("a shard's append settles the deadline edits of its frames through the shared deadline writer, which reserves each "
+                   "keeper append's roots over the earlier ones' and settles them in order once acknowledged (SHARD-v2 R12, R16)")
+        joined = "every frame joins the one ordered append in arrival order, whatever it edits: a frame that edits row deadlines is no group of its own (SHARD-v2 R16)"
         for law, original, replacement in (
-            (settles, "reserved.settle().await?;", "drop(reserved);"),
-            (settles, ").await.map_err(attempt_anomaly);", ").await.map_err(attempt_anomaly).ok().flatten();"),
+            (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
+            (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
             (settles, "DeadlineEdits::of_frame(&frame.record, &frame.sections)?", "None"),
-            (alone, "(None, Some(group)) if group.edits.is_none() =>", "(_, Some(group)) =>"),
+            (joined, "            at = next(at)?;\n        }\n        if at == first",
+             "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
              "settle_deadlines(&seat.log).await?;", ""),
             ("a memory log settles the deadline edits of the frames it appends in the same append, in frame order (SHARD-v2 R12)",

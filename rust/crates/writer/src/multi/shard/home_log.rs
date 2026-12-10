@@ -14,7 +14,8 @@ use sha2::{Digest, Sha256};
 
 use super::port::CommittedFrame;
 use super::{StreamTail, stream_shard};
-use crate::multi::writer::row_deadlines::{DeadlineEdits, MemoryDeadlines, attempt_anomaly, reserve_edits, settle as settle_deadlines};
+use crate::multi::writer::row_deadlines::{DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
+use rtdb_log::append_capacity::AppendKind;
 use crate::due::RowDeadlineDue;
 
 /// Where a shard's database settles the row deadlines its frames edit (SHARD-v2 R12): the object store holding the
@@ -34,14 +35,6 @@ impl DeadlineSink {
     ) -> Self {
         Self { objects, memory, reporter }
     }
-}
-
-/// The frames of one append that land together: the frames before a frame that edits row deadlines, or that frame alone.
-/// A frame's deadline edits reserve an append on the log head bound to its own record, so it lands in a group of its own
-/// (a write that edits deadlines is a batch alone, as in the unsharded writer).
-struct Group {
-    records: Vec<(Lsn, logkeeper_contract::Record)>,
-    edits: Option<DeadlineEdits>,
 }
 
 /// A frame as home appends it: its coordinates on the version line, its record, and any Pass B sections.
@@ -231,11 +224,6 @@ impl HomeLog for SegmentHomeLog {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
     }
 
-    async fn restorable_floor(&self) -> Result<u64> {
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        super::super::flush::history_floor_in_force(&seat.log).await
-    }
-
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
         use futures::StreamExt as _;
 
@@ -248,74 +236,66 @@ impl HomeLog for SegmentHomeLog {
         Ok(chain)
     }
 
+    /// Appends the frames as one ordered group, split only at the keepers' record and byte limits (SHARD-v2 R16). A frame
+    /// that edits row deadlines is no group of its own: it sits among its neighbours, each keeper append reserves the
+    /// roots it decides over the earlier appends' and settles them in order once acknowledged, as the unsharded writer's
+    /// deadline writes do (`DeadlineWriter::append`).
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let first = HomeLog::next(self);
         let mut at = first;
-        let mut groups: Vec<Group> = Vec::new();
+        let mut records = Vec::with_capacity(frames.len());
+        let mut edited = Vec::with_capacity(frames.len());
         let mut carried: Option<i64> = None;
         for frame in frames {
-            let edits = match &self.deadlines {
+            edited.push(match &self.deadlines {
                 Some(_) => DeadlineEdits::of_frame(&frame.record, &frame.sections)?,
                 None => None,
-            };
+            });
             let mut entry = Entry {
                 epoch: self.epoch, record: frame.record, fork: None, sections: frame.sections, witnessed: Vec::new(),
                 coordinates: frame.coordinates,
             };
             let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?;
             carried = entry.witnessed.iter().map(|folded| folded.witness.lo).chain(carried).max();
-            match (edits, groups.last_mut()) {
-                (None, Some(group)) if group.edits.is_none() => group.records.push((at, prepared.record)),
-                (edits, _) => groups.push(Group { records: vec![(at, prepared.record)], edits }),
-            }
+            records.push((at, prepared.record));
             at = next(at)?;
         }
         if at == first {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appends no empty group"));
         }
         let last = Lsn(at.0 - 1);
-        let mut upper = Timestamp::MAX;
-        for group in groups {
-            let group_first = group.records[0].0;
-            let group_last = group.records[group.records.len() - 1].0;
-            let reserved = match (group.edits, &self.deadlines) {
-                (Some(edits), Some(sink)) => {
-                    let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-                    // A reservation an earlier append left on the head is decided first: its record landed or, the seat
-                    // having been taken over, never will.
-                    settle_deadlines(&seat.log).await?;
-                    let plain_commit = group.records[0].1.plain_commit;
-                    let reserved = reserve_edits(
-                        seat, &sink.objects, &sink.memory, sink.reporter.as_ref(),
-                        rtdb_store::register::Db(self.db_log.database), edits, group_first, plain_commit,
-                    ).await.map_err(attempt_anomaly);
-                    // Nothing of this group was sent: `next` already follows the groups before it that landed.
-                    reserved?
-                }
-                _ => None,
-            };
-            upper = match self.db_log.append_witnessed(group.records).await {
-                Ok((head, witnessed)) if head == group_last => {
-                    self.set_next(next(group_last)?);
-                    witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))
-                }
-                Ok((head, _)) => {
-                    self.set_next(next(head)?);
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log acknowledged another head than home's group"));
-                }
-                Err(error) => {
-                    // A committed prefix may remain: the next group starts after whatever the log now holds.
-                    if let Ok(head) = self.db_log.head().await {
-                        self.set_next(next(head)?);
-                    }
-                    return Err(segment_log_error(error));
-                }
-            };
-            // The record is durable: its roots commit with it, then the pool forgets the deadlines it ended.
-            if let Some(reserved) = reserved {
-                reserved.settle().await?;
+        let landed = match (DeadlineBatch::from_frames(edited), &self.deadlines) {
+            (Some(batch), Some(sink)) => {
+                let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+                // A reservation an earlier append left on the head is decided first: its record landed or, the seat
+                // having been taken over, never will.
+                settle_deadlines(&seat.log).await?;
+                let writer = DeadlineWriter::of_shard(
+                    seat, rtdb_store::register::Db(self.db_log.database), &sink.objects, &sink.memory, sink.reporter.as_ref(),
+                );
+                writer.append(&batch, &records, AppendKind::Other).await.map_err(|error| attempt_anomaly(error.into_attempt()))
             }
-        }
+            _ => self.db_log.append_witnessed(records).await
+                .map(|(head, witnessed)| (head, witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))))
+                .map_err(segment_log_error),
+        };
+        let upper = match landed {
+            Ok((head, upper)) if head == last => {
+                self.set_next(next(last)?);
+                upper
+            }
+            Ok((head, _)) => {
+                self.set_next(next(head)?);
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log acknowledged another head than home's group"));
+            }
+            Err(error) => {
+                // A committed prefix may remain: the next group starts after whatever the log now holds.
+                if let Ok(head) = self.db_log.head().await {
+                    self.set_next(next(head)?);
+                }
+                return Err(error);
+            }
+        };
         if let Some(lo) = carried {
             let mut folded = self.carried.lock().unwrap_or_else(|error| error.into_inner());
             *folded = Some(folded.map_or(Timestamp(lo), |folded| folded.max(Timestamp(lo))));
@@ -365,6 +345,8 @@ pub struct MemoryHomeLog {
     deadlines: MemoryDeadlines,
     /// The deadlines each settled frame's removals ended, in append order.
     cancelled: Mutex<Vec<RowDeadlineDue>>,
+    /// The number of frames each append held, in append order.
+    appends: Mutex<Vec<usize>>,
 }
 
 struct MemoryState {
@@ -377,7 +359,7 @@ impl MemoryHomeLog {
     /// An empty log whose first append lands at `next`.
     pub fn starting_at(next: Lsn) -> Self {
         Self { state: Mutex::new(MemoryState { next, seal: [0; 32], frames: Vec::new() }), witness: None, lower: None, fence: None,
-            deadlines: MemoryDeadlines::default(), cancelled: Mutex::new(Vec::new()) }
+            deadlines: MemoryDeadlines::default(), cancelled: Mutex::new(Vec::new()), appends: Mutex::new(Vec::new()) }
     }
 
     /// This log, its keepers' newest witnessed lower bound read from `lower()`.
@@ -398,6 +380,10 @@ impl MemoryHomeLog {
     pub fn cancelled_deadlines(&self) -> Vec<RowDeadlineDue> {
         self.cancelled.lock().unwrap_or_else(|error| error.into_inner()).clone()
     }
+
+    /// The number of frames each append held, in append order: a deadline-editing frame shares its append with its
+    /// neighbours (SHARD-v2 R16).
+    pub fn append_sizes(&self) -> Vec<usize> { self.appends.lock().unwrap_or_else(|error| error.into_inner()).clone() }
 
     /// Every frame appended, at its log position.
     pub fn frames(&self) -> Vec<(Lsn, LoggedFrame)> {
@@ -446,6 +432,7 @@ impl HomeLog for MemoryHomeLog {
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let upper = self.witness.as_ref().map_or(Timestamp::MAX, |witness| witness());
+        self.appends.lock().unwrap_or_else(|error| error.into_inner()).push(frames.len());
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         let mut digest = Sha256::new();
         digest.update(state.seal);

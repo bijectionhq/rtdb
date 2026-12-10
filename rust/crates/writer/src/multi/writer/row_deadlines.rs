@@ -84,9 +84,15 @@ impl DeadlineEdits {
 }
 
 /// The deadline transitions at their record offsets in a sealed writer group.
-pub(super) struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
+pub(in crate::multi) struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
 
 impl DeadlineBatch {
+    /// The transitions of the frames of one append, at their record offsets (SHARD-v2 R16): `None` where no frame edits
+    /// a deadline, so the append is an ordinary one.
+    pub(in crate::multi) fn from_frames(edits: Vec<Option<DeadlineEdits>>) -> Option<Self> {
+        edits.iter().any(Option::is_some).then_some(Self(edits))
+    }
+
     pub(super) fn from_writes(writes: &[Append], objects: Option<&RegisterStore>) -> Result<Option<Self>> {
         let edits = writes.iter().map(DeadlineEdits::from_append).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
@@ -100,12 +106,21 @@ impl DeadlineBatch {
 }
 
 /// A passive append port for a group that may reserve deadline roots at the head.
-pub(super) struct DeadlineWriter {
+pub(in crate::multi) struct DeadlineWriter {
     seat: SeatedLog,
     db: Db,
     objects: RegisterStore,
     memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
+}
+
+impl DeadlineWriter {
+    /// The port of a shard's database, over the sink its frames' deadlines settle into (SHARD-v2 R12, R16).
+    pub(in crate::multi) fn of_shard(
+        seat: &SeatedLog, db: Db, objects: &RegisterStore, memory: &Arc<MemoryBudget>, reporter: Option<&Arc<dyn DueReporter>>,
+    ) -> Self {
+        Self { seat: seat.clone(), db, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned() }
+    }
 }
 
 impl Authority {
@@ -120,26 +135,19 @@ impl Authority {
     }
 }
 
-/// Reserves the exact single-record append used by a shard's home log.
-pub(in crate::multi) async fn reserve_edits(
-    seat: &SeatedLog, objects: &RegisterStore, memory: &Arc<MemoryBudget>,
-    reporter: Option<&Arc<dyn DueReporter>>, db: Db, edits: DeadlineEdits, at: Lsn, plain_commit: [u8; 32],
-) -> std::result::Result<Option<ReservedRowDeadlines>, AttemptError> {
-    let writer = DeadlineWriter {
-        seat: seat.clone(), db, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned(),
-    };
-    writer.reserve(std::iter::once(&edits), |roots| RowDeadlineAppend::new(at, plain_commit, roots), seat.segment().id)
-        .await.map_err(|error| match error {
-            DeadlineAppendFailure::Unsent(error) | DeadlineAppendFailure::Unknown(error) => error,
-        })
-}
-
-pub(super) enum DeadlineAppendFailure {
+pub(in crate::multi) enum DeadlineAppendFailure {
     Unsent(AttemptError),
     Unknown(AttemptError),
 }
 
 impl DeadlineAppendFailure {
+    /// The failure as the attempt error it carries, whether or not anything was sent.
+    pub(in crate::multi) fn into_attempt(self) -> AttemptError {
+        match self {
+            Self::Unsent(error) | Self::Unknown(error) => error,
+        }
+    }
+
     fn from_write(error: WriteError) -> Self {
         match AppendFailure::of(error) {
             AppendFailure::Definite(error) => Self::Unsent(AttemptError::SegmentLog(error)),
@@ -161,7 +169,7 @@ impl DeadlineAppendFailure {
 impl DeadlineWriter {
     /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
     /// leaves the deadlines of precisely the committed prefix.
-    pub(super) async fn append(
+    pub(in crate::multi) async fn append(
         &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind,
     ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
@@ -326,7 +334,7 @@ impl DeadlineEdits {
 }
 
 /// A head reservation and the slots the exact atomic keeper append ends.
-pub(in crate::multi) struct ReservedRowDeadlines {
+pub(super) struct ReservedRowDeadlines {
     log: DatabaseLog,
     observed: Versioned<Head>,
     append: RowDeadlineAppend,
@@ -342,10 +350,8 @@ impl ReservedRowDeadlines {
             .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(rtdb_log::write_error(error))))
     }
 
-    pub(in crate::multi) fn ended(&self) -> &[RowDeadlineDue] { &self.ended }
-
     /// The pool forgets a fired deadline only after the head confirms that the append ended its pending slot.
-    pub(in crate::multi) async fn settle(self) -> Result<()> {
+    async fn settle(self) -> Result<()> {
         settle(&self.log).await?;
         if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
             && let Err(error) = reporter.row_deadlines_ended(self.db.0, &self.ended).await

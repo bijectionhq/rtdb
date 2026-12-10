@@ -104,3 +104,50 @@ async fn a_cross_shard_removal_cancels_each_participant_s_deadlines_within_its_c
     assert!(database.log.row_deadlines().is_empty(), "home's copy ended the deadline of the row home owns");
     assert_eq!(database.log.cancelled_deadlines().len(), 1);
 }
+
+/// A write that arms a deadline sits in the append of its neighbours, and the append settles the frames in order
+/// (SHARD-v2 R16): the plain writes before and after it land in the same append, at consecutive positions.
+#[tokio::test]
+async fn a_deadline_write_and_a_plain_write_on_one_shard_share_an_append_and_settle_in_order() {
+    let (database, mut home) = armed().await;
+    let before = database.log.frames().len();
+    let requests = [
+        typed(&home, 3, Vec::new(), vec![put_lasting(b"r2", "bob", None)]),
+        typed(&home, 4, Vec::new(), vec![put_lasting(b"r3", "cy", None), arm(b"r3", "expire")]),
+        typed(&home, 5, Vec::new(), vec![put_lasting(b"r4", "di", None)]),
+    ];
+    let replies = home.run(&requests).await;
+    assert!(replies.iter().all(|reply| reply.as_ref().is_ok_and(|reply| reply.adapter.as_ref().is_some_and(applied))));
+
+    let appended = database.log.frames().len() - before;
+    assert!(appended >= 3, "every request of the batch left a frame");
+    assert_eq!(database.log.append_sizes().last().copied(), Some(appended), "the deadline write shares one append with its neighbours");
+    let positions = database.log.frames().into_iter().map(|(at, _)| at.0).collect::<Vec<_>>();
+    assert!(positions.windows(2).all(|pair| pair[1] == pair[0] + 1), "the frames hold consecutive positions");
+    let slots = database.log.row_deadlines();
+    assert_eq!(slots.iter().map(|slot| slot.row_key.clone()).collect::<Vec<_>>(), vec![row(b"r1"), row(b"r3")]);
+}
+
+/// A removal staged after an arm in the same batch sees it: the arm and the removal land in one append, the receipt
+/// names the deadline the arm made, and no slot outlives the row (SHARD-v2 R16).
+#[tokio::test]
+async fn a_cancellation_staged_after_an_arm_in_the_same_batch_sees_it() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(lasting_definition())]);
+    assert!(applied(&judged(&mut home, define).await));
+
+    let requests = [
+        typed(&home, 2, Vec::new(), vec![put_lasting(b"r1", "ada", None), arm(b"r1", "expire")]),
+        typed(&home, 3, Vec::new(), vec![remove_typed(b"r1")]),
+    ];
+    let mut replies = home.run(&requests).await;
+    let removal = replies.remove(1).unwrap().adapter.expect("a typed submission answers its evidence");
+    assert!(applied(&replies.remove(0).unwrap().adapter.unwrap()));
+    let Evidence::Applied { cancelled, .. } = removal else { panic!("the removal applies") };
+    assert_eq!(cancelled.len(), 1, "the removal sees the deadline the earlier write of its batch armed");
+    assert_eq!((cancelled[0].address.role.as_str(), cancelled[0].armed.at_micros), ("expire", ARMED_AT));
+    assert_eq!(database.log.append_sizes().last().copied(), Some(2), "the arm and the removal share one append");
+    assert!(database.log.row_deadlines().is_empty(), "no deadline outlives its row");
+    assert_eq!(database.log.cancelled_deadlines().len(), 1);
+}
