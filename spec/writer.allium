@@ -214,6 +214,8 @@ rule AdmitGuardedWrite {
 
 rule GroupCommitQueuedWrites {
     -- Every write enters one ordered queue, typed submits and serving writes included, each carrying the order it is decided under: local, scoped, a grant, or a typed submit's bound epoch and optional speculative basis.
+    -- Hosted Submit admits the frame once and keeps its decoded transaction, reservation ticket and opaque yields through ordering.
+    -- A suspended open can wake for erasure only when the admitted first transaction is erase-only.
     -- A typed submit that can erase checks its writer scope before dispatch, including when it carries a speculative basis.
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.

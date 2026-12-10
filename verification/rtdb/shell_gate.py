@@ -6286,10 +6286,12 @@ class ShellTests(unittest.TestCase):
         shell = "reservation-order"
         for law, original, mutants in (
             ("the hosted submit orders under exactly its decoded ticket and opaque yield set",
-             "let turn = reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)?;",
-             ("let turn = reservation_turn(request.reservation_ticket.as_ref(), &[])?;",
-              "let turn = reservation_turn(None, &request.yields_to)?;")),
-            ("the hosted submit orders under exactly its decoded ticket and opaque yield set",
+             "let turn = order.turn?;", ("let turn = Default::default();",)),
+            ("hosted submit decodes the caller ticket and opaque yield set once",
+             "turn: reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to),",
+             ("turn: reservation_turn(request.reservation_ticket.as_ref(), &[]),",
+              "turn: reservation_turn(None, &request.yields_to),")),
+            ("hosted submit decodes the caller ticket and opaque yield set once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
              "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?",
@@ -14079,8 +14081,8 @@ class ShellTests(unittest.TestCase):
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
             ("typed erases check the writer scope before dispatch",
-             "else { self.bound_scope().await?; }\n        self.submit_bound(writer, request, wire_bytes, decided).await",
-             "else {}\n        self.submit_bound(writer, request, wire_bytes, decided).await"),
+             "else { self.bound_scope().await?; }\n        self.submit_bound(writer, order, decided).await",
+             "else {}\n        self.submit_bound(writer, order, decided).await"),
             ("typed erases check the writer scope before dispatch",
              "if basis_generation.is_some() && submit.erases() {\n            self.bound_scope().await?;\n        }",
              ""),
@@ -14210,8 +14212,8 @@ class ShellTests(unittest.TestCase):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (
             # A write submit wakes a suspended database: every first submit retries for erasure;
-            ("rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
-             "Some(WriterPurpose::Erasure)"),
+            ("if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {",
+             "if true {"),
             # or every submit session wakes for erasure from the start;
             ("match ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await {",
              "match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await {"),
@@ -14222,8 +14224,8 @@ class ShellTests(unittest.TestCase):
             ("let purpose = if body.writer_epoch.is_none() { WriterPurpose::Erasure } else { WriterPurpose::Serving };",
              "let purpose = WriterPurpose::Serving;"),
             # The defect: the refusal stands even for an erase-only submit.
-            ("Some(purpose) => ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await,",
-             "Some(_) => Err(error),"),
+            ("ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await\n                        } else {",
+             "Err(error)\n                        } else {"),
             # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
             ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() =>",
              "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) =>"),
@@ -14232,7 +14234,7 @@ class ShellTests(unittest.TestCase):
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
              "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
-            ("let mut pending = Some(first);", "let mut pending = None::<SubmitRequest>;"),
+            ("let mut pending = Some((first, first_charge));", "let mut pending = None;"),
             ("let forwarded = async_stream::stream! {\n            yield first;",
              "let forwarded = async_stream::stream! {\n            let _ = first;"),
         ):
@@ -14254,14 +14256,13 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
             # primary mutation is erasure at the writer and never wakes a parked suspended database;
-            ("let (ops, alternative) = lower_submit_branches(request).ok()?;",
-             "let (ops, alternative) = lower_submit_branches(request).ok().filter(|_| !request.mutations.is_empty())?;"),
-            # the wake classifies by a predicate of its own;
-            ("rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
-             "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))).then_some(WriterPurpose::Erasure)"),
+            ("if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {",
+             "if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) && !first.mutations.is_empty() {"),
             # or reads the frame some other way than the writer's lowering.
-            ("let (ops, alternative) = lower_submit_branches(request).ok()?;",
-             "let (ops, alternative) = (Vec::new(), None::<rtdb_typed::submit::Alternative>);"),
+            ("first_decoded.insert(DecodedSubmit::decode(&first, first_wire_bytes))",
+             "first_decoded.insert(DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes))"),
+            ("first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes))",
+             "DecodedSubmit::decode(&first, first_wire_bytes)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
@@ -14269,6 +14270,16 @@ class ShellTests(unittest.TestCase):
             "let (ops, alternative) = lower_submit_branches(request)?;",
             # The writer lowers its own branches, which may diverge from the ones the wake classifies.
             ("let (ops, alternative) = (lower_mutations(&request.mutations, &typed_wire::submit_rows(&request.rows)?)?, None);",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the writer lowers a submit's branches as the wake lowers them",
+            "tx::erases_only(&transaction.ops, transaction.alternative.as_ref())",
+            ("!transaction.ops.is_empty() && transaction.ops.iter().all(|op| matches!(op, tx::Mutation::Erase(_)))",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the hosted writer orders the same transaction that the suspended wake can classify",
+            "})?.bind(writer.db_log);",
+            ("})?.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
         )
 
     def test_typed_decisions_refuse_unreadable_versions(self):

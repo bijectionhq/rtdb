@@ -28,7 +28,7 @@ use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::protocol::{
-    ReadStream, RefusalEffect, lower_submit_branches,
+    DecodedSubmit, ReadStream, RefusalEffect,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, status_from_anomaly,
@@ -314,15 +314,6 @@ fn read_right(admitted: &Admitted) -> Result<(), Status> {
         }
         _ => Ok(()),
     }
-}
-
-/// The purpose a submit session refused `rtdb/suspended` at its Serving wake retries its writer with: erasure iff its
-/// first submit, lowered as the writer lowers it, asks only erasure by the one classification the writer admits by
-/// ([`rtdb_typed::submit::erases_only`]), and otherwise none, so the refusal stands: a suspended database is woken
-/// for every erasure it would record and never for a write. A submit that does not lower asks more.
-fn suspended_submit_purpose(request: &SubmitRequest) -> Option<WriterPurpose> {
-    let (ops, alternative) = lower_submit_branches(request).ok()?;
-    rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)
 }
 
 impl DataService {
@@ -978,6 +969,9 @@ impl DataService {
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
         let purpose = if first.basis_generation.is_some() { WriterPurpose::Speculative } else { WriterPurpose::Serving };
         self.admit(&admitted, &name, Right::Write)?;
+        let first_wire_bytes = first.encoded_len();
+        let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
+        let mut first_decoded = None;
         let (database, held) = match self.ingress() {
             Some(ingress) => {
                 let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await {
@@ -992,9 +986,11 @@ impl DataService {
                     // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
                     // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
                     Err(error) if purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
-                        match suspended_submit_purpose(&first) {
-                            Some(purpose) => ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await,
-                            None => Err(error),
+                        let decoded = first_decoded.insert(DecodedSubmit::decode(&first, first_wire_bytes));
+                        if decoded.as_ref().is_ok_and(DecodedSubmit::erases_only) {
+                            ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await
+                        } else {
+                            Err(error)
                         }
                     }
                     target => target,
@@ -1007,40 +1003,45 @@ impl DataService {
             None => self.attachment(&admitted, &name, None)?,
         };
         let call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
-        let binding = run(&admitted, async {
-            let binding = call.bind_writer(first.basis_generation.as_ref()).await?;
-            match call.writer_epoch {
-                Some(epoch) if first.basis_generation.is_none() && epoch != binding.epoch.0 => {
-                    Err(Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
+        let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
+        let binding = match &first {
+            Ok(frame) => run(&admitted, async {
+                let binding = call.bind_writer(frame.basis).await?;
+                match call.writer_epoch {
+                    Some(epoch) if frame.basis.is_none() && epoch != binding.epoch.0 => {
+                        Err(Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
+                    }
+                    _ => Ok(binding),
                 }
-                _ => Ok(binding),
-            }
-        }, RefusalEffect::NotApplied).await?;
+            }, RefusalEffect::NotApplied).await?,
+            Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
+        };
         let database = Arc::clone(call.database());
         let mut session = verbs::SubmitSession::new(binding);
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
             // The submit read ahead to bind the session goes first.
-            let mut pending = Some(first);
+            let mut pending = Some((first, first_charge));
             loop {
-                let request = match pending.take() {
+                let (request, _charged) = match pending.take() {
                     Some(request) => request,
-                    None => match run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
-                        .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
-                    {
-                        Some(request) => request,
-                        None => break,
-                    },
+                    None => {
+                        let Some(request) = run(&admitted, requests.message(), RefusalEffect::NotApplied).await?
+                            .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?
+                        else { break };
+                        if request.database != name || request.writer_epoch != writer_epoch {
+                            Err(invalid_request_status("A submit session names one database and writer epoch"))?;
+                        }
+                        let wire_bytes = request.encoded_len();
+                        let charged = charge(admitted.memory(), wire_bytes, 32)?;
+                        (DecodedSubmit::decode(&request, wire_bytes), charged)
+                    }
                 };
-                if request.database != name || request.writer_epoch != writer_epoch {
-                    Err(invalid_request_status("A submit session names one database and writer epoch"))?;
-                }
-                let wire_bytes = request.encoded_len();
-                let _charged = charge(admitted.memory(), wire_bytes, 32)?;
-                let database_id = request.database_id.clone();
+                let request = request?;
+                let database_id = to_wire(request.database);
                 let (decided, mut progress) = tokio::sync::oneshot::channel();
-                let submitted = session.submit(request, wire_bytes, |writer, request, wire_bytes| call.submit(writer, request, wire_bytes, decided));
+                let submitted = session.submit(request, |writer, order| call.submit(writer, order, decided));
                 let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied);
                 tokio::pin!(submitted);
                 let progress_reply = |decided: rtdb_writer::adapter_submit::Decided| proto::SubmitReply {
@@ -1396,6 +1397,7 @@ mod tests {
     fn erase() -> SubmitRequest {
         SubmitRequest {
             database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),
+            retry_key: bytes::Bytes::from_static(&[5; 16]),
             mutations: vec![proto::Mutation {
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                     units: vec![bytes::Bytes::from_static(b"subject")],
@@ -1407,17 +1409,24 @@ mod tests {
         }
     }
 
+    fn erases_only(request: &SubmitRequest) -> bool {
+        DecodedSubmit::decode(request, request.encoded_len()).is_ok_and(|decoded| decoded.erases_only())
+    }
+
     /// Pool ingress retries a submit session refused `rtdb/suspended` with an erasure wake only when its first submit
     /// asks only erasure; a write or a mixed submit keeps the refusal.
     #[test]
     fn a_suspended_submit_session_wakes_for_erasure_only_on_an_erase_only_first_submit() {
-        assert_eq!(suspended_submit_purpose(&erase()), Some(WriterPurpose::Erasure));
+        assert!(erases_only(&erase()));
         let mut mixed = erase();
-        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId::default())) });
-        assert_eq!(suspended_submit_purpose(&mixed), None, "an erase beside a delete is a write");
+        mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
+            table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
+            id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
+        })) });
+        assert!(!erases_only(&mixed), "an erase beside a delete is a write");
         let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
-        assert_eq!(suspended_submit_purpose(&write), None, "a write never wakes a suspended database");
-        assert_eq!(suspended_submit_purpose(&SubmitRequest::default()), None, "a submit with no mutation erases nothing");
+        assert!(!erases_only(&write), "a write never wakes a suspended database");
+        assert!(!erases_only(&SubmitRequest { mutations: Vec::new(), ..erase() }), "a submit with no mutation erases nothing");
     }
 
     /// The defect 8638548935 left: a submit with no primary mutation whose alternative erases only is the erasure kind
@@ -1425,7 +1434,7 @@ mod tests {
     /// refuses an erasure it would record.
     #[test]
     fn an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure() {
-        let table = proto::Table { schema: "public".into(), name: "notes".into() };
+        let table = proto::Table { schema: "app".into(), name: "notes".into() };
         let absent = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(table.clone()), places: vec![bytes::Bytes::from_static(b"tenant")], ..Default::default()
         })) };
@@ -1437,11 +1446,11 @@ mod tests {
             }),
             ..erase()
         };
-        assert_eq!(suspended_submit_purpose(&alternative(erase().mutations)), Some(WriterPurpose::Erasure));
+        assert!(erases_only(&alternative(erase().mutations)));
         let delete = proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
             table: Some(table), id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
         })) };
-        assert_eq!(suspended_submit_purpose(&alternative(vec![delete])), None, "an alternative that writes never wakes it");
-        assert_eq!(suspended_submit_purpose(&alternative(Vec::new())), None, "a submit with no mutation erases nothing");
+        assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
+        assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
     }
 }

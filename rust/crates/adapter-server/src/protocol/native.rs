@@ -1,12 +1,12 @@
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::rows::SubmitRow;
-use crate::protocol::database::{admit, to_wire};
-use rtdb_value::coord::DatabaseId;
+use crate::protocol::database::to_wire;
+use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use rtdb_typed::{submit as tx, model::TableName};
+use rtdb_typed::{model::TableName, reservation::{ClassToken, Ticket, Turn}, submit as tx};
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -245,27 +245,74 @@ pub fn lower_data_submit(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
 ) -> Result<tx::Submit, DataSubmitError> {
-    crate::protocol::verbs::data::submit(request, wire_bytes).map_err(|error| match error {
-        super::verbs::data::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
-        super::verbs::data::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
-    })?;
-    admit(writer.database, &request.database_id)
-        .map_err(|_| invalid_request_status("adapter submission names another database"))?;
+    let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
+    if frame.over_envelope {
+        return Err(DataSubmitError::EnvelopeExceeded);
+    }
+    if frame.database != writer.database {
+        return Err(invalid_request_status("adapter submission names another database").into());
+    }
+    Ok(decode_transaction(request, frame.within)?.bind(writer.db_log))
+}
+
+pub(crate) struct DecodedSubmit {
+    pub(crate) database: DatabaseId,
+    pub(crate) seal: proto::SealKind,
+    pub(crate) basis: Option<SpeculativeGeneration>,
+    pub(crate) order: Option<SubmitOrder>,
+}
+
+pub(crate) struct SubmitOrder {
+    pub(crate) transaction: Result<SubmitTransaction, DataSubmitError>,
+    pub(crate) turn: Outcome<Turn>,
+    pub(crate) seal: proto::SealKind,
+    pub(crate) basis: Option<SpeculativeGeneration>,
+}
+
+impl DecodedSubmit {
+    pub(crate) fn decode(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Self, Status> {
+        let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
+        let seal = request.seal_evidence();
+        let order = (!frame.over_envelope).then(|| SubmitOrder {
+            transaction: decode_transaction(request, frame.within),
+            turn: reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to),
+            seal,
+            basis: frame.basis,
+        });
+        Ok(Self { database: frame.database, seal, basis: frame.basis, order })
+    }
+
+    pub(crate) fn erases_only(&self) -> bool {
+        self.order.as_ref()
+            .and_then(|order| order.transaction.as_ref().ok())
+            .is_some_and(|transaction| tx::erases_only(&transaction.ops, transaction.alternative.as_ref()))
+    }
+}
+
+pub(crate) struct SubmitTransaction {
+    retry_key: Vec<u8>,
+    guards: Vec<tx::Guard>,
+    ops: Vec<tx::Mutation>,
+    alternative: Option<tx::Alternative>,
+    within: Option<tx::HistoryWindow>,
+}
+
+impl SubmitTransaction {
+    pub(crate) fn bind(self, db_log: LogId) -> tx::Submit {
+        tx::Submit {
+            database_id: db_log.bytes(),
+            retry_key: self.retry_key,
+            guards: self.guards,
+            ops: self.ops,
+            alternative: self.alternative,
+            within: self.within,
+        }
+    }
+}
+
+fn decode_transaction(request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>) -> Result<SubmitTransaction, DataSubmitError> {
     let (ops, alternative) = lower_submit_branches(request)?;
-    let within = request
-        .within
-        .as_ref()
-        .map(|window| {
-            tx::HistoryWindow::from_bounds(
-                window.not_before_micros.map(Timestamp),
-                window.before_micros.map(Timestamp),
-            )
-            .map_err(|message| DataSubmitError::Malformed(invalid_request_status(message)))
-        })
-        .transpose()?
-        .flatten();
-    Ok(tx::Submit {
-        database_id: writer.db_log.bytes(),
+    Ok(SubmitTransaction {
         retry_key: request.retry_key.to_vec(),
         guards: request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?,
         ops,
@@ -274,10 +321,23 @@ pub fn lower_data_submit(
     })
 }
 
+pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, tokens: &[Bytes]) -> Outcome<Turn> {
+    let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+    let attempt = ticket.map(|ticket| {
+        if ticket.sequence == 0 { return Err(invalid()); }
+        let database = ticket.database_id.as_ref().try_into().map_err(|_| invalid())?;
+        let lapse = Timestamp(ticket.lapse_micros.ok_or_else(invalid)?);
+        Ok(Ticket::new(database, ticket.sequence, lapse))
+    }).transpose()?;
+    let yields_to = tokens.iter().map(|token| {
+        token.as_ref().try_into().map(ClassToken).map_err(|_| invalid())
+    }).collect::<Outcome<_>>()?;
+    Ok(Turn { attempt, yields_to })
+}
+
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
-/// mutations, and its alternative's condition and mutations. Pool ingress classifies a submit it has not yet bound to a
-/// writer by these ([`tx::erases_only`]), as the writer classifies the submit it lowers. Its rows are charged against
-/// the envelope as they are decoded ([`charge_named_rows`]).
+/// mutations, and its alternative's condition and mutations. The decoded submit carries both branches through writer
+/// selection and ordering. Its rows are charged against the envelope as they are decoded ([`charge_named_rows`]).
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
@@ -493,6 +553,47 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoded_submit_orders_its_admitted_transaction_and_opaque_yields() {
+        use prost::Message;
+
+        let database = DatabaseId([6; 16]);
+        let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };
+        let mut request = proto::SubmitRequest {
+            database_id: to_wire(database),
+            retry_key: Bytes::from_static(&[8; 16]),
+            seal_evidence: proto::SealKind::Exact.into(),
+            basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
+            yields_to: vec![Bytes::from_static(&[5; 32])],
+            reservation_ticket: Some(proto::ReservationTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
+            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
+                units: vec![Bytes::from_static(b"tenant")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
+            })) }],
+            ..Default::default()
+        };
+        let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
+        assert_eq!(decoded.database, database);
+        assert_eq!(decoded.basis, Some(basis));
+        assert_eq!(decoded.seal, proto::SealKind::Exact);
+        assert!(decoded.erases_only());
+        let order = decoded.order.unwrap();
+        assert_eq!(order.basis, Some(basis));
+        assert_eq!(order.seal, proto::SealKind::Exact);
+        let turn = order.turn.unwrap();
+        assert_eq!(turn.yields_to, std::collections::BTreeSet::from([ClassToken([5; 32])]));
+        assert_eq!(turn.attempt, Some(Ticket::new(database.0, 3, Timestamp(7))));
+        let log = LogId::from_bytes([4; 32]);
+        let ordered = order.transaction.unwrap().bind(log);
+        assert_eq!(ordered.database_id, log.bytes());
+        assert!(tx::erases_only(&ordered.ops, ordered.alternative.as_ref()));
+
+        let oversized = DecodedSubmit::decode(&request, tx::SUBMIT_ENVELOPE.max_bytes as usize + 1).unwrap();
+        assert!(oversized.order.is_none());
+        assert!(!oversized.erases_only());
+        request.basis_generation.as_mut().unwrap().incarnation = Bytes::from_static(&[7; 15]);
+        assert!(DecodedSubmit::decode(&request, request.encoded_len()).is_err());
+    }
 
     #[test]
     fn typed_submit_encoder_round_trips_both_mutation_arms_and_their_puts() {

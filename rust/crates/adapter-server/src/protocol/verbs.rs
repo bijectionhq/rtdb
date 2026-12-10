@@ -33,7 +33,7 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldReques
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, Verb,
+    APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitOrder, Verb,
     interests::{Admission, InterestId, InterestIndex, Target},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
@@ -71,35 +71,28 @@ impl SubmitSession {
         Self { writer, carried_genesis: None }
     }
 
-    /// Answer one submit of the session in request order. `wire_bytes` is the submit's encoded size; `dispatch` hands
-    /// an admitted submit to the session's writer, confirming the binding at the ordered append.
-    pub async fn submit<F>(
+    /// Answer one submit of the session in request order. The writer confirms the binding at the ordered append.
+    pub(crate) async fn submit<F>(
         &mut self,
-        request: proto::SubmitRequest,
-        wire_bytes: usize,
-        dispatch: impl FnOnce(WriterBinding, proto::SubmitRequest, usize) -> F,
+        request: DecodedSubmit,
+        dispatch: impl FnOnce(WriterBinding, SubmitOrder) -> F,
     ) -> Result<Submitted, Status>
     where
         F: Future<Output = Outcome<SubmitResult>>,
     {
-        let over_envelope = match data::submit(&request, wire_bytes) {
-            Ok(()) => false,
-            Err(data::SubmitError::EnvelopeExceeded) => true,
-            Err(data::SubmitError::Malformed(status)) => return Err(status),
-        };
         use proto::{refusal::Reason, submit_reply::Outcome};
-        let database = request.database_id.clone();
-        let seal_kind = request.seal_evidence();
+        let database = to_wire(request.database);
+        let seal_kind = request.seal;
         let mut after_handoff = false;
         let resolved = match &self.writer {
-            Ok(writer) => match admit(writer.database, &database) {
-                Ok(()) if over_envelope => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
-                Ok(()) => {
+            Ok(writer) if writer.database == request.database => match request.order {
+                Some(order) => {
                     after_handoff = true;
-                    dispatch(*writer, request, wire_bytes).await
+                    dispatch(*writer, order).await
                 }
-                Err(rebound) => Err(rebound),
+                None => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
             },
+            Ok(writer) => Err(rebound(writer.database)),
             Err(reason) => Err(reason.clone()),
         };
         let post = |error| status_after_handoff(Verb::Submit, error);

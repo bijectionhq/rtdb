@@ -15,6 +15,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use super::decode::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
+use crate::protocol::{lower_data_submit, proto::SubmitRequest, reservation_turn};
+#[cfg(test)]
 use crate::protocol::proto::ReadRequest;
 
 use crate::protocol::pages::{
@@ -23,14 +25,14 @@ use crate::protocol::pages::{
 };
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
-    RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
-    proto::{self, SubmitRequest, refusal::Reason},
+    RowChangeResponse, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
+    proto::{self, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex},
     verbs::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
-use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
+use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
@@ -861,10 +863,9 @@ impl WriteCall {
     fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.placed().adapter_lifecycle() }
 
     /// The writer the submit session binds at admission: its log and writer epoch.
-    pub(crate) async fn bind_writer(&self, basis_generation: Option<&proto::SpeculativeGeneration>) -> Outcome<WriterBinding> {
+    pub(crate) async fn bind_writer(&self, basis_generation: Option<SpeculativeGeneration>) -> Outcome<WriterBinding> {
         let database = self.database_id();
-        let writer = if let Some(basis_generation) = basis_generation {
-            typed_wire::speculative_generation(basis_generation).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        let writer = if basis_generation.is_some() {
             self.check_reader_authority().await?;
             self.attachment().adapter_speculative_writer(
                 self.principal.capability().map(|capability| capability.pool().as_str()),
@@ -882,24 +883,23 @@ impl WriteCall {
     /// authenticated principal, refused `Fenced` once `writer`'s epoch no longer holds the writer epoch. A typed submit
     /// carries erases by unit, so only a catalog write call submits.
     async fn submit_bound(
-        &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize,
+        &self, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
     ) -> Outcome<SubmitResult> {
-        let basis_generation = request.basis_generation.as_ref().map(typed_wire::speculative_generation).transpose()
-            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        let basis_generation = order.basis;
         let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided) };
-        let submit = lower_data_submit(&writer, &request, wire_bytes).map_err(|error| match error {
+        let submit = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
-        })?;
+        })?.bind(writer.db_log);
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
         }
-        let turn = reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)?;
+        let turn = order.turn?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();
-        let kind = request.seal_evidence();
+        let kind = order.seal;
         let seal = match kind {
             proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
             proto::SealKind::Exact => rtdb_typed::submit::SubmitSeal::Exact,
@@ -1054,11 +1054,10 @@ impl WriteCall {
 
     /// One submission of the call's submit session, bound to `writer`.
     pub(crate) async fn submit(
-        &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize,
-        decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
+        &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
     ) -> Outcome<SubmitResult> {
-        if request.basis_generation.is_some() { self.check_reader_authority().await?; } else { self.bound_scope().await?; }
-        self.submit_bound(writer, request, wire_bytes, decided).await
+        if order.basis.is_some() { self.check_reader_authority().await?; } else { self.bound_scope().await?; }
+        self.submit_bound(writer, order, decided).await
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
@@ -1092,24 +1091,6 @@ impl WriteCall {
 
 fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
-}
-
-fn reservation_turn(
-    ticket: Option<&proto::ReservationTicket>, tokens: &[bytes::Bytes],
-) -> Outcome<rtdb_typed::reservation::Turn> {
-    use rtdb_typed::reservation::{ClassToken, Ticket, Turn};
-
-    let invalid = || Reason::InvalidRequest(proto::Empty {});
-    let attempt = ticket.map(|ticket| {
-        if ticket.sequence == 0 { return Err(invalid()); }
-        let database = ticket.database_id.as_ref().try_into().map_err(|_| invalid())?;
-        let lapse = Timestamp(ticket.lapse_micros.ok_or_else(invalid)?);
-        Ok(Ticket::new(database, ticket.sequence, lapse))
-    }).transpose()?;
-    let yields_to = tokens.iter().map(|token| {
-        token.as_ref().try_into().map(ClassToken).map_err(|_| Reason::InvalidRequest(proto::Empty {}))
-    }).collect::<Outcome<_>>()?;
-    Ok(Turn { attempt, yields_to })
 }
 
 /// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants

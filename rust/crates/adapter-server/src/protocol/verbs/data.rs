@@ -9,7 +9,9 @@ use prost::Message;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
-use crate::data::decode::{DecodedChangesOpen, DecodedRaiseFloor};
+use crate::data::decode::{self, DecodedChangesOpen, DecodedRaiseFloor};
+use rtdb_typed::submit::HistoryWindow;
+use rtdb_value::{coord::{DatabaseId, SpeculativeGeneration}, timestamp::Timestamp};
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
@@ -119,24 +121,33 @@ impl AppendBudget {
     }
 }
 
-/// The structure of a typed submission and its envelope. What its rows, definitions and predicates mean is checked
-/// as they are lowered, and against the tables' definitions when the batch is judged.
-pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
+pub(crate) struct SubmitFrame {
+    pub(crate) database: DatabaseId,
+    pub(crate) basis: Option<SpeculativeGeneration>,
+    pub(crate) within: Option<HistoryWindow>,
+    pub(crate) over_envelope: bool,
+}
+
+/// Admit the frame and distinguish wire errors from the typed envelope refusal.
+pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
+    let database = decode::database(&request.database_id)?;
+    retry_key(&request.retry_key)?;
+    let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
+    let within = request.within.as_ref().map(|window| {
+        HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
+            .map_err(|_| invalid_request_status("adapter history window requires not_before_micros < before_micros"))
+    }).transpose()?.flatten();
+    let over_envelope = match submit_envelope(request, wire_bytes) {
+        Ok(()) => false,
+        Err(SubmitError::EnvelopeExceeded) => true,
+        Err(SubmitError::Malformed(status)) => return Err(status),
+    };
+    Ok(SubmitFrame { database, basis, within, over_envelope })
+}
+
+fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
     use proto::alternative::Condition;
 
-    database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
-    if let Some(basis) = &request.basis_generation {
-        rtdb_adapter_api::typed::speculative_generation(basis)?;
-    }
-    if let Some(window) = &request.within {
-        if let (Some(not_before), Some(before)) = (window.not_before_micros, window.before_micros) {
-            require(
-                not_before < before,
-                "adapter history window requires not_before_micros < before_micros",
-            )?;
-        }
-    }
     let alternative = request.alternative.as_ref();
     let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
         Some(Condition::Guards(group)) => (group.guards.len(), 0),

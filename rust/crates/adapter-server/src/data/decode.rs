@@ -438,7 +438,7 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
     }
 }
 
-fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
+pub(crate) fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
 
