@@ -46,14 +46,6 @@ pub const INVALID_ARROW: Code = Code::new(
     "rtdb.format/invalid-arrow",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_ARTEFACT_PACK: Code = Code::new(
-    "rtdb.format/invalid-artefact-pack",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const INVALID_TRIE_KEY: Code = Code::new(
-    "rtdb.format/invalid-trie-key",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_HANDLE: Code = Code::new(
     "rtdb.owned/invalid-handle",
     Kind::Incorrect(IncorrectKind::Invalid),

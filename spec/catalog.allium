@@ -11,6 +11,7 @@
 -- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records
 -- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
 -- and artefact-job planning from catalog state.
+-- Trie keys require base-four partition digits, and artefact packs require bounded, disjoint primary members with shared recency.
 -- SHARD-v1 merge re-admission is specified in shard.allium.
 
 use "./history.allium" as history

@@ -34,6 +34,10 @@ pub const FRAME_DIGEST: Code = Code::new(
     "rtdb.format/frame-digest",
     Kind::Fault(FaultKind::Internal),
 );
+pub const INVALID_ARTEFACT_PACK: Code = Code::new(
+    "rtdb.format/invalid-artefact-pack",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_ARTEFACT_SCOPE: Code = Code::new(
     "rtdb.format/invalid-artefact-scope",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -68,6 +72,10 @@ pub const INVALID_LOG_ENVELOPE: Code = Code::new(
 );
 pub const INVALID_MEMORY_TRIE: Code = Code::new(
     "rtdb.format/invalid-memory-trie",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_TRIE_KEY: Code = Code::new(
+    "rtdb.format/invalid-trie-key",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const INVALID_TRIE_METADATA: Code = Code::new(

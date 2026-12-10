@@ -18,7 +18,7 @@ fn nonnegative(value: i64, name: &str) -> Result<u64> {
 }
 
 fn signed_position(value: &str) -> Result<i64> {
-    i64::try_from(parse_lex_hex(value)?).map_err(|_| invalid_key(value))
+    i64::try_from(parse_lex_hex(value)?).map_err(|_| invalid_storage_key(value))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
@@ -362,6 +362,20 @@ pub fn oversized_key(payload_id: &str) -> Result<String> {
 #[cfg(test)]
 mod catalog_retirement_tests {
     use super::*;
+
+    #[test]
+    fn trie_keys_and_artefact_packs_report_their_invalid_input_codes() {
+        let invalid_trie = TrieKey::l0_in(vec![BRANCH_FACTOR], Version(0)).unwrap_err();
+        assert_eq!(invalid_trie.code, crate::errors::INVALID_TRIE_KEY);
+        assert_eq!(TrieKey::compacted(1, None, vec![], []).unwrap_err().code,
+            crate::errors::INVALID_TRIE_KEY);
+        assert_eq!(ArtefactPack::new(vec![]).unwrap_err().code,
+            crate::errors::INVALID_ARTEFACT_PACK);
+
+        let overflowing_level = format!("l{}-rc-b00", lex_hex(i64::MAX as u64 + 1));
+        assert_eq!(overflowing_level.parse::<TrieKey>().unwrap_err().code,
+            invalid_storage_key("").code);
+    }
 
     #[test]
     fn artefact_keys_hold_no_index_name() {

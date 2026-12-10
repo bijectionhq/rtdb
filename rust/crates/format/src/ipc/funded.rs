@@ -130,7 +130,7 @@ pub fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: &mut Sh
     super::write_stream_to(batch.schema_ref(), [batch], &mut output)?;
     match output.framing {
         DigestFraming::Body { stream_len } if stream_len == output.len => Ok(()),
-        _ => Err(invalid("Receipt IPC stream length differs from its framing")),
+        _ => Err(invalid_receipt("Receipt IPC stream length differs from its framing")),
     }
 }
 
@@ -184,7 +184,7 @@ impl Write for DigestOutput<'_> {
                     let (marker, size) = self.prefix[offset..end].split_at(4);
                     let length = i32::from_le_bytes(size.try_into().expect("four length bytes"));
                     if marker != [0xff; 4] || length <= 0 {
-                        return Err(io::Error::other(invalid("Invalid receipt IPC frame prefix")));
+                        return Err(io::Error::other(invalid_receipt("Invalid receipt IPC frame prefix")));
                     }
                     let metadata_end = end.checked_add(length as usize)
                         .ok_or_else(|| io::Error::other(overflow()))?;
@@ -192,7 +192,7 @@ impl Write for DigestOutput<'_> {
                 }
                 DigestFraming::Metadata { start, end } => {
                     let message = arrow_ipc::root_as_message(&self.prefix[start..end])
-                        .map_err(|error| io::Error::other(invalid(error.to_string())))?;
+                        .map_err(|error| io::Error::other(invalid_receipt(error.to_string())))?;
                     let body_len = usize::try_from(message.bodyLength()).map_err(io::Error::other)?;
                     let next = end.checked_add(body_len).ok_or_else(|| io::Error::other(overflow()))?;
                     if message.header_type() == arrow_ipc::MessageHeader::RecordBatch {
@@ -218,12 +218,24 @@ pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<FundedBat
     Ok(OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)?.into_pages())
 }
 
-fn overflow() -> Anomaly { invalid("IPC allocation bound exceeds address space") }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_IPC, message) }
+fn overflow() -> Anomaly { invalid_receipt("IPC allocation bound exceeds address space") }
+fn invalid_receipt(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_IPC, message) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn funded_encoder_reports_an_invalid_arrow_schema() {
+        let memory = MemoryBudget::new(1 << 20);
+        let mut encoder = Encoder::new(&Schema::empty(), &memory).unwrap();
+        let schema = Arc::new(Schema::new(vec![
+            arrow_schema::Field::new("value", DataType::Int64, false),
+        ]));
+        let error = encoder.batch(&RecordBatch::new_empty(schema), &memory, |_, _| ())
+            .unwrap_err();
+        assert_eq!(error.code, rtdb_columnar::errors::INVALID_ARROW);
+    }
 
     #[test]
     fn ipc_output_falls_back_to_exact_growth_and_releases_failed_growth() {
