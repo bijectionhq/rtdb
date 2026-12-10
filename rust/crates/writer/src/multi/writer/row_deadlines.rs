@@ -20,7 +20,7 @@ use super::{Append, AttemptError, Authority};
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
 /// (NoDeadlineOutlivesItsRow), then its own deadline edits.
-pub(in crate::multi) struct DeadlineEdits {
+pub struct DeadlineEdits {
     removals: RowRemovals,
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
     transition: DeadlineTransition,
@@ -41,14 +41,14 @@ impl DeadlineEdits {
     }
 
     /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
-    pub(in crate::multi) fn by_shard(self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
+    pub fn by_shard(self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
         Self { target: DueTarget::Shard(shard), ..self }
     }
 
     /// The edits a shard's frame decides (SHARD-v2 R12): its own transaction, or the share of a cross-shard transaction
     /// it carries (a participant's `Copy`, the coordinator's `Xact`), which holds the rows the shard owns alone. A frame
     /// that carries no transaction edits nothing.
-    pub(in crate::multi) fn of_frame(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> Result<Option<Self>> {
+    pub fn of_frame(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> Result<Option<Self>> {
         let tx = match TransactionRecord::from_entry(sections)? {
             Some(TransactionRecord::Tx(tx)) => tx,
             None => match record {
@@ -89,12 +89,12 @@ impl DeadlineEdits {
 }
 
 /// The deadline transitions at their record offsets in a sealed writer group.
-pub(in crate::multi) struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
+pub struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
 
 impl DeadlineBatch {
     /// The transitions of the frames of one append, at their record offsets (SHARD-v2 R16): `None` where no frame edits
     /// a deadline, so the append is an ordinary one.
-    pub(in crate::multi) fn from_frames(edits: Vec<Option<DeadlineEdits>>) -> Option<Self> {
+    pub fn from_frames(edits: Vec<Option<DeadlineEdits>>) -> Option<Self> {
         edits.iter().any(Option::is_some).then_some(Self(edits))
     }
 
@@ -111,7 +111,7 @@ impl DeadlineBatch {
 }
 
 /// A passive append port for a group that may reserve deadline roots at the head.
-pub(in crate::multi) struct DeadlineWriter {
+pub struct DeadlineWriter {
     seat: SeatedLog,
     /// The database whose head holds the roots.
     db: Db,
@@ -126,7 +126,7 @@ pub(in crate::multi) struct DeadlineWriter {
 impl DeadlineWriter {
     /// The port of a shard's database `db`, over the sink its frames' deadlines settle into (SHARD-v2 R12, R16), reporting
     /// them to the pool under `home` (SHARD-v2 R4).
-    pub(in crate::multi) fn of_shard(
+    pub fn of_shard(
         seat: &SeatedLog, db: Db, home: Db, objects: &RegisterStore, memory: &Arc<MemoryBudget>, reporter: Option<&Arc<dyn DueReporter>>,
     ) -> Self {
         Self { seat: seat.clone(), db, reported: home, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned() }
@@ -146,14 +146,14 @@ impl Authority {
     }
 }
 
-pub(in crate::multi) enum DeadlineAppendFailure {
+pub enum DeadlineAppendFailure {
     Unsent(AttemptError),
     Unknown(AttemptError),
 }
 
 impl DeadlineAppendFailure {
     /// The failure as the attempt error it carries, whether or not anything was sent.
-    pub(in crate::multi) fn into_attempt(self) -> AttemptError {
+    pub fn into_attempt(self) -> AttemptError {
         match self {
             Self::Unsent(error) | Self::Unknown(error) => error,
         }
@@ -180,7 +180,7 @@ impl DeadlineAppendFailure {
 impl DeadlineWriter {
     /// Each keeper append is atomic. Settle its roots before preparing the next, so a failed multi-append group
     /// leaves the deadlines of precisely the committed prefix.
-    pub(in crate::multi) async fn append(
+    pub async fn append(
         &self, edits: &DeadlineBatch, records: &[(Lsn, KeeperRecord)], kind: AppendKind,
     ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
         let groups = append_group_ranges(records)
@@ -378,7 +378,7 @@ impl ReservedRowDeadlines {
     }
 }
 
-pub(in crate::multi) async fn settle(log: &DatabaseLog) -> Result<()> {
+pub async fn settle(log: &DatabaseLog) -> Result<()> {
     for _ in 0..8 {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         if matches!(head.value, Head::End { .. }) { return Ok(()); }
@@ -417,7 +417,7 @@ fn invalid_frame() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_F
 fn timer_unavailable() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The pool has no row-deadline timer sink") }
 
 /// The anomaly of a failed settlement attempt, as a shard's log reports it.
-pub(in crate::multi) fn attempt_anomaly(error: AttemptError) -> Anomaly {
+pub fn attempt_anomaly(error: AttemptError) -> Anomaly {
     match error {
         AttemptError::BeforeAppend(error) | AttemptError::Local(error) => error,
         AttemptError::SegmentLog(error) => rtdb_log::segment_log::segment_log_error(error),
@@ -428,13 +428,13 @@ pub(in crate::multi) fn attempt_anomaly(error: AttemptError) -> Anomaly {
 /// log's head annex holds with a Logkeeper database (SHARD-v2 R12). A frame's edits settle in the append that holds it:
 /// its removals end every slot on their rows, then its own edits arm and disarm.
 #[derive(Default)]
-pub(in crate::multi) struct MemoryDeadlines {
+pub struct MemoryDeadlines {
     slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_value::row_deadline::Armed>>,
 }
 
 impl MemoryDeadlines {
     /// Settles `edits` and answers the slots its removals ended, in row and role order.
-    pub(in crate::multi) fn settle(&self, edits: &DeadlineEdits) -> Vec<RowDeadlineDue> {
+    pub fn settle(&self, edits: &DeadlineEdits) -> Vec<RowDeadlineDue> {
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
         let mut ended = Vec::new();
         slots.retain(|(table, row_key, role), armed| {
@@ -484,7 +484,7 @@ impl MemoryDeadlines {
     }
 
     /// The slots armed now, in row and role order.
-    pub(in crate::multi) fn armed(&self) -> Vec<RowDeadlineDue> {
+    pub fn armed(&self) -> Vec<RowDeadlineDue> {
         self.slots.lock().unwrap_or_else(|error| error.into_inner()).iter().map(|((table, row_key, role), armed)| RowDeadlineDue {
             target: DueTarget::Unsharded,
             table: table.clone(), row_key: row_key.clone(), role: role.clone(), at_micros: armed.at_micros, event_id: armed.event_id,

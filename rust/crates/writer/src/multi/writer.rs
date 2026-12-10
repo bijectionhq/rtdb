@@ -1138,7 +1138,8 @@ pub(super) fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Ent
     }
 }
 
-pub(super) enum AttemptError {
+/// The append attempt failure that the deadline port shares with its caller.
+pub enum AttemptError {
     BeforeAppend(Anomaly),
     Local(Anomaly),
     SegmentLog(SegmentLogError),

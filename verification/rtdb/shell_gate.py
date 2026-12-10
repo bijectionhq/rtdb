@@ -7595,6 +7595,10 @@ class ShellTests(unittest.TestCase):
                    "keeper append's roots over the earlier ones' and settles them in order once acknowledged (SHARD-v2 R12, R16)")
         joined = "every frame joins the one ordered append in arrival order, whatever it edits: a frame that edits row deadlines is no group of its own (SHARD-v2 R16)"
         for law, original, replacement in (
+            ("the relocated shard runtime can settle deadline edits through the writer port",
+             "pub fn of_frame(record: &rtdb_format::log_record::Record", "pub(crate) fn of_frame(record: &rtdb_format::log_record::Record"),
+            ("the relocated shard runtime can settle deadline edits through the writer port",
+             "    pub async fn append(\n        &self, edits: &DeadlineBatch", "    pub(crate) async fn append(\n        &self, edits: &DeadlineBatch"),
             (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
             (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
             (settles, "DeadlineEdits::of_frame(&frame.record, &frame.sections)?", "None"),
