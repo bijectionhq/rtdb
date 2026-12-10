@@ -690,6 +690,15 @@ impl DbHead {
         Ok(own.into_iter().chain(absorbed).collect())
     }
 
+    /// The exact sum of this owner's own and absorbed partials of `place` under `key` (SHARD-v2 R57 §3.1): the only form in
+    /// which a consumer outside the fold and handoff code reads this owner's share. A partial is never read on its own.
+    pub fn text_partial_sum(
+        &self, key: &SectionKey, place: &[u8],
+    ) -> Result<BTreeMap<rtdb_index::text::epochs::TextLabel, rtdb_index::text::epochs::PartitionDelta>> {
+        let partials = self.text_partials(key, place)?;
+        rtdb_index::text::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))
+    }
+
     /// Whether this owner keeps `place` under `key` as partials (SHARD-v2 R57 §3.1): it holds a partial of it, own or absorbed,
     /// or its published history. Such a place stays kept so while this owner holds any of it, even once it owns the whole
     /// place again: what it holds is a share and a history, never a set it may recount into one.

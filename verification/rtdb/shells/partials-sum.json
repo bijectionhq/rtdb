@@ -1,0 +1,162 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/[!t]*.rs",
+        "rust/crates/tx/src/t[!e]*.rs",
+        "rust/crates/tx/src/adapter/**/*.rs",
+        "rust/crates/tx/src/family/**/*.rs",
+        "rust/crates/tx/src/publication/**/*.rs",
+        "rust/crates/tx/src/system_time/**/*.rs",
+        "rust/crates/tx/src/transact/**/*.rs",
+        "rust/crates/tx/src/transaction_api/**/*.rs",
+        "rust/crates/tx/src/typed/**/*.rs",
+        "rust/crates/tx/src/values/**/*.rs",
+        "rust/crates/shard/src/[!t]*.rs",
+        "rust/crates/shard/src/t[!e]*.rs",
+        "rust/crates/shard/src/writer/**/*.rs",
+        "rust/crates/shard/src/sharded/**/*.rs",
+        "rust/crates/shard/src/home/**/*.rs",
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/fold-persisted/src/*.rs",
+        "rust/crates/fold-persisted/src/catalog/**/*.rs",
+        "rust/crates/fold-persisted/src/census/**/*.rs",
+        "rust/crates/fold-persisted/src/derived/**/*.rs",
+        "rust/crates/fold-persisted/src/head/**/*.rs",
+        "rust/crates/fold-persisted/src/index/**/*.rs",
+        "rust/crates/fold-persisted/src/io/**/*.rs",
+        "rust/crates/fold-persisted/src/ledger/**/*.rs",
+        "rust/crates/fold-persisted/src/live/**/*.rs",
+        "rust/crates/fold-persisted/src/meta/**/*.rs",
+        "rust/crates/fold-persisted/src/partition/**/*.rs",
+        "rust/crates/fold-persisted/src/persisted/**/*.rs",
+        "rust/crates/fold-persisted/src/placed_roots/**/*.rs",
+        "rust/crates/fold-persisted/src/read/**/*.rs",
+        "rust/crates/fold-persisted/src/sections/**/*.rs",
+        "rust/crates/fold-persisted/src/snapshot/**/*.rs",
+        "rust/crates/fold-persisted/src/history/address_history.rs",
+        "rust/crates/fold-persisted/src/history/addresses.rs",
+        "rust/crates/fold-persisted/src/history/definitions.rs",
+        "rust/crates/fold-persisted/src/history/edits.rs",
+        "rust/crates/fold-persisted/src/history/group_counts.rs",
+        "rust/crates/fold-persisted/src/history/lineage.rs",
+        "rust/crates/fold-persisted/src/history/missing_key.rs",
+        "rust/crates/fold-persisted/src/history/pins.rs",
+        "rust/crates/fold-persisted/src/history/restore.rs",
+        "rust/crates/fold-persisted/src/history/retention.rs",
+        "rust/crates/fold-persisted/src/history/schema.rs",
+        "rust/crates/fold-persisted/src/history/scoped_hold.rs",
+        "rust/crates/fold-persisted/src/history/shard_placement.rs",
+        "rust/crates/fold-persisted/src/history/source.rs",
+        "rust/crates/fold-persisted/src/history/text_sample.rs",
+        "rust/crates/fold-persisted/src/history/unit_scope.rs",
+        "rust/crates/fold-persisted/src/history/staging.rs",
+        "rust/crates/fold-persisted/src/history/staging/**/*.rs",
+        "rust/crates/fold-persisted/src/history/erasure.rs",
+        "rust/crates/fold-persisted/src/history/snapshots.rs",
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "forbid": {
+        "no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 \u00a73.1)": "\\.(?:own_text_partial|text_partials)\\(",
+        "no consumer reads a text statistic from one partial by label (SHARD-v2 R57 \u00a73.1)": "\\.label\\((?:None|Some\\()",
+        "no consumer holds an OwnerPartial: partials are consumed only as a sum (SHARD-v2 R57 \u00a73.1)": "^[^/\\n]*\\bOwnerPartial\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/text_erase.rs"
+      ],
+      "forbid": {
+        "no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 \u00a73.1) (erase router)": "\\.text_partials\\(",
+        "no consumer reads a text statistic from one partial by label (SHARD-v2 R57 \u00a73.1) (erase router)": "\\.label\\((?:None|Some\\()",
+        "no consumer holds an OwnerPartial: partials are consumed only as a sum (SHARD-v2 R57 \u00a73.1) (erase router)": "^[^/\\n]*\\bOwnerPartial\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/text_sum.rs"
+      ],
+      "forbid": {
+        "no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 \u00a73.1) (cut sum)": "\\.own_text_partial\\(",
+        "no consumer reads a text statistic from one partial by label (SHARD-v2 R57 \u00a73.1) (cut sum)": "\\.label\\((?:None|Some\\()",
+        "no consumer holds an OwnerPartial: partials are consumed only as a sum (SHARD-v2 R57 \u00a73.1) (cut sum)": "^[^/\\n]*\\bOwnerPartial\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/*.rs",
+        "rust/crates/fold-persisted/src/catalog/**/*.rs",
+        "rust/crates/fold-persisted/src/census/**/*.rs",
+        "rust/crates/fold-persisted/src/derived/**/*.rs",
+        "rust/crates/fold-persisted/src/head/**/*.rs",
+        "rust/crates/fold-persisted/src/index/**/*.rs",
+        "rust/crates/fold-persisted/src/io/**/*.rs",
+        "rust/crates/fold-persisted/src/ledger/**/*.rs",
+        "rust/crates/fold-persisted/src/live/**/*.rs",
+        "rust/crates/fold-persisted/src/meta/**/*.rs",
+        "rust/crates/fold-persisted/src/partition/**/*.rs",
+        "rust/crates/fold-persisted/src/persisted/**/*.rs",
+        "rust/crates/fold-persisted/src/placed_roots/**/*.rs",
+        "rust/crates/fold-persisted/src/read/**/*.rs",
+        "rust/crates/fold-persisted/src/sections/**/*.rs",
+        "rust/crates/fold-persisted/src/snapshot/**/*.rs",
+        "rust/crates/fold-persisted/src/history/address_history.rs",
+        "rust/crates/fold-persisted/src/history/addresses.rs",
+        "rust/crates/fold-persisted/src/history/definitions.rs",
+        "rust/crates/fold-persisted/src/history/edits.rs",
+        "rust/crates/fold-persisted/src/history/group_counts.rs",
+        "rust/crates/fold-persisted/src/history/lineage.rs",
+        "rust/crates/fold-persisted/src/history/missing_key.rs",
+        "rust/crates/fold-persisted/src/history/pins.rs",
+        "rust/crates/fold-persisted/src/history/restore.rs",
+        "rust/crates/fold-persisted/src/history/retention.rs",
+        "rust/crates/fold-persisted/src/history/schema.rs",
+        "rust/crates/fold-persisted/src/history/scoped_hold.rs",
+        "rust/crates/fold-persisted/src/history/shard_placement.rs",
+        "rust/crates/fold-persisted/src/history/source.rs",
+        "rust/crates/fold-persisted/src/history/text_sample.rs",
+        "rust/crates/fold-persisted/src/history/unit_scope.rs",
+        "rust/crates/fold-persisted/src/history/staging.rs",
+        "rust/crates/fold-persisted/src/history/staging/**/*.rs",
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "forbid": {
+        "no consumer reads a kept count's own or absorbed partial on its own, only the merged timeline or the sum over every owner (SHARD-v2 R57 \u00a73.1)": "\\berasure(?:\\(\\))?\\.(?:kept_counts|absorbed_counts)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a placed total's kept counts sum the merged timeline of every owner of the place at the cut (SHARD-v2 R57 \u00a73.1)": "for \\(shard, head\\) in &self\\.heads \\{\\s*if !owners\\.contains\\(shard\\) \\{\\s*continue;\\s*\\}\\s*for \\(time, count\\) in head\\.meta\\.kept_count_timeline\\(section, place, through\\) \\{\\s*\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a placed total's kept residue sums every owner's timeline at the pinned cut, never the deciding head's alone (SHARD-v2 R57 \u00a73.1)": "rtdb_index::total::kept_total\\(owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\), valid_until\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "a head's kept count at a time is its own partial and every absorbed one, summed (SHARD-v2 R57 \u00a73.1)": "\\(own, absorbed\\) => Some\\(own\\.unwrap_or_default\\(\\) \\+ absorbed\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code (SHARD-v2 R57 \u00a73.1)": "pub fn text_partial_sum\\([\\s\\S]*?let partials = self\\.text_partials\\(key, place\\)\\?;\\s*rtdb_index::text::epochs::sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|\\(_, partial\\)\\| partial\\.as_ref\\(\\)\\)\\)"
+      }
+    }
+  ]
+}

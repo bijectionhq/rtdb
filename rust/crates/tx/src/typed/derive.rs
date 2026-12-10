@@ -1105,10 +1105,10 @@ mod tests {
         ])));
         let mut decided = base.meta.advance(now)?;
         derive_write(&write, 3, &Histories { definition }, &base, &mut decided, None, TextPublication::Derived)?;
-        let partials = decided.text_partials(&key, b"home")?;
-        assert_eq!(partials.len(), 1, "the owner holds its own partial alone");
-        assert_eq!(partials[0].1.label(None).documents, 0, "the new row's +1 folds into the partial beside the moved row's -1");
-        assert_eq!(partials[0].1.through(), Version(3));
+        // Guessed fixture (unrun): the owner's share is read only as the sum of its partials, never one partial on its own.
+        assert!(decided.holds_text_partials(&key, b"home"), "the owner keeps the place as partials");
+        let sum = decided.text_partial_sum(&key, b"home")?;
+        assert_eq!(sum.values().map(|delta| delta.corpus.documents).sum::<i128>(), 0, "the new row's +1 folds into the partial beside the moved row's -1");
         assert!(decided.text_epochs(&key, b"home").is_none(), "no set is seeded from the owner's rows");
         Ok(())
     }

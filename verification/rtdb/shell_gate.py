@@ -5490,6 +5490,59 @@ class ShellTests(unittest.TestCase):
             "    sum_partials(partials.iter().map(|partial| partial.as_ref()))\n}",
             ("    let _ = rows_after_write;\n    sum_partials(partials.iter().map(|partial| partial.as_ref()))\n}",))
 
+    def test_partials_are_consumed_only_as_a_sum(self):
+        shell = "partials-sum"
+        law_ref = "SHARD-v2 R57 §3.1"
+        accessor = f"no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials ({law_ref})"
+        statistic = f"no consumer reads a text statistic from one partial by label ({law_ref})"
+        holder = f"no consumer holds an OwnerPartial: partials are consumed only as a sum ({law_ref})"
+        counts = f"no consumer reads a kept count's own or absorbed partial on its own, only the merged timeline or the sum over every owner ({law_ref})"
+        read_for = "                for (at, count) in head.fold().meta.kept_count_timeline(key, place, self.cut.system_time) {"
+        for law, original, mutants in (
+            (accessor, "    meta.shard_placement().is_split(place) || meta.holds_text_partials(key, name)",
+             ("    meta.shard_placement().is_split(place) || meta.own_text_partial(key, name).is_ok_and(|own| own.is_some())",
+              "    meta.shard_placement().is_split(place) || meta.text_partials(key, name).is_ok_and(|held| !held.is_empty())")),
+            (accessor, "        let absorbed = giver.meta.moved_owner_partials(absorb)?;",
+             ("        let absorbed = giver.meta.moved_owner_partials(absorb)?;\n        let _own = giver.meta.own_text_partial(key, place)?;",
+              "        let absorbed = giver.meta.moved_owner_partials(absorb)?;\n        let _all = giver.meta.text_partials(key, place)?;")),
+            (statistic, read_for,
+             ("                let _documents = head.fold().meta.text_partials(key, place)?[0].1.label(None).documents;\n" + read_for,
+              "                let _documents = shares.label(Some([1; 32])).documents;\n" + read_for)),
+            (holder, read_for,
+             ("                let _partial: Option<Arc<OwnerPartial>> = None;\n" + read_for,)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            (accessor + " (erase router)",
+             "                let Some(own) = base.meta.own_text_partial(&key, &place)? else { continue };",
+             ("                let Some(own) = base.meta.text_partials(&key, &place)?.pop().map(|(_, own)| own) else { continue };",)),
+            (accessor + " (cut sum)",
+             "        partials.extend(part.head().meta.text_partials(key, name)?.into_iter().map(|(_, partial)| partial));",
+             ("        partials.extend(part.head().meta.own_text_partial(key, name)?);",)),
+            (counts, "    pub fn text_sample(\n",
+             ("    fn peek(&self) -> usize { self.index.erasure.kept_counts.len() }\n    pub fn text_sample(\n",
+              "    fn peek(&self) -> usize { self.erasure().absorbed_counts.len() }\n    pub fn text_sample(\n")),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            (f"a placed total's kept counts sum the merged timeline of every owner of the place at the cut ({law_ref})",
+             "            if !owners.contains(shard) {", ("            if owners.contains(shard) {",)),
+            (f"a placed total's kept counts sum the merged timeline of every owner of the place at the cut ({law_ref})",
+             "            for (time, count) in head.meta.kept_count_timeline(section, place, through) {",
+             ("            for (time, count) in head.meta.kept_count_at(section, place, through).into_iter().map(|count| (through, count)) {",)),
+            (f"a placed total's kept residue sums every owner's timeline at the pinned cut, never the deciding head's alone ({law_ref})",
+             "owners.timeline(section, &place, through)?.into_iter(), valid_until)?",
+             ("owners.timeline(section, &place, through)?.into_iter().take(1), valid_until)?",)),
+            (f"a head's kept count at a time is its own partial and every absorbed one, summed ({law_ref})",
+             "            (own, absorbed) => Some(own.unwrap_or_default() + absorbed),",
+             ("            (own, _) => Some(own.unwrap_or_default()),", "            (_, absorbed) => Some(absorbed),")),
+            (f"a head's text share is the exact sum of its own and absorbed partials, the only form outside the fold and handoff code ({law_ref})",
+             "        rtdb_index::text::epochs::sum_partials(partials.iter().map(|(_, partial)| partial.as_ref()))",
+             ("        rtdb_index::text::epochs::sum_partials(partials.iter().take(1).map(|(_, partial)| partial.as_ref()))",
+              "        rtdb_index::text::epochs::sum_partials(partials.iter().skip(1).map(|(_, partial)| partial.as_ref()))")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_shared_place_s_deltas_fold_into_the_owner_s_partial_and_its_history_moves_with_the_anchor_cell(self):
         shell = "text-partials"
         for law, original, replacements in (
