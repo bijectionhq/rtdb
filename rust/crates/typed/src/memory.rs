@@ -9,6 +9,7 @@ use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, BusyKind, IncorrectKind, Kind},
+    fork_filter::{ForkFilter, admit_fork_filter},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
     read_token::{DerivedReadToken, TokenPayload, TokenSealer},
     row_deadline::{Armed, Edit, Slots},
@@ -180,11 +181,16 @@ impl MemoryDatabase {
         })
     }
 
-    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32]) -> Result<Self> {
+    /// Create a child at the retained cut, materializing only the selected inheritance before publishing its birth.
+    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32], inherit: Option<&ForkFilter>) -> Result<Self> {
         self.retained(at)?;
+        let mut state = Arc::clone(&self.history[&at].state);
+        if let Some(filter) = inherit {
+            admit_fork_filter(filter)?;
+            Arc::make_mut(&mut state).inherit(filter);
+        }
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let member = family.join(DatabaseId(id))?;
-        let state = Arc::clone(&self.history[&at].state);
         let mut child = Self::born(id, token_key, at, false, state, Arc::clone(&self.erasures), member);
         if !family.units.is_empty() { child.purge_payloads(&family.units); }
         self.retention.fork(at, &mut child.retention);
@@ -486,6 +492,24 @@ impl Table {
 }
 
 impl State {
+    fn inherit(&mut self, filter: &ForkFilter) {
+        for (name, table) in &mut self.tables {
+            let table_ref = name.table_ref();
+            table.rows.retain(|key, _| filter.contains(&table_ref, key));
+        }
+        let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
+        self.sections.retain(|_, section| {
+            *section = section.retaining(|entry| versions.contains(&entry.version));
+            !section.is_empty()
+        });
+        self.deadlines.retain(|(table, key), _| filter.contains(&table.table_ref(), key));
+        self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
+        // A payload-free carry has a place and projection, and has no row id to apply a narrower selection to.
+        self.kept_counts.retain(|(section, place, _), _| filter.entries().iter().any(|entry| {
+            entry.table == section.table && entry.ids.is_none() && entry.selector.admits(place)
+        }));
+    }
+
     fn events(&self) -> impl Iterator<Item = &Event> {
         self.tables.values().flat_map(|table| table.rows.values().flatten())
     }
@@ -786,6 +810,45 @@ mod tests {
     }
 
     #[test]
+    fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
+        use rtdb_value::{fork_filter::{ForkFilterEntry, ForkIdRange}, place::Selector};
+
+        let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+        let mut control = MemoryDatabase::create([3; 16], [7; 32]);
+        apply(&mut parent, 1, vec![definition()]);
+        apply(&mut control, 1, vec![definition()]);
+        apply(&mut parent, 2, vec![put(1, "fox", b"one"), put(2, "fox fox fox", b"two")]);
+        apply(&mut control, 2, vec![put(1, "fox", b"one")]);
+        let cap = parent.cut().basis.position();
+        apply(&mut parent, 3, vec![put(1, "later", b"one")]);
+        let filter = ForkFilter::new(vec![ForkFilterEntry::new(
+            table().table_ref(), Selector::Places([b"one".to_vec()].into()),
+            Some(ForkIdRange::new(vec![1], Some(vec![2])).unwrap()),
+        ).unwrap()]).unwrap();
+        let child = parent.fork([2; 16], cap, [8; 32], Some(&filter)).unwrap();
+
+        assert_eq!(hits(&child, None), hits(&control, None));
+        let answer = complete(child.read(&[text()], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+        let Answer::Ranked(page) = &answer.result.answers[0].answer else { panic!("ranked page") };
+        let ((row, origin), _) = &page.rows[0];
+        assert_eq!(row.id, [1]);
+        assert_eq!(origin, &AdapterOrigin::Committed { database: Some(parent.id), position: cap });
+
+        let ctx = DecisionVisibility::unrestricted();
+        let mut child = child;
+        let mut predicate = text().predicate;
+        predicate.filter = Some(crate::filter::Filter::Compare {
+            column: crate::filter::Column::Id, op: crate::filter::Compare::Eq, value: Value::Id(vec![2]),
+        });
+        let submit = Submit {
+            database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: vec![4; 16],
+            guards: vec![Guard::Absent { predicate }],
+            alternative: None, within: None, ops: vec![put(3, "new", b"three")],
+        };
+        assert!(matches!(child.submit(&submit, [4; 32], &ctx, Timestamp(4)).unwrap(), Evidence::Applied { .. }));
+    }
+
+    #[test]
     fn memory_expired_keys_are_bounded_retained_and_ended_by_the_shared_sweep() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -909,7 +972,7 @@ mod tests {
         let after = db.cut();
         apply(&mut db, 2, vec![put(1, "fox", b"one")]);
         let birth = db.cut();
-        let child = db.fork([2; 16], birth.basis.position(), [8; 32]).unwrap();
+        let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
         db.hold_feed(FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4) },
             b"reader", Timestamp(3)).unwrap();
         let head = db.cut();
@@ -931,7 +994,7 @@ mod tests {
         let start = root.cut().basis.position();
         apply(&mut root, 2, vec![put(1, "secret fox", b"subject")]);
         let original = root.cut().basis.position();
-        let mut fork = root.fork([2; 16], original, [8; 32]).unwrap();
+        let mut fork = root.fork([2; 16], original, [8; 32], None).unwrap();
         apply(&mut root, 3, vec![put(1, "new fox", b"other")]);
         let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
             units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,

@@ -160,6 +160,9 @@ entity ControlDatabase {
 
     invariant ForkFilterBoundedTo64Entries {
         -- Amendment 6: control-plane owns MAX_FORK_FILTER_ENTRIES = 64.
+        -- The embedded database applies the same table, place and id selection to the stored child snapshot before exposure.
+        -- It keeps the original database and position of admitted versions and removes excluded contributions from derived sections and row-addressed indexes.
+        -- A payload-free place carry can follow a selection of the whole place.
         fork_filter != null implies fork_filter.entries.length <= 64
     }
 
