@@ -368,6 +368,7 @@ impl Cell {
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
+        heads.install_deadline_owners(agent.deadline_owners());
         Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
@@ -743,6 +744,8 @@ impl Node {
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 
     pub fn agent(&self) -> &Arc<Agent> { &self.agent }
+
+    pub fn head_access(&self) -> &rtdb_cell::head_access::HeadAccess { &self.heads }
 
     pub async fn head_evidence(&self, db: Db) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
         self.read_head_evidence(db, None).await

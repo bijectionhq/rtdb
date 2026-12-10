@@ -1076,6 +1076,7 @@ value FiredIndexEntry {
     -- This includes an invitation armed before the custody member's first split.
     -- A fire that discovers a changed slot holder during publication keeps the invitation for retry.
     -- A source member's terminal seal cannot end the custody member's armed or fired slot.
+    -- Both a pending page and a selected-row snapshot include a non-home owner's pending slot when home's fired index is empty.
     -- Its slot is the slot its database's head holds for that row and purpose.
     head_open: Boolean
     slot_fired_with_event: Boolean

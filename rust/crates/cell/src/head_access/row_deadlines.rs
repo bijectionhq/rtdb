@@ -354,7 +354,6 @@ impl HeadAccess {
             return Err(changed().into());
         };
         let writer_epoch = read.observed.writer_epoch;
-        if read.roots.fired.is_none() { return Ok((writer_epoch, BTreeMap::new())); }
         let head = read.handle.current_head().await?;
         if head.cut().basis.position() != cut { return Err(changed().into()); }
         let files = read.handle.files();
@@ -370,6 +369,7 @@ impl HeadAccess {
                 Some(held) => held.roots,
                 None => read.roots,
             };
+            if roots.fired.is_none() { continue; }
             let slots = index_of(db).slots(roots, &row).await?;
             let fired = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot }).collect::<Vec<_>>();
             if !fired.is_empty() && (owner != ShardId::HOME || row_is_visible(&head, &files, &row).await?) {
@@ -395,7 +395,7 @@ impl HeadAccess {
         let files = read.handle.files();
         let cut = head.cut().basis.position();
         let writer_epoch = read.observed.writer_epoch;
-        let last_restore = match head.fold().meta.restore_coverage(cut) {
+        let last_restore = match head.restore_coverage(cut) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
                 cap: mark.position,
                 at: mark.at,
@@ -595,19 +595,18 @@ async fn row_is_visible(
     storage: &rtdb_database::read_files::DatabaseFiles,
     row: &RowAddress,
 ) -> Result<bool> {
-    use rtdb_database::{ordered_reads::SeenRangeErase, read_capture};
+    use rtdb_database::ordered_reads::SeenRangeErase;
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
     use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
     let current = head.cut();
-    rtdb_fold_persisted::read::check_erasure_pending(head.fold(), current, &[row.table.clone()]).await?;
+    head.check_erasure_pending(current, std::slice::from_ref(&row.table)).await?;
     let mut through = row.row_key.clone();
     through.push(0);
     let bounds = [(row.row_key.clone(), Some(through.clone()))];
     let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
     let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
-    let masks = rtdb_fold_persisted::read::masks(head.fold());
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }
         let mut seen_erase = SeenRangeErase::default();
@@ -617,9 +616,7 @@ async fn row_is_visible(
                 seen_erase.observe(event);
                 continue;
             }
-            if rtdb_fold_persisted::snapshot::hides_stored_event(&masks, &row.table, event)
-                || seen_erase.covers(event)
-            {
+            if head.hides_stored_event(&row.table, event) || seen_erase.covers(event) {
                 continue;
             }
             unmasked.push(event);

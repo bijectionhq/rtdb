@@ -302,6 +302,7 @@ The invitation and R7 index keep the custody member's home as their database.
 Fire and fired-index verification resolve the slot holder from the seated home writer or by replaying the witnessed home head.
 If the holder changes during a fire, the invitation retries at the newly resolved holder.
 A fired-index read with unresolved or changing ownership keeps the entry unlisted.
+Pending and selected-row reads consult the custody owner's fired roots even when home's fired root is empty.
 The receiving owner must carry both rows and the slot, including its fired generation, while the family erase resolution reaches only the protected payload row.
 This composes `SubmitRequest.guards = 4`, `.mutations = 5` and `.rows = 10`, `Mutation.put = 3`, `.delete = 4`, `.row_deadline = 8`, `RowDeadlineEdit.set_at_micros = 5`, and the current `Cell.FiredDeadlines` and `Data.PendingRowDues` replies.
 Readers verify each admitted entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.

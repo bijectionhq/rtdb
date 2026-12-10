@@ -118,6 +118,14 @@ impl CapturedHead {
         rtdb_fold_persisted::read::check_erasure_pending(&self.0, cut, tables).await
     }
 
+    pub fn hides_stored_event(&self, table: &TableRef, event: &rtdb_format::event::StoredEvent) -> bool {
+        rtdb_fold_persisted::snapshot::hides_stored_event(self.0.snapshot().lineage_erasures(), table, event)
+    }
+
+    pub fn restore_coverage(&self, through: u64) -> rtdb_fold_persisted::history::RestoreCoverage {
+        self.0.meta.restore_coverage(through)
+    }
+
     pub fn history_floor(&self) -> rtdb_value::timestamp::Timestamp {
         self.0.catalog().fold().read_floor()
     }
