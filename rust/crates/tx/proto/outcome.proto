@@ -405,6 +405,8 @@ message AdapterRefusal {
     uint64 row_absent = 21;
     IndexBuilding index_building = 22;
     StageHeld stage_held = 24;
+    // SHARD-v2 R59, R45: a write would take a bounded total above its maximum, after a reclaim at one cut. One fit/full bit.
+    Empty capacity_exceeded = 25;
   }
   optional SubmitSite site = 23;
 }

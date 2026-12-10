@@ -36,6 +36,7 @@ pub enum RefusalKind {
     ProtectedRowUnreadable,
     InvalidReadWitness,
     ErasedAggregateField,
+    CapacityExceeded,
     At,
 }
 
@@ -65,7 +66,8 @@ impl From<&Refusal> for RefusalKind {
             Refusal::InvalidKey => Self::InvalidKey,
             Refusal::Erased { .. } => Self::Erased,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
-            Refusal::EvidenceUnavailable => Self::EvidenceUnavailable,
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } => Self::EvidenceUnavailable,
+            Refusal::CapacityExceeded => Self::CapacityExceeded,
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
             Refusal::InvalidReadWitness => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
@@ -181,6 +183,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         ),
         (Kind::InvalidReadWitness, Refusal::InvalidReadWitness),
         (Kind::ErasedAggregateField, Refusal::ErasedAggregateField),
+        (Kind::CapacityExceeded, Refusal::CapacityExceeded),
         (
             Kind::At,
             Refusal::UnknownTable { table }.at(SubmitSite::Alternative),

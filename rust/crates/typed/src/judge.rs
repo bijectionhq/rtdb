@@ -11,6 +11,7 @@ use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
 mod bounded_add;
+mod bounds;
 pub mod judge_step;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -277,6 +278,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
     let mut writes = Vec::with_capacity(adds.len());
     let mut rows: BTreeMap<_, Row> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
+        if crate::bound::is_bound_table(&add.table) { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
         let key = row_key(&add.place, &add.id);
@@ -592,6 +594,17 @@ fn stage(
     Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None })
 }
 
+/// Whether `op` defines, drops or writes a table the escrowed bounds are held in ([`crate::bound`]).
+fn writes_bounds(op: &Mutation) -> bool {
+    let table = match op {
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => &def.table,
+        Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
+        Mutation::Add(add) => &add.table,
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => return false,
+    };
+    crate::bound::is_bound_table(table)
+}
+
 /// Schema operations are unique across the submission's mutation arms.
 fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
     let mut tables = BTreeSet::new();
@@ -701,6 +714,10 @@ fn materialize<'v, V: Predecessor>(
     let mut erasures = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
+        // The bound rows are the commit judge's alone (SHARD-v2 R59): no operation defines, drops or writes their tables.
+        if writes_bounds(op) {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         let mut emitted = Vec::new();
         match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => {
@@ -868,6 +885,9 @@ fn materialize<'v, V: Predecessor>(
     }
     let folded = folded_expiry(judged, &overlay, &writes)?;
     writes.extend(folded);
+    // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
+    let bounded = bounds::spend(judged, &overlay, &writes)?;
+    writes.extend(bounded);
     Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
 }
 

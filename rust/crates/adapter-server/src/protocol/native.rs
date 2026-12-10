@@ -217,7 +217,10 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
-        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable => {
+        tx::Refusal::CapacityExceeded => Reason::CapacityExceeded(Empty {}),
+        // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
+        // the resolver could not gather, as `EvidenceUnavailable` is.
+        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } => {
             Reason::IncompleteHistory(Empty {})
         }
         tx::Refusal::HistoryRegressed { head } => {

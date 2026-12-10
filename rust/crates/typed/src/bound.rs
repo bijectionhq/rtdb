@@ -1,0 +1,208 @@
+//! The rows an escrowed bound is held in (SHARD-v2 R59): `sys.bounds`, the parent of each bound, and `sys.bound_blocks`, each
+//! owner's block of it. The law lives in [`rtdb_budget::escrow::bound`]; this module names the rows and their columns.
+//!
+//! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row.
+//!
+//! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt` and every owner's outstanding block. Its
+//!   table is not placed, so the row lies at the owner of its key's cell, `Home`'s.
+//! - **A block row** (`sys.bound_blocks`) is keyed by the bound and its owner, the shard whose rows spend it. It is shard-local: it
+//!   lies at the shard its `owner` column names, which writes it in the same commit as the spend that moved it, and no placement
+//!   routes it. At one owner (N = 1) the parent and the block lie together at `Home`, and every movement is a local write.
+//!
+//! Neither table is defined, dropped or written by a submission: the commit judge alone writes them.
+
+use std::collections::BTreeSet;
+
+use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, encode_blocks};
+use rtdb_value::place::row_key;
+use sha2::{Digest as _, Sha256};
+
+use crate::model::{ColumnDef, ColumnType, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value};
+
+/// The logical place both tables key their rows at.
+const BOUND_PLACE: &[u8] = b"bound";
+
+fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
+
+fn column(name: &str, ty: ColumnType) -> ColumnDef { ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None } }
+
+fn def(name: &str, columns: Vec<ColumnDef>) -> TableDef {
+    TableDef { table: table(name), columns, indexes: Vec::new(), valid_time: false, expires: false, place_by: None }
+}
+
+/// The parents of every bound.
+pub fn bounds_table() -> TableDef {
+    def("bounds", vec![
+        column("bound", ColumnType::Id),
+        column("table", ColumnType::Utf8),
+        column("index", ColumnType::Utf8),
+        column("scope", ColumnType::Binary),
+        column("max", ColumnType::Int64),
+        column("free", ColumnType::Int64),
+        column("debt", ColumnType::Int64),
+        column("blocks", ColumnType::Binary),
+    ])
+}
+
+/// Every owner's block of every bound, each at the shard that owns it.
+pub fn bound_blocks_table() -> TableDef {
+    def("bound_blocks", vec![
+        column("bound", ColumnType::Id),
+        column("owner", ColumnType::Int64),
+        column("spent", ColumnType::Int64),
+        column("headroom", ColumnType::Int64),
+        column("lease_until", ColumnType::Int64),
+        column("lent_under", ColumnType::Int64),
+    ])
+}
+
+/// Whether `table` holds bounds, which only the commit judge writes.
+pub fn is_bound_table(table: &TableName) -> bool { *table == bounds_table().table || *table == bound_blocks_table().table }
+
+/// One bound: the bounded total `index` of `table` at one scope group, `scope` the encoded values of its scope columns.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BoundKey {
+    pub table: TableName,
+    pub index: String,
+    pub scope: Vec<u8>,
+}
+
+impl BoundKey {
+    /// The bound `bound` (index `index` of `table`) puts `row` in.
+    pub fn of(table: &TableName, index: &str, bound: &TotalBound, row: &Row) -> Self {
+        let values: Vec<Value> = bound.scope.iter().map(|name| match name.as_str() {
+            PLACE => Value::Binary(row.place.clone()),
+            name => row.columns.get(name).cloned().unwrap_or(Value::Null),
+        }).collect();
+        Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&values) }
+    }
+
+    /// The bound's identity: a digest of its table, index and scope group.
+    pub fn id(&self) -> [u8; 32] {
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.typed.v1/bound\0");
+        for part in [self.table.to_string().as_bytes(), self.index.as_bytes(), &self.scope] {
+            digest.update((part.len() as u64).to_be_bytes());
+            digest.update(part);
+        }
+        digest.finalize().into()
+    }
+
+    /// The storage key of the bound's parent row.
+    pub fn parent_key(&self) -> Vec<u8> { row_key(BOUND_PLACE, &self.id()) }
+
+    /// The id of `owner`'s block row: the bound's id and the owner.
+    fn block_id(&self, owner: u64) -> Vec<u8> { [self.id().as_slice(), &owner.to_be_bytes()].concat() }
+
+    /// The storage key of `owner`'s block row.
+    pub fn block_key(&self, owner: u64) -> Vec<u8> { row_key(BOUND_PLACE, &self.block_id(owner)) }
+}
+
+/// The scope group's bytes: the scope columns' values in declared order.
+fn scope_bytes(values: &[Value]) -> Vec<u8> { serde_json::to_vec(values).expect("a typed value encodes") }
+
+fn int(value: u64) -> Value { Value::Int64(i64::try_from(value).unwrap_or(i64::MAX)) }
+
+fn read_int(row: &Row, column: &str) -> Option<u64> {
+    match row.columns.get(column) {
+        Some(Value::Int64(value)) => u64::try_from(*value).ok(),
+        _ => None,
+    }
+}
+
+fn row(id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
+    Row {
+        id,
+        place: BOUND_PLACE.to_vec(),
+        units: BTreeSet::new(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: columns.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
+    }
+}
+
+/// The parent row of `key` holding `bound`.
+pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
+    row(key.id().to_vec(), vec![
+        ("bound", Value::Id(key.id().to_vec())),
+        ("table", Value::Utf8(key.table.to_string())),
+        ("index", Value::Utf8(key.index.clone())),
+        ("scope", Value::Binary(key.scope.clone())),
+        ("max", int(bound.max)),
+        ("free", int(bound.free)),
+        ("debt", int(bound.debt)),
+        ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
+    ])
+}
+
+/// The parent a stored row holds, `None` for a row that is not one.
+pub fn read_parent(row: &Row) -> Option<BoundRow> {
+    let blocks = match row.columns.get("blocks") {
+        Some(Value::Binary(bytes)) => decode_blocks(bytes)?,
+        _ => return None,
+    };
+    Some(BoundRow { max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks })
+}
+
+/// `owner`'s block row of `key` holding `block`.
+pub fn block_row(key: &BoundKey, owner: u64, block: &BlockRow) -> Row {
+    row(key.block_id(owner), vec![
+        ("bound", Value::Id(key.id().to_vec())),
+        ("owner", int(owner)),
+        ("spent", int(block.spent)),
+        ("headroom", int(block.headroom)),
+        ("lease_until", Value::Int64(block.lease_until)),
+        ("lent_under", int(block.lent_under)),
+    ])
+}
+
+/// The block a stored row holds, `None` for a row that is not one.
+pub fn read_block(row: &Row) -> Option<BlockRow> {
+    let lease_until = match row.columns.get("lease_until") {
+        Some(Value::Int64(at)) => *at,
+        _ => return None,
+    };
+    Some(BlockRow {
+        spent: read_int(row, "spent")?, headroom: read_int(row, "headroom")?, lease_until, lent_under: read_int(row, "lent_under")?,
+    })
+}
+
+/// The owner a block row names: the shard it lies at.
+pub fn block_owner(row: &Row) -> Option<u64> { read_int(row, "owner") }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn key() -> BoundKey { BoundKey { table: TableName::new("app", "seats").unwrap(), index: "by_label".into(), scope: b"[1]".to_vec() } }
+
+    #[test]
+    fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
+        let bound = BoundRow { max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]) };
+        let parent = parent_row(&key(), &bound);
+        parent.conforms(&bounds_table()).expect("a parent row conforms");
+        assert_eq!(read_parent(&parent), Some(bound));
+        let block = BlockRow { spent: 5, headroom: 1, lease_until: 99, lent_under: 10 };
+        let stored = block_row(&key(), 3, &block);
+        stored.conforms(&bound_blocks_table()).expect("a block row conforms");
+        assert_eq!((read_block(&stored), block_owner(&stored)), (Some(block), Some(3)));
+        assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
+        assert_ne!(key().parent_key(), key().block_key(0));
+    }
+
+    #[test]
+    fn each_scope_group_is_its_own_bound() {
+        let def = TotalBound { sum: String::new(), max: 3, scope: vec!["label".into()] };
+        let mut row = row(b"r".to_vec(), vec![("label", Value::Int64(1))]);
+        let one = BoundKey::of(&key().table, "by_label", &def, &row);
+        row.columns.insert("label".into(), Value::Int64(2));
+        assert_ne!(one.id(), BoundKey::of(&key().table, "by_label", &def, &row).id());
+        let whole = TotalBound { scope: Vec::new(), ..def };
+        assert_eq!(BoundKey::of(&key().table, "by_label", &whole, &row).id(), {
+            row.columns.insert("label".into(), Value::Int64(1));
+            BoundKey::of(&key().table, "by_label", &whole, &row).id()
+        }, "an empty scope is one bound over the whole total");
+    }
+}

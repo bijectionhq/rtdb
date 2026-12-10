@@ -251,7 +251,9 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
-        Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField => {
+        Refusal::CapacityExceeded => Kind::CapacityExceeded(proto::Empty {}),
+        Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
+        | Refusal::BoundUnread { .. } => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
         Refusal::At { .. } => return Err(family::invalid("A refusal has more than one submission site")),
@@ -316,6 +318,7 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
+        Kind::CapacityExceeded(_) => Refusal::CapacityExceeded,
         Kind::Erased(erased) => Refusal::Erased {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,

@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs",
+        "rust/crates/typed/src/judge/bounds.rs"
+      ],
+      "require": {
+        "a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)": "let\\s+bounded\\s+=\\s+bounds::spend\\(judged,\\s+&overlay,\\s+&writes\\)\\?;\\s+writes\\.extend\\(bounded\\);",
+        "only the commit judge writes the tables a bound is held in (SHARD-v2 R59)": "if\\s+writes_bounds\\(op\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation",
+        "a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)": "Read::Row\\(None\\)\\s+if\\s+!listed\\s+=>\\s+BlockRow::default\\(\\),",
+        "a bound refuses CapacityExceeded only where the ledger refused after its reclaim at one cut (SHARD-v2 R59)": "Judged::Refused\\(_\\)\\s+=>\\s+return\\s+Err\\(Unread::Refused\\(Refusal::CapacityExceeded\\)\\),",
+        "a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)": "spends\\.sort_by_key\\(\\|\\(_,\\s+delta\\)\\|\\s+\\*delta\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread\\s+\\{\\s+keys\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!predecessor\\.read_bound_rows\\(view,\\s+keys\\)\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs",
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)": "Refusal::CapacityExceeded\\s+=>\\s+Kind::CapacityExceeded\\(proto::Empty\\s+\\{\\}\\),",
+        "a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)": "tx::Refusal::CapacityExceeded\\s+=>\\s+Reason::CapacityExceeded\\(Empty\\s+\\{\\}\\),"
+      }
+    }
+  ]
+}

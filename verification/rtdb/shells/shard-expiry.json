@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time and never at a caller's clock (SHARD-v2 \u00a76)": "(?s)let assign = \\|previous\\| match time \\{\\s*Some\\(Ok\\(granted\\)\\) => Ok\\(granted\\),.*?let resolved = SubmitJudge::judge_at\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign\\);",
+        "a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time and never at a caller's clock (SHARD-v2 \u00a76)": "(?s)let assign = \\|previous\\| match time \\{\\s*Some\\(Ok\\(granted\\)\\) => Ok\\(granted\\),.*?let resolved = loop \\{\\s*match SubmitJudge::judge_at\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign\\) \\{",
         "a judge refusal, an Expired among them, is an answer that writes nothing, so a cross-shard decision refuses it (SHARD-v2 X3)": "Err\\(refusal\\)\\s*=>\\s*return\\s*Ok\\(Decision::Answer\\(answer\\(&request\\.key,\\s*view\\.cut,\\s*Evidence::Unrecorded\\(refusal\\)\\)\\)\\),"
       }
     },

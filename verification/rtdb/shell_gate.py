@@ -8261,7 +8261,7 @@ class ShellTests(unittest.TestCase):
              "if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }",
              "cause"),
             ("an already located or protected-row refusal keeps its original disclosure",
-             "Self::At { .. } | Self::ProtectedRowUnreadable => self,", "Self::At { .. } => self,"),
+             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,", "Self::At { .. } | Self::BoundUnread { .. } => self,"),
             ("the public submission reply carries the refusal site alongside the existing reason",
              "refusal_site = site.map(|site| site as i32);", "refusal_site = None;"),
             ("a counter created from zero starts with its supplied erasure units",
@@ -9355,8 +9355,8 @@ class ShellTests(unittest.TestCase):
                    "is a Refuse every participant copies (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
-            (judged, "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign);",
-             "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now));"),
+            (judged, "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign) {",
+             "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now)) {"),
             (answered,
              "Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),",
              "Err(refusal) => return Err(refusal.into()),"),
@@ -9508,6 +9508,30 @@ class ShellTests(unittest.TestCase):
             (debt, "let paid = amount.min(self.debt);", ("let paid = 0;",)),
             (half, "let amount = need.max(parent.free / 2).min(parent.free);",
              ("let amount = parent.free;", "let amount = need.max(parent.free).min(parent.free);")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_the_commit_judge_spends_a_bounded_total_and_refuses_capacity_only_after_a_reclaim(self):
+        shell = "bound-judge"
+        for law, original, mutants in (
+            ("a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)",
+             "let bounded = bounds::spend(judged, &overlay, &writes)?;\n    writes.extend(bounded);",
+             ("let bounded: Vec<Write> = Vec::new();\n    writes.extend(bounded);",)),
+            ("only the commit judge writes the tables a bound is held in (SHARD-v2 R59)",
+             "if writes_bounds(op) {", ("if false {",)),
+            ("a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)",
+             "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
+            ("a bound refuses CapacityExceeded only where the ledger refused after its reclaim at one cut (SHARD-v2 R59)",
+             "Judged::Refused(_) => return Err(Unread::Refused(Refusal::CapacityExceeded)),",
+             ("Judged::Refused(_) => break,", "Judged::Refused(_) => return Err(Unread::Refused(Refusal::EvidenceUnavailable)),")),
+            ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
+             "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
+            ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
+             "if !predecessor.read_bound_rows(view, keys)? {", ("if true {",)),
+            ("a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)",
+             "Refusal::CapacityExceeded => Kind::CapacityExceeded(proto::Empty {}),", ("Refusal::CapacityExceeded => Kind::EvidenceUnavailable(proto::Empty {}),",)),
+            ("a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)",
+             "tx::Refusal::CapacityExceeded => Reason::CapacityExceeded(Empty {}),", ("tx::Refusal::CapacityExceeded => Reason::IncompleteHistory(Empty {}),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

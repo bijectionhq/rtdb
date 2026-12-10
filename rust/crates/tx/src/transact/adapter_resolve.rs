@@ -213,12 +213,21 @@ struct ViewPredecessor {
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
     has_open_ancestor: bool,
+    /// Where a row's spend of an escrowed bound is charged (SHARD-v2 R59): `None` while no shard owns a placed range, when every
+    /// row spends `Home`'s block.
+    bound_owners: Option<BoundOwners>,
+}
+
+/// The owner of a typed row's cell at the head: the shard whose block of a bound the row spends.
+struct BoundOwners {
+    locator: crate::typed::placer::Locator,
+    placement: rtdb_fold_persisted::history::ShardPlacement,
 }
 
 impl ViewPredecessor {
     fn read(
         view: &View<'_>, key: Vec<u8>, request: &super::AdapterSubmission, stored: Option<&StoredReceipt>,
-        retention: std::time::Duration, assigned: Option<Timestamp>,
+        retention: std::time::Duration, assigned: Option<Timestamp>, typed_places: crate::typed::placer::TypedPlaces,
     ) -> Result<Self> {
         let submit = &request.submit;
         let head = head(view);
@@ -235,6 +244,10 @@ impl ViewPredecessor {
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
+            bound_owners: view.meta().shard_placement().has_placed_owners().then(|| BoundOwners {
+                locator: crate::typed::placer::Locator::new(view.head, typed_places),
+                placement: view.meta().shard_placement().clone(),
+            }),
         };
         if predecessor.receipt.is_some() {
             return Ok(predecessor);
@@ -329,6 +342,22 @@ impl ViewPredecessor {
     }
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
+
+    /// Reads the bound rows the judge asked for ([`Refusal::BoundUnread`]) at the same view, every one in this round, so the next
+    /// judgement runs over them. `false` where it read nothing new: a row that lies at another shard and that this view cannot reach.
+    fn read_bound_rows(&mut self, view: &View<'_>, keys: Vec<(TableName, Vec<u8>)>) -> Result<bool> {
+        let fresh: Vec<(TableName, Vec<u8>)> = keys.into_iter().filter(|key| !self.rows.contains_key(key)).collect();
+        if fresh.is_empty() {
+            return Ok(false);
+        }
+        let read = all_read(fresh.into_iter().map(|(table, key)| {
+            let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
+            let rows = entity_rows(view, defined, &key)?;
+            Ok(((table, key), rows))
+        }))?;
+        self.rows.extend(read);
+        Ok(true)
+    }
 }
 
 impl rtdb_typed::erase::ErasedUnits for ViewPredecessor {
@@ -424,6 +453,12 @@ impl Predecessor for ViewPredecessor {
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
         if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
         self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or(Refusal::EvidenceUnavailable)
+    }
+
+    fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64 {
+        self.bound_owners.as_ref().map_or(u64::from(rtdb_format::log_record::shard::ShardId::HOME.0), |owners| {
+            u64::from(owners.placement.owner(owners.locator.cell(&table.table_ref(), key)).shard.0)
+        })
     }
 }
 
@@ -1040,10 +1075,11 @@ fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
 
-/// Every typed table's definition at the head, `sys.held` included.
+/// Every typed table's definition at the head, `sys.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
 fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
-    let mut definitions = BTreeMap::from([(typed::held_table().table, Defined::fresh(typed::held_table()))]);
+    let mut definitions: BTreeMap<TableName, Defined> = [typed::held_table(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
+        .into_iter().map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in view.reads.range(&registry, &[], &[])? {
         let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).into_iter().next().map(|event| event.operation) else { continue };
         let defined = cells::decode_definition(&stored)?;
@@ -1430,9 +1466,21 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok()
         .filter(|assigned| submit.within.is_none_or(|within| within.judge(*assigned).is_ok()));
-    let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned)?;
+    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places)?;
     let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent);
-    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign);
+    // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
+    // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the
+    // serial one. A row this view cannot reach lies at another shard, whose writer the decision must take part in.
+    let resolved = loop {
+        match SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign) {
+            Err(Refusal::BoundUnread { keys }) => {
+                if !predecessor.read_bound_rows(view, keys)? {
+                    return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
+                }
+            }
+            resolved => break resolved,
+        }
+    };
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),

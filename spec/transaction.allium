@@ -152,6 +152,11 @@ rule CommitTransaction {
 -- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.
 -- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its visibility label.
 -- Missing clearance produces ConstraintAboveWriter without reporting occupancy.
+-- A declared total's bound (SHARD-v2 R59, R45) is judged at the commit over the batch's net change of the bounded quantity, by scope group and by the owner of each changed row.
+-- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
+-- The batch is refused CapacityExceeded only after that reclaim, so the refusal holds exactly when the bounded quantity plus the change exceeds the maximum; refunds and credits are never refused.
+-- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
+-- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
 
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.

@@ -645,12 +645,19 @@ pub enum Refusal {
     #[serde(skip)]
     ErasedAggregateField,
     At { site: SubmitSite, cause: Box<Self> },
+    /// A write would take a declared total above its bound's maximum (SHARD-v2 R59, R45): judged at the commit, only after every
+    /// other owner's headroom was folded back at one cut. It discloses the one fit/full bit and nothing of the total.
+    CapacityExceeded,
+    /// Not an answer: the judge needs the bound rows at these storage keys, which the predecessor has not read. The resolver reads
+    /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
+    #[serde(skip)]
+    BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
 }
 
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
         match self {
-            Self::At { .. } | Self::ProtectedRowUnreadable => self,
+            Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
         }
     }
@@ -785,6 +792,9 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The row deadlines armed at the head (fired or not) on the row at storage key `key` of `table`, or with no key on
     /// every row of `table`, read for each row and table a branch may remove: the deadlines a removal cancels.
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal>;
+    /// The owner whose block of a bound the row at storage key `key` of `table` spends (SHARD-v2 R59): the shard that owns the
+    /// row's cell at the head, `Home` (0) for every row of a database with one owner.
+    fn bound_owner(&self, table: &TableName, key: &[u8]) -> u64;
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.

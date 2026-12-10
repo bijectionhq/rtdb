@@ -1,0 +1,219 @@
+//! The commit judge of escrowed bounds (SHARD-v2 R59, R45) over a declared total's bound. Fixtures are guesses (unrun): the bound
+//! is on `app.seats`'s total `charges`, grouped and scoped by `label`, and every row here has the label `l`.
+
+use std::collections::BTreeMap;
+
+use rtdb_budget::escrow::bound::{BlockRow, BoundRow, LEASE_MICROS};
+use rtdb_index::total::Overflow;
+use rtdb_typed::{
+    bound::{self, BoundKey},
+    judge::{BatchOutcome, Resolution},
+    model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+    submit::{BoundedAdd, Mutation, PutRow, Refusal, Term, Write},
+};
+
+use super::{View, decide, outcome, submit};
+
+/// The judge's commit time in these tests, and a lease that is alive at it.
+const NOW: i64 = 120;
+const ALIVE: i64 = NOW + LEASE_MICROS;
+
+fn seats() -> TableName { TableName::new("app", "seats").unwrap() }
+
+fn total_bound(max: u64, sum: &str) -> TotalBound { TotalBound { sum: sum.to_owned(), max, scope: vec!["label".to_owned()] } }
+
+fn bounded(max: u64, sum: &str) -> TableDef {
+    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
+    TableDef {
+        table: seats(),
+        columns: vec![column("label", ColumnType::Utf8), column("amount", ColumnType::Int64)],
+        indexes: vec![IndexDef {
+            name: "charges".to_owned(),
+            kind: IndexKind::Total {
+                group_by: vec!["label".to_owned()], sums: vec!["amount".to_owned()], keeps_erased: false,
+                overflow: Default::default(), on_expire: Default::default(), bound: Some(total_bound(max, sum)),
+            },
+        }],
+        valid_time: false,
+        expires: false,
+        place_by: None,
+    }
+}
+
+fn seat(id: &[u8], amount: i64) -> Row {
+    Row {
+        id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        columns: [("label".to_owned(), Value::Utf8("l".to_owned())), ("amount".to_owned(), Value::Int64(amount))].into(),
+    }
+}
+
+fn put_seat(id: &[u8], amount: i64) -> Mutation {
+    Mutation::Put {
+        table: seats(),
+        row: PutRow {
+            id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            columns: [
+                ("label".to_owned(), Term::Value(Value::Utf8("l".to_owned()))),
+                ("amount".to_owned(), Term::Value(Value::Int64(amount))),
+            ].into(),
+        },
+    }
+}
+
+fn delete_seat(id: &[u8]) -> Mutation { Mutation::Delete { table: seats(), place: b"home".to_vec(), id: id.to_vec() } }
+
+/// A database whose `seats` total is bounded at `max` (of the row count where `sum` is empty), holding `rows`.
+fn view(max: u64, sum: &str, rows: &[Row]) -> View {
+    let mut view = View { definitions: [(seats(), Defined::fresh(bounded(max, sum)))].into(), ..View::default() };
+    for row in rows {
+        view.rows.insert((seats(), row.key()), vec![row.clone()]);
+    }
+    view
+}
+
+fn key(max: u64, sum: &str) -> BoundKey { BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)) }
+
+fn with_parent(view: &mut View, key: &BoundKey, parent: &BoundRow) {
+    view.rows.insert((bound::bounds_table().table, key.parent_key()), vec![bound::parent_row(key, parent)]);
+}
+
+fn with_block(view: &mut View, key: &BoundKey, owner: u64, block: &BlockRow) {
+    view.rows.insert((bound::bound_blocks_table().table, key.block_key(owner)), vec![bound::block_row(key, owner, block)]);
+}
+
+/// The parent and the blocks a batch's writes moved.
+fn moved(writes: &[Write]) -> (Option<BoundRow>, BTreeMap<u64, BlockRow>) {
+    let (mut parent, mut blocks) = (None, BTreeMap::new());
+    for write in writes {
+        let Write::Put { table, row } = write else { continue };
+        if *table == bound::bounds_table().table {
+            parent = bound::read_parent(row);
+        }
+        if *table == bound::bound_blocks_table().table {
+            blocks.insert(bound::block_owner(row).unwrap(), bound::read_block(row).unwrap());
+        }
+    }
+    (parent, blocks)
+}
+
+fn writes(view: &View, ops: Vec<Mutation>) -> Vec<Write> {
+    let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(ops)) else { panic!("writes") };
+    writes
+}
+
+#[test]
+fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_local_add() {
+    let empty = view(10, "", &[]);
+    let (parent, blocks) = moved(&writes(&empty, vec![put_seat(b"a", 1)]));
+    let parent = parent.expect("the first spend borrows from a parent never lent");
+    assert_eq!((parent.free, parent.granted(0)), (5, 5), "half of what is free");
+    assert_eq!(blocks[&0], BlockRow { spent: 1, headroom: 4, lease_until: ALIVE, lent_under: 10 });
+    let mut next = view(10, "", &[seat(b"a", 1)]);
+    with_parent(&mut next, &key(10, ""), &parent);
+    with_block(&mut next, &key(10, ""), 0, &blocks[&0]);
+    let (parent, blocks) = moved(&writes(&next, vec![put_seat(b"b", 1)]));
+    assert_eq!(parent, None, "a spend within the block writes only the block");
+    assert_eq!((blocks[&0].spent, blocks[&0].headroom), (2, 3));
+}
+
+#[test]
+fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refused() {
+    let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
+    with_parent(&mut full, &key(2, ""), &BoundRow { max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
+    with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
+    assert_eq!(decide(&full, &submit(vec![put_seat(b"c", 1)])).unwrap_err(), Refusal::CapacityExceeded);
+    let (_, blocks) = moved(&writes(&full, vec![delete_seat(b"a")]));
+    assert_eq!((blocks[&0].spent, blocks[&0].headroom), (1, 1), "a refund moves spent back into headroom");
+    let (parent, blocks) = moved(&writes(&full, vec![delete_seat(b"a"), put_seat(b"c", 1)]));
+    assert!(parent.is_none() && blocks.is_empty(), "a refund in the same batch funds the spend: the batch's net change is judged, here none");
+}
+
+/// Two owners: `Home` (0) has spent its block of 4, shard 7 holds 6 of which it spent 2.
+fn two_owners() -> View {
+    let mut view = view(10, "", &[]);
+    with_parent(&mut view, &key(10, ""), &BoundRow { max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into() });
+    with_block(&mut view, &key(10, ""), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
+    with_block(&mut view, &key(10, ""), 7, &BlockRow { spent: 2, headroom: 4, lease_until: ALIVE, lent_under: 10 });
+    view
+}
+
+#[test]
+fn a_refusal_comes_only_after_every_other_owners_headroom_is_folded_back_at_one_cut() {
+    let view = two_owners();
+    let four: Vec<Mutation> = [b"c", b"d", b"e", b"f"].iter().map(|id| put_seat(*id, 1)).collect();
+    let (parent, blocks) = moved(&writes(&view, four.clone()));
+    assert_eq!(blocks[&7], BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 10 }, "shard 7's headroom came back, its spent stayed");
+    assert_eq!(blocks[&0].spent, 8);
+    let parent = parent.expect("the reclaim and the lend write the parent");
+    assert_eq!((parent.free, parent.granted(7)), (0, 2));
+    assert!(parent.accounts().conserved());
+    let mut five = four;
+    five.push(put_seat(b"g", 1));
+    assert_eq!(decide(&view, &submit(five)).unwrap_err(), Refusal::CapacityExceeded, "4 + 2 spent and 5 more exceed 10, exactly");
+}
+
+#[test]
+fn a_bound_row_the_judge_has_not_read_re_plans_the_batch_and_refuses_nothing() {
+    let mut view = two_owners();
+    view.bounds_unread.insert(key(10, "").block_key(7));
+    assert_eq!(
+        decide(&view, &submit(vec![put_seat(b"c", 1)])).unwrap_err(),
+        Refusal::BoundUnread { keys: vec![(bound::bound_blocks_table().table, key(10, "").block_key(7))] },
+        "no refusal before the reclaim reads every block",
+    );
+    view.bounds_unread.clear();
+    assert!(matches!(decide(&view, &submit(vec![put_seat(b"c", 1)])), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back_under_it() {
+    let rows = [seat(b"a", 1), seat(b"b", 1), seat(b"c", 1), seat(b"d", 1), seat(b"e", 1)];
+    let mut lowered = view(3, "", &rows);
+    with_parent(&mut lowered, &key(3, ""), &BoundRow { max: 10, free: 4, debt: 0, blocks: [(0, 6)].into() });
+    with_block(&mut lowered, &key(3, ""), 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 10 });
+    assert_eq!(decide(&lowered, &submit(vec![put_seat(b"f", 1)])).unwrap_err(), Refusal::CapacityExceeded,
+        "headroom lent under 10 does not spend under 3");
+    let (parent, blocks) = moved(&writes(&lowered, vec![delete_seat(b"a"), delete_seat(b"b"), delete_seat(b"c")]));
+    assert_eq!(parent, None, "a refund asks nobody");
+    assert_eq!((blocks[&0].spent, blocks[&0].headroom), (2, 4), "the 5 spent above the new maximum were never refused retroactively");
+    let mut refunded = view(3, "", &rows[3..]);
+    with_parent(&mut refunded, &key(3, ""), &BoundRow { max: 10, free: 4, debt: 0, blocks: [(0, 6)].into() });
+    with_block(&mut refunded, &key(3, ""), 0, &blocks[&0]);
+    let (parent, blocks) = moved(&writes(&refunded, vec![put_seat(b"f", 1)]));
+    let parent = parent.expect("the spend re-lends under the lowered maximum");
+    assert_eq!((parent.max, parent.debt, blocks[&0].spent), (3, 0, 3), "the debt was paid back first");
+    assert!(parent.accounts().conserved());
+}
+
+#[test]
+fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
+    let mut view = view(10, "amount", &[seat(b"a", 3)]);
+    with_parent(&mut view, &key(10, "amount"), &BoundRow { max: 10, free: 5, debt: 0, blocks: [(0, 5)].into() });
+    with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
+    let add = |delta| Mutation::Add(BoundedAdd {
+        table: seats(), place: b"home".to_vec(), id: b"a".to_vec(), column: "amount".to_owned(), delta, min: i64::MIN, max: i64::MAX,
+        overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+    });
+    let (parent, blocks) = moved(&writes(&view, vec![add(2)]));
+    assert_eq!((parent, blocks[&0].spent, blocks[&0].headroom), (None, 5, 0), "within the block: a local add");
+    let (parent, blocks) = moved(&writes(&view, vec![add(3)]));
+    assert!(parent.is_some(), "past the block: a borrow in the same commit");
+    assert_eq!(blocks[&0].spent, 6);
+    assert_eq!(decide(&view, &submit(vec![add(8)])).unwrap_err(), Refusal::CapacityExceeded, "3 + 8 exceeds 10");
+    let (_, blocks) = moved(&writes(&view, vec![add(-3)]));
+    assert_eq!(blocks[&0].spent, 0, "a credit is never refused");
+}
+
+#[test]
+fn no_submission_defines_or_writes_the_bound_tables() {
+    let put = Mutation::Put {
+        table: bound::bounds_table().table,
+        row: PutRow {
+            id: b"forged".to_vec(), place: b"bound".to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            columns: Default::default(),
+        },
+    };
+    assert_eq!(decide(&view(1, "", &[]), &submit(vec![put])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(bound::bound_blocks_table())])).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 });
+}

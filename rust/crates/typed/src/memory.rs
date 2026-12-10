@@ -163,6 +163,10 @@ impl MemoryDatabase {
             def: Defined::fresh(held), visibility: Some(Visibility { column: "_place".into() }),
             generation: 0, rows: BTreeMap::new(),
         });
+        // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
+        for def in [crate::bound::bounds_table(), crate::bound::bound_blocks_table()] {
+            state.tables.insert(def.table.clone(), Table { def: Defined::fresh(def), visibility: None, generation: 0, rows: BTreeMap::new() });
+        }
         let mut family = purge::Family::default();
         let member = family.join(DatabaseId(id), None).expect("an empty family has no member");
         Self::born(id, token_key, 0, Arc::new(state), Arc::new(Mutex::new(family)), member)
@@ -1132,6 +1136,8 @@ impl Predecessor for PredecessorView<'_> {
                 .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
         }).collect())
     }
+    /// A memory database is one owner: every row spends `Home`'s block.
+    fn bound_owner(&self, _: &TableName, _: &[u8]) -> u64 { 0 }
 }
 
 #[cfg(test)]

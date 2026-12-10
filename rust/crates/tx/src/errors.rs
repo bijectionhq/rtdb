@@ -6,6 +6,9 @@ pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Confli
 pub const ANCHOR_UNSUPPORTED: Code =
     Code::new("rtdb.place/anchor-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ARGUMENT_SCHEMA: Code = Code::new("rtdb.tx/argument-schema", Kind::Incorrect(IncorrectKind::Invalid));
+/// A spend of an escrowed bound (SHARD-v2 R59) needs a parent or a block row another shard holds: a borrow, a refill or a reclaim.
+/// The deciding writer re-plans the submission as an `Xact` with that shard; nothing is appended.
+pub const BOUND_ELSEWHERE: Code = Code::new("rtdb.shard/bound-elsewhere", Kind::Busy(BusyKind::Busy));
 pub const CLOCK_REFUSED: Code = Code::new("rtdb.adapter/clock-refused", Kind::Conflict(ConflictKind::ClockRefused));
 pub const INDEX_BUILDING: Code = Code::new("rtdb.adapter/index-building", Kind::Busy(BusyKind::Busy));
 pub const SQL_INDEX_BUILDING: Code = Code::new("rtdb.sql/index-building", Kind::Busy(BusyKind::Busy));

@@ -202,6 +202,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::ProtectedRowUnreadable(_) => Refusal::ProtectedRowUnreadable,
         Reason::InvalidReadWitness(_) => Refusal::InvalidReadWitness,
         Reason::ErasedAggregateField(_) => Refusal::ErasedAggregateField,
+        Reason::CapacityExceeded(_) => Refusal::CapacityExceeded,
         other => return Err(format!("unexpected submit refusal {other:?}").into()),
     })
 }

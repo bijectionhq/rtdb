@@ -74,7 +74,7 @@
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "an already located or protected-row refusal keeps its original disclosure": "match self \\{\\s*Self::At \\{ \\.\\. \\} \\| Self::ProtectedRowUnreadable => self,\\s*cause => Self::At \\{ site, cause: Box::new\\(cause\\) \\},"
+        "an already located or protected-row refusal keeps its original disclosure": "match self \\{\\s*Self::At \\{ \\.\\. \\} \\| Self::ProtectedRowUnreadable \\| Self::BoundUnread \\{ \\.\\. \\} => self,\\s*cause => Self::At \\{ site, cause: Box::new\\(cause\\) \\},"
       }
     },
     {
