@@ -3,21 +3,14 @@
 use std::collections::BTreeMap;
 
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_tx::{publication::{self, Part, PartError, PartKey}, transact::GuardedWrite};
+use rtdb_tx::{publication::{self, Change, Edit, Part, PartError, PartKey, PublicationId}, transact::GuardedWrite};
 use rtdb_value::{coord::LogId, hash::Digest, labels::DecisionVisibility};
 use sha2::{Digest as _, Sha256};
-
-/// Scope of one publication and of the receipt its successful decision will write.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PublicationId {
-    pub database: LogId,
-    pub principal: Digest,
-    pub key: Vec<u8>,
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublicationError {
     InvalidKey,
+    WrongDatabase,
     PartMoved,
     ManifestMoved,
     Empty,
@@ -50,6 +43,18 @@ impl PartReplacement {
     pub fn expected(&self) -> Option<Digest> { self.expected }
     pub fn bytes(&self) -> &[u8] { &self.encoded }
     pub fn digest(&self) -> Digest { self.part.digest }
+
+    pub fn edit(&self) -> Edit {
+        Edit {
+            publication: self.publication.clone(),
+            predecessor_manifest: self.predecessor,
+            change: Change::Stage {
+                address: self.address.clone(),
+                expected: self.expected,
+                bytes: self.encoded.clone(),
+            },
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -137,6 +142,87 @@ impl StagedPublication {
     }
 }
 
+/// Passive fold of acknowledged edits in a single database.
+///
+/// The ordering owner supplies the stock limit on admission and replays acknowledged records without consulting
+/// today's limit. A limit reduction can therefore prevent growth without destroying admitted parts.
+#[derive(Debug)]
+pub struct PublicationJournal {
+    database: LogId,
+    open: BTreeMap<PublicationId, StagedPublication>,
+    charged_bytes: u64,
+}
+
+impl PublicationJournal {
+    pub fn new(database: LogId) -> Self {
+        Self { database, open: BTreeMap::new(), charged_bytes: 0 }
+    }
+
+    pub fn get(&self, id: &PublicationId) -> Option<&StagedPublication> { self.open.get(id) }
+
+    pub fn charged_bytes(&self) -> u64 { self.charged_bytes }
+
+    pub fn stage(
+        &self, id: &PublicationId, address: PartKey, expected: Option<Digest>, body: Part, limit: u64,
+    ) -> Result<StageDecision, PublicationError> {
+        self.require_database(id)?;
+        let available = limit.saturating_sub(self.charged_bytes);
+        match self.open.get(id) {
+            Some(held) => held.stage(address, expected, body, available),
+            None => StagedPublication::new(id.clone())?.stage(address, expected, body, available),
+        }
+    }
+
+    /// Only the current manifest can be abandoned. The resulting edit releases all of its charge on acknowledgement.
+    pub fn abandon(&self, id: &PublicationId, manifest: Digest) -> Result<Edit, PublicationError> {
+        self.require_database(id)?;
+        self.require_manifest(id, manifest)?;
+        Ok(Edit { publication: id.clone(), predecessor_manifest: manifest, change: Change::Abandon })
+    }
+
+    /// Fold an edit from an authenticated durable prefix. Returns the bytes an Abandon released.
+    pub fn apply_durable(&mut self, edit: Edit) -> Result<u64, PublicationError> {
+        let Edit { publication, predecessor_manifest, change } = edit;
+        self.require_database(&publication)?;
+        match change {
+            Change::Stage { address, expected, bytes } => {
+                let mut vacant = None;
+                let held = match self.open.get_mut(&publication) {
+                    Some(held) => held,
+                    None => vacant.insert(StagedPublication::new(publication.clone())?),
+                };
+                if held.manifest() != predecessor_manifest { return Err(PublicationError::ManifestMoved); }
+                let StageDecision::Write(replacement) = held.recover_stage(address, expected, &bytes)?
+                    else { return Err(PublicationError::PartMoved) };
+                let prior = held.parts.get(&replacement.address).map_or(0, |part| part.bytes);
+                let charged = (self.charged_bytes - prior).checked_add(replacement.part.bytes)
+                    .ok_or(PublicationError::StagingExhausted)?;
+                held.apply_durable(replacement)?;
+                if let Some(held) = vacant { self.open.insert(publication, held); }
+                self.charged_bytes = charged;
+                Ok(0)
+            }
+            Change::Abandon => {
+                let released = self.require_manifest(&publication, predecessor_manifest)?.charged_bytes();
+                self.open.remove(&publication);
+                self.charged_bytes -= released;
+                Ok(released)
+            }
+        }
+    }
+
+    fn require_database(&self, id: &PublicationId) -> Result<(), PublicationError> {
+        if id.database != self.database { return Err(PublicationError::WrongDatabase); }
+        Ok(())
+    }
+
+    fn require_manifest(&self, id: &PublicationId, manifest: Digest) -> Result<&StagedPublication, PublicationError> {
+        let held = self.open.get(id).ok_or(PublicationError::Empty)?;
+        if held.manifest() != manifest { return Err(PublicationError::ManifestMoved); }
+        Ok(held)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_format::log_record::shard::ShardId;
@@ -206,5 +292,36 @@ mod tests {
             other => panic!("unexpected mutation {other:?}"),
         }).collect::<Vec<_>>();
         assert_eq!(ids, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn publication_journal_replays_replacements_and_releases_only_the_abandoned_manifest() {
+        let id = publication().id;
+        let mut journal = PublicationJournal::new(id.database);
+        let mut recovered = PublicationJournal::new(id.database);
+        let key = address(ShardId::HOME, 5);
+        let first = replacement(journal.stage(&id, key.clone(), None, body(5), 512).unwrap());
+        let bytes = first.bytes().len() as u64 + 1;
+        let digest = first.digest();
+        let first = first.edit();
+        assert_eq!(journal.charged_bytes(), 0);
+        journal.apply_durable(first.clone()).unwrap();
+        recovered.apply_durable(Edit::decode(&first.encode()).unwrap()).unwrap();
+        let before = journal.get(&id).unwrap().manifest();
+        let other = PublicationId { key: vec![7; 16], ..id.clone() };
+        assert!(matches!(journal.stage(&other, key.clone(), None, body(7), bytes), Err(PublicationError::StagingExhausted)));
+        let stale_abandon = journal.abandon(&id, before).unwrap();
+        let changed = replacement(journal.stage(&id, key, Some(digest), body(6), bytes).unwrap()).edit();
+        journal.apply_durable(changed.clone()).unwrap();
+        recovered.apply_durable(Edit::decode(&changed.encode()).unwrap()).unwrap();
+        assert_eq!(journal.apply_durable(stale_abandon), Err(PublicationError::ManifestMoved));
+        assert_eq!(journal.charged_bytes(), bytes);
+        let abandon = journal.abandon(&id, journal.get(&id).unwrap().manifest()).unwrap();
+        assert_eq!(journal.apply_durable(abandon.clone()), Ok(bytes));
+        assert_eq!(recovered.apply_durable(Edit::decode(&abandon.encode()).unwrap()), Ok(bytes));
+        assert_eq!(recovered.apply_durable(abandon), Err(PublicationError::Empty));
+        assert_eq!(journal.charged_bytes(), 0);
+        assert_eq!(recovered.charged_bytes(), 0);
+        assert!(recovered.get(&id).is_none());
     }
 }

@@ -69,12 +69,16 @@ Anchored receipt status reads the seated writer's fresh cut, and a forwarded era
 
 ### Staged publication
 
-`rtdb_writer::publication::StagedPublication` owns the passive fold of a still-open publication and its part charges.
+`rtdb_writer::publication::PublicationJournal` owns the passive fold of acknowledged edits and their staging-stock balance.
+`rtdb_writer::publication::StagedPublication` holds the keyed parts of one still-open publication.
 A stage proposes a compare-and-replace of one participant and part key, bound to the predecessor manifest.
 The fold takes a proposal only after its durable acknowledgement, and a duplicate part returns the existing digest.
 It charges the canonical bytes and name of each live part, admitting only the increase against available staging stock.
+The canonical `rtdb.tx.PublicationEdit` binds both Stage and Abandon to the database, principal, publication key and current manifest.
+An acknowledged Abandon drops that manifest and releases the sum of its live part charges.
+Replay reconstructs the balance from acknowledged records independently of the current stock limit.
 A terminal decision requires the exact manifest and orders the home or participant parts lexicographically by participant and key.
 `rtdb_tx::publication::PartKey` is the participant seam for SHARD-v2: a local publication can hold many parts at home, and an `Xact` can assign one part to each owner.
-The writer's active ordering path still needs durable Stage and Abandon records, staging-stock settlement and replay, and a bounded publication record for wide results.
+The writer's active ordering path still needs to append the edit records, retain their fold across log trims, and publish wide results.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

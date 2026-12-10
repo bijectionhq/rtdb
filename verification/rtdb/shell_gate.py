@@ -7413,6 +7413,14 @@ class ShellTests(unittest.TestCase):
              "if self.manifest() != manifest { return Err(PublicationError::ManifestMoved); }", ""),
             ("every part contributes guards, mutations and conditional effects to one decision",
              "condition.append(&alternative.condition)?;", ""),
+            ("open publications share the staging stock",
+             "let available = limit.saturating_sub(self.charged_bytes);", "let available = limit;"),
+            ("a recovered stage checks the predecessor before proposing its replacement",
+             "if held.manifest() != predecessor_manifest { return Err(PublicationError::ManifestMoved); }", ""),
+            ("acknowledged abandonment compares the exact manifest and releases all of its charge",
+             "self.charged_bytes -= released;", ""),
+            ("the durable edit requires a canonical representation",
+             "if edit.encode() != bytes { return Err(invalid); }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

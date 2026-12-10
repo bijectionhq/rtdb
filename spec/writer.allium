@@ -26,6 +26,29 @@ rule FoldAcknowledgedPublicationPart {
         stage.staged_bytes = stage.staged_bytes - stage.prior_part_bytes + stage.replacement_bytes
 }
 
+entity PublicationStock {
+    charged_bytes: Integer
+    limit_bytes: Integer
+}
+
+rule AdmitPublicationGrowth {
+    -- One database's open publications share the staging stock.
+    -- A replacement charges only the bytes above its replaced part's charge.
+    when: StageSubmitted(stock, stage)
+    requires: stage.replacement_bytes - stage.prior_part_bytes <= max(0, stock.limit_bytes - stock.charged_bytes)
+    ensures: PublicationStageAdmitted(stage)
+}
+
+rule ReleaseAbandonedPublication {
+    -- Replay uses the acknowledged manifest and charges without reading the current stock limit.
+    -- A stale abandon cannot close a different manifest.
+    when: PublicationAbandonAcknowledged(stock, stage)
+    requires: stage.durable and stage.expected_manifest_held
+    ensures:
+        stock.charged_bytes = stock.charged_bytes - stage.staged_bytes
+        stage.staged_bytes = 0
+}
+
 use "./history.allium" as history
 use "./log.allium" as log
 use "./read.allium" as read

@@ -5,7 +5,16 @@
       "require": {
         "a stage folds only on its publication and predecessor manifest": "if publication != self\\.id \\|\\| predecessor != self\\.manifest\\(\\) \\{ return Err\\(PublicationError::ManifestMoved\\); \\}",
         "the staged byte charge replaces the replaced part's charge": "self\\.charged_bytes = \\(self\\.charged_bytes - prior\\)\\.checked_add\\(part\\.bytes\\)\\.ok_or\\(PublicationError::StagingExhausted\\)\\?;",
-        "publish binds the exact manifest before assembling the joint decision": "if self\\.manifest\\(\\) != manifest \\{ return Err\\(PublicationError::ManifestMoved\\); \\}\\s*let parts = self\\.parts\\.values\\(\\)\\.map\\(\\|part\\| &part\\.body\\)\\.chain\\(tail\\);\\s*let submit = publication::join\\(self\\.id\\.database, self\\.id\\.key\\.clone\\(\\), within, parts\\)"
+        "publish binds the exact manifest before assembling the joint decision": "if self\\.manifest\\(\\) != manifest \\{ return Err\\(PublicationError::ManifestMoved\\); \\}\\s*let parts = self\\.parts\\.values\\(\\)\\.map\\(\\|part\\| &part\\.body\\)\\.chain\\(tail\\);\\s*let submit = publication::join\\(self\\.id\\.database, self\\.id\\.key\\.clone\\(\\), within, parts\\)",
+        "open publications share the staging stock": "let available = limit\\.saturating_sub\\(self\\.charged_bytes\\);",
+        "a recovered stage checks the predecessor before proposing its replacement": "if held\\.manifest\\(\\) != predecessor_manifest \\{ return Err\\(PublicationError::ManifestMoved\\); \\}\\s*let StageDecision::Write\\(replacement\\) = held\\.recover_stage",
+        "acknowledged abandonment compares the exact manifest and releases all of its charge": "let released = self\\.require_manifest\\(&publication, predecessor_manifest\\)\\?\\.charged_bytes\\(\\);\\s*self\\.open\\.remove\\(&publication\\);\\s*self\\.charged_bytes -= released;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/publication/edit.rs"],
+      "require": {
+        "the durable edit requires a canonical representation": "if edit\\.encode\\(\\) != bytes \\{ return Err\\(invalid\\); \\}"
       }
     },
     {

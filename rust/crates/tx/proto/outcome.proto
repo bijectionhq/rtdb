@@ -908,6 +908,24 @@ message PublicationPart {
   optional Alternative alternative = 3;
 }
 
+// One edit admitted against the current manifest of a database-local publication.
+message PublicationEdit {
+  message Stage {
+    optional uint32 participant = 1;
+    optional bytes name = 2;
+    optional bytes expected_part = 3;
+    optional bytes part = 4;
+  }
+  optional bytes database = 1;
+  optional bytes principal = 2;
+  optional bytes key = 3;
+  optional bytes predecessor_manifest = 4;
+  oneof change {
+    Stage stage = 5;
+    Empty abandon = 6;
+  }
+}
+
 // ---- The canonical request.
 
 // The key an admission reads from a request's canonical bytes: `GuardedWrite.key`'s field, every other field skipped.
