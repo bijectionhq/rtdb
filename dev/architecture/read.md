@@ -169,15 +169,21 @@ A database with placed shards needs a home-certified complete cut across the own
 The authenticated pool relay admits `Data.Read` under the caller's own credentials.
 The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay installs on its downstream connection before forwarding any page.
 
-Every pool read is routed by one consistency, decided once from its request by `rtdb-cell::database_handle::ReadConsistency::of`: a read bound to a writer epoch, or naming neither `min_cut` nor `at`, is `Linearizable`; otherwise a read naming `min_cut` is bounded at least by it, and else one naming `at` by that exact position (`ReadConsistency::Bounded(ReplicaRead)`).
-A head read is linearizable whatever seal evidence it asks for, so an optimistic base, a writer's opening head read and a sealed head all see the database's latest commit.
-`rtdb-adapter-server` `DataService::reader` sends a linearizable read where the database's writer applies (`DataService::at_writer`, the path a change feed takes): through pool ingress's `AdapterIngress::writer`, relayed to the writer's node or served here if this node writes it, on the catalog attachment.
-There a head read is captured only after `DatabaseHandle::confirm_head_read` confirms the writer's applied head holds every commit acknowledged before the call (`confirm_linearizable`, the writer's fresh probe).
-Only a bounded read reaches `AdapterIngress::reader` and a followed replica: `ReplicaRead` is constructed only by `ReadConsistency::of`, `PoolReads::reader` takes it, and a replica-bound call (`Reading::Replica`) answers through `Attachment::adapter_read_replica` at that read's own bound, never at the replica's head.
-A followed handle refuses a head read `DATABASE_NOT_HELD` (`confirm_head_read`), so no path answers a linearizable read from a replica.
-`DatabaseHandle::admit_replica_read` admits a bounded or historical read against the current head register's restorable floor and fresh masking marks from the member and its lineage.
-Both `AtLeast` and `Exact` refuse below that floor even if the replica has yet to apply a raise.
-The admitted capture uses the durable masks, so an older applied head hides the versions named by a later resolution.
+A hosted `rtdb.data.v1.Data.Read` naming neither `min_cut` nor `at` is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
+The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
+The writer checks the caller's Read authority and any bound writer epoch, certifies one exact cut, and returns it with the database's follower fanout.
+The writer checks the managed epoch and suspension in the same certification command under the probed tenure.
+The ingress relays the original query directly to a follower in that fanout using one `x-rtdb-read-index-bin` value, the 16-byte database ID followed by the unsigned 64-bit big-endian position.
+The header is admitted only on an authenticated same-pool relay.
+If the caller requests a covering seal, the writer can supply its signed tip with the certificate, which the ingress relays as protobuf `rtdb.data.v1.SealEvidence` in `x-rtdb-read-index-covering-bin`.
+Keeping the original request preserves its evidence and scope semantics.
+The follower rechecks the certificate's database identity, the caller's authority, the live floor and family closure, and waits up to `wait_millis` (30 s at most) to apply the cut.
+It answers exactly that cut, including when it has already applied a newer cut, or refuses.
+Before delivery the follower rechecks the live name binding and provisioned access.
+A node without an accepting follower refuses a certified read, while counting the read toward follower scale-out.
+A client-pinned read without a writer epoch uses the caller's min cut or exact position (`ReadConsistency::Bounded`).
+Explicit bounds with a writer epoch and catalog-only calls keep the writer's existing scoped paths.
+Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.
 An unresolved family erase refuses the read until the member's resolution is available.
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
@@ -186,16 +192,16 @@ Held query and typed answer delivery check the current family closure against th
 
 ## Followed reads
 
-A bounded pool read of a database the serving process does not write may be served from a followed handle: a read-only seat and the `rtdb-cell::replica` `Replica` Active Object that owns its `rtdb-tx` `Follower`.
+A caller-bounded or writer-certified pool read may be served from a followed handle: a read-only seat and the `rtdb-cell::replica` `Replica` Active Object that owns its `rtdb-tx` `Follower`.
 The replica waits on the database's log for a record past the position it applied, folds the log through the one replay fold, and publishes an `AppliedHead` Monitor with the database's erase masks applied; no reader drives it.
 A read naming the least cut it must see (`ReadRequest.min_cut`) is answered at the follower's admitted cut, its applied head once that head is at or above the min cut, and a read naming an exact position (`ReadRequest.at`) at that position once the replica has applied it; either waits at most the read's `wait_millis` (30 s at most), and is never answered below its cut: a follower still behind refuses `rtdb/basis-ahead`, answered `Unavailable`, to be retried.
 The follower folds the same head a writer does, visibility history included, so it serves every database.
 `rtdb-cell::followers::Followers` (Monitor Object) holds a process's followed databases, one replica per database shared by its readers, at most `AdmissionOptions::max_followed`, dropping the least recently read first.
 A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on a parked database, it ends, and the next read follows the database afresh from its current head.
 `rtdb-cell::pool_reads::PoolReads` (Passive Object) is a pool member's reads of databases it may not write: the name's `name/` binding, the tenant's provisioned access, the birth feed key a capability must cover, and the `Followers` that serve them.
-It reads no seat: a followed reader's scope check (`ReaderScope`) holds the pool and the database's own log, and checks the caller's capability pool, so a node and a follower process admit the same reads; a call bound to a writer epoch is linearizable and never reaches it.
+It reads no seat: a followed reader's scope check (`ReaderScope`) holds the pool and the database's own log, and checks the caller's capability pool, and a certified read preserves any epoch in the original call.
 A pool may run read followers (`rtdb run` with a `follower` process section, `rtdb-host::follower`): processes that advertise `MemberRole::Follower`, open the storage domain read-only (`rtdb-cell::ReadOnlyReclaim`, a shared key service, no retirement) and serve only followed reads.
-A node's `PoolAdapter::reader`, reached only by a bounded read, counts a client's read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-server` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
+A node's `PoolAdapter::reader` counts a caller-bounded read as its pool's read demand (`rtdb-host::read_demand`) and asks `Mover::read_follower` for the database's followers, ranked by `PoolView::followers`, and relays the read to the first that accepts the peer adapter exchange (`ReaderTarget::Peer`, `rtdb-adapter-server` `relay_read`); a relayed read is served where it lands, and a node with no accepting follower serves the read from its own replica (`ReaderTarget::Replica`).
 A follower's role is its certificate's, never its configuration's: the issuance function certifies the task role `rtdb.<cell>.<pool>.follower` as `PoolRole::Follower`, the one role a certificate names (`urn:rtdb:role:follower`), `rtdb-host::assemble` refuses `rtdb.host/certificate-role` to start a follower under a member's certificate or a node, worker or control process under a follower's, `Mover::read_follower` relays only to a peer certified as a follower, and `rtdb-cell::peer::admits` refuses every peer request from one.
 Its AWS deploy is the `rtdb-pool` `<pool>-follower` service, sized by the read demand its pool's nodes publish, from zero to its pool class's ceiling (`control-plane.md`, "Follower count"), under a role granted a node's reads and no write but its own member record; it opens its pool's session-state key and never stages it.
 A follower's `FollowerAdapter` refuses writes, change feeds and linearizable reads `FOLLOWER_READS_ONLY`; its peer `FollowerHandler` (`rtdb-edge::relay`) accepts relays only from its pool's current nodes, and none once it drains.

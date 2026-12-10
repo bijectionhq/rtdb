@@ -1102,7 +1102,8 @@ message Query {
 }
 
 message ReadRequest {
-  // Omit both fields to read at the current cut. Naming a position requires
+  // Omit both bounds for a linearizable head read. A pool writer certifies the
+  // cut and a follower answers at that exact cut after applying it. Naming a position requires
   // a database id and returns Exact frame evidence while the cut is within
   // the published history window or retained by a pin.
   // Position zero is the empty prefix and uses the genesis anchor.
@@ -1132,6 +1133,21 @@ message ReadRequest {
   uint32 wait_millis = 13;
 }
 
+// Internal exchange between authenticated pool members under the caller's authority.
+message ReadIndexRequest {
+  string database = 1;
+  optional bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  bool want_covering_seal = 4;
+}
+
+message ReadIndexReply {
+  Cut cut = 1;
+  uint32 followers = 2;
+  uint64 ticket = 3;
+  SealEvidence covering_seal = 4;
+}
+
 
 message ReadCutEvidence {
   message Record {
@@ -1143,7 +1159,7 @@ message ReadCutEvidence {
     Empty genesis = 2;
   }
   // The writer's seal, with its segment's genesis. A covering seal is
-  // present when the serving node has sealed its tip. A retained frame
+  // present when the writer has sealed its tip. A retained frame
   // carries its Exact seal on a named-position read or an erase receipt.
   // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
@@ -2775,6 +2791,7 @@ message Refusal {
 
 service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
+  rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);

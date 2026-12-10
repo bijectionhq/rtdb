@@ -55,7 +55,11 @@ Coordinate the upgrade of membership participants before enabling the signal bec
 
 A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell::records::MemberRole`).
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
-Followers are addressed by (database, cut): only a read bounded by its own `ReadRequest.min_cut` or exact `at` is relayed to one, and a follower that has not applied that cut refuses `rtdb/basis-ahead`; a linearizable read (a head read, or one bound to a writer epoch) goes to the database's writer (see `read.md`, "Read consistency").
+Followers serve caller-bounded reads and writer-certified head reads after they apply the required cut.
+A certified read uses the database's first k eligible rendezvous ranks.
+The writer chooses k from the larger of the current and previous minute counts of certified reads for that database, divided into bands of the class's follower read target.
+A per-database ticket rotates first choice within the prefix, and the ingress tries available peers inside that same prefix.
+An empty prefix or failure to open any peer refuses a certified read.
 
 ### Follower count (Bijection R13, R13b)
 
@@ -65,7 +69,7 @@ Demand is counted where reads are routed, never where they are served.
 A node's one routing point for a client's bounded read is `PoolAdapter::reader` (`rtdb-host::process`), which `DataService::reader` reaches only with a `ReplicaRead`, the token `ReadConsistency::of` mints for a read bounded by its own min cut or exact position.
 There, before choosing between the follower its pool places the database's reads on and its own followed replica, the node counts the read (`rtdb-host::read_demand::PoolReadDemand::place`), so a read relayed to a follower and one the node serves itself count alike.
 A read a pool member relayed to the node is served there uncounted: the node that relayed it counted it.
-A linearizable read has no `ReplicaRead`, goes to the writer, and never counts.
+The certifying writer also counts each certified head read exactly once, including when no follower accepts the relay.
 Each node registers the shared series `rtdb.pool.bounded_reads` with the `cell` and `pool` dimensions (`rtdb-metrics::MetricScope::Shared`).
 The cell renders `deployment.cloud.metrics.namespace` as `rtdb.metrics` in the non-secret deployment document.
 Cloud configuration requires this destination, so a node always starts its CloudWatch exporter even when a secret supplies its engine settings.
@@ -92,7 +96,7 @@ An exact-capacity band is a function of the pool's demand alone, so it needs nei
 Why AWS-native scaling rather than a control-process scaler: sizing is a platform act on a deployment resource (the ECS service's desired count), which the platform already owns for nodes and workers (R8); the measurement stays in RTDB, and the only RTDB surface is one counter on the existing metric export path.
 The data path makes no AWS call: the routing point increments an atomic, and the exporter, a separate Active Object, publishes on its own step.
 A new follower takes its share once its member record is published, since nodes place a database's reads on their pool's followers by rendezvous over membership; no node is reconfigured.
-A single hot database is placement's concern, not sizing's: rendezvous places its reads on the same followers whatever their count.
+A hot database's certified demand widens its rendezvous prefix as more followers become available.
 
 A follower scaled in drains on `SIGTERM` (`rtdb-host::follower::drain`, bounded by `FOLLOWER_DRAIN_WITHIN`, 20 s, inside its task's 30 s stop timeout): it closes `rtdb-edge::relay::FollowerRelays`, a Monitor Object over its relayed reads in flight, so its peer end refuses a new relay `rtdb.edge/follower-draining` (Unavailable) and the node relays to its next follower or reads itself; it advertises its member record draining, so placement drops it (`MemberRecord::is_follower`); and it waits until every relayed read's permit, held on that read's stream, is back.
 Its member record is withdrawn when its membership agent stops, after the drain.

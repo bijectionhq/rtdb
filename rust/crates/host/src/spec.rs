@@ -83,6 +83,8 @@ pub struct NodeSections {
     pub history_policy: HistoryPolicy,
     /// The most nodes the node's pool scales to, published in its pool envelope; `None` bounds none.
     pub max_nodes: Option<std::num::NonZeroU32>,
+    /// Reads per second per follower in this pool's capacity band.
+    pub follower_read_target: Option<std::num::NonZeroU32>,
     /// Whether this node serves the home of its databases to shard writers on other nodes.
     pub shard_home: ShardHome,
 }

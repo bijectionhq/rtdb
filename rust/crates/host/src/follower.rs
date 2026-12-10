@@ -4,12 +4,11 @@
 //! A follower runs only under a certificate the issuance function issued to a read follower (`PoolRole::Follower`,
 //! checked at assembly), and advertises `MemberRole::Follower` in its pool's membership; a node places a database's reads on the
 //! pool's followers by rendezvous (`PoolView::followers`) and relays each read over the peer protocol's adapter
-//! exchange. Only a read bounded by its own min cut or exact position is relayed here. The follower serves it from a
+//! exchange. A read carrying a client bound or a writer-certified cut is relayed here. The follower serves it from a
 //! followed handle (`rtdb_cell::pool_reads::PoolReads`): a replica folds the database's log through Logkeeper, and the
 //! read is answered at an admitted cut at or above its min cut, or at its exact position, once the replica has applied
-//! it, or refused `rtdb/basis-ahead`. Its scope check reads the database's own log, never a seat. Writes, change feeds
-//! and linearizable reads (head reads and reads bound to a writer epoch) stay on the writer's node: a follower refuses
-//! them.
+//! it, or refused `rtdb/basis-ahead`. Its scope check reads the database's own log.
+//! A certified head read always uses its exact cut.
 //!
 //! Its pool sizes its followers from the read demand its nodes publish (Bijection R13b, `crate::read_demand`), between
 //! its pool class's floor, zero, and ceiling (`rtdb-pool`); a follower counts nothing. Scaled in, a follower drains
@@ -54,8 +53,7 @@ pub(crate) async fn drain(relays: &FollowerRelays, member: &MembershipAgent) {
     relays.drained().await;
 }
 
-/// A follower's pool ingress: every bounded read is served here, from a followed handle; writes, change feeds and
-/// linearizable reads, which the data service sends to the writer, are refused.
+/// A follower's pool ingress serves caller-bounded and writer-certified reads from followed handles.
 struct FollowerAdapter {
     pool: String,
     memory: Arc<MemoryBudget>,
@@ -86,7 +84,18 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     async fn writer(
         &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose,
     ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
-        Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves bounded reads only; writes, change feeds and linearizable reads go to the database's writer"))
+        Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves caller-bounded and writer-certified reads"))
+    }
+
+    async fn recheck_certified_read(
+        &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
+    ) -> Result<()> {
+        let reads = self.reads.get()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
+        if reads.admit(name, principal.user_id()).await? != database {
+            return Err(Anomaly::gone("The certified database no longer serves under this name"));
+        }
+        Ok(())
     }
 }
 

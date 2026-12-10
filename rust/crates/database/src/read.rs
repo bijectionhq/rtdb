@@ -30,8 +30,8 @@ impl MinCut {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadConsistency {
     /// The database's latest commit, as its writer confirms it now: every read naming neither a min cut nor an exact
-    /// position (a head read, its seal evidence whatever kind), and every read bound to a writer epoch. Only the
-    /// writer serves it; a replica's applied head may lag the writer's, so no replica ever answers it.
+    /// position (a head read, with any seal evidence), and every read bound to a writer epoch.
+    /// A follower can serve a head read once it carries the writer's certified exact cut.
     Linearizable,
     /// A read bounded by a cut it names, which a replica may serve once it has applied through that cut.
     Bounded(ReplicaRead),
@@ -127,8 +127,8 @@ impl ReplicaRead {
 
 impl DatabaseHandle {
     /// Certifies a pool read's cut under this database's current writer.
-    pub async fn certify_read_index(&self, writer_epoch: Option<u64>) -> Result<rtdb_writer::ReadIndex> {
-        self.writes.certify_read_index(writer_epoch.map(rtdb_value::coord::WriterEpoch)).await
+    pub async fn certify_read_index(&self, scope: Option<rtdb_writer::ReadIndexScope>) -> Result<rtdb_writer::ReadIndex> {
+        self.writes.certify_read_index(scope).await
     }
 
     /// The shared admission for historical and followed reads. It takes the floor from the live head register
@@ -153,7 +153,7 @@ impl DatabaseHandle {
 
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
     /// commit acknowledged before the call. A followed handle refuses `DATABASE_NOT_HELD`: its replica's head may lag
-    /// the writer's, so a head read goes to the database's writer.
+    /// the writer's. A certified read instead uses the replica's exact-cut admission.
     pub async fn confirm_head_read(&self) -> Result<()> {
         if self.follows() {
             return Err(Anomaly::from_code(

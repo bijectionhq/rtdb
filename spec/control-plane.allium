@@ -225,20 +225,24 @@ entity MembershipReader {
 entity ReadFollowerPlacement {
     -- A pool's read followers: processes that advertise the Follower member role, write no database and serve the pool reads its nodes relay to them.
     -- A database's reads are placed on the pool's live, undrained followers, ranked per database by headroom-weighted rendezvous, so every node of the pool relays one database's reads to the same followers while membership holds.
-    -- Only a read bounded by its own min cut or exact position is placed on a follower (PoolRead in read): a linearizable read, a head read or one bound to a writer epoch, goes to the database's writer.
+    -- A follower can serve a caller's bounded read or a head read whose cut was certified by the database's writer (PoolRead in read).
+    -- The node selects a follower from the first k eligible rendezvous ranks for a certified read.
+    -- The writer derives k from the database's observed certified demand using the pool class's follower target band.
+    -- Requests rotate inside that prefix, and absence of an accepting follower refuses the certified read.
     -- A node relays a bounded client read that reached it directly to the best-ranked follower that accepts it, and serves the read itself from its own replica when the pool has none or none accepts.
     -- A relayed read is never relayed again, and a follower accepts relayed reads only from its pool's current nodes.
-    -- Writes, change feeds and linearizable reads stay on the database's writer: a follower refuses them.
+    -- Writes and change feeds stay on the database's writer.
     -- A follower's role is its certificate's: the issuance function certifies a follower task role as a follower, a process runs as a follower exactly when its certificate names it one, a node relays only to a peer certified as a follower, and a peer certified as a follower sends no peer request.
     -- A follower's platform role reads what a node reads, writes nothing but its own member record, and publishes metrics to one namespace only.
     placed_on_drained_or_expired: Boolean
     relayed_twice: Boolean
     follower_wrote: Boolean
     relay_from_non_member: Boolean
-    linearizable_read_placed: Boolean
+    uncertified_head_read_placed: Boolean
+    certified_read_outside_rendezvous_prefix: Boolean
 
-    invariant OnlyBoundedReadsPlaced {
-        not linearizable_read_placed
+    invariant OnlyBoundedOrCertifiedReadsPlaced {
+        not uncertified_head_read_placed and not certified_read_outside_rendezvous_prefix
     }
 
     invariant PlacedOnlyOnLiveFollowers {
@@ -256,7 +260,8 @@ entity ReadFollowerPlacement {
 
 entity ReadFollowerScaling {
     -- Bijection R13 (round 38 item 6) and R13b: RTDB alone sizes a pool's read followers from the read demand its nodes observe; no client sends a demand signal and no deployment input sets their count.
-    -- Each node counts every client read it routes that is bounded by its own min cut or exact position (OnlyBoundedReadsPlaced), once, at its one routing point, before it chooses between a follower and its own replica, so a read relayed to a follower and one the node serves itself count alike.
+    -- A node counts every caller-bounded client read once before choosing a follower or its own replica.
+    -- The database writer counts a head read once when it certifies the cut, including when its pool has no follower.
     -- A read a pool member relayed to a node was counted by the node that relayed it, and is not counted again.
     -- Each node publishes its count as one series its pool's nodes share, tagged with its cell and pool and no member; their sum per minute is the pool's demand.
     -- Every deployed cloud node requires the CloudWatch destination from the non-secret deployment document and publishes there even when a secret supplies its engine settings.
@@ -264,13 +269,13 @@ entity ReadFollowerScaling {
     -- Nodes always run, so the demand is observed while the pool has no follower: the floor is zero (pool_classes followers min).
     -- Sustained demand sets the follower count to the number of the class's target-wide bands the demand reaches, from one up to the class's ceiling; sustained idleness sets it to zero; a lower count is set at most once a cooldown, and no window both starts and stops followers.
     -- While the pool has no follower, its nodes serve every bounded read from their own replicas.
-    -- A linearizable read is never placed on a follower, so it is never counted and never adds a follower.
+    -- A certified read contributes to demand even when the pool has no follower and the request is refused.
     -- A follower placed by a scale-out serves once it joins its pool's membership as a follower: no node is reconfigured.
     -- A follower scaled in drains: it stops admitting relayed reads and advertises its member record draining, so a node relays elsewhere or reads itself, and it withdraws its member record only once the reads it admitted have finished or its drain window has passed.
     floor: Integer
     ceiling: Integer
     followers: Integer
-    linearizable_read_counted: Boolean
+    certified_read_uncounted: Boolean
     client_bounded_read_uncounted: Boolean
     relayed_read_counted_twice: Boolean
     idle_with_followers_after_window: Boolean
@@ -282,8 +287,8 @@ entity ReadFollowerScaling {
         0 = floor and floor <= followers and followers <= ceiling and 1 <= ceiling
     }
 
-    invariant OnlyBoundedReadsCounted {
-        not linearizable_read_counted
+    invariant CertifiedDemandCounted {
+        not certified_read_uncounted
     }
 
     invariant EveryBoundedReadCountedOnce {

@@ -47,7 +47,7 @@ pub use seat::Roll;
 mod park;
 pub use park::ColdParked;
 mod fresh;
-pub use fresh::ReadIndex;
+pub use fresh::{ReadIndex, ReadIndexScope};
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod writer;

@@ -185,6 +185,18 @@ fn a_pool_bounds_its_nodes_only_when_its_node_section_names_a_positive_maximum()
 }
 
 #[test]
+fn a_node_uses_its_positive_follower_read_target() {
+    let target = |extra: &str| {
+        let config = Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{extra}"))))?;
+        let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH)? else { panic!("expected Role::Node") };
+        Ok::<_, Anomaly>(sections.follower_read_target)
+    };
+    assert_eq!(target("").unwrap(), None);
+    assert_eq!(target(", followerReadTarget: 90").unwrap().unwrap().get(), 90);
+    assert!(target(", followerReadTarget: 0").is_err());
+}
+
+#[test]
 fn a_node_with_pgwire_off_runs_no_pgwire_server_and_names_no_engine_server() {
     let configuration = |extra: &str| {
         let config = Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{extra}"))))?;

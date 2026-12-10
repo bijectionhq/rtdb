@@ -32,7 +32,7 @@ use crate::protocol::{
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, status_from_anomaly,
-        status_from_external, unavailable_status, unsupported_status,
+        status_from_external, status_from_refusal, unavailable_status, unsupported_status,
     },
     verbs,
 };
@@ -45,7 +45,7 @@ use rtdb_database::{
     serving::{ServingAttachment, ServingCatalog, check_attachment},
 };
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_value::error::Anomaly;
+use rtdb_value::{coord::{Cut, DatabaseId}, error::Anomaly};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -56,10 +56,12 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, ReadCall, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget};
+use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+const READ_INDEX_HEADER: &str = "x-rtdb-read-index-bin";
+const READ_INDEX_COVERING_HEADER: &str = "x-rtdb-read-index-covering-bin";
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
@@ -123,7 +125,7 @@ impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
             data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
-            | data_paths::HANDOFF | data_paths::RAISE_FLOOR => Some(Route::Writer),
+            | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
             data_paths::READ => Some(Route::Read),
             data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
@@ -221,6 +223,46 @@ fn relay_read_deadline() -> Status {
     unavailable_status("The peer answer has no live delivery deadline", RefusalEffect::NotApplied)
 }
 
+fn read_index_refusal(reason: Reason) -> Status {
+    status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "The writer refused the read index")
+}
+
+#[derive(Debug, PartialEq)]
+struct CertifiedCut {
+    basis: Cut,
+    covering_seal: Option<proto::SealEvidence>,
+}
+
+fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &proto::ReadRequest) -> Result<Option<CertifiedCut>, Status> {
+    let values = metadata.get_all_bin(READ_INDEX_HEADER);
+    let mut values = values.iter();
+    let covers = metadata.get_all_bin(READ_INDEX_COVERING_HEADER);
+    let mut covers = covers.iter();
+    let covering = covers.next();
+    let Some(value) = values.next() else {
+        if covering.is_some() {
+            return Err(invalid_request_status("A covering seal requires its peer read index"));
+        }
+        return Ok(None);
+    };
+    if !relayed {
+        return Err(forbidden_status("A read index requires a pool peer relay"));
+    }
+    if values.next().is_some() || request.at.is_some() || request.min_cut.is_some() {
+        return Err(invalid_request_status("A certified head read carries one peer read index"));
+    }
+    if covers.next().is_some() || covering.is_some() && crate::protocol::read_seal_kind(request) != Some(proto::SealKind::Covering) {
+        return Err(invalid_request_status("A peer read index carries at most its requested covering seal"));
+    }
+    let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid peer read index"))?;
+    let basis = Cut::from_bytes(&bytes).map_err(pre)?;
+    let covering_seal = covering.map(|value| {
+        let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid read index covering seal"))?;
+        proto::SealEvidence::decode(bytes).map_err(|_| invalid_request_status("Invalid read index covering seal"))
+    }).transpose()?;
+    Ok(Some(CertifiedCut { basis, covering_seal }))
+}
+
 /// The capability right a capability principal needs for a data directory read.
 fn read_right(admitted: &Admitted) -> Result<(), Status> {
     match admitted.principal().capability() {
@@ -247,6 +289,85 @@ impl DataService {
             DataRoutes::Pool(pool) => Some(&pool.ingress),
             DataRoutes::Catalog => None,
         }
+    }
+
+    fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> {
+        self.ingress().and_then(|ingress| ingress.read_indexes())
+    }
+
+    async fn certify_here(
+        &self, admitted: &Admitted, reading: &ReadCall, request: &proto::ReadIndexRequest, routing: &dyn ReadIndexRouting,
+    ) -> Result<proto::ReadIndexReply, Status> {
+        let database = reading.database_id();
+        if let Some(requested) = &request.database_id {
+            crate::protocol::database::admit(database, requested).map_err(read_index_refusal)?;
+        }
+        let index = run(admitted, reading.certify_read_index(), RefusalEffect::NotApplied).await?.map_err(read_index_refusal)?;
+        let covering_seal = if request.want_covering_seal {
+            run(admitted, reading.covering_seal(), RefusalEffect::NotApplied).await?
+        } else {
+            None
+        };
+        self.check_read(admitted, reading.database())?;
+        let fanout = routing.count_certified(database, self.0.monotonic.now());
+        Ok(proto::ReadIndexReply {
+            cut: Some(proto::Cut { database_id: to_wire(database), position: index.basis().position(), time_micros: None }),
+            followers: fanout.width.get(),
+            ticket: fanout.ticket,
+            covering_seal,
+        })
+    }
+
+    async fn read_index(&self, request: Request<proto::ReadIndexRequest>) -> Result<Response<proto::ReadIndexReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        if !admitted.origin().relayed {
+            return Err(forbidden_status("A read index requires a pool peer relay"));
+        }
+        let routing = self.read_indexes().ok_or_else(|| forbidden_status("This process certifies no pool read index"))?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 1)?;
+        if let Some(id) = &body.database_id {
+            verbs::fields::database(id)?;
+        }
+        let Placed::Here(reading, _held) = self.at_writer(&admitted, &body.database, body.writer_epoch).await? else {
+            return Err(unavailable_status("The certifying writer is no longer here", RefusalEffect::NotApplied));
+        };
+        Ok(Response::new(self.certify_here(&admitted, &reading, &body, routing).await?))
+    }
+
+    async fn obtain_read_index(
+        &self, admitted: &Admitted, request: proto::ReadIndexRequest, metadata: &MetadataMap, routing: &dyn ReadIndexRouting,
+    ) -> Result<(CertifiedCut, FollowerFanout), Status> {
+        let certificate = match self.at_writer(admitted, &request.database, request.writer_epoch).await? {
+            Placed::Here(reading, _held) => self.certify_here(admitted, &reading, &request, routing).await?,
+            Placed::Peer(peer) => {
+                let mut client = relay(peer).await?;
+                run(admitted, client.read_index(relayed(metadata, request)), RefusalEffect::NotApplied).await?
+                    .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?.into_inner()
+            }
+        };
+        let cut = certificate.cut.and_then(|cut| {
+            let database_id = cut.database_id.as_ref().try_into().ok()?;
+            Some(Cut::new(database_id, cut.position))
+        }).ok_or_else(|| internal_status("Missing or invalid read index cut", RefusalEffect::NotApplied))?;
+        let width = std::num::NonZeroU32::new(certificate.followers)
+            .ok_or_else(|| internal_status("Missing read index follower width", RefusalEffect::NotApplied))?;
+        Ok((CertifiedCut { basis: cut, covering_seal: certificate.covering_seal }, FollowerFanout { width, ticket: certificate.ticket }))
+    }
+
+    async fn certified_reader(&self, admitted: &Admitted, request: &proto::ReadRequest, index: CertifiedCut) -> Result<(ReadCall, Held), Status> {
+        let CertifiedCut { basis, covering_seal } = index;
+        self.admit(admitted, &request.database, Right::Read)?;
+        let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
+        let read = rtdb_database::ReplicaRead::from_read_index(basis);
+        let target = ingress.reader(&request.database, admitted.principal(), admitted.origin(), read).await.map_err(pre)?;
+        let ReaderTarget::Replica(attachment) = target else {
+            return Err(unavailable_status("The certified follower did not admit the read", RefusalEffect::NotApplied));
+        };
+        crate::protocol::database::admit(DatabaseId(attachment.database_id()), &basis.database_id()).map_err(read_index_refusal)?;
+        let binding = Reading::Replica { attachment, read, name: request.database.clone(), covering_seal };
+        let call = self.unbound(admitted, request.writer_epoch).bind(binding, Right::Read).map_err(pre)?;
+        Ok((call, Held { _ingress: None }))
     }
 
     /// The call, not yet bound to a database, under the admitted principal and the request's writer epoch.
@@ -325,11 +446,18 @@ impl DataService {
         }
     }
 
-    /// Where a read runs, by the one consistency its request asks for ([`ReadConsistency::of`]). A linearizable read
-    /// (a head read, or any read bound to a writer epoch) runs where the database's writer applies
-    /// ([`DataService::at_writer`]). Through pool ingress, a read bounded by its own min cut or exact position runs on a
-    /// followed replica of the database here, or is relayed to the follower the pool places its reads on; otherwise it
-    /// runs on this node's catalog attachment.
+    async fn check_certified_delivery(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
+        if let Reading::Replica { read, name, .. } = database
+            && let rtdb_database::ReplicaCut::Certified(basis) = read.cut()
+        {
+            let ingress = self.ingress().ok_or_else(|| forbidden_status("This process serves no pool replicas"))?;
+            ingress.recheck_certified_read(name, DatabaseId(basis.database_id()), admitted.principal()).await.map_err(pre)?;
+        }
+        Ok(())
+    }
+
+    /// Routes a caller-bounded read or a read using the writer's catalog path.
+    /// Through pool ingress, a caller-bounded read may use a followed handle here or be relayed to a follower.
     async fn reader(&self, admitted: &Admitted, request: &proto::ReadRequest) -> Result<Placed<ReadCall>, Status> {
         let name = &request.database;
         let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) else {
@@ -338,7 +466,9 @@ impl DataService {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
-                ReaderTarget::Replica(attachment) => (Reading::Replica { attachment, read, name: name.clone() }, Held { _ingress: None }),
+                ReaderTarget::Replica(attachment) => (
+                    Reading::Replica { attachment, read, name: name.clone(), covering_seal: None }, Held { _ingress: None },
+                ),
                 ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
             None => {
@@ -381,9 +511,26 @@ impl DataService {
         let (request_metadata, _, mut body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         rtdb_adapter_api::typed::pin_typed_read(&mut body)?;
-        let (reading, held) = match self.reader(&admitted, &body).await? {
-            Placed::Here(reading, held) => (reading, held),
-            Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body).await,
+        verbs::data::read(&body)?;
+        let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &body)?;
+        let (reading, held) = if let Some(index) = read_index {
+            self.certified_reader(&admitted, &body, index).await?
+        } else if body.at.is_none() && body.min_cut.is_none() && let Some(routing) = self.read_indexes() {
+            if admitted.origin().relayed {
+                return Err(forbidden_status("A relayed head read requires its writer's read index"));
+            }
+            let ask = proto::ReadIndexRequest {
+                database: body.database.clone(), database_id: body.database_id.clone(), writer_epoch: body.writer_epoch,
+                want_covering_seal: crate::protocol::read_seal_kind(&body) == Some(proto::SealKind::Covering),
+            };
+            let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;
+            let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
+            return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index)).await;
+        } else {
+            match self.reader(&admitted, &body).await? {
+                Placed::Here(reading, held) => (reading, held),
+                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None).await,
+            }
         };
         let database = reading.database().clone();
         let bound = reading.database_id();
@@ -431,6 +578,7 @@ impl DataService {
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             let _held = (held, charged);
             if first_grant.is_some() || !scoped {
+                service.check_certified_delivery(&admitted, &database).await?;
                 service.check_read(&admitted, &database)?;
             }
             if let Some(grant) = first_grant {
@@ -438,6 +586,7 @@ impl DataService {
             }
             yield first;
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+                service.check_certified_delivery(&admitted, &database).await?;
                 let view = delivery.lock().unwrap().take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
@@ -548,14 +697,19 @@ impl DataService {
         Ok(Response::new(replies))
     }
 
-    /// Relays a read: a linearizable one to the database's writer's node, which answers at its confirmed head, and a
-    /// bounded one to the follower the pool placed the database's reads on, which answers at or above the read's cut
-    /// once it has applied it, or refuses `rtdb/basis-ahead`. Either answer comes back unchanged.
+    /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
     async fn relay_read(
-        &self, admitted: Admitted, egress: &ConnectionEgress, peer: rtdb_net::NetStream, metadata: MetadataMap, body: proto::ReadRequest,
+        &self, admitted: Admitted, egress: &ConnectionEgress, peer: rtdb_net::NetStream, metadata: MetadataMap,
+        body: proto::ReadRequest, index: Option<CertifiedCut>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let mut client = relay(peer).await?;
         let mut request = relayed(&metadata, body);
+        if let Some(CertifiedCut { basis, covering_seal }) = index {
+            request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
+            if let Some(seal) = covering_seal {
+                request.metadata_mut().insert_bin(READ_INDEX_COVERING_HEADER, tonic::metadata::MetadataValue::from_bytes(&seal.encode_to_vec()));
+            }
+        }
         request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
         let replies = run(&admitted, client.read(request), RefusalEffect::NotApplied).await?
             .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
@@ -943,6 +1097,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::SEALED_CHANGES => {
                 unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply)
             }
+            data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::SEALED_READ => {
                 unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply)
             }
@@ -981,10 +1136,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_peer_can_supply_a_single_certified_head_cut() {
+        let basis = Cut::new([2; 16], 42);
+        let value = tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes());
+        let mut metadata = MetadataMap::new();
+        let request = proto::ReadRequest::default();
+        assert_eq!(peer_read_index(false, &metadata, &request).unwrap(), None);
+        metadata.insert_bin(READ_INDEX_HEADER, value.clone());
+        assert!(peer_read_index(false, &metadata, &request).is_err());
+        assert_eq!(peer_read_index(true, &metadata, &request).unwrap(), Some(CertifiedCut { basis, covering_seal: None }));
+        let pinned = proto::ReadRequest { at: Some(43), ..Default::default() };
+        assert!(peer_read_index(true, &metadata, &pinned).is_err());
+        let covering = proto::SealEvidence::default();
+        metadata.insert_bin(READ_INDEX_COVERING_HEADER, tonic::metadata::MetadataValue::from_bytes(&covering.encode_to_vec()));
+        assert!(peer_read_index(true, &metadata, &request).is_err());
+        let request = proto::ReadRequest { require_cut_evidence: true, ..request };
+        assert_eq!(peer_read_index(true, &metadata, &request).unwrap(), Some(CertifiedCut { basis, covering_seal: Some(covering) }));
+        metadata.append_bin(READ_INDEX_HEADER, value);
+        assert!(peer_read_index(true, &metadata, &request).is_err());
+    }
+
+    #[test]
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
             data_paths::SUBMIT, data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
-            data_paths::HANDOFF, data_paths::RAISE_FLOOR,
+            data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }

@@ -267,6 +267,7 @@ struct NodeSettings {
     history_policy: rtdb_cell::records::HistoryPolicy,
     /// The pool's limits, published with its membership headroom as its envelope.
     pool_limits: rtdb_cell::pool_envelope::PoolLimits,
+    follower_read_target: std::num::NonZeroU32,
     shard_home: ShardHome,
 }
 
@@ -290,6 +291,8 @@ impl PoolAdapter {
 impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
+    fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { Some(self) }
+
     /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
     /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
     /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
@@ -298,6 +301,9 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_database::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
+        if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "Only a read follower serves a certified read"));
+        }
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let db_id = reads.admit(name, principal.user_id()).await?;
@@ -329,6 +335,22 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
+    fn count_certified(
+        &self, database: rtdb_value::coord::DatabaseId, now: rtdb_effects::Tick,
+    ) -> rtdb_adapter_server::data::adapter::FollowerFanout {
+        self.demand.place_certified(database, now)
+    }
+
+    async fn certified_follower(
+        &self, database: rtdb_value::coord::DatabaseId, fanout: rtdb_adapter_server::data::adapter::FollowerFanout,
+        origin: rtdb_grpc::origin::RequestOrigin,
+    ) -> Result<rtdb_net::NetStream> {
+        self.agent()?.mover().certified_follower(database, origin.proof, origin.remote, fanout.width, fanout.ticket).await
     }
 }
 
@@ -381,7 +403,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy, max_nodes, shard_home,
+        local_compaction, agent, history_policy, max_nodes, follower_read_target, shard_home,
     } = sections;
     let registers = Registers::new(store.clone());
     let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
@@ -402,10 +424,11 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         quota_bytes: limits.quota_bytes,
         max_record_bytes: limits.max_record_bytes as u64,
     };
+    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
         effects, network, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
-        pool_limits, shard_home,
+        pool_limits, follower_read_target, shard_home,
     };
     let (handle, mut driver) = node(settings, domain).await?;
     let cancellation = driver.cancellation();
@@ -479,7 +502,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         ShardHome::Local => None,
         ShardHome::Remote => Some(Arc::new(crate::shard_front::ShardFront::new())),
     };
-    let demand = Arc::new(PoolReadDemand::default());
+    let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
     });

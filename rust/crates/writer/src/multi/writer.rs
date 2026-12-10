@@ -643,9 +643,9 @@ impl WriterHandle {
     }
 
     /// Certifies the exact cut of the shared fresh round under the current writer.
-    pub async fn certify_read_index(&self, epoch: Option<WriterEpoch>) -> Result<super::fresh::ReadIndex> {
+    pub async fn certify_read_index(&self, scope: Option<super::ReadIndexScope>) -> Result<super::ReadIndex> {
         let cut = self.fresh_cut().await?;
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex { cut, epoch, reply }))).await
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex { cut, scope, reply }))).await
     }
 
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).

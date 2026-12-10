@@ -9,6 +9,12 @@ use super::seat::{SeatLifecycle, SeatStatus};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReadIndex(Cut);
 
+/// The caller's managed writer scope, when the request names an epoch.
+pub struct ReadIndexScope {
+    pub epoch: WriterEpoch,
+    pub pool: Option<String>,
+}
+
 impl ReadIndex {
     pub fn basis(self) -> Cut { self.0 }
 }
@@ -29,13 +35,21 @@ impl SeatLifecycle<'_> {
     }
 
     /// Certifies the round's exact position under the seat that the round confirmed.
-    pub(super) async fn certify_read_index(&mut self, cut: FreshCut, epoch: Option<WriterEpoch>) -> Result<ReadIndex> {
-        let held = self.database.authority()?;
-        if epoch.is_some_and(|epoch| epoch != held.epoch) {
-            return Err(Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE, "The read index was requested under another writer epoch"));
-        }
-        if self.database.placed_shards().is_some() {
+    pub(super) async fn certify_read_index(&mut self, cut: FreshCut, scope: Option<ReadIndexScope>) -> Result<ReadIndex> {
+        if self.database.seat.health.prefix().is_some() && self.database.placed_shards().is_some() {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "A read index across shard owners requires a complete cut from home"));
+        }
+        let held = self.database.authority()?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let db = &seat.log.db;
+        let admission = self.database.seat.admission.suspension;
+        if let Some(scope) = scope {
+            if scope.pool.as_deref().is_some_and(|pool| pool != db.pool.as_str()) {
+                return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
+            }
+            admission.require_scope(db, held.epoch.0, scope.epoch.0)?;
+        } else {
+            admission.require_unsuspended(db)?;
         }
         let target = self.confirm_cut(cut).await?;
         self.database.require_authority(held)?;

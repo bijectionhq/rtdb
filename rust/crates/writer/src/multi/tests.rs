@@ -2177,9 +2177,12 @@ async fn a_read_index_is_refused_under_the_wrong_epoch_or_without_the_writer() {
     let pipeline = crate::WriterHandle::new(writer);
     let receipt = pipeline.transact(put(1, 1, "committed")).await.unwrap();
 
-    assert_eq!(pipeline.certify_read_index(Some(epoch)).await.unwrap().basis(), receipt.basis);
-    let error = pipeline.certify_read_index(Some(WriterEpoch(epoch.0 + 1))).await.unwrap_err();
+    let scope = |epoch, pool| Some(ReadIndexScope { epoch, pool });
+    assert_eq!(pipeline.certify_read_index(scope(epoch, None)).await.unwrap().basis(), receipt.basis);
+    let error = pipeline.certify_read_index(scope(WriterEpoch(epoch.0 + 1), None)).await.unwrap_err();
     assert_eq!(error.code, crate::errors::WRITER_EPOCH_STALE);
+    let error = pipeline.certify_read_index(scope(epoch, Some("wrong-pool".to_owned()))).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::WORKLOAD_GRANT);
     pipeline.shutdown().await.unwrap();
     assert!(pipeline.certify_read_index(None).await.is_err());
 }

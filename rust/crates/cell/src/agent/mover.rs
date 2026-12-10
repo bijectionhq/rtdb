@@ -92,10 +92,31 @@ impl Mover {
     pub async fn read_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
     ) -> Option<rtdb_net::NetStream> {
+        self.dial_read_follower(db_id, proof, remote, FOLLOWER_TRIES, 0).await
+    }
+
+    /// Rotates traffic within the demand-sized rendezvous prefix for a certified read.
+    pub async fn certified_follower(
+        &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
+        width: std::num::NonZeroU32, ticket: u64,
+    ) -> Result<rtdb_net::NetStream> {
+        self.dial_read_follower(db_id, proof, remote, width.get() as usize, ticket).await
+            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "No placed follower accepted the certified read"))
+    }
+
+    async fn dial_read_follower(
+        &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
+        width: usize, ticket: u64,
+    ) -> Option<rtdb_net::NetStream> {
         let view = self.presence.membership().pool(self.residency.seats().pool())?;
         let now = crate::wall_millis(self.wall.as_ref());
-        let placed = view.followers(&Db(db_id.uuid()).to_string(), now, None);
-        for candidate in placed.into_iter().take(FOLLOWER_TRIES) {
+        let mut placed = view.followers(&Db(db_id.uuid()).to_string(), now, None);
+        placed.truncate(width);
+        if !placed.is_empty() {
+            let first = (ticket % placed.len() as u64) as usize;
+            placed.rotate_left(first);
+        }
+        for candidate in placed {
             let follower = candidate.key.node.as_str();
             match self.followers.open_adapter(candidate.record.addr(), follower, rtdb_identity::PoolRole::Follower, proof, remote).await {
                 Ok(stream) => return Some(stream),

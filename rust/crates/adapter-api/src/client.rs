@@ -24,6 +24,7 @@ use crate::{cell::v1 as cell, data::v1 as data};
 pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
+    pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
@@ -175,6 +176,7 @@ where
         self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), ProstCodec::default()).await
     }
 
+    unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
     unary!(
         /// Typed queries at an exact cut of a terminally sealed database, a split's sealed parent included, within its hold.
@@ -347,6 +349,7 @@ mod tests {
         client.unhold(data::UnholdRequest::default()).await.unwrap_err();
         client.handoff(data::HandoffRequest::default()).await.unwrap_err();
         client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
+        client.read_index(data::ReadIndexRequest::default()).await.unwrap_err();
         client.retained_footprint(data::RetainedFootprintRequest::default()).await.unwrap_err();
         client.restorable_floors(data::RestorableFloorsRequest::default()).await.unwrap_err();
         client.retained_floor(data::RetainedFloorRequest::default()).await.unwrap_err();
@@ -356,7 +359,7 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
-            data_paths::ERASE_STATUS, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
+            data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
             data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ]);

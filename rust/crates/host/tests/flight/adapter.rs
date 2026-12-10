@@ -10,6 +10,9 @@ use rtdb_adapter_server::protocol::{
     WriterBinding, decode_status_refusal, proto,
 };
 use rtdb_adapter_server::cell::service::CellRoutes;
+use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
+use rtdb_grpc::origin::RequestOrigin;
+use rtdb_auth::Principal;
 use rtdb_adapter_server::data::service::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
 use rtdb_wire::admin::v1 as admin;
@@ -291,9 +294,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
-        let (ingress, target) = tokio::io::duplex(16 << 10);
-        self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_adapter_server::data::adapter::WriterTarget::Peer(Box::new(ingress)))
+        test_read_relay(&self.writer, origin).map(WriterTarget::Peer)
     }
 }
 
@@ -377,13 +378,24 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
         _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
-        let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
-        let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await)).await?;
+        let id = if name == "tenant" {
+            super::support::database_id(name)
+        } else {
+            [name.strip_prefix("db-").unwrap().parse::<u8>().unwrap(); 16]
+        };
+        let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes(id)).await)).await?;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::PlacedDatabase::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         panic!("no write reaches a follower")
+    }
+
+    async fn recheck_certified_read(
+        &self, name: &str, database: DatabaseId, _: &rtdb_auth::Principal,
+    ) -> rtdb_value::error::Result<()> {
+        assert_eq!(database.0, super::support::database_id(name));
+        Ok(())
     }
 }
 
@@ -406,9 +418,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for RelayToFollower {
         &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
-        let (ingress, target) = tokio::io::duplex(16 << 10);
-        self.follower.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(Box::new(ingress)))
+        test_read_relay(&self.follower, origin).map(ReaderTarget::Peer)
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -466,6 +476,100 @@ struct CountingNode {
     writer_calls: std::sync::atomic::AtomicUsize,
 }
 
+#[derive(Default)]
+struct CertifiedRoute {
+    writer: Option<ServerHandle>,
+    follower: Option<ServerHandle>,
+    advance: Option<Arc<Seat>>,
+    counted: std::sync::atomic::AtomicU32,
+}
+
+impl std::fmt::Debug for CertifiedRoute {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CertifiedRoute").finish_non_exhaustive()
+    }
+}
+
+fn test_read_relay(server: &ServerHandle, origin: RequestOrigin) -> rtdb_value::error::Result<rtdb_net::NetStream> {
+    let (near, far) = tokio::io::duplex(16 << 10);
+    let endpoint = |stream| rtdb_net::NetStream::plain(stream, rtdb_net::NetAddress::memory("read-index"), rtdb_effects::system::monotonic());
+    server.accept_pool_relay(endpoint(far), origin.proof, origin.remote)?;
+    Ok(endpoint(near))
+}
+
+#[async_trait::async_trait]
+impl AdapterIngress for CertifiedRoute {
+    fn pool(&self) -> &str { "pool" }
+
+    fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { Some(self) }
+
+    async fn reader(
+        &self, _: &str, _: &Principal, _: RequestOrigin, _: rtdb_database::ReplicaRead,
+    ) -> rtdb_value::error::Result<ReaderTarget> {
+        panic!("no query runs on either node")
+    }
+
+    async fn writer(&self, name: &str, _: &Principal, origin: RequestOrigin, _: WriterPurpose) -> rtdb_value::error::Result<WriterTarget> {
+        match &self.writer {
+            Some(writer) => test_read_relay(writer, origin).map(WriterTarget::Peer),
+            None => Ok(WriterTarget::Local { catalog: name.into(), hold: Box::new(()) }),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ReadIndexRouting for CertifiedRoute {
+    fn count_certified(&self, _: DatabaseId, _: rtdb_effects::Tick) -> FollowerFanout {
+        let ticket = self.counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        FollowerFanout { width: std::num::NonZeroU32::MIN, ticket: u64::from(ticket) }
+    }
+
+    async fn certified_follower(
+        &self, _: DatabaseId, fanout: FollowerFanout, origin: RequestOrigin,
+    ) -> rtdb_value::error::Result<rtdb_net::NetStream> {
+        assert_eq!(fanout.width.get(), 1);
+        self.advance.as_ref().unwrap().maintenance().set_history_window(std::time::Duration::from_secs(120)).await?;
+        test_read_relay(self.follower.as_ref().unwrap(), origin)
+    }
+}
+
+#[tokio::test]
+async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_that_exact_cut() {
+    use std::{sync::atomic::Ordering, time::Duration};
+    use rtdb_adapter_server::data::service::PoolData;
+
+    let certifier = Arc::new(CertifiedRoute::default());
+    let writer = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
+        ingress: certifier.clone(), heads: unread_heads(), successor: None,
+    }), &["tenant"]).await;
+    let seat = writer.seat("tenant");
+    seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+    let mut sql = Client::connect_with_database(&writer.server, Some("xtdb:secret"), Some("tenant")).await;
+    sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
+    let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
+    let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
+        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }), heads: unread_heads(), successor: None,
+    }), &[]).await;
+    let ingress = Arc::new(CertifiedRoute { writer: Some(writer.server.clone()), follower: Some(follower.server.clone()), advance: Some(seat.clone()), ..Default::default() });
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
+        ingress: ingress.clone(), heads: unread_heads(), successor: None,
+    }), &[]).await;
+    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    let request = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(request).await else { panic!("the follower answers the certified cut") };
+    assert_eq!(page.cut.unwrap().position, committed);
+    assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Covering);
+    let advanced = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
+    assert!(advanced > committed);
+    assert_eq!(certifier.counted.load(Ordering::SeqCst), 1);
+    assert_eq!(ingress.counted.load(Ordering::SeqCst), 0);
+
+    drop((client, sql));
+    node.stop().await;
+    follower.stop().await;
+    writer.stop().await;
+}
+
 impl std::fmt::Debug for CountingNode {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("CountingNode").field("writer", &self.writer.address()).finish_non_exhaustive()
@@ -486,9 +590,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for CountingNode {
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         self.writer_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let (ingress, target) = tokio::io::duplex(16 << 10);
-        self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_adapter_server::data::adapter::WriterTarget::Peer(Box::new(ingress)))
+        test_read_relay(&self.writer, origin).map(WriterTarget::Peer)
     }
 }
 
@@ -1343,7 +1445,10 @@ mod erase {
     use prost::Message;
     use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
     use rtdb_adapter_api::typed::rows as typed_rows;
-    use rtdb_adapter_server::data::service::DataRoutes;
+    use rtdb_adapter_server::data::adapter::{AdapterIngress, FollowerFanout, ReadIndexRouting, ReaderTarget, WriterPurpose, WriterTarget};
+use rtdb_grpc::origin::RequestOrigin;
+use rtdb_auth::Principal;
+use rtdb_adapter_server::data::service::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
     use rtdb_database::attached::PlacementAt;
     use rtdb_session::serving::Attachment;

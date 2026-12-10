@@ -84,6 +84,7 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
         agent: rtdb_cell::agent::AgentOptions::default(),
         history_policy: rtdb_cell::records::HistoryPolicy::default(),
         max_nodes: None,
+        follower_read_target: None,
         shard_home: crate::spec::ShardHome::Local,
     }) }
 }

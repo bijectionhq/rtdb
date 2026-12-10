@@ -76,6 +76,9 @@ pub struct NodeProcess {
     /// envelope; absent in a cell that bounds none.
     #[serde(default)]
     pub max_nodes: Option<std::num::NonZeroU32>,
+    /// The pool class's reads per second per follower.
+    #[serde(default)]
+    pub follower_read_target: Option<std::num::NonZeroU32>,
     /// Whether the node serves pgwire beside Flight SQL; served when absent.
     #[serde(default)]
     pub pgwire: Pgwire,
@@ -347,6 +350,7 @@ impl NodeProcess {
             agent,
             history_policy: rtdb_cell::records::HistoryPolicy::default(),
             max_nodes: self.max_nodes,
+            follower_read_target: self.follower_read_target,
             shard_home: rtdb_host::spec::ShardHome::Local,
         }) })
     }

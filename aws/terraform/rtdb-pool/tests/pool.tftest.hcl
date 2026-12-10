@@ -298,6 +298,7 @@ run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_record_bytes}") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxHoldings: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_open_per_node}") &&
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: ${jsondecode(file("pool-classes.json")).classes.cell.node.max}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "followerReadTarget: ${jsondecode(file("pool-classes.json")).classes.cell.followers.target}") &&
       aws_ecs_task_definition.unit["node"].memory == tostring(jsondecode(file("pool-classes.json")).classes.cell.node.memory) &&
       aws_appautoscaling_target.unit["worker"].min_capacity == jsondecode(file("pool-classes.json")).classes.cell.worker.min
     )

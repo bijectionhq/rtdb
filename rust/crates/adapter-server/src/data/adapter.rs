@@ -54,15 +54,37 @@ pub enum WriterPurpose {
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
-    /// Where a bounded read of `name` (`read`, which only a read naming its own min cut or exact position carries) is
-    /// served: here, from a followed handle, or relayed to the follower the pool places the database's reads on. A
-    /// relayed read (`origin.relayed`) is always served where it arrives. A linearizable read never comes here: it
-    /// goes to [`AdapterIngress::writer`].
+    /// Opens a followed handle for a caller-bounded or writer-certified read.
+    /// A caller-bounded read at a node may be relayed to a follower.
     async fn reader(
         &self, name: &str, principal: &Principal, origin: RequestOrigin, read: ReplicaRead,
     ) -> rtdb_value::error::Result<ReaderTarget>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
+
+    fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { None }
+
+    async fn recheck_certified_read(
+        &self, _name: &str, _database: DatabaseId, _principal: &Principal,
+    ) -> rtdb_value::error::Result<()> {
+        Err(Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "This process serves no certified read"))
+    }
+}
+
+/// Placement for the pool node that initiates and certifies head reads.
+#[async_trait::async_trait]
+pub trait ReadIndexRouting: Send + Sync {
+    fn count_certified(&self, database: DatabaseId, now: rtdb_effects::Tick) -> FollowerFanout;
+
+    async fn certified_follower(
+        &self, database: DatabaseId, fanout: FollowerFanout, origin: RequestOrigin,
+    ) -> rtdb_value::error::Result<rtdb_net::NetStream>;
+}
+
+#[derive(Clone, Copy)]
+pub struct FollowerFanout {
+    pub width: std::num::NonZeroU32,
+    pub ticket: u64,
 }
 
 /// Where a bounded read runs.
@@ -86,7 +108,7 @@ pub(crate) enum Reading {
     Catalog(Arc<dyn ServingAttachment>),
     /// Through pool ingress, the followed replica of a database another node may write, bound to the one bounded read
     /// it may answer: at or above that read's cut, once the replica has applied it, never at the replica's own head.
-    Replica { attachment: Arc<PlacedDatabase>, read: ReplicaRead, name: String },
+    Replica { attachment: Arc<PlacedDatabase>, read: ReplicaRead, name: String, covering_seal: Option<proto::SealEvidence> },
 }
 
 impl Reading {
@@ -242,6 +264,10 @@ impl<D: Serves> Call<D> {
                 .await
                 .map_err(|error| refusal_of(&error))?;
         }
+        self.check_reader_authority().await
+    }
+
+    async fn check_reader_authority(&self) -> Outcome<()> {
         let now = self.wall.now();
         self.principal
             .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))
@@ -267,6 +293,19 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
+    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {
+        self.check_reader_authority().await?;
+        let scope = self.writer_epoch.map(|epoch| rtdb_writer::ReadIndexScope {
+            epoch: WriterEpoch(epoch),
+            pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
+        });
+        self.attachment().handle().certify_read_index(scope).await.map_err(|error| refusal_of(&error))
+    }
+
+    pub(crate) async fn covering_seal(&self) -> Option<proto::SealEvidence> {
+        tip_evidence(self.attachment(), &self.cancellation).await
+    }
+
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
     /// delivery fence: on the writer's catalog attachment, the confirmed head, the admitted head at or above the min
     /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The
@@ -315,7 +354,14 @@ impl ReadCall {
                 let seal = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                 Some(cut_evidence(read.frame_digest, seal))
             }
-            AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(self.attachment(), &self.cancellation).await)),
+            AdapterReadEvidence::Digest => {
+                let covering_seal = match &self.database {
+                    Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
+                        covering_seal.clone(),
+                    Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
+                };
+                Some(cut_evidence(read.frame_digest, covering_seal))
+            }
             AdapterReadEvidence::None => None,
         };
         let mut witnesses = Vec::new();
@@ -1060,7 +1106,7 @@ mod tests {
 
         /// `attachment` bound to the bounded read `request` names.
         fn replica(attachment: Arc<PlacedDatabase>, request: &ReadRequest) -> Reading {
-            Reading::Replica { attachment, read: bounded(request), name: request.database.clone() }
+            Reading::Replica { attachment, read: bounded(request), name: request.database.clone(), covering_seal: None }
         }
 
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
@@ -1586,7 +1632,8 @@ mod tests {
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             define(&writer).await;
-            let basis = writer.handle().certify_read_index(Some(epoch)).await.unwrap().basis();
+            let scope = rtdb_writer::ReadIndexScope { epoch: WriterEpoch(epoch), pool: None };
+            let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap().basis();
             seat.maintenance().set_history_window(Duration::from_secs(120)).await.unwrap();
             let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
@@ -1596,6 +1643,7 @@ mod tests {
             let read_on = |basis| {
                 let reading = Reading::Replica {
                     attachment: Arc::clone(&follower), read: ReplicaRead::from_read_index(basis), name: "orders".into(),
+                    covering_seal: None,
                 };
                 async move {
                     Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(typed_read()).await

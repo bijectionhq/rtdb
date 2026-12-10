@@ -51,7 +51,7 @@ locals {
 
   # The deployment's CloudWatch namespace is shared by the node exporter, the node's IAM grant and the follower
   # alarms. They read the counter `rtdb.pool.bounded_reads` of the node's cell and pool, which counts every client
-  # read bounded by its own cut that a node routes, whether to a follower or to its own replica (R13b). The CloudWatch
+  # caller-bounded read a node routes (R13b) and each head read the writer certifies (R49). The CloudWatch
   # exporter names it with its `.count` suffix, one point per node per minute and no node dimension, so its Sum over a
   # minute is the pool's bounded reads that minute. Nodes always run, so the series exists while no follower does.
   metrics_namespace = yamldecode(var.cell.deployment).deployment.cloud.metrics.namespace
@@ -121,6 +121,7 @@ locals {
           maxRecordBytes: ${local.limits.max_record_bytes}
           maxHoldings: ${local.limits.max_open_per_node}
           maxNodes: ${local.units.node.size.max}
+          followerReadTarget: ${local.sizing.followers.target}
           pgwire: ${var.pgwire}
           memoryLimitBytes: ${local.memory_limit.node}
     YAML
@@ -336,8 +337,8 @@ resource "aws_appautoscaling_policy" "unit" {
 #           the last is open), from 1 to the class's ceiling. A lower count waits out its cooldown.
 #   idle    ALARM after `idle_minutes` consecutive minutes with none (or no node reporting); its policy sets zero.
 # The two alarms are never in ALARM together, and a demand that comes and goes between them moves neither, so the count
-# does not flap. A linearizable read goes to the writer and never counts, so it never adds a follower. While the pool
-# has no follower, its nodes serve every bounded read from their own replicas.
+# does not flap. Certified head reads still count while no follower is available, so they can scale the pool from zero.
+# Caller-bounded reads can use the nodes' own replicas.
 resource "aws_cloudwatch_metric_alarm" "follower_demand" {
   alarm_name          = "${var.cell.name}-${var.pool}-follower-demand"
   alarm_description   = "The pool's bounded reads per minute, for ${local.follower_scaling.demand_minutes} minutes: its followers follow their band."

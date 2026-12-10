@@ -23,7 +23,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "every linearizable read runs where the database's writer applies": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &proto::ReadRequest\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.database;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, request\\.at, request\\.min_cut\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
+        "the catalog path for writer-scoped reads continues to route to the writer": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &proto::ReadRequest\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.database;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, request\\.at, request\\.min_cut\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
       }
     },
     {

@@ -493,12 +493,11 @@ entity PoolRead {
     -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of
     -- seal evidence it asks: an optimistic base, a writer's opening head read, a sealed head), is linearizable.
     -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.
-    -- A linearizable read runs only where the database's writer applies: relayed to the writer's node through pool
-    -- ingress, or here if this node writes it, at the writer's head confirmed after the call began, so it sees every
-    -- commit acknowledged before it.
-    -- Only a bounded read may reach a followed replica, a node's or a read follower's.
-    -- A pool's SQL sessions read only a database this node writes; on any other node they are refused, to be routed to
-    -- the writer, so they never read a replica.
+    -- A head read through node pool ingress obtains one certificate from the database writer after the call began.
+    -- The ingress sends the read directly to a follower in the database's demand-sized placement.
+    -- A head read with an exact or covering seal still follows the same protocol.
+    -- Explicit cuts bound to a writer epoch stay writer-scoped.
+    -- Catalog-only reads and SQL sessions run on the database's writer attachment.
     writer_epoch_bound: Boolean
     names_min_cut: Boolean
     names_exact: Boolean
@@ -507,6 +506,9 @@ entity PoolRead {
     served_by_replica: Boolean
     answered_cut: Integer?
     writer_head_at_call: Integer
+    pool_ingress_head: Boolean
+    certified_cut: Integer?
+    certified_by_writer: Boolean
 
     invariant ConsistencyDecidedOnce {
         ((writer_epoch_bound or (not names_min_cut and not names_exact)) implies consistency == linearizable)
@@ -514,8 +516,13 @@ entity PoolRead {
             and ((not writer_epoch_bound and not names_min_cut and names_exact) implies consistency == exact)
     }
 
-    invariant LinearizableOnlyAtTheWriter {
-        consistency == linearizable implies (not served_by_replica)
+    invariant PoolHeadAnsweredAtCertifiedFollower {
+        (pool_ingress_head and answered_cut != null) implies
+            (certified_by_writer and served_by_replica and answered_cut == certified_cut)
+    }
+
+    invariant UncertifiedLinearizableReadsStayAtWriter {
+        (consistency == linearizable and certified_cut == null) implies not served_by_replica
     }
 
     invariant LinearizableSeesEveryAcknowledgedCommit {
@@ -544,13 +551,12 @@ entity FollowedRead {
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
     -- a parked database, it ends, and the next read follows the database afresh from its current head.
-    -- A followed read is admitted under the caller's capability scope: the capability's pool and its coverage of the
-    -- database; a call bound to a writer epoch is linearizable and never reaches a replica.
-    -- The check reads only the database's log, never a seat, so a process that seats no writer admits the same reads.
-    -- min_cut is the read's cut: its least cut for at_least, its exact position for exact.
-    -- A read relayed by a pool node to its read follower (ReadFollowerPlacement in control-plane) is admitted and answered
-    -- the same way at the follower: a follower behind the read's cut refuses BasisAhead through the relay, and a
-    -- linearizable read relayed to a follower is refused, never answered.
+    -- The follower checks the caller's authority, the database identity and the live floor and family closure.
+    -- A certified read satisfies the original caller's epoch binding when supplied.
+    -- The follower rechecks the database's current name binding and provisioned access before certified delivery.
+    -- A node relays the original request with one read index from the writer, bound to the exact database and cut.
+    -- Only a same-pool member can relay a read index.
+    -- min_cut is the least cut for at_least and the exact position for exact.
     consistency: ReadConsistency
     min_cut: Integer
     scope_read_a_seat: Boolean
@@ -558,6 +564,7 @@ entity FollowedRead {
     answered_cut: Integer?
     certified_cut: Integer?
     refused_basis_ahead: Boolean
+    below_certified_cut: Boolean
     has_visibility_history: Boolean
     refused_for_visibility_history: Boolean
 
@@ -579,7 +586,7 @@ entity FollowedRead {
     }
 
     invariant BehindRefusesBasisAhead {
-        applied_cut < min_cut implies (answered_cut == null and refused_basis_ahead)
+        (applied_cut < min_cut or below_certified_cut) implies (answered_cut == null and refused_basis_ahead)
     }
 
     invariant ScopeWithoutSeats {
