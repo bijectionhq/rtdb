@@ -44,6 +44,7 @@ enum AnswerValue<'a> {
 
 impl RecordedAnswer {
     const ENCODING: &'static [u8] = b"rtdb.answer\x01";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x01";
 
     pub fn can_record(query: &Query) -> bool {
         query.section_after.is_none() && !query.predicate.every_place()
@@ -53,14 +54,15 @@ impl RecordedAnswer {
             }
     }
 
-    fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>) -> bool {
+    fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
         Self::can_record(query) && match (query.predicate.membership(), footprint.membership()) {
             (None, None) => true,
             (Some(membership), Some(dependency)) => dependency.section.table == membership.table.table_ref()
                 && dependency.place == membership.place
                 && query.predicate.families.len() == 1
                 && query.predicate.families.contains(&dependency.family)
-                && crate::seek::ordered_prefix(&membership.place, &membership.group).as_ref() == Some(&dependency.range),
+                && crate::read::membership_range(membership).as_ref().is_ok_and(|range| range == &dependency.range)
+                && dependency.valid.is_none_or(|window| crate::read::membership_valid(membership, captured).section_window() == window),
             _ => false,
         }
     }
@@ -69,7 +71,7 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
-        if !Self::admits_dependency(query, &footprint) { return Ok(None); }
+        if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let witness = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint, cut.system_time);
         Ok(Some(Self { witness, query: query.clone(), digest }))
@@ -171,18 +173,26 @@ impl RecordedAnswer {
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
+        let prefix = if self.query.predicate.membership().is_some() { Self::MEMBERSHIP_ENCODING } else { Self::ENCODING };
         let size = witness_encoding().serialized_size(self).map_err(|_| AnswerReadToken::invalid())?;
-        if size > (AnswerReadToken::MAX_BYTES - Self::ENCODING.len()) as u64 { return Ok(None); }
-        let mut bytes = Self::ENCODING.to_vec();
+        if size > (AnswerReadToken::MAX_BYTES - prefix.len()) as u64 { return Ok(None); }
+        let mut bytes = prefix.to_vec();
         witness_encoding().serialize_into(&mut bytes, self).map_err(|_| AnswerReadToken::invalid())?;
         Ok(Some(bytes))
     }
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
-        let body = authenticated.strip_prefix(Self::ENCODING).ok_or_else(AnswerReadToken::invalid)?;
+        let (body, membership) = if let Some(body) = authenticated.strip_prefix(Self::MEMBERSHIP_ENCODING) {
+            (body, true)
+        } else {
+            (authenticated.strip_prefix(Self::ENCODING).ok_or_else(AnswerReadToken::invalid)?, false)
+        };
         let answer: Self = witness_encoding().with_limit(AnswerReadToken::MAX_BYTES as u64)
             .deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-        if !Self::admits_dependency(&answer.query, answer.witness.footprint()) { return Err(AnswerReadToken::invalid()); }
+        if answer.query.predicate.membership().is_some() != membership { return Err(AnswerReadToken::invalid()); }
+        if !Self::admits_dependency(&answer.query, answer.witness.footprint(), answer.witness.cut().system_time) {
+            return Err(AnswerReadToken::invalid());
+        }
         Ok(answer)
     }
 }

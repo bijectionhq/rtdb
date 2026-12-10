@@ -159,6 +159,8 @@ rule ReadTotal {
 
 -- A witnessed guard consumes both signs of each complete commit before the matcher decides.
 -- A live interest redeems the same sealed witness and evaluates both signs of each complete commit in the live matcher.
+-- An ordered membership interval contributes both signs of each admitted entry over the captured valid window.
+-- The membership matcher nets those signs by logical member independently of the data summary.
 -- rtdb-index owns the passive envelope codec for derived witnesses, recorded answers and section cursors.
 -- Each purpose is distinct within the database and key generation authenticated by the envelope.
 -- A kept count at the removal's exact commit time contributes once per selected place and projection and only inside the admitted valid window.

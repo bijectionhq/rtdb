@@ -2915,11 +2915,11 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{
-        filter::{Filter, IndexedMembership},
+        filter::{Filter, IndexedMembership, MembershipSelector},
         model::{IndexDef, IndexKind, TableName, Value},
         query::{Answer, Shape},
         recorded_answer::RecordedAnswer,
-        submit::{Evidence, Guard, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Guard, Instant, Mutation, Refusal, SubmitSeal},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -2935,6 +2935,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let registry = TableName::new("app", "registry").unwrap();
     let define = |table| {
         let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+        def.valid_time = table == registry;
         def.table = table;
         def.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } }];
         Mutation::Define(def)
@@ -2947,6 +2948,8 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let grant = |place: &[u8], group: &str| {
         let Mutation::Put { mut row, .. } = note_write(place, Some(group)) else { unreachable!() };
         row.place = b"grants".to_vec();
+        row.valid_from = Some(Instant::At(10));
+        row.valid_to = Some(Instant::At(50));
         Mutation::Put { table: registry.clone(), row }
     };
     let a = b"tenant\0a";
@@ -2960,7 +2963,12 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     query.predicate.families.insert(b"tenant".to_vec());
     query.predicate.filter = Some(Filter::PlaceSet {
         membership: IndexedMembership {
-            table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(), group: vec![Value::Utf8("cleared".into())],
+            table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
+            selector: MembershipSelector::Range {
+                lower: Some(vec![Value::Utf8("cleared".into())]),
+                upper: Some(vec![Value::Utf8("other".into())]),
+            },
+            valid: Some(rtdb_typed::filter::ValidSelect::At(25)),
         },
         residual: None,
     });

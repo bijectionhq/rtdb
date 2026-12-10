@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, KeysetSide, OrderKey, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipSelector, OrderKey, Predicate, ValidSelect},
     interest::Selection,
     query::{Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
     submit::Guard,
@@ -11,7 +11,7 @@ use tonic::Status;
 
 use super::{
     SealedSectionCursor, invalid, keyset_to_wire, proto, ranked_cursor_to_wire,
-    supports_section_cursor, table_to_wire, value_to_wire,
+    supports_section_cursor, table_to_wire, value_to_wire, Value,
 };
 
 fn column_to_wire(column: &Column) -> proto::Column {
@@ -84,14 +84,33 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
         Filter::And(terms) => Wire::And(filters(terms)),
         Filter::Or(terms) => Wire::Or(filters(terms)),
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
-        Filter::PlaceSet { membership, residual } => Wire::PlaceSet(proto::filter::PlaceSet {
-            table: Some(table_to_wire(&membership.table)), index: membership.index.clone(),
-            place: Bytes::copy_from_slice(&membership.place), group: membership.group.iter().map(value_to_wire).collect(),
-            residual: residual.as_ref().map(|operand| filter_to_wire(operand).into()),
-        }.into()),
+        Filter::PlaceSet { membership, residual } => Wire::PlaceSet(place_set_to_wire(membership, residual.as_deref()).into()),
     };
     proto::Filter {
         filter: Some(filter),
+    }
+}
+
+fn place_set_to_wire(membership: &IndexedMembership, residual: Option<&Filter>) -> proto::filter::PlaceSet {
+    use proto::filter::place_set::{OrderedRange, OrderedSelector, Tuple};
+
+    let tuple = |values: &Vec<Value>| Tuple { values: values.iter().map(value_to_wire).collect() };
+    let (group, ordered_selector) = match &membership.selector {
+        MembershipSelector::Group(group) => (tuple(group).values, None),
+        MembershipSelector::Prefix(prefix) => (Vec::new(), Some(OrderedSelector::Prefix(tuple(prefix)))),
+        MembershipSelector::Range { lower, upper } => (Vec::new(), Some(OrderedSelector::Range(OrderedRange {
+            lower: lower.as_ref().map(tuple),
+            upper: upper.as_ref().map(tuple),
+        }))),
+    };
+    proto::filter::PlaceSet {
+        table: Some(table_to_wire(&membership.table)),
+        index: membership.index.clone(),
+        place: Bytes::copy_from_slice(&membership.place),
+        group,
+        residual: residual.map(|operand| filter_to_wire(operand).into()),
+        valid: membership.valid.map(valid_select_to_wire),
+        ordered_selector,
     }
 }
 
@@ -99,9 +118,9 @@ pub(super) fn keys_to_wire(keys: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
     keys.iter().map(|key| Bytes::copy_from_slice(key)).collect()
 }
 
-pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
+fn valid_select_to_wire(valid: ValidSelect) -> proto::ValidSelect {
     use proto::valid_select::{Range, Select};
-    let select = match predicate.valid {
+    let select = match valid {
         ValidSelect::All => Select::All(proto::Empty {}),
         ValidSelect::At(at) => Select::AtMicros(at),
         ValidSelect::Overlaps(range) => Select::Overlaps(Range {
@@ -109,13 +128,15 @@ pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
             to_micros: range.to,
         }),
     };
+    proto::ValidSelect { select: Some(select) }
+}
+
+pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
     proto::Predicate {
         table: Some(table_to_wire(&predicate.table)),
         places: keys_to_wire(&predicate.places),
         families: keys_to_wire(&predicate.families),
-        valid: Some(proto::ValidSelect {
-            select: Some(select),
-        }),
+        valid: Some(valid_select_to_wire(predicate.valid)),
         filter: predicate.filter.as_ref().map(filter_to_wire),
     }
 }

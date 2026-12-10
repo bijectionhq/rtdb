@@ -47,7 +47,8 @@ For a total with an implicit clock, expiry is evaluated at the assigned time.
 An explicit fixed frame retains the clock named by the query.
 A moving frame keeps the recorded offset between its expiry clock and valid instant and advances both through the assigned time.
 Indexed place-set observations also seal the signed membership dependency.
-When either dependency may have changed, the ordered evaluator resolves the recorded group at its registry place under the reader's scope and re-answers over the resulting member places.
+When either dependency may have changed, the ordered evaluator resolves the recorded ordered interval at its registry place under the reader's scope and re-answers over the resulting member places.
+The predecessor supplies system time for the registry snapshot, while membership retains the observation's valid-time selection.
 An observation of a staged row, count or group answer seals the overlay with the query.
 Ordering applies that overlay at the assigned time, so both a retracted key and the committed timeline beneath a replacement stay hidden.
 An admitted staged addition can expire between reading and ordering even when the footprint has seen no committed write.

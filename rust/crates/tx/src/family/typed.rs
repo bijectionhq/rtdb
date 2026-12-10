@@ -16,6 +16,7 @@ use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxe
 use rtdb_typed::bound::RuntimeBound;
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
+use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table(table: &TableName) -> proto::TypedTable {
@@ -361,12 +362,58 @@ fn filter(filter: &Filter) -> proto::Filter {
         Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
         Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
         Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
-        Filter::PlaceSet { membership, residual } => Kind::PlaceSet(proto::filter::PlaceSet {
-            table: Some(table(&membership.table)), index: Some(membership.index.clone()), place: Some(membership.place.clone()),
-            group: membership.group.iter().map(value).collect(), residual: residual.as_ref().map(|operand| self::filter(operand).into()),
-        }.into()),
+        Filter::PlaceSet { membership, residual } => Kind::PlaceSet(place_set(membership, residual.as_deref()).into()),
     };
     proto::Filter { kind: Some(kind) }
+}
+
+fn place_set(membership: &IndexedMembership, residual: Option<&Filter>) -> proto::filter::PlaceSet {
+    use proto::filter::place_set::{OrderedRange, OrderedSelector, Tuple};
+
+    let tuple = |values: &Vec<Value>| Tuple { values: values.iter().map(value).collect() };
+    let (group, ordered_selector) = match &membership.selector {
+        MembershipSelector::Group(group) => (tuple(group).values, None),
+        MembershipSelector::Prefix(prefix) => (Vec::new(), Some(OrderedSelector::Prefix(tuple(prefix)))),
+        MembershipSelector::Range { lower, upper } => (Vec::new(), Some(OrderedSelector::Range(OrderedRange {
+            lower: lower.as_ref().map(tuple),
+            upper: upper.as_ref().map(tuple),
+        }))),
+    };
+    proto::filter::PlaceSet {
+        table: Some(table(&membership.table)),
+        index: Some(membership.index.clone()),
+        place: Some(membership.place.clone()),
+        group,
+        residual: residual.map(|operand| filter(operand).into()),
+        valid: membership.valid.map(valid_select),
+        ordered_selector,
+    }
+}
+
+fn place_set_of(set: proto::filter::PlaceSet) -> Result<Filter> {
+    use proto::filter::place_set::OrderedSelector;
+
+    if set.ordered_selector.is_some() && !set.group.is_empty() {
+        return Err(invalid("A membership group cannot accompany a prefix or range"));
+    }
+    let selector = match set.ordered_selector {
+        None => MembershipSelector::Group(values_of(set.group)?),
+        Some(OrderedSelector::Prefix(prefix)) => MembershipSelector::Prefix(values_of(prefix.values)?),
+        Some(OrderedSelector::Range(range)) => MembershipSelector::Range {
+            lower: range.lower.map(|bound| values_of(bound.values)).transpose()?,
+            upper: range.upper.map(|bound| values_of(bound.values)).transpose()?,
+        },
+    };
+    Ok(Filter::PlaceSet {
+        membership: IndexedMembership {
+            table: table_name_of(set.table)?,
+            index: required(set.index, "a membership index")?,
+            place: required(set.place, "a membership index place")?,
+            selector,
+            valid: set.valid.map(valid_select_of).transpose()?,
+        },
+        residual: set.residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()?,
+    })
 }
 
 fn filter_of(filter: proto::Filter) -> Result<Filter> {
@@ -394,48 +441,47 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
         Kind::And(and) => Filter::And(filters(and.filters)?),
         Kind::Or(or) => Filter::Or(filters(or.filters)?),
         Kind::Not(negated) => Filter::Not(Box::new(filter_of(unboxed::<proto::Filter>(negated))?)),
-        Kind::PlaceSet(set) => {
-            let set = unboxed::<proto::filter::PlaceSet>(set);
-            Filter::PlaceSet {
-                membership: rtdb_typed::filter::IndexedMembership {
-                    table: table_name_of(set.table)?, index: required(set.index, "a membership index")?,
-                    place: required(set.place, "a membership index place")?, group: values_of(set.group)?,
-                },
-                residual: set.residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()?,
-            }
-        }
+        Kind::PlaceSet(set) => place_set_of(unboxed::<proto::filter::PlaceSet>(set))?,
+    })
+}
+
+fn valid_select(valid: ValidSelect) -> proto::ValidSelect {
+    use proto::valid_select::Kind;
+    proto::ValidSelect {
+        kind: Some(match valid {
+            ValidSelect::All => Kind::All(proto::Empty {}),
+            ValidSelect::At(instant) => Kind::At(instant),
+            ValidSelect::Overlaps(valid) => Kind::Overlaps(valid_time(valid)),
+        }),
+    }
+}
+
+fn valid_select_of(valid: proto::ValidSelect) -> Result<ValidSelect> {
+    use proto::valid_select::Kind;
+    Ok(match required(valid.kind, "a valid selection's kind")? {
+        Kind::All(_) => ValidSelect::All,
+        Kind::At(instant) => ValidSelect::At(instant),
+        Kind::Overlaps(valid) => ValidSelect::Overlaps(valid_time_of(Some(valid))?),
     })
 }
 
 fn predicate(predicate: &Predicate) -> proto::Predicate {
-    use proto::valid_select::Kind;
     proto::Predicate {
         table: Some(table(&predicate.table)),
         places: set(&predicate.places),
         families: set(&predicate.families),
-        valid: Some(proto::ValidSelect {
-            kind: Some(match predicate.valid {
-                ValidSelect::All => Kind::All(proto::Empty {}),
-                ValidSelect::At(instant) => Kind::At(instant),
-                ValidSelect::Overlaps(valid) => Kind::Overlaps(valid_time(valid)),
-            }),
-        }),
+        valid: Some(valid_select(predicate.valid)),
         filter: predicate.filter.as_ref().map(filter),
     }
 }
 
 fn predicate_of(predicate: Option<proto::Predicate>) -> Result<Predicate> {
-    use proto::valid_select::Kind;
     let predicate = required(predicate, "a predicate")?;
     Ok(Predicate {
         table: table_name_of(predicate.table)?,
         places: set_of(predicate.places, "a predicate's places")?,
         families: set_of(predicate.families, "a predicate's place families")?,
-        valid: match required(required(predicate.valid, "a predicate's valid time")?.kind, "a valid selection's kind")? {
-            Kind::All(_) => ValidSelect::All,
-            Kind::At(instant) => ValidSelect::At(instant),
-            Kind::Overlaps(valid) => ValidSelect::Overlaps(valid_time_of(Some(valid))?),
-        },
+        valid: valid_select_of(required(predicate.valid, "a predicate's valid time")?)?,
         filter: predicate.filter.map(filter_of).transpose()?,
     })
 }
@@ -1174,6 +1220,26 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn a_place_set_range_preserves_its_tuple_bounds_and_valid_selector_in_the_outcome() {
+        let selected = Filter::PlaceSet {
+            membership: IndexedMembership {
+                table: TableName::new("app", "registry").unwrap(),
+                index: "by_rank".into(),
+                place: b"registry".to_vec(),
+                selector: MembershipSelector::Range {
+                    lower: Some(vec![Value::Int64(2)]),
+                    upper: Some(vec![Value::Int64(7), Value::Utf8("member".into())]),
+                },
+                valid: Some(ValidSelect::Overlaps(ValidTime::new(4, Some(15)).unwrap())),
+            },
+            residual: None,
+        };
+        let encoded = filter(&selected).encode_to_vec();
+        let decoded = proto::Filter::decode(encoded.as_slice()).unwrap();
+        assert_eq!(filter_of(decoded).unwrap(), selected);
+    }
 
     #[test]
     fn a_text_projection_keeps_its_analyzer_and_filter_fields_in_the_outcome() {

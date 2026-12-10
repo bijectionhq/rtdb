@@ -118,7 +118,7 @@ impl SignedEntry {
 
 /// The valid-time slice over which a ranked entry asserts or retracts its version.
 /// The slice is a key suffix, so compaction can cancel entries only over the same slice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct ValidSlice {
     pub from: i64,
     pub to: i64,

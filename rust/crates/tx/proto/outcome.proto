@@ -733,11 +733,21 @@ message Filter {
     repeated Filter filters = 1;
   }
   message PlaceSet {
+    message Tuple { repeated TypedValue values = 1; }
+    message OrderedRange {
+      optional Tuple lower = 1;
+      optional Tuple upper = 2;
+    }
     optional TypedTable table = 1;
     optional string index = 2;
     optional bytes place = 3;
     repeated TypedValue group = 4;
     optional Filter residual = 5;
+    optional ValidSelect valid = 6;
+    oneof ordered_selector {
+      Tuple prefix = 7;
+      OrderedRange range = 8;
+    }
   }
   oneof kind {
     Compare compare = 1;

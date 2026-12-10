@@ -4,7 +4,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
-use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_ordered_place};
 use crate::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -26,6 +26,8 @@ pub struct WitnessEvidence<S, A> {
 impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
     const ENCODING: &'static [u8] = b"rtdb.witness\x05";
     const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x01";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x01";
+    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x01";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
@@ -66,6 +68,10 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
+        if self.footprint.membership().is_some() {
+            if let Some(exact) = self.try_encode_as(Self::MEMBERSHIP_ENCODING, witness_encoding)? { return Ok(Some(exact)); }
+            return self.try_encode_as(Self::COMPACT_MEMBERSHIP_ENCODING, compact_witness_encoding);
+        }
         if let Some(exact) = self.try_encode_as(Self::ENCODING, witness_encoding)? { return Ok(Some(exact)); }
         self.try_encode_as(Self::COMPACT_ENCODING, compact_witness_encoding)
     }
@@ -81,13 +87,24 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
         if authenticated.len() > DerivedReadToken::MAX_BYTES { return Err(DerivedReadToken::invalid()); }
+        if let Some(body) = authenticated.strip_prefix(Self::COMPACT_MEMBERSHIP_ENCODING) {
+            return Self::decode_as(body, compact_witness_encoding(), true);
+        }
+        if let Some(body) = authenticated.strip_prefix(Self::MEMBERSHIP_ENCODING) {
+            return Self::decode_as(body, witness_encoding(), true);
+        }
         if let Some(body) = authenticated.strip_prefix(Self::COMPACT_ENCODING) {
-            return compact_witness_encoding().with_limit(DerivedReadToken::MAX_BYTES as u64)
-                .deserialize(body).map_err(|_| DerivedReadToken::invalid());
+            return Self::decode_as(body, compact_witness_encoding(), false);
         }
         let body = authenticated.strip_prefix(Self::ENCODING).ok_or_else(DerivedReadToken::invalid)?;
-        witness_encoding().with_limit(DerivedReadToken::MAX_BYTES as u64)
-            .deserialize(body).map_err(|_| DerivedReadToken::invalid())
+        Self::decode_as(body, witness_encoding(), false)
+    }
+
+    fn decode_as(body: &[u8], encoding: impl Options, membership: bool) -> Result<Self> {
+        let evidence: Self = encoding.with_limit(DerivedReadToken::MAX_BYTES as u64)
+            .deserialize(body).map_err(|_| DerivedReadToken::invalid())?;
+        if evidence.footprint.membership().is_some() != membership { return Err(DerivedReadToken::invalid()); }
+        Ok(evidence)
     }
 }
 
@@ -131,7 +148,7 @@ enum Sections<A> {
     Membership(MembershipRange),
 }
 
-/// A complete group in a membership section of another table.
+/// An ordered interval in a membership section of another table.
 /// The indexed row id is a logical member of the selected family.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MembershipRange {
@@ -139,19 +156,29 @@ pub struct MembershipRange {
     pub range: KeyRange,
     pub place: Vec<u8>,
     pub family: Vec<u8>,
+    pub arity: usize,
+    /// A fixed valid-time window for a bitemporal membership projection.
+    pub valid: Option<ValidSlice>,
 }
 
 impl MembershipRange {
     pub fn member(&self, key: &[u8]) -> Option<Vec<u8>> {
-        let (member, _) = split_ordered_place(key.strip_prefix(self.range.0.as_slice())?)?;
-        (rtdb_value::place::family_of(&member) == self.family.as_slice()).then_some(member)
+        if key < self.range.0.as_slice() || key >= self.range.1.as_slice() { return None; }
+        let (_, mut rest) = split_ordered_place(key)?;
+        for _ in 0..self.arity { rest = skip_ordered_field(rest)?; }
+        let (member, _) = split_ordered_place(rest)?;
+        (!member.is_empty() && rtdb_value::place::family_of(&member) == self.family.as_slice()).then_some(member)
     }
 
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
-        let mut delta = BTreeMap::<_, i64>::new();
+        let mut delta = BTreeMap::<_, i128>::new();
         for entry in entries {
             if let Some(member) = self.member(&entry.key) {
-                *delta.entry(member).or_default() += entry.signed_summary().rows;
+                let width = match self.valid {
+                    Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),
+                    None => 1,
+                };
+                *delta.entry(member).or_default() += width * i128::from(entry.signed_summary().rows);
             }
         }
         if delta.values().any(|rows| *rows != 0) { Effect::Recheck } else { Effect::Stable }

@@ -808,10 +808,17 @@ class ShellTests(unittest.TestCase):
         read = "an indexed family reads its membership section under the same read scope and binds it to the data footprint"
         commits = "indexed membership changes join the complete data commit and supersede synthetic new family members"
         routing = "only the membership table owner contributes its group after the data route is filtered"
+        interval = "membership observes only its ordered interval and nets signed coverage inside its fixed valid window"
         for law, original, mutants in (
             (read, "footprint.derived = Some(data.with_membership(membership));", ("footprint.derived = Some(data);",)),
             (read, "keys.insert(key);\n            }\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n            }\n        }\n        Some(BTreeSet::new())",)),
-            (read, "read.with_admitted_versions(admitted.as_ref()).entries(&dependency.range", ("read.with_admitted_versions(None).entries(&dependency.range",)),
+            (read, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
+            (read, "for entry in ordered_keys(&visible, &dependency.range, ScanDirection::Forward, temporal)", ("for entry in ordered_keys(&visible, &dependency.range, ScanDirection::Forward, None)",)),
+            (interval, "key >= self.range.1.as_slice()", ("false",)),
+            (interval, "0..self.arity", ("0..0",)),
+            (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
+             ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
+            (interval, "width * i128::from(entry.signed_summary().rows)", ("width * i128::from(entry.summary.rows)",)),
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
             (commits, "!predicate.families.is_empty() && membership.is_none() &&", ("!predicate.families.is_empty() &&",)),
             (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
@@ -14280,7 +14287,7 @@ class ShellTests(unittest.TestCase):
              "Self::can_record(query) && match (query.predicate.membership(), footprint.membership())",
              "Self::can_record(query) || match (query.predicate.membership(), footprint.membership())"),
             ("answer guards seal and open only replayable selections",
-             "if !Self::admits_dependency(&answer.query, answer.witness.footprint()) { return Err(AnswerReadToken::invalid()); }", ""),
+             "if !Self::admits_dependency(&answer.query, answer.witness.footprint(), answer.witness.cut().system_time) {\n            return Err(AnswerReadToken::invalid());\n        }", ""),
             ("answer guards seal and open only replayable selections",
              "if self.query.predicate.membership().is_some() || matches!(self.query.shape, Shape::Total { .. }) { return Ok(None); }", ""),
             ("a total guard preserves the valid-time offset of a moving frame",
@@ -14304,9 +14311,11 @@ class ShellTests(unittest.TestCase):
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
             ("embedded total replay admits carries only from current cleared members",
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
-            ("membership replay uses the declared group and the registry scope",
-             "index::ordered_prefix(&row.place, &values).as_ref() == Some(&range)", "true"),
-            ("membership replay uses the declared group and the registry scope",
+            ("membership replay uses its ordered interval, fixed valid window and registry scope",
+             "index::ordered_row_key(columns, row).is_some_and(|key| lo <= key && key < hi)", "true"),
+            ("membership replay uses its ordered interval, fixed valid window and registry scope",
+             "&& valid.admits(&row.valid)\n        && access.admits", "&& access.admits"),
+            ("membership replay uses its ordered interval, fixed valid window and registry scope",
              "&& access.admits(visibility.and_then(|column| row.visibility_label(column))))",
              "&& true)"),
             ("only a different logical answer conflicts after re-evaluation",

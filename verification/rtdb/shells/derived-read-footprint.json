@@ -62,7 +62,7 @@
     {
       "paths": ["rust/crates/index/src/witness.rs"],
       "require": {
-        "the compact witness retains the exact footprint and the existing length bound": "(?s)self\\.try_encode_as\\(Self::COMPACT_ENCODING, compact_witness_encoding\\)\\s*\\}.*?if size > \\(DerivedReadToken::MAX_BYTES - prefix\\.len\\(\\)\\) as u64 \\{ return Ok\\(None\\); \\}.*?encoding\\(\\)\\.serialize_into\\(&mut bytes, self\\).*?if authenticated\\.len\\(\\) > DerivedReadToken::MAX_BYTES.*?authenticated\\.strip_prefix\\(Self::COMPACT_ENCODING\\).*?compact_witness_encoding\\(\\)\\.with_limit\\(DerivedReadToken::MAX_BYTES as u64\\)"
+        "the compact witness retains the exact footprint and the existing length bound": "(?s)self\\.try_encode_as\\(Self::COMPACT_ENCODING, compact_witness_encoding\\)\\s*\\}.*?if size > \\(DerivedReadToken::MAX_BYTES - prefix\\.len\\(\\)\\) as u64 \\{ return Ok\\(None\\); \\}.*?encoding\\(\\)\\.serialize_into\\(&mut bytes, self\\).*?if authenticated\\.len\\(\\) > DerivedReadToken::MAX_BYTES.*?authenticated\\.strip_prefix\\(Self::COMPACT_ENCODING\\).*?Self::decode_as\\(body, compact_witness_encoding\\(\\), false\\).*?fn decode_as.*?encoding\\.with_limit\\(DerivedReadToken::MAX_BYTES as u64\\)"
       }
     },
     {
@@ -152,7 +152,13 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "an indexed family reads its membership section under the same read scope and binds it to the data footprint": "(?s)footprint\\.derived = Some\\(data\\.with_membership\\(membership\\)\\);.*?let access = scope\\.for_table\\(captured\\.visibility_column\\(&table\\)\\.is_some\\(\\)\\);.*?captured\\.sections\\(&dependency\\.section, &dependency\\.range, &\\[\\], budget\\)\\.await\\?;.*?Some\\(admitted_versions\\(captured, defined, keys, None, budget\\)\\.await\\?\\)\\s*\\};\\s*let mut places = BTreeSet::new\\(\\);\\s*for entry in read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\)\\.entries\\(&dependency\\.range"
+        "an indexed family reads its membership section under the same read scope and binds it to the data footprint": "(?s)footprint\\.derived = Some\\(data\\.with_membership\\(membership\\)\\);.*?let access = scope\\.for_table\\(captured\\.visibility_column\\(&table\\)\\.is_some\\(\\)\\);.*?captured\\.sections\\(&dependency\\.section, &dependency\\.range, &\\[\\], budget\\)\\.await\\?;.*?Some\\(admitted_versions\\(captured, defined, keys, None, budget\\)\\.await\\?\\)\\s*\\};\\s*let mut places = BTreeSet::new\\(\\);\\s*let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);\\s*let temporal = dependency\\.valid\\.map\\(\\|window\\| \\(window, cut\\.system_time\\.0\\)\\);\\s*for entry in ordered_keys\\(&visible, &dependency\\.range, ScanDirection::Forward, temporal\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/index/src/witness.rs"],
+      "require": {
+        "membership observes only its ordered interval and nets signed coverage inside its fixed valid window": "(?s)pub fn member.*?key < self\\.range\\.0\\.as_slice\\(\\) \\|\\| key >= self\\.range\\.1\\.as_slice\\(\\).*?for _ in 0\\.\\.self\\.arity \\{ rest = skip_ordered_field\\(rest\\)\\?; \\}.*?family_of\\(&member\\) == self\\.family\\.as_slice\\(\\).*?Some\\(window\\) => entry\\.temporal_bounds\\(\\)\\.map_or\\(0, \\|\\(slice, _\\)\\| slice\\.within\\(window\\)\\),.*?width \\* i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\)"
       }
     },
     {

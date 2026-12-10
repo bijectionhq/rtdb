@@ -686,7 +686,7 @@ impl OrderedPage {
     }
 }
 
-fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Option<Vec<u8>> {
+pub(crate) fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Option<Vec<u8>> {
     let mut key = ordered_place(&row.place);
     for column in columns {
         let value = row.columns.get(column).unwrap_or(&Value::Null);

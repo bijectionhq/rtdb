@@ -1,6 +1,7 @@
 //! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
 use rtdb_typed::interest::Selection;
+use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_typed::model::{SectionCoverage, StageLease};
@@ -417,12 +418,36 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         Wire::Or(any) => Filter::Or(filters(any)?),
         Wire::Not(inner) => Filter::Not(Box::new(self::filter(inner)?)),
         Wire::PlaceSet(set) => Filter::PlaceSet {
-            membership: rtdb_typed::filter::IndexedMembership {
-                table: table(set.table.as_ref())?, index: set.index.clone(), place: set.place.to_vec(),
-                group: set.group.iter().map(|operand| value(Some(operand))).collect::<Result<_, _>>()?,
-            },
+            membership: indexed_membership(set)?,
             residual: set.residual.as_ref().map(|operand| self::filter(operand).map(Box::new)).transpose()?,
         },
+    })
+}
+
+fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership, Status> {
+    use proto::filter::place_set::OrderedSelector;
+
+    let values = |values: &[proto::TypedValue]| values.iter().map(|item| value(Some(item))).collect::<Result<Vec<_>, _>>();
+    if set.ordered_selector.is_some() && !set.group.is_empty() {
+        return Err(invalid("a membership group cannot accompany a prefix or range"));
+    }
+    let selector = match &set.ordered_selector {
+        None => MembershipSelector::Group(values(&set.group)?),
+        Some(OrderedSelector::Prefix(prefix)) => MembershipSelector::Prefix(values(&prefix.values)?),
+        Some(OrderedSelector::Range(range)) => MembershipSelector::Range {
+            lower: range.lower.as_ref().map(|bound| values(&bound.values)).transpose()?,
+            upper: range.upper.as_ref().map(|bound| values(&bound.values)).transpose()?,
+        },
+    };
+    if set.valid.as_ref().is_some_and(|valid| valid.select.is_none()) {
+        return Err(invalid("missing membership valid-time selection"));
+    }
+    Ok(IndexedMembership {
+        table: table(set.table.as_ref())?,
+        index: set.index.clone(),
+        place: set.place.to_vec(),
+        selector,
+        valid: set.valid.as_ref().map(|valid| valid_select(Some(valid))).transpose()?,
     })
 }
 

@@ -134,13 +134,15 @@ fn section() -> SealedSectionCursor {
 
 #[test]
 fn codec_round_trips_an_indexed_place_set_and_its_residual() {
+    use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
+
     let mut selected = selection_predicate();
     selected.places.clear();
     selected.filter = Some(Filter::PlaceSet {
-        membership: rtdb_typed::filter::IndexedMembership {
+        membership: IndexedMembership {
             table: TableName::new("app", "grants").unwrap(),
             index: "by_clearance".into(), place: b"grant-index".to_vec(),
-            group: vec![Value::Binary(b"principal".to_vec())],
+            selector: MembershipSelector::Group(vec![Value::Binary(b"principal".to_vec())]), valid: None,
         },
         residual: Some(Box::new(Filter::IsNull(Column::Expires))),
     });
@@ -148,6 +150,19 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
     assert_eq!(predicate(Some(&wire)).unwrap(), selected);
     let selection = proto::Selection { table: wire.table, filter: wire.filter, ..Default::default() };
     assert!(super::selection(&selection).is_err());
+    for selector in [
+        MembershipSelector::Prefix(vec![Value::Int64(1)]),
+        MembershipSelector::Range { lower: None, upper: Some(vec![Value::Int64(3), Value::Utf8("clear".into())]) },
+    ] {
+        let Some(Filter::PlaceSet { membership, .. }) = &mut selected.filter else { unreachable!() };
+        membership.selector = selector;
+        membership.valid = Some(ValidSelect::At(194));
+        let mut wire = protobuf(predicate_to_wire(&selected));
+        assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+        let Some(proto::filter::Filter::PlaceSet(set)) = wire.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
+        set.group.push(super::value_to_wire(&Value::Int64(9)));
+        assert!(predicate(Some(&wire)).is_err());
+    }
 }
 
 #[test]

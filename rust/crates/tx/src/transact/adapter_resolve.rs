@@ -558,7 +558,7 @@ fn answer_changed(
         let label = view.meta().visibility(&membership.table.table_ref()).map(|visibility| visibility.column.as_str());
         let family = query.predicate.families.first().expect("a sealed membership names one family");
         let Ok(places) = rtdb_typed::read::replay_members(
-            &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label,
+            &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label, answer.witness().cut().system_time,
         ) else { return Ok(conflict(true)); };
         Some(places)
     } else {
@@ -1971,7 +1971,7 @@ mod tests {
         let place = b"cleared".to_vec();
         let range = prefix_range(ordered_place(&place));
         let key = [range.0.as_slice(), ordered_place(b"family\0new").as_slice()].concat();
-        let membership = MembershipRange { section: section.clone(), range, place, family: b"family".to_vec() };
+        let membership = MembershipRange { section: section.clone(), range, place, family: b"family".to_vec(), arity: 0, valid: None };
         let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_place(b"family\0existing"))])
             .with_membership(membership);
         let cut = Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(50) };

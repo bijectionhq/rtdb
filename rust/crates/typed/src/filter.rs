@@ -163,7 +163,17 @@ pub struct IndexedMembership {
     pub table: TableName,
     pub index: String,
     pub place: Vec<u8>,
-    pub group: Vec<Value>,
+    pub selector: MembershipSelector,
+    /// An omitted selection on a bitemporal index uses the admitted cut's valid instant.
+    pub valid: Option<ValidSelect>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum MembershipSelector {
+    Group(Vec<Value>),
+    Prefix(Vec<Value>),
+    /// Inclusive lower and exclusive upper tuple bounds. An absent bound is the edge of the registry place.
+    Range { lower: Option<Vec<Value>>, upper: Option<Vec<Value>> },
 }
 
 impl Filter {

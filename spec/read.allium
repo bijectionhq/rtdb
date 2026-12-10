@@ -187,11 +187,14 @@ entity TypedRead {
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
-    -- An indexed place-set operand resolves one family through the admitted rows of one ordered membership group at the same cut as the data read.
+    -- An indexed place-set operand resolves one family through the admitted rows of an ordered membership index on another table at the same system cut as the data read.
+    -- The operand selects a complete tuple, a leading tuple prefix or a half-open tuple range at the registry place.
+    -- A bitemporal membership index uses the operand's valid selection, or the admitted cut's valid instant when omitted.
+    -- The membership table's reader scope applies independently of the data table's scope.
     -- Each membership row id names a logical place in the family.
     -- The explicit place limit does not bound the number of admitted membership rows.
-    -- The derived dependency covers the membership section generation and group range as well as the selected data.
-    -- For each owner part, the data places and the membership group's place are admitted under their respective table routes at the common judging cut.
+    -- The derived dependency covers the membership section generation, interval and fixed valid window as well as the selected data.
+    -- For each owner part, the data places and the registry place are admitted under their respective table routes at the common judging cut.
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.
     -- A membership change for an admitted place conflicts with a witnessed guard and wakes a witnessed interest, even when no data row changed.
     -- A data change at a family place outside the admitted membership has no effect on that witness.

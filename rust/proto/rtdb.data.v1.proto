@@ -358,13 +358,26 @@ message Filter {
   }
   message Filters { repeated Filter filters = 1; }
   // An outer read filter for one Predicate family. The indexed rows in the
-  // named group have member place names as their ids.
+  // selected ordered interval have member place names as their ids.
   message PlaceSet {
+    message Tuple { repeated TypedValue values = 1; }
+    // Tuple bounds are inclusive below and exclusive above.
+    message OrderedRange {
+      Tuple lower = 1;
+      Tuple upper = 2;
+    }
     Table table = 1;
     string index = 2;
     bytes place = 3;
+    // Complete group. Mutually exclusive with prefix and range.
     repeated TypedValue group = 4;
     Filter residual = 5;
+    // On a bitemporal membership table, absence selects the admitted cut's valid instant.
+    ValidSelect valid = 6;
+    oneof ordered_selector {
+      Tuple prefix = 7;
+      OrderedRange range = 8;
+    }
   }
   oneof filter {
     Compare compare = 1;
