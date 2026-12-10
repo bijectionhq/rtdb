@@ -427,7 +427,7 @@ impl Effect {
         }
     }
 
-    pub(crate) fn is_erase(&self) -> bool {
+    pub fn is_erase(&self) -> bool {
         matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. })
     }
 
@@ -810,7 +810,7 @@ fn stage_over(
         meta = if before.shard_placement().is_absent() {
             meta.with_text_erase_corrections(evidence.clone())?
         } else {
-            meta.settle_owner_corrections(kept_owner.0, evidence.clone())?
+            meta.settle_owner_corrections(kept_owner.0, evidence.clone(), floor)?
         };
     }
     if evidence.is_none_or(TextEraseCorrections::has_sources) {

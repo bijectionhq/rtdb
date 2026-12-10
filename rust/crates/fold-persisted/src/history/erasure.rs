@@ -43,22 +43,44 @@ pub(crate) struct Erasure {
     pub(crate) settled_corrections: Map<(u64, u32), Timestamp>,
 }
 
+impl Erasure {
+    /// Drops the settle records below the history floor `floor` (SHARD-v2 R44, R51): compaction only below the floor.
+    ///
+    /// A record's settle time is the system time of the cut that applied the event or the decision, which is never below
+    /// the system time of the record itself. A record whose cut lies below the floor is retired: a replay, a copy, a
+    /// repeated share or a handoff can never present it again (a cut below the floor is refused
+    /// `rtdb.writer/cut-retired`, never re-applied), so what the ledger holds for it can never be consulted. A record at or
+    /// above the floor may still be replayed, so its entry stays: the compaction never removes an entry at or above the
+    /// floor, and the ledger is bounded by the history the head retains.
+    pub(crate) fn compact_settlements(&mut self, floor: Timestamp) {
+        if self.settled_events.values().any(|time| *time < floor) {
+            self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time >= floor).collect();
+        }
+        if self.settled_corrections.values().any(|time| *time < floor) {
+            self.settled_corrections = std::mem::take(&mut self.settled_corrections).into_iter().filter(|(_, time)| *time >= floor).collect();
+        }
+    }
+}
+
 /// The settle-once ledger entries of some logical places, keyed as a head holds them: projection section, place, event identity.
 pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 32]), Timestamp>;
 
 impl DbHead {
     /// Applies `owner`'s numeric text-erase corrections `evidence` at this head's cut once (SHARD-v2 R51): the settle-once
-    /// seam for an owner's authenticated evidence, keyed by (decision version, owner). Evidence the ledger holds applies
+    /// seam for an owner's authenticated evidence, keyed by (decision version, owner). Entries below `floor` are compacted
+    /// ([`Erasure::compact_settlements`]). Evidence the ledger holds applies
     /// nothing, so a share folded again, or its copy after its `Xact`, is a no-op. The caller authenticated the evidence as
     /// `owner`'s for this decision ([`crate::sections::TextEraseCorrections::cut`] is the decision's).
-    pub fn settle_owner_corrections(&self, owner: u32, evidence: crate::sections::TextEraseCorrections) -> Result<Self> {
+    pub fn settle_owner_corrections(&self, owner: u32, evidence: crate::sections::TextEraseCorrections, floor: Timestamp) -> Result<Self> {
         let key = (evidence.cut().basis.position(), owner);
         if self.index.erasure.settled_corrections.contains_key(&key) {
             return Ok(self.clone());
         }
         let mut next = self.with_text_erase_corrections(evidence)?;
         let time = next.head().system_time;
-        next.index_mut().erasure.settled_corrections.insert(key, time);
+        let erasure = &mut next.index_mut().erasure;
+        erasure.settled_corrections.insert(key, time);
+        erasure.compact_settlements(floor);
         Ok(next)
     }
 
@@ -78,7 +100,9 @@ impl DbHead {
         }
         let mut next = self.keep_total_count(&event.table, &event.place, event.projection, 1, floor)?;
         let time = next.head().system_time;
-        next.index_mut().erasure.settled_events.insert(key, time);
+        let erasure = &mut next.index_mut().erasure;
+        erasure.settled_events.insert(key, time);
+        erasure.compact_settlements(floor);
         Ok(next)
     }
 
@@ -556,14 +580,35 @@ mod tests {
         use rtdb_value::schema::Schema;
         let meta = erase(&DbHead::genesis(INC), 5, 100);
         let evidence = || crate::sections::TextEraseCorrections::new(meta.head(), Default::default()).unwrap();
-        let once = meta.settle_owner_corrections(1, evidence()).unwrap();
+        let once = meta.settle_owner_corrections(1, evidence(), Timestamp::MIN).unwrap();
         assert!(once.owner_corrections_settled(5, 1));
         assert!(!once.owner_corrections_settled(5, 2));
-        let twice = once.settle_owner_corrections(1, evidence()).unwrap();
+        let twice = once.settle_owner_corrections(1, evidence(), Timestamp::MIN).unwrap();
         assert_eq!(twice.erasure().settled_corrections, once.erasure().settled_corrections, "a second application is a no-op");
-        let other = twice.settle_owner_corrections(2, evidence()).unwrap();
+        let other = twice.settle_owner_corrections(2, evidence(), Timestamp::MIN).unwrap();
         assert!(other.owner_corrections_settled(5, 2));
         let restored = Erasure::try_decode(&other.erasure().encode().unwrap()).unwrap();
         assert_eq!(restored.settled_corrections, other.erasure().settled_corrections, "the ledger is durable");
+    }
+
+    /// SHARD-v2 R44, R51: compaction only below the floor. Entries settled before the floor go; every entry at or above it
+    /// stays, so an event or decision that can still be replayed still settles nothing. GUESSED fixture (unrun): the settle
+    /// time of each entry is the head's system time when it settled.
+    #[test]
+    fn compaction_drops_settle_records_below_the_floor_and_keeps_everything_at_or_above_it() {
+        let mut erasure = Erasure::default();
+        let section = |n: u8| SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [n; 32] };
+        for (n, time) in [(1u8, 10i64), (2, 20), (3, 30)] {
+            erasure.settled_events.insert((section(n), b"eu".to_vec(), [n; 32]), Timestamp(time));
+            erasure.settled_corrections.insert((u64::from(n), 1), Timestamp(time));
+        }
+        erasure.compact_settlements(Timestamp(20));
+        let kept: Vec<_> = erasure.settled_events.values().copied().collect();
+        assert_eq!(kept, vec![Timestamp(20), Timestamp(30)], "an entry at the floor stays, one below it goes");
+        assert_eq!(erasure.settled_corrections.keys().copied().collect::<Vec<_>>(), vec![(2, 1), (3, 1)]);
+        erasure.compact_settlements(Timestamp(20));
+        assert_eq!(erasure.settled_events.len(), 2, "compaction is idempotent");
+        erasure.compact_settlements(Timestamp::MIN);
+        assert_eq!(erasure.settled_events.len(), 2, "a lower floor removes nothing");
     }
 }

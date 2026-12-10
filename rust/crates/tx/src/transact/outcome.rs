@@ -34,6 +34,7 @@ impl TransactionRecord {
             commit_ts: Some(tx.commit_ts.0),
             request: Some(request.as_bytes().to_vec()),
             adapter_frame: tx.adapter_frame.clone(),
+            text_erase: tx.text_erase().map(super::entry::owner_section).transpose()?,
         };
         Ok(Bytes::from(message.encode_to_vec()))
     }
@@ -61,7 +62,7 @@ impl TransactionRecord {
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
-            appended: None,
+            appended: message.text_erase.map(super::entry::MetadataSections::of_owner_share).transpose()?,
         };
         tx.validate_admission()?;
         Ok(Self::Tx(tx))
@@ -678,5 +679,45 @@ mod tests {
         carried.kept_counts[0].event.as_mut().unwrap().generation = 3;
         let refused = effect_of(forged).unwrap_err();
         assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED);
+    }
+
+    /// SHARD-v2 R51: an owner's share carries its text-erase corrections in the encoded record, additively: a share without
+    /// them encodes as before, and a decoded one restores the section the owner's apply settles once. GUESSED fixture (unrun):
+    /// `record` is decided at a version above 0.
+    #[test]
+    fn an_owner_share_carries_its_text_erase_corrections_through_the_encoding() {
+        let mut share = record(Vec::new(), Metadata::default());
+        let cut = rtdb_value::coord::TimedCut { basis: share.receipt.basis, system_time: share.receipt.system_time };
+        let TransactionRecord::Tx(plain) = TransactionRecord::decode(&TransactionRecord::Tx(share.clone()).encode().unwrap()).unwrap();
+        assert!(plain.text_erase().is_none(), "a share without corrections decodes with none");
+
+        let evidence = rtdb_fold_persisted::sections::TextEraseCorrections::new(cut, Default::default()).unwrap();
+        share.appended = Some(crate::transact::MetadataSections::of_owner_share(crate::transact::entry::owner_section(&evidence).unwrap()).unwrap());
+        let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(share).encode().unwrap()).unwrap();
+        assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut), "the owner's section survives the encoding");
+    }
+
+    /// SHARD-v2 R51: the participant's `Copy` of its share carries the same owner corrections as the `Xact`, so a replayed
+    /// `Copy` presents the evidence the ledger already holds, keyed (decision version, owner), and settles nothing
+    /// ([`rtdb_fold_persisted::history::DbHead::settle_owner_corrections`]). GUESSED fixture (unrun).
+    #[test]
+    fn an_xact_share_and_its_copy_carry_the_same_owner_corrections() {
+        use rtdb_format::log_record::shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome};
+        let mut share = record(Vec::new(), Metadata::default());
+        let cut = rtdb_value::coord::TimedCut { basis: share.receipt.basis, system_time: share.receipt.system_time };
+        let evidence = rtdb_fold_persisted::sections::TextEraseCorrections::new(cut, Default::default()).unwrap();
+        share.appended = Some(crate::transact::MetadataSections::of_owner_share(crate::transact::entry::owner_section(&evidence).unwrap()).unwrap());
+        let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
+        let xact = ShardRecord::Xact {
+            v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
+            writes: vec![Share { shard: ShardId(2), payload: payload.clone() }],
+        };
+        let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone() } };
+        assert_eq!(crate::log_entry::carried_shares(&xact), vec![payload.as_slice()]);
+        assert_eq!(crate::log_entry::carried_shares(&copy), vec![payload.as_slice()]);
+        for carried in [crate::log_entry::carried_shares(&xact), crate::log_entry::carried_shares(&copy)] {
+            let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
+            assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut));
+        }
     }
 }

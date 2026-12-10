@@ -1123,7 +1123,13 @@ impl ShardWriter {
         if refused && !stage {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
-        self.shares_of(head, &tx, stage, participants)
+        let shares = match self.owner_shares(&head, &tx, stage, participants)? {
+            Ok(shares) => shares,
+            Err(missed) => return Ok(missed),
+        };
+        let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory()), participants.clone());
+        let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
+        Self::encoded(shares, &tx)
     }
 
     /// Decides `kernel`, a router change of a place several shards own, at `grant` (SHARD-v2 R57 §3), and splits the decision
@@ -1155,12 +1161,22 @@ impl ShardWriter {
     fn shares_of(
         &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
+        match self.owner_shares(&head, tx, stage, participants)? {
+            Ok(shares) => Self::encoded(shares, tx),
+            Err(missed) => Ok(missed),
+        }
+    }
+
+    /// Each participant's share of `tx` as a record, or, as `Err`, the miss a write on a shard outside `participants` is.
+    fn owner_shares(
+        &self, head: &HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
+    ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
         for shard in every {
-            let share = tx.retaining_places_and_routers(&head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
+            let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
             let writes = stage || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
@@ -1169,12 +1185,53 @@ impl ShardWriter {
                 missed.insert(shard);
                 continue;
             }
-            shares.push(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() });
+            shares.push((shard, share));
         }
         if !missed.is_empty() {
-            return Ok(Decided::Missed(missed));
+            return Ok(Err(Decided::Missed(missed)));
         }
+        Ok(Ok(shares))
+    }
+
+    /// The decision `shares` encoded, each an `Xact` share (SHARD-v2 §4 X3).
+    fn encoded(shares: Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Decided> {
+        let shares = shares.into_iter()
+            .map(|(shard, share)| Ok(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() }))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Decided::Writes { shares, receipt: tx.receipt().clone() })
+    }
+
+    /// Attaches each owner's authored text-erase corrections to that owner's share (SHARD-v2 R51). Only the owner's head holds
+    /// its epochs, so each is authored over that owner's state exactly at the decision's predecessor `v - 1`
+    /// ([`TransactState::author_owner_text_erase`]; this shard's own at its head, every other's through the peers), and rides
+    /// in the owner's share, which applies it once per (decision, owner) ([`rtdb_fold_persisted::head::DbHead::settle_owner_corrections`]).
+    /// A share with no erase, or whose owner has no text sources to correct, carries none. Inert at N = 1: the decision is
+    /// not cross-shard there, and a database without placement authors no owner correction.
+    async fn with_owner_corrections(
+        &self, shares: Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, peers: Option<&PeerContext<'_>>, buffers: &Arc<BufferPool>,
+    ) -> Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>> {
+        if self.head().meta.shard_placement().is_absent() {
+            return Ok(shares);
+        }
+        let mut attached = Vec::with_capacity(shares.len());
+        for (shard, share) in shares {
+            if !share.effects().iter().any(Effect::is_erase) {
+                attached.push((shard, share));
+                continue;
+            }
+            let state = if shard == self.shard {
+                TransactState::new(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
+            } else {
+                let Some(peers) = peers else { return Err(not_running(shard)) };
+                peers.state_at(shard, buffers).await?.0
+            };
+            let evidence = state.author_owner_text_erase(buffers, shard, &share).await?.filter(|evidence| evidence.has_sources());
+            attached.push((shard, match evidence {
+                Some(evidence) => share.with_owner_text_erase(evidence)?,
+                None => share,
+            }));
+        }
+        Ok(attached)
     }
 }
 

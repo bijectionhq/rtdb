@@ -5260,6 +5260,7 @@
    "rtdb.tx.TransactionRecord.receipt=2",
    "rtdb.tx.TransactionRecord.receipt_namespace=5",
    "rtdb.tx.TransactionRecord.request=8",
+   "rtdb.tx.TransactionRecord.text_erase=10",
    "rtdb.tx.TypedColumn.expires=5",
    "rtdb.tx.TypedColumn.field=6",
    "rtdb.tx.TypedColumn.id=1",

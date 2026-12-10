@@ -160,6 +160,15 @@ fn before_kept_settlement(canonical: &FileDescriptorSet) -> FileDescriptorSet {
                     count.nested_type.retain(|ty| ty.name() != "Event");
                     count.field.retain(|field| field.number() != 3);
                 }
+                // The owner's text-erase section of a share (SHARD-v2 R51): `TransactionRecord.text_erase = 10`, the final field.
+                if let Some(record) = file.message_type.iter_mut().find(|ty| ty.name() == "TransactionRecord") {
+                    let synthetic = record.field.iter().find(|field| field.number() == 10).and_then(|field| field.oneof_index);
+                    record.field.retain(|field| field.number() != 10);
+                    if let Some(index) = synthetic {
+                        record.oneof_decl.retain(|oneof| oneof.name() != "_text_erase");
+                        debug_assert!(record.field.iter().all(|field| field.oneof_index.is_none_or(|other| other < index)));
+                    }
+                }
             }
             "registers.proto" => {
                 if let Some(snapshot) = file.message_type.iter_mut().find(|ty| ty.name() == "ErasureSnapshot") {

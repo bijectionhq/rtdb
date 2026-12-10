@@ -221,7 +221,7 @@ impl HoldStep {
 }
 
 /// `value` as its owner frames it: its family, its schema identity and its bytes.
-fn owner_section<S: Schema>(value: &S) -> Result<proto::OwnerSection> {
+pub(super) fn owner_section<S: Schema>(value: &S) -> Result<proto::OwnerSection> {
     let framed = Framed::encode(value)?.into_untyped();
     Ok(proto::OwnerSection {
         family: Some(framed.family().to_owned()), schema: Some(framed.schema().0.to_vec()), body: Some(framed.bytes().to_vec()),
@@ -229,7 +229,7 @@ fn owner_section<S: Schema>(value: &S) -> Result<proto::OwnerSection> {
 }
 
 /// The value [`owner_section`] framed, read by its owner, which refuses a schema it cannot read.
-fn owner_section_of<S: Schema>(section: proto::OwnerSection) -> Result<S> {
+pub(super) fn owner_section_of<S: Schema>(section: proto::OwnerSection) -> Result<S> {
     Framed::from_parts(
         required(section.family, "an owner section's family")?,
         SchemaId(array(required(section.schema, "an owner section's schema")?, "schema id")?),
@@ -253,6 +253,11 @@ pub struct MetadataSections {
 }
 
 impl MetadataSections {
+    /// The sections an owner's share carries beside its record (SHARD-v2 R51): the owner's text-erase corrections, routed.
+    pub(super) fn of_owner_share(text_erase: proto::OwnerSection) -> Result<Self> {
+        Ok(Self { text_erase: Some(owner_section_of(text_erase)?), routed: true, ..Self::default() })
+    }
+
     /// The history floor the definitions were decided over, if the transaction sets any.
     pub(crate) fn floor(&self) -> Option<Timestamp> { self.definitions.as_ref().map(|definitions| definitions.floor) }
 

@@ -1062,7 +1062,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "erasure replaces the affected text corpus before the same stage is installed",
-            "meta.with_text_erase_corrections(evidence.clone())?\n        } else {\n            meta.settle_owner_corrections(kept_owner.0, evidence.clone())?",
+            "meta.with_text_erase_corrections(evidence.clone())?\n        } else {\n            meta.settle_owner_corrections(kept_owner.0, evidence.clone(), floor)?",
             ("meta.clone()\n        } else {\n            meta.clone()", "meta.with_text_erase_corrections(evidence.clone())?\n        } else {\n            meta.with_text_erase_corrections(evidence.clone())?"),
         )
         self.check_rejected_replacements(
@@ -5999,7 +5999,8 @@ class ShellTests(unittest.TestCase):
              "if self.index.erasure.settled_events.contains_key(&key) {\n            return Ok(self.clone());\n        }",
              ("", "if false {\n            return Ok(self.clone());\n        }")),
             ("a settled event is recorded in the ledger with its count",
-             "next.index_mut().erasure.settled_events.insert(key, time);", ("let _ = (key, time);",)),
+             "erasure.settled_events.insert(key, time);\n        erasure.compact_settlements(floor);",
+             ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_events.insert(key, time);")),
             ("every kept event is authenticated against its sealed record and the applying head before anything settles (SHARD-v2 R44)",
              "authenticate_kept_event(base, &meta, cut, &erased, count, event)?;",
              ("let _ = authenticate_kept_event(base, &meta, cut, &erased, count, event);",)),
@@ -6022,7 +6023,23 @@ class ShellTests(unittest.TestCase):
             ("an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)",
              "if self.index.erasure.settled_corrections.contains_key(&key) {", ("if false {",)),
             ("applied corrections are recorded in the ledger",
-             "next.index_mut().erasure.settled_corrections.insert(key, time);", ("let _ = (key, time);",)),
+             "erasure.settled_corrections.insert(key, time);\n        erasure.compact_settlements(floor);",
+             ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_corrections.insert(key, time);")),
+            ("compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)",
+             "self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time >= floor).collect();",
+             ("self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time > floor).collect();",
+              "self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time < floor).collect();",
+              "self.settled_events = Default::default();")),
+            ("compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)",
+             "self.settled_corrections = std::mem::take(&mut self.settled_corrections).into_iter().filter(|(_, time)| *time >= floor).collect();",
+             ("self.settled_corrections = std::mem::take(&mut self.settled_corrections).into_iter().filter(|(_, time)| *time > floor).collect();",
+              "self.settled_corrections = Default::default();")),
+            ("each owner's authored text-erase corrections ride in that owner's share (SHARD-v2 R51)",
+             "Some(evidence) => share.with_owner_text_erase(evidence)?,", ("Some(_) => share,",)),
+            ("an owner's corrections are authored at that owner's own head over its state at the decision's predecessor",
+             "state.author_owner_text_erase(buffers, shard, &share).await?", ("None",)),
+            ("an owner's share carries its corrections in the encoded record and restores them on decode (SHARD-v2 R51)",
+             "text_erase: tx.text_erase().map(super::entry::owner_section).transpose()?,", ("text_erase: None,",)),
             ("the settle-once ledger of every place a handoff touches moves with it to the receiver (SHARD-v2 R44)",
              "meta = meta.with_carried_settlements(touched, &settled);", ("let _ = &settled;",)),
         ):

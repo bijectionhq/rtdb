@@ -7,9 +7,11 @@
       "require": {
         "a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)": "let key = \\(section, event\\.place\\.clone\\(\\), event\\.id\\(\\)\\);",
         "an event the ledger holds settles nothing, so applying it again is a no-op": "if self\\.index\\.erasure\\.settled_events\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
-        "a settled event is recorded in the ledger with its count": "next\\.index_mut\\(\\)\\.erasure\\.settled_events\\.insert\\(key, time\\);",
+        "a settled event is recorded in the ledger with its count": "erasure\\.settled_events\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
         "an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)": "let key = \\(evidence\\.cut\\(\\)\\.basis\\.position\\(\\), owner\\);\\s*if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
-        "applied corrections are recorded in the ledger": "next\\.index_mut\\(\\)\\.erasure\\.settled_corrections\\.insert\\(key, time\\);"
+        "applied corrections are recorded in the ledger": "erasure\\.settled_corrections\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
+        "compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)": "self\\.settled_events = std::mem::take\\(&mut self\\.settled_events\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
+        "compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)": "self\\.settled_corrections = std::mem::take\\(&mut self\\.settled_corrections\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);"
       }
     },
     {
@@ -46,6 +48,23 @@
       ],
       "require": {
         "a participant settles the events of its Xact share as their owner": "\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "each owner's authored text-erase corrections ride in that owner's share (SHARD-v2 R51)": "Some\\(evidence\\) => share\\.with_owner_text_erase\\(evidence\\)\\?,",
+        "an owner's corrections are authored at that owner's own head over its state at the decision's predecessor": "state\\.author_owner_text_erase\\(buffers, shard, &share\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "an owner's share carries its corrections in the encoded record and restores them on decode (SHARD-v2 R51)": "text_erase: tx\\.text_erase\\(\\)\\.map\\(super::entry::owner_section\\)\\.transpose\\(\\)\\?,"
       }
     }
   ]

@@ -523,6 +523,9 @@ message TransactionRecord {
   optional sint64 commit_ts = 7;
   optional bytes request = 8;
   optional bytes adapter_frame = 9;
+  // The owner's numeric text-erase corrections an owner's share carries (SHARD-v2 R51), authored at that owner's head and
+  // settled once per (decision, owner). Absent at N = 1 and in every record a log holds.
+  optional OwnerSection text_erase = 10;
 }
 
 // ---- The typed-table vocabulary of an adapter submission (`dev/doc/typed-tables.adoc`).
