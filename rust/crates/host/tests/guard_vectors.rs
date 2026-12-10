@@ -1,6 +1,6 @@
 #![cfg(feature = "hosted")]
 
-//! The guard scenarios of the predicate vectors in `rtdb-tx` (`src/typed/predicate_vectors.json`), judged by a real
+//! The guard scenarios of the predicate vectors in `rtdb-typed` (`src/predicate_vectors.json`), judged by a real
 //! writer: each scenario commits its steps, then a write-free batch carrying its guard either applies or refuses
 //! `AssertFailed`.
 
@@ -16,7 +16,7 @@ use rtdb_typed::{submit::{self as adapter, Evidence, Guard, Instant, Refusal, Te
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-const VECTORS: &str = include_str!("../../tx/src/typed/predicate_vectors.json");
+const VECTORS: &str = include_str!("../../typed/src/predicate_vectors.json");
 
 fn bytes(json: &Json) -> Vec<u8> {
     json.as_str().expect("a vector string").as_bytes().to_vec()
