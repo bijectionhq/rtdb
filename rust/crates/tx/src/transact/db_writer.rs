@@ -724,8 +724,9 @@ fn stage_over(
 }
 
 /// The payload-free addresses of the typed row events `effects` write at `cut` (SHARD-v2 R61), which a database of shards appends
-/// with the commit: each names its row, its cell, the shard that owned the cell at `cut` (`before`'s placement is the map at
-/// the cut) and the row's label where its table governs visibility (`meta`), and holds no cell value. A database of one shard
+/// with the commit: each names its table, its cell, the shard that owned the cell at `cut` (`before`'s placement is the map at
+/// the cut) and whether its table governs visibility (`meta`), and holds no cell value, no row key and no label (R61: positions
+/// survive erasure without retaining erased key material). A database of one shard
 /// authors none (N = 1 keeps today's entries), nor does one whose head has not admitted the family. A row at a system table and
 /// a row whose id is not a typed row's key has no event to address.
 fn authored_row_addresses(base: &HeadState, before: &DbHead, meta: &DbHead, cut: Cut, effects: &[Effect]) -> Result<Option<RowAddresses>> {
@@ -742,29 +743,28 @@ fn authored_row_addresses(base: &HeadState, before: &DbHead, meta: &DbHead, cut:
     }
     let mut rows = Vec::new();
     for effect in effects {
-        let (table, id, cell, label) = match effect {
+        let (table, id, cell) = match effect {
             Effect::Put { table, cells, .. } => {
                 let Some((_, id)) = effect.row_key() else { continue };
                 let cell = super::row_cell(keys, table, &super::class_of(&declared, base, table), &id, Some(cells))?;
-                let label = meta.visibility(table).and_then(|visibility| visibility.label(cells)).map(<[u8]>::to_vec).unwrap_or_default();
-                (table, id, cell, label)
+                (table, id, cell)
             }
             Effect::Delete { table, id, .. } => {
                 let cell = super::row_cell(keys, table, &super::class_of(&declared, base, table), id, None)?;
-                (table, id.clone(), cell, Vec::new())
+                (table, id.clone(), cell)
             }
-            Effect::DeletePlaced { table, id, iid, .. } => (table, id.clone(), super::RowCell::At(iid.cell()), Vec::new()),
+            Effect::DeletePlaced { table, id, iid, .. } => (table, id.clone(), super::RowCell::At(iid.cell())),
             _ => continue,
         };
         if matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") {
             continue;
         }
-        let EntityId::Binary(row_key) = id else { continue };
+        // The row's key only decides that a typed row has an event; it is never kept (R61: no erased key material).
+        if !matches!(id, EntityId::Binary(_)) {
+            continue;
+        }
         let governed = meta.visibility(table).is_some();
-        rows.push(ChangeAddress {
-            table: table.clone(), row_key, cell, owner: before.shard_placement().owner(cell).shard.0, governed,
-            label: if governed { label } else { Vec::new() },
-        });
+        rows.push(ChangeAddress { table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0, governed });
     }
     if rows.is_empty() {
         return Ok(None);

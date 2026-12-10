@@ -13,9 +13,14 @@
 //! - **A merge never outruns an owner.** Owners page independently, so a merged page ends at the least position an unfinished owner
 //!   reached ([`merge`]): no event of a trailing owner can sort before what the page already returned.
 //!
-//! - **Label admission survives too.** An address keeps the row's label and whether its table governed visibility
-//!   ([`Access`]), so a reader scoped by labels is admitted to an event, or withheld from it, by the address alone ([`admits_reader`]):
-//!   a withheld event is scanned past and never reported.
+//! - **An address-only event is a marker, not content.** It is delivered as "event at position p in this table, erased" and nothing
+//!   else ([`Marker`]): no key, no label, and never the cell, which derives from the row's iid and would link the erased events of
+//!   one row. The cell serves routing and tiling inside the scan only.
+//! - **Marker admission.** An address keeps whether its table governed visibility ([`Access`]). On a table without a visibility
+//!   declaration the caller's table read right (checked before the scan) is enough, since a marker reveals nothing beyond the
+//!   position counter. On a governed table only a reader whose visibility covers the whole table is shown the marker
+//!   ([`admits_reader`]); every other reader scans past it exactly as it scans past an invisible event, so a marker never reveals
+//!   that a protected event existed.
 //!
 //! The durable record of an address that outlives the purge of its images is [`RowAddresses`](rtdb_fold_persisted::sections::RowAddresses),
 //! which a database of shards appends with each commit ([`address_events`] reads it); this module is the scan and the merge over
@@ -25,7 +30,7 @@ use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::{history::ShardPlacement, sections::RowAddresses};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{cell::Cell, coord::Version, error::Result, labels::ReaderScope};
+use rtdb_value::{cell::Cell, coord::Version, error::Result, id::TableRef, labels::ReaderScope};
 use sha2::{Digest, Sha256};
 
 /// Where an event lies in the change order: its commit's version, then its opaque 32-byte event key.
@@ -43,20 +48,33 @@ pub struct EventAddress {
 }
 
 /// What admits a reader to an event, kept with its address: whether the row's table governed visibility by label when it was
-/// written, and the row's label (empty where the write named none).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// written. It holds no label: a label can carry erasable data.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Access {
     pub governed: bool,
-    pub label: Vec<u8>,
 }
 
-/// One event an owner holds, as the scan sees it: its address, what admits a reader to it, and what paging it charges (an
-/// address-only event charges its address).
+/// One event an owner holds, as the scan sees it: its address, its table, what admits a reader to it, and what paging it charges
+/// (an address-only event charges its address). The cell in `address` is internal: [`ScanEvent::marker`] is what a consumer gets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScanEvent {
     pub address: EventAddress,
+    pub table: TableRef,
     pub access: Access,
     pub bytes: u64,
+}
+
+/// What a consumer is delivered for an address-only event: its position, its table and that it is erased. Never a cell, a key or a
+/// label: the cell derives from the row's iid and would let a consumer link the erased events of one row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marker {
+    pub position: EventPosition,
+    pub table: TableRef,
+}
+
+impl ScanEvent {
+    /// The content-free marker of this event, to deliver in its place.
+    pub fn marker(&self) -> Marker { Marker { position: self.address.position, table: self.table.clone() } }
 }
 
 /// The bounds of one page: a page ends at the first of these it reaches, and always holds an event if the owner has one, so no
@@ -84,11 +102,12 @@ pub fn admits(placement: &ShardPlacement, shard: ShardId, cut: Version, address:
     Ok(placement.owner_at(address.cell, cut.0)?.shard == shard)
 }
 
-/// Whether `reader` is admitted to the event `access` describes: a table that governed visibility admits it only through the
-/// row's label ([`RowAccess::admits`](rtdb_value::labels::RowAccess::admits)), and an address that kept no label, a delete's, is never
-/// admitted to a reader scoped by labels. A table that did not govern admits every reader.
+/// Whether `reader` is shown the marker `access` describes. A table without a visibility declaration admits every reader (the
+/// caller's table read right is checked before the scan). A governed table admits only a reader whose visibility covers the whole
+/// table, `Unrestricted`: a marker would otherwise reveal that a protected event existed where the filtered feed hides it, so a
+/// public or label-scoped reader skips it as it skips an invisible event.
 pub fn admits_reader(reader: &ReaderScope, access: &Access) -> bool {
-    reader.for_table(access.governed).admits((!access.label.is_empty()).then_some(access.label.as_slice()))
+    !access.governed || matches!(reader, ReaderScope::Unrestricted)
 }
 
 /// Scans `events`, an owner's events in position order, strictly after `after`, admitting the ones `shard` owns at `cut` and `reader`
@@ -119,8 +138,9 @@ pub fn scan_owner(
 }
 
 /// The events the durable `addresses` hold, one commit's each, as the scan sees them, in the order the commits and their events lie:
-/// an event's position is its commit's version and a key derived from its commit, its place in it and its row, so erasing the images of
-/// a row moves no position. Each charges its row key and position, since an address holds nothing else.
+/// an event's position is its commit's version and a key derived from its commit, its place in it and its table, so erasing the images
+/// of a row moves no position and the key holds no row material. Each charges its table name and position, since an address holds
+/// nothing else.
 pub fn address_events<'a>(addresses: impl IntoIterator<Item = &'a RowAddresses>) -> Vec<ScanEvent> {
     let mut events = Vec::new();
     for commit in addresses {
@@ -129,14 +149,15 @@ pub fn address_events<'a>(addresses: impl IntoIterator<Item = &'a RowAddresses>)
             key.update(b"rtdb.shard/row-address-event\0");
             key.update(commit.version().0.to_be_bytes());
             key.update((ordinal as u64).to_be_bytes());
-            for part in [row.table.schema.as_bytes(), row.table.table.as_bytes(), row.row_key.as_slice()] {
+            for part in [row.table.schema.as_bytes(), row.table.table.as_bytes()] {
                 key.update((part.len() as u64).to_be_bytes());
                 key.update(part);
             }
             events.push(ScanEvent {
                 address: EventAddress { position: EventPosition { at: commit.version(), key: key.finalize().into() }, cell: row.cell },
-                access: Access { governed: row.governed, label: row.label.clone() },
-                bytes: (row.row_key.len() + 32) as u64,
+                table: row.table.clone(),
+                access: Access { governed: row.governed },
+                bytes: (row.table.schema.len() + row.table.table.len() + 32) as u64,
             });
         }
     }
@@ -199,7 +220,7 @@ mod tests {
     fn at(version: u64, key: u8) -> EventPosition { EventPosition { at: Version(version), key: [key; 32] } }
 
     fn event(version: u64, key: u8, cell: Cell, bytes: u64) -> ScanEvent {
-        ScanEvent { address: EventAddress { position: at(version, key), cell }, access: Access::default(), bytes }
+        ScanEvent { address: EventAddress { position: at(version, key), cell }, table: TableRef::new("public", "notes"), access: Access::default(), bytes }
     }
 
     const ALL: ReaderScope = ReaderScope::Unrestricted;
@@ -289,8 +310,9 @@ mod tests {
         assert!(!merged.exhausted, "the fourth event is the next page's");
     }
 
-    fn labelled(version: u64, key: u8, label: &[u8]) -> ScanEvent {
-        ScanEvent { access: Access { governed: true, label: label.to_vec() }, ..event(version, key, placed(1), 10) }
+
+    fn governed(version: u64, key: u8) -> ScanEvent {
+        ScanEvent { access: Access { governed: true }, ..event(version, key, placed(1), 10) }
     }
 
     fn reading(labels: &[&[u8]]) -> ReaderScope {
@@ -298,33 +320,50 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_scoped_by_labels_is_withheld_the_events_it_is_not_admitted_to_and_scans_past_them() {
+    fn a_partially_covered_reader_skips_the_markers_of_a_governed_table_and_scans_past_them() {
         let placement = placement();
-        let events = vec![labelled(20, 1, b"red"), labelled(20, 2, b"blue"), labelled(20, 3, b""), event(20, 4, placed(2), 10)];
-        let page = scan_owner(&placement, ShardId(1), Version(20), events.clone(), None, WIDE, &reading(&[b"red"])).unwrap();
-        assert_eq!(page.events.iter().map(|event| event.address.position).collect::<Vec<_>>(), vec![at(20, 1), at(20, 4)],
-            "the blue row and the label-less one of a governed table are withheld; an ungoverned table admits every reader");
-        assert_eq!(page.through, Some(at(20, 4)), "the page scanned past what it withheld");
+        let events = vec![governed(20, 1), governed(20, 2), event(20, 3, placed(2), 10)];
+        let scoped = scan_owner(&placement, ShardId(1), Version(20), events.clone(), None, WIDE, &reading(&[b"red"])).unwrap();
+        assert_eq!(scoped.events.iter().map(|event| event.address.position).collect::<Vec<_>>(), vec![at(20, 3)],
+            "a label-scoped reader skips the governed table's markers; an ungoverned table's marker is admitted");
+        assert_eq!(scoped.through, Some(at(20, 3)), "the page scanned past what it withheld");
         let public = scan_owner(&placement, ShardId(1), Version(20), events.clone(), None, WIDE, &ReaderScope::PublicOnly).unwrap();
-        assert_eq!(public.events.len(), 1, "a public reader sees only the ungoverned table's event");
+        assert_eq!(public.events.len(), 1, "a public reader sees only the ungoverned table's marker");
         let all = scan_owner(&placement, ShardId(1), Version(20), events, None, WIDE, &ReaderScope::Unrestricted).unwrap();
-        assert_eq!(all.events.len(), 4);
+        assert_eq!(all.events.len(), 3, "a reader covering the whole table sees every marker");
     }
 
     #[test]
     fn the_durable_addresses_of_a_commit_give_the_same_positions_whatever_happened_to_its_images() {
         use rtdb_fold_persisted::sections::RowAddress;
-        let row = |key: &[u8], cell| RowAddress {
-            table: rtdb_value::id::TableRef::new("public", "notes"), row_key: key.to_vec(), cell, owner: 1, governed: true, label: b"red".to_vec(),
-        };
-        let commit = RowAddresses::new([4; 16], Version(20), vec![row(b"a", placed(1)), row(b"b", placed(2))]).unwrap();
+        let row = |cell| RowAddress { table: TableRef::new("public", "notes"), cell, owner: 1, governed: false };
+        let commit = RowAddresses::new([4; 16], Version(20), vec![row(placed(1)), row(placed(2))]).unwrap();
         let events = address_events([&commit]);
         assert_eq!(events.len(), 2);
         assert_ne!(events[0].address.position, events[1].address.position, "two events of one commit are two positions");
         assert_eq!(events, address_events([&commit]), "the positions are a function of the address alone");
-        assert!(events.iter().all(|event| event.address.position.at == Version(20) && event.access.label == b"red"));
+        assert!(events.iter().all(|event| event.address.position.at == Version(20)));
         let placement = placement();
         let page = scan_owner(&placement, ShardId(1), Version(20), events, None, WIDE, &reading(&[b"red"])).unwrap();
-        assert_eq!(page.events.len(), 2, "an address routes by its cell and admits by its label with no image behind it");
+        assert_eq!(page.events.len(), 2, "an address routes by its cell and admits by its table with no image behind it");
+    }
+
+    #[test]
+    fn a_consumer_resumes_by_position_over_erased_events_and_is_delivered_markers_with_no_cell() {
+        use rtdb_fold_persisted::sections::RowAddress;
+        let row = |cell| RowAddress { table: TableRef::new("public", "notes"), cell, owner: 1, governed: false };
+        let commit = RowAddresses::new([4; 16], Version(20), vec![row(placed(1)), row(placed(1)), row(placed(2))]).unwrap();
+        let events = address_events([&commit]);
+        let placement = placement();
+        let limits = PageLimits { events: 2, bytes: u64::MAX };
+        let first = scan_owner(&placement, ShardId(1), Version(20), events.clone(), None, limits, &ALL).unwrap();
+        assert_eq!(first.events.len(), 2);
+        let second = scan_owner(&placement, ShardId(1), Version(20), events.clone(), first.through, limits, &ALL).unwrap();
+        assert_eq!(second.events.len(), 1, "the next page resumes strictly after the last position delivered");
+        assert_eq!(second.events[0], events[2]);
+        // What is delivered is the position and the table: a Marker has no field that could carry a cell, a key or a label.
+        let Marker { position, table } = second.events[0].marker();
+        assert_eq!((position, table), (events[2].address.position, TableRef::new("public", "notes")));
+        assert_eq!(first.events[0].marker(), Marker { position: events[0].address.position, table: TableRef::new("public", "notes") });
     }
 }

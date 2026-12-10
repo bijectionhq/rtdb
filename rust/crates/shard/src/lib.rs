@@ -121,7 +121,7 @@ pub use read::{
     deadline_owner_in, fresh_across, retired_below,
 };
 pub use certified::CertifiedRounds;
-pub use change_scan::{Access, EventAddress, address_events, admits_reader, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_owner as scan_change_owner};
+pub use change_scan::{Access, EventAddress, Marker, address_events, admits_reader, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_owner as scan_change_owner};
 pub use pinned::{PinnedCut, PinnedShard};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use read_lease::ReadLease;

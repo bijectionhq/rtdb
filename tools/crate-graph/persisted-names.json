@@ -172,7 +172,7 @@
   "rtdb.fold.RowAddresses": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddresses",
-   "schema_id": "proto:e2a6774141d075ec6763710d17dea228c50fdddeed9b0cdcaaabac5824e1ab2b",
+   "schema_id": "proto:0ff20ea79a91b28405365f5b18d078185fa7fea8cb02d95737718b6787eb02d7",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RowAddresses"
   },
@@ -4130,9 +4130,7 @@
    "rtdb.fold.RootPublish.writer_history_floor=8",
    "rtdb.fold.RowAddress.cell=4",
    "rtdb.fold.RowAddress.governed=6",
-   "rtdb.fold.RowAddress.label=7",
    "rtdb.fold.RowAddress.owner=5",
-   "rtdb.fold.RowAddress.row_key=3",
    "rtdb.fold.RowAddress.table_name=2",
    "rtdb.fold.RowAddress.table_schema=1",
    "rtdb.fold.RowAddresses.database=1",

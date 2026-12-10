@@ -10,8 +10,13 @@
         "a page always holds an event if the owner has one": "if !page\\.events\\.is_empty\\(\\) && \\(page\\.events\\.len\\(\\) >= limits\\.events",
         "a merged page ends at the least position an unfinished owner reached": "let bound = pages\\.iter\\(\\)\\.filter\\(\\|page\\| !page\\.exhausted\\)\\.filter_map\\(\\|page\\| page\\.through\\)\\.min\\(\\);",
         "no event above the bound is merged": "if bound\\.is_none_or\\(\\|bound\\| event\\.address\\.position <= bound\\) \\{",
-        "a reader is admitted to an event by the label its address kept (SHARD-v2 R61)": "if admits\\(placement, shard, cut, &event\\.address\\)\\? && admits_reader\\(reader, &event\\.access\\) \\{",
-        "an address that kept no label is never admitted to a reader scoped by labels": "reader\\.for_table\\(access\\.governed\\)\\.admits\\(\\(!access\\.label\\.is_empty\\(\\)\\)\\.then_some\\(access\\.label\\.as_slice\\(\\)\\)\\)"
+        "a reader is admitted to a marker by the table its address names (SHARD-v2 R61)": "if admits\\(placement, shard, cut, &event\\.address\\)\\? && admits_reader\\(reader, &event\\.access\\) \\{",
+        "a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event": "!access\\.governed \\|\\| matches!\\(reader, ReaderScope::Unrestricted\\)",
+        "a delivered marker is the position and the table, never the cell": "Marker \\{ position: self\\.address\\.position, table: self\\.table\\.clone\\(\\) \\}"
+      },
+      "forbid": {
+        "the cell stays internal: the delivered marker has no cell field": "pub struct Marker \\{[^}]*\\bcell\\b",
+        "no row key or label in an address's access": "pub (row_key|label)\\b"
       }
     }
   ]

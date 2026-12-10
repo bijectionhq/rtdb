@@ -392,3 +392,13 @@ rule PurgeLeavesTombstones {
 
 -- A hosted exact erase derives its payload-free change boundary from the local erase ledger's recorded position.
 -- A member's change feed publishes its own resolution position for an inherited exact erase.
+
+rule PurgeDurableAddressesRetainNoErasableMaterial {
+    -- The payload-free address a database of shards keeps with each commit for a row event (the position, the cell and the owner at the cut, the table, and whether it governs visibility) outlives the purge of the row's images.
+    -- It retains no erasable material: no row key, no label, no cell value. Positions are stable across erasure without retaining erased key material.
+    -- An address-only event is delivered as "event at position p in this table, erased", and never with its cell, which derives from the row's iid and would link the erased events of one row.
+    -- On a table with a visibility declaration the marker goes only to a caller whose visibility covers the whole table; every other reader skips it as it skips an invisible event. On any other table the caller's table read right admits it.
+    when: AddressSurvivedPurge(address)
+    ensures:
+        address.holds_erasable_material = false
+}

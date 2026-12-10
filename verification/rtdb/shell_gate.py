@@ -5941,17 +5941,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_a_change_scan_admits_a_reader_by_the_label_its_address_kept(self):
+    def test_a_change_scan_admits_a_marker_only_to_a_reader_covering_the_table(self):
         shell = "change-scan"
         for law, original, mutants in (
-            ("a reader is admitted to an event by the label its address kept (SHARD-v2 R61)",
+            ("a reader is admitted to a marker by the table its address names (SHARD-v2 R61)",
              "if admits(placement, shard, cut, &event.address)? && admits_reader(reader, &event.access) {",
              ("if admits(placement, shard, cut, &event.address)? {",)),
-            ("an address that kept no label is never admitted to a reader scoped by labels",
-             "reader.for_table(access.governed).admits((!access.label.is_empty()).then_some(access.label.as_slice()))",
-             ("reader.for_table(false).admits(None)", "ReaderScope::Unrestricted.for_table(access.governed).admits(None)")),
+            ("a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event",
+             "!access.governed || matches!(reader, ReaderScope::Unrestricted)",
+             ("!access.governed || !matches!(reader, ReaderScope::PublicOnly)",
+              "!access.governed || matches!(reader, ReaderScope::Unrestricted | ReaderScope::Scoped { .. })", "true")),
+            ("a delivered marker is the position and the table, never the cell",
+             "Marker { position: self.address.position, table: self.table.clone() }",
+             ("Marker { position: self.address.position, table: self.table.clone(), cell: self.address.cell }",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "the cell stays internal: the delivered marker has no cell field", "pub struct Marker {",
+            ("pub struct Marker {\n    pub cell: Cell,",))
+        self.check_forbidden_replacements(
+            shell, "no row key or label in an address's access", "pub governed: bool,",
+            ("pub governed: bool,\n    pub label: Vec<u8>,",))
 
     def test_a_row_address_is_authored_with_its_commit_by_a_database_of_shards_and_holds_no_payload(self):
         shell = "row-addresses"
@@ -5961,25 +5971,38 @@ class ShellTests(unittest.TestCase):
              ("if !admitted {", "if before.shard_placement().is_absent() {")),
             ("an address names the owner of its cell by the placement at the cut",
              "owner: before.shard_placement().owner(cell).shard.0", ("owner: 0",)),
-            ("a row of a governed table keeps its label and a row of any other keeps none",
-             "label: if governed { label } else { Vec::new() },", ("label: Vec::new(),",)),
+            ("an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)",
+             "rows.push(ChangeAddress { table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0, governed });",
+             ("rows.push(ChangeAddress { table: table.clone(), cell, owner: 0, governed });",)),
             ("the addresses are authored in the staged sections with the commit",
              "sections.row_addresses = authored_row_addresses(base, before, &meta, cut, effects)?;", ("sections.row_addresses = None;",)),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
-            ("an address section holds at least one row, a commit's own version and a label only for a governed table",
-             "if version.0 == 0 || rows.is_empty() || rows.iter().any(|row| row.row_key.is_empty() || (!row.governed && !row.label.is_empty())) {",
-             ("if false {", "if version.0 == 0 || rows.is_empty() {")),
+            ("an address section holds at least one row and a commit's own version",
+             "if version.0 == 0 || rows.is_empty() {",
+             ("if false {", "if version.0 == 0 {")),
             ("a replay claims the address section as the transaction's own",
              "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME\n", ("",)),
+            ("the key and the label fields stay reserved, never reused (SHARD-v2 R61)",
+             "reserved 3, 7;", ("reserved 3;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "an address never carries a cell value", "rows.push(ChangeAddress {",
             ("rows.push(ChangeAddress { cells: cells.clone(),",))
         self.check_forbidden_replacements(
-            shell, "an address holds no payload", "pub row_key: Vec<u8>,", ("pub row_key: Vec<u8>,\n    pub cells: Vec<u8>,",))
+            shell, "no row key or label in RowAddresses (authoring)", "rows.push(ChangeAddress { table: table.clone(),",
+            ("rows.push(ChangeAddress { row_key: Vec::new(), table: table.clone(),",
+             "rows.push(ChangeAddress { label: Vec::new(), table: table.clone(),"))
+        self.check_forbidden_replacements(
+            shell, "no row key or label in RowAddresses (struct)", "pub cell: Cell,",
+            ("pub cell: Cell,\n    pub row_key: Vec<u8>,", "pub cell: Cell,\n    pub label: Vec<u8>,"))
+        self.check_forbidden_replacements(
+            shell, "no row key or label in RowAddresses (proto)", "reserved 3, 7;",
+            ("reserved 3, 7;\n  optional bytes row_key = 8;", "reserved 3, 7;\n  optional bytes label = 8;"))
+        self.check_forbidden_replacements(
+            shell, "an address holds no payload", "pub cell: Cell,", ("pub cell: Cell,\n    pub cells: Vec<u8>,",))
 
     def test_no_site_asks_a_place_for_its_owner(self):
         shell = "no-place-owner"

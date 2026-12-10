@@ -106,7 +106,7 @@ async fn a_single_owner_typed_submission_is_decided_on_its_owner_and_its_receipt
 }
 
 /// SHARD-v2 R61 (unrun; the fixture's admission of the family is a guess): a placed typed write appends, with its commit, the
-/// payload-free address of its row (its key, its cell, the shard that owned it at the cut), which the scan reads back as an event
+/// payload-free address of its row (its table, its cell, the shard that owned it at the cut; no key, no label), which the scan reads back as an event
 /// that routes to the owner and holds no cell value.
 #[tokio::test]
 async fn a_placed_typed_write_appends_the_payload_free_address_of_its_row_with_the_owner_at_its_cut() {
@@ -119,10 +119,9 @@ async fn a_placed_typed_write_appends_the_payload_free_address_of_its_row_with_t
         .filter_map(|(_, frame)| frame.sections.decode_section::<RowAddresses>().ok().flatten()).collect();
     assert_eq!(addresses.len(), 1, "the commit carries one address section");
     let [row] = addresses[0].rows() else { panic!("one row event") };
-    assert_eq!(row.row_key, rtdb_value::place::row_key(&far, b"r1"));
     assert_eq!(row.owner, 2, "the owner at the commit's cut");
     assert_eq!(two.head().meta.shard_placement().owner(row.cell).shard, ShardId(2), "its cell routes to the owner");
-    assert!(!row.governed && row.label.is_empty());
+    assert!(!row.governed);
     let events = crate::address_events(&addresses);
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].address.cell, row.cell);
