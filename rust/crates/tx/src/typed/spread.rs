@@ -147,6 +147,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 reach.places.insert(Place::Home);
                 reach.cells.insert(Cell::Home);
             }
+            Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place),
             Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_) => {}
         }

@@ -15762,6 +15762,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
+        shell = "bound-judge"
+        for law, original, replacement in (
+            ("unique conditions run on the selected arm after materializing its overlay",
+             "check_unique(&overlay, condition, mutation)", "Ok::<(), Refusal>(())"),
+            ("unique conditions clear the whole tuple domain before reading its signed count",
+             "overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;", ""),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_sub(0);"),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_add(0);"),
+            ("a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant",
+             "ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal)",
+             "ordered_keys(&sections.read(), &range, ScanDirection::Forward, None)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_expiry_counts_only_compact_history_outside_retention(self):
         shell = "expiry-folded-total"
         for law, original, replacement in (

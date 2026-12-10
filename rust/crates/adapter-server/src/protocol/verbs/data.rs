@@ -51,6 +51,12 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
                 table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
                 require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
             }
+            Some(Op::RequireUnique(condition)) => {
+                table(condition.table.as_ref())?;
+                require(!condition.index.is_empty() && !condition.values.is_empty(), "a unique condition must name an index tuple")?;
+                require(!condition.place.is_empty() && condition.place.len() <= rtdb_typed::model::MAX_KEY_BYTES,
+                    "a unique condition must name a bounded logical place")?;
+            }
             Some(Op::DropTable(drop)) => {
                 table(drop.table.as_ref())?;
                 permit(&drop.permit_digest)?;

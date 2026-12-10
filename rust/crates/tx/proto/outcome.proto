@@ -894,6 +894,13 @@ message TypedStageLease {
   optional sint64 expires_at_micros = 2;
 }
 
+message UniqueCondition {
+  optional TypedTable table = 1;
+  optional string index = 2;
+  optional bytes place = 3;
+  repeated TypedValue values = 4;
+}
+
 message Mutation {
   message Stage {
     optional TypedTable table = 1;
@@ -970,6 +977,7 @@ message Mutation {
     Retract retract = 9;
     Stage stage = 10;
     MoveBounds move_bounds = 11;
+    UniqueCondition require_unique = 12;
   }
 }
 

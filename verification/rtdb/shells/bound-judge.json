@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "unique conditions run on the selected arm after materializing its overlay": "(?s)append\\(&mut overlay, &mut writes, write\\)\\?;\\s*\\}\\s*\\}\\s*let mut unread_unique.*?Mutation::RequireUnique\\(condition\\).*?check_unique\\(&overlay, condition, mutation\\)",
+        "unique conditions clear the whole tuple domain before reading its signed count": "(?s)overlay\\.view\\.visibility\\.require\\(label_column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ConstraintAboveWriter\\)\\?;.*?overlay\\.view\\.view\\.unique_holders",
+        "a unique verdict subtracts ended holders and adds matching rows of the final overlay": "(?s)if !fresh_table && matches\\(overlay\\.view\\.view\\.versions\\(table, key\\)\\?\\) \\{\\s*count = count\\.checked_sub\\(1\\).*?if matches\\(after\\) \\{\\s*count = count\\.checked_add\\(1\\).*?if count > 1 \\{ return Err\\(Capacity::refused\\(table\\.clone\\(\\), index\\.name\\.clone\\(\\), Vec::new\\(\\), true, true\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant": "(?s)if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced \\} = range.*?prefix_range\\(prefix\\.clone\\(\\)\\).*?repaired_sections_at\\(&self\\.snapshot, self\\.storage, &key, &range, self\\.cut\\.basis\\.position\\(\\),.*?ValidSlice \\{ from: at\\.0, to: at\\.0\\.saturating_add\\(1\\) \\}.*?ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs",
         "rust/crates/typed/src/judge/bounds.rs",
         "rust/crates/typed/src/bound.rs",

@@ -6,7 +6,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
-use crate::submit::ExpiredEvent;
+use crate::submit::{Capacity, ExpiredEvent, UniqueCondition, UniqueRead};
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -605,7 +605,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return false,
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -871,6 +871,7 @@ fn materialize<'v, V: Predecessor>(
             }
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
             // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
+            Mutation::RequireUnique(_) => {}
             Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
@@ -879,6 +880,16 @@ fn materialize<'v, V: Predecessor>(
             append(&mut overlay, &mut writes, write)?;
         }
     }
+    let mut unread_unique = BTreeSet::new();
+    for (mutation, op) in ops.iter().enumerate() {
+        if let Mutation::RequireUnique(condition) = op {
+            match check_unique(&overlay, condition, mutation) {
+                Err(Refusal::UniqueUnread(reads)) => unread_unique.extend(reads),
+                verdict => verdict?,
+            }
+        }
+    }
+    if !unread_unique.is_empty() { return Err(Refusal::UniqueUnread(unread_unique)); }
     // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
     // batch puts or adds to counts and one it removes, or one expired then, does not (NoDeadlineOutlivesItsRow).
     for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {
@@ -898,6 +909,55 @@ fn materialize<'v, V: Predecessor>(
     let bounded = bounds::spend(judged, &overlay, &writes)?;
     writes.extend(bounded);
     Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
+}
+
+fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {
+    use crate::{index_projection, model::{IndexKind, MAX_KEY_BYTES, PLACE}};
+    use rtdb_value::index_key::{ordered_field, ordered_place};
+
+    let UniqueCondition { table, index, place, values } = condition;
+    let invalid = || Refusal::InvalidMutation { mutation };
+    let def = overlay.defined(table)?;
+    let index = def.index(index).ok_or_else(invalid)?;
+    let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
+    if place.is_empty() || place.len() > MAX_KEY_BYTES || values.len() != columns.len() {
+        return Err(invalid());
+    }
+    let mut prefix = ordered_place(place);
+    for (column, value) in columns.iter().zip(values) {
+        let column = def.column(column).ok_or_else(invalid)?;
+        if !(column.ty.admits(value) || *value == Value::Null && column.nullable) || !ordered_field(&value.field(), &mut prefix) {
+            return Err(invalid());
+        }
+    }
+    let label_column = overlay.label_column(table);
+    let label = match label_column {
+        Some(PLACE) => Some(place.as_slice()),
+        Some(label) => columns.iter().zip(values).find_map(|(column, value)| match value {
+            Value::Binary(bytes) if column == label && !bytes.is_empty() => Some(bytes.as_slice()),
+            _ => None,
+        }),
+        None => None,
+    };
+    overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;
+    let time = overlay.view.time;
+    let fresh_table = overlay.fresh.contains(table);
+    let mut count = if fresh_table { 0 } else {
+        let projection = index_projection::projection(&def, index, &[]).ok_or_else(invalid)?.identity();
+        overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix, time: Timestamp(time), sliced: def.valid_time || def.expires })?
+    };
+    let matches = |rows: &[Row]| rows.iter().any(|row| row.valid.contains(time) && row.live_at(time) && row.place == *place
+        && columns.iter().zip(values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value));
+    for ((_, key), after) in overlay.rows.range((table.clone(), Vec::new())..).take_while(|((name, _), _)| name == table) {
+        if !fresh_table && matches(overlay.view.view.versions(table, key)?) {
+            count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;
+        }
+        if matches(after) {
+            count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;
+        }
+    }
+    if count > 1 { return Err(Capacity::refused(table.clone(), index.name.clone(), Vec::new(), true, true)); }
+    Ok(())
 }
 
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.

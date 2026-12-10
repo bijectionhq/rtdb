@@ -692,6 +692,14 @@ message Stage {
   optional sint64 expires_at_micros = 4;
 }
 
+// Requires at most one live row at this exact ordered-index tuple in the selected arm's final overlay.
+message UniqueCondition {
+  Table table = 1;
+  string index = 2;
+  bytes place = 3;
+  repeated TypedValue values = 4;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -704,6 +712,7 @@ message Mutation {
     RowDeadlineEdit row_deadline = 8;
     Retract retract = 9;
     Stage stage = 10;
+    UniqueCondition require_unique = 11;
   }
 }
 

@@ -22,7 +22,7 @@ use super::state::View;
 use super::*;
 use {rtdb_typed::judge::{BatchOutcome, Resolution, SubmitJudge}, crate::adapter::SubmitFrame};
 use super::frame::GrantedTime;
-use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
+use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt};
 use {
     crate::typed::cells,
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, SectionCoverage, TableDef, TableName}},
@@ -206,6 +206,7 @@ struct ViewPredecessor {
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
+    unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
@@ -246,7 +247,8 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             head, key, publication_manifest: request.publication_manifest, receipt,
-            definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(), sought: BTreeMap::new(),
+            definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
@@ -442,6 +444,10 @@ impl Predecessor for ViewPredecessor {
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
         self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
+    }
+
+    fn unique_holders(&self, read: &UniqueRead) -> std::result::Result<u64, Refusal> {
+        self.unique_counts.get(read).copied().ok_or_else(|| Refusal::UniqueUnread(BTreeSet::from([read.clone()])))
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<&typed::Row>, Refusal> {
@@ -1555,6 +1561,18 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 if !predecessor.read_bound_rows(view, keys)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
                 }
+            }
+            Err(Refusal::UniqueUnread(reads)) => {
+                let counts = all_read(reads.into_iter().map(|read| {
+                    let table = read.table.table_ref();
+                    let generation = view.meta().table(&table).ok_or_else(invalid_record)?.generation;
+                    let range = rtdb_fold_persisted::persisted::CountRange::OrderedPrefix {
+                        identity: read.projection, generation, prefix: read.prefix.clone(), at: read.time, sliced: read.sliced,
+                    };
+                    let count = view.reads.count(ReadKey::Count { table, range })?;
+                    Ok((read, count))
+                }))?;
+                predecessor.unique_counts.extend(counts);
             }
             resolved => break resolved,
         }

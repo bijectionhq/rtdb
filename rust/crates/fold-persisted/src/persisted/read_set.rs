@@ -69,12 +69,15 @@ pub enum CountRange {
     Present { columns: Vec<String>, valid_at: Option<Timestamp> },
     /// The size of the largest group of rows matching `equals`, grouped by a prefix of the binary `column`.
     LargestGroup { column: String, prefix_bytes: Option<u32>, equals: BTreeMap<String, Vec<u8>>, valid_at: Option<Timestamp> },
+    /// Live holders of one complete logical key prefix in a signed ordered section.
+    OrderedPrefix { identity: [u8; 32], generation: u64, prefix: Vec<u8>, at: Timestamp, sliced: bool },
 }
 
 impl CountRange {
     fn valid_at(&self) -> Option<Timestamp> {
         match self {
             Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
+            Self::OrderedPrefix { at, .. } => Some(*at),
         }
     }
 
@@ -89,6 +92,7 @@ impl CountRange {
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
                 binary_cell(cells.get(column)) == Some(expected.as_slice())
             }),
+            Self::OrderedPrefix { .. } => unreachable!("an ordered prefix uses signed sections"),
         }
     }
 
@@ -1743,6 +1747,17 @@ impl<'a> Reader<'a> {
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
     async fn count(&self, table: &TableRef, range: &CountRange) -> Result<u64> {
+        if let CountRange::OrderedPrefix { identity, generation, prefix, at, sliced } = range {
+            use crate::index::{NoIndexes, Repair, repaired_sections_at};
+            use rtdb_index::section::{ScanDirection, ValidSlice};
+
+            let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
+            let range = rtdb_value::index_key::prefix_range(prefix.clone());
+            let sections = repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),
+                Repair { memory: &self.memory, derivation: &NoIndexes }).await?;
+            let temporal = sliced.then(|| (ValidSlice { from: at.0, to: at.0.saturating_add(1) }, at.0));
+            return Ok(rtdb_index::derive::ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal).count() as u64);
+        }
         let mut scratch = self.memory.reserve(4096)?;
         let mut candidates = BTreeSet::<Iid>::new();
         self.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {

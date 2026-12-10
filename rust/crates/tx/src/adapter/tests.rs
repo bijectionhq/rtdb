@@ -65,6 +65,7 @@ impl Predecessor for View {
     fn expiry_version(&self, _: &TableName, _: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
         Err(Refusal::EvidenceUnavailable)
     }
+    fn unique_holders(&self, _: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
     fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
@@ -973,6 +974,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn expiry_version(&self, table: &TableName, id: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
             self.0.expiry_version(table, id, time)
         }
+        fn unique_holders(&self, read: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }

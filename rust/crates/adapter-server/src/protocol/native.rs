@@ -192,6 +192,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
         tx::Refusal::InvalidReadWitness => Reason::InvalidReadWitness(proto::Empty {}),
         tx::Refusal::ErasedAggregateField => Reason::ErasedAggregateField(proto::Empty {}),
+        tx::Refusal::ConstraintAboveWriter => Reason::ConstraintAboveWriter(proto::Empty {}),
         tx::Refusal::UnknownTable { ref table } => Reason::UnknownTable(refusal::UnknownTable { table: Some(typed_wire::table_to_wire(table)) }),
         tx::Refusal::InvalidMutation { mutation } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
@@ -226,7 +227,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         }),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
-        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } => {
+        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
             Reason::IncompleteHistory(Empty {})
         }
         tx::Refusal::HistoryRegressed { head } => {
@@ -538,6 +539,10 @@ fn lower_mutations(
                 })
             }
             Some(Op::Stage(wire)) => Ok(typed_wire::stage(wire)?),
+            Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(tx::UniqueCondition {
+                table: typed_wire::table(wire.table.as_ref())?, index: wire.index.clone(), place: wire.place.to_vec(),
+                values: wire.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
+            })),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,
@@ -658,6 +663,9 @@ mod tests {
                 alternative: Some(tx::Alternative {
                     condition,
                     on_false: vec![
+                        tx::Mutation::RequireUnique(tx::UniqueCondition {
+                            table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
+                        }),
                         make_put(
                             &table, b"fallback", Value::List(vec![Value::Id(vec![5])]),
                             Some(tx::Instant::CommitTime { plus_micros: 4 }), None,

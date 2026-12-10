@@ -14,7 +14,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::bound::RuntimeBound;
-use rtdb_typed::submit::ExpiredEvent;
+use rtdb_typed::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
@@ -720,6 +720,10 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             }).collect(),
         }),
         Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
+        Mutation::RequireUnique(condition) => Kind::RequireUnique(proto::UniqueCondition {
+            table: Some(table(&condition.table)), index: Some(condition.index.clone()), place: Some(condition.place.clone()),
+            values: condition.values.iter().map(value).collect(),
+        }),
     };
     proto::Mutation { kind: Some(kind) }
 }
@@ -778,6 +782,10 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
+        Kind::RequireUnique(condition) => Mutation::RequireUnique(UniqueCondition {
+            table: table_name_of(condition.table)?, index: required(condition.index, "a unique index")?,
+            place: required(condition.place, "a unique key's place")?, values: values_of(condition.values)?,
+        }),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,

@@ -249,6 +249,27 @@ pub enum Mutation {
     /// A movement of escrowed bounds the shard runtime issues outside any client submission (SHARD-v2 R59): a system `Xact`, alone
     /// in its submission under [`SYSTEM_PRINCIPAL`], which writes only `sys.bounds` and `sys.bound_blocks`.
     MoveBounds(SystemOrigin),
+    /// Require at most one live row for the indexed tuple after the selected arm's writes.
+    RequireUnique(UniqueCondition),
+}
+
+/// An exact ordered-index tuple at one logical place, judged at commit.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct UniqueCondition {
+    pub table: TableName,
+    pub index: String,
+    pub place: Vec<u8>,
+    pub values: Vec<TypedValue>,
+}
+
+/// A count over an exact ordered-index prefix at the assigned instant.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct UniqueRead {
+    pub table: TableName,
+    pub projection: Digest,
+    pub prefix: Vec<u8>,
+    pub time: Timestamp,
+    pub sliced: bool,
 }
 
 /// Why the shard runtime moves escrowed bounds (SHARD-v2 R59): a system `Xact` is the runtime's, never a client's. It runs through the
@@ -423,7 +444,7 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::MoveBounds(_) => {}
+            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => {}
         }
     }
     rows
@@ -511,6 +532,7 @@ impl Submit {
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
+                Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::Add(_) | Mutation::Erase(_) => {}
             }
@@ -552,7 +574,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => None,
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }
@@ -715,10 +737,17 @@ pub enum Refusal {
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
     BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
+    /// The writer cannot observe the domain of an ordered uniqueness condition.
+    #[serde(skip)]
+    ConstraintAboveWriter,
+    /// The judge needs this exact signed-prefix count at the same predecessor.
+    #[serde(skip)]
+    UniqueUnread(BTreeSet<UniqueRead>),
 }
 
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
+        if matches!(self, Self::UniqueUnread(_)) { return self; }
         match self {
             Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
@@ -862,6 +891,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal>;
     /// Physical identity of the predecessor event visible at `time`, even after its expiry.
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal>;
+    /// Live holders of one complete logical key prefix of a signed ordered index.
+    fn unique_holders(&self, read: &UniqueRead) -> Result<u64, Refusal>;
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
     /// What changed at the predicate's places after `after`, read from its table's change index.

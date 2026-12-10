@@ -1055,6 +1055,19 @@ impl Predecessor for PredecessorView<'_> {
             .find_map(|(row, event)| row.valid.contains(time).then_some(event.version))
             .ok_or(Refusal::EvidenceUnavailable)
     }
+    fn unique_holders(&self, request: &crate::submit::UniqueRead) -> Result<u64, Refusal> {
+        use rtdb_index::section::{EraseMask, IndexRead, ScanDirection, ValidSlice};
+
+        let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
+        let key = SectionKey { table: request.table.table_ref(), identity: request.projection, generation: data.generation };
+        let Some(section) = self.db.state.sections.get(&key) else { return Ok(0); };
+        let mask = EraseMask::new(data.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+        let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
+        let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
+        let time = request.time.0;
+        let temporal = request.sliced.then(|| (ValidSlice { from: time, to: time.saturating_add(1) }, time));
+        Ok(rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64)
+    }
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows)
             .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
@@ -1199,6 +1212,40 @@ mod tests {
             valid_time: false, expires: false,
             place_by: None,
         })
+    }
+
+    #[test]
+    fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
+        use crate::submit::UniqueCondition;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        let condition = Mutation::RequireUnique(UniqueCondition {
+            table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
+        });
+        let submit = |db: &mut MemoryDatabase, time, ops, visibility: &DecisionVisibility| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: Vec::new(), alternative: None, within: None, ops,
+            };
+            db.submit(&request, [4; 32], visibility, Timestamp(i64::from(time)))
+        };
+        let writer = DecisionVisibility::unrestricted();
+        let Err(Refusal::CapacityExceeded(capacity)) = submit(&mut db, 2,
+            vec![condition.clone(), put(1, "fox", b"u1"), put(2, "fox", b"u2")], &writer) else {
+            panic!("two new holders must be refused");
+        };
+        assert_eq!(capacity.full, Some(true));
+        assert!(capacity.scope.is_empty());
+        assert_eq!(db.cut().basis.position(), 1);
+
+        apply(&mut db, 3, vec![put(1, "fox", b"u1")]);
+        assert_eq!(submit(&mut db, 4, vec![condition.clone()], &ReaderScope::PublicOnly.for_decision()), Err(Refusal::ConstraintAboveWriter));
+        let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] };
+        assert!(matches!(submit(&mut db, 5, vec![condition.clone(), put(2, "fox", b"u2"), remove], &writer), Ok(Evidence::Applied { .. })));
+        assert!(matches!(submit(&mut db, 6, vec![condition, put(3, "fox", b"u3")], &writer), Err(Refusal::CapacityExceeded(_))));
     }
 
     #[test]

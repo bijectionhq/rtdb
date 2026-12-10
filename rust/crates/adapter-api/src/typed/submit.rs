@@ -133,6 +133,10 @@ fn mutations_to_wire<'a>(
             }
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
+            Mutation::RequireUnique(condition) => Op::RequireUnique(proto::UniqueCondition {
+                table: Some(table_to_wire(&condition.table)), index: condition.index.clone(), place: Bytes::copy_from_slice(&condition.place),
+                values: condition.values.iter().map(super::value_to_wire).collect(),
+            }),
         };
         Ok(proto::Mutation { op: Some(op) })
     }).collect()
