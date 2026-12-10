@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_text::score::stability::{TextStability, TextStatistics};
-use rtdb_value::index_key::KeyRange;
+use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
 use super::section::{Sign, SignedEntry};
@@ -46,9 +46,42 @@ impl Footprint {
         overlaps(&self.candidates).chain(self.text.iter().flat_map(move |text| overlaps(&text.documents)))
     }
 
+    /// Merge one pair per adjacent pair in a place, without crossing a place boundary.
+    pub(crate) fn merge_neighbours(&mut self) -> bool {
+        let mut merged = Vec::new();
+        let mut pending = self.candidates.iter().peekable();
+        while let Some(range) = pending.next() {
+            let place = containing_place(range);
+            if let Some(next) = pending.peek().filter(|next| place.is_some() && place == containing_place(next)) {
+                merged.push((range.0.clone(), next.1.clone()));
+                pending.next();
+            } else {
+                merged.push(range.clone());
+            }
+        }
+        if merged.len() == self.candidates.len() { return false; }
+        self.candidates = merged;
+        true
+    }
+
+    /// Drop candidate suffixes after the intermediate covers have been tried.
+    /// The ranges and axes used to compute text statistics keep their exact meaning.
+    pub(crate) fn cover_places(&mut self) -> bool {
+        let covered = union(self.candidates.iter().map(|range| containing_place(range).unwrap_or_else(|| range.clone())).collect());
+        if covered == self.candidates { return false; }
+        self.candidates = covered;
+        true
+    }
+
     pub fn matcher(self: &Arc<Self>, use_as: Use) -> Matcher {
         Matcher { footprint: Arc::clone(self), use_as, statistics: self.text.as_ref().map(|text| text.stability.center().clone()) }
     }
+}
+
+fn containing_place((lo, hi): &KeyRange) -> Option<KeyRange> {
+    let (place, _) = split_ordered_place(lo)?;
+    let range = prefix_range(ordered_place(&place));
+    (!hi.is_empty() && *hi <= range.1).then_some(range)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -494,6 +494,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
+    def test_an_oversized_witness_tries_intermediate_covers_before_places(self):
+        law = "an oversized witness tries intermediate covers before covering places"
+        for original, mutants in (
+            ("while covered.footprint.merge_neighbours() {", ("while false {",)),
+            ("if let Some(bytes) = covered.try_encode()? { return Ok(Some(bytes)); }", ("let _ = covered.try_encode();",)),
+            ("if covered.footprint.cover_places() { return covered.try_encode(); }", ("return Ok(None);",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
     def test_a_witness_over_several_owners_is_judged_by_each_owners_places_under_one_cut(self):
         shell = "derived-read-footprint"
         self.check_rejected_replacements(

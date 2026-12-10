@@ -84,6 +84,16 @@ impl WitnessEvidence {
     }
 
     pub fn encode(&self) -> Result<Option<Vec<u8>>> {
+        if let Some(bytes) = self.try_encode()? { return Ok(Some(bytes)); }
+        let mut covered = self.clone();
+        while covered.footprint.merge_neighbours() {
+            if let Some(bytes) = covered.try_encode()? { return Ok(Some(bytes)); }
+        }
+        if covered.footprint.cover_places() { return covered.try_encode(); }
+        Ok(None)
+    }
+
+    fn try_encode(&self) -> Result<Option<Vec<u8>>> {
         match witness_encoding().serialized_size(self) {
             Ok(size) if size <= (DerivedReadToken::MAX_BYTES - Self::ENCODING.len()) as u64 => {
                 let mut bytes = Self::ENCODING.to_vec();
@@ -136,6 +146,18 @@ enum Sections {
 }
 
 impl DerivedFootprint {
+    fn merge_neighbours(&mut self) -> bool {
+        self.projections.iter_mut().fold(false, |changed, projection| {
+            Arc::make_mut(&mut projection.keys).merge_neighbours() || changed
+        })
+    }
+
+    fn cover_places(&mut self) -> bool {
+        self.projections.iter_mut().fold(false, |changed, projection| {
+            Arc::make_mut(&mut projection.keys).cover_places() || changed
+        })
+    }
+
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys), epochs: Arc::default(),
@@ -379,6 +401,35 @@ mod tests {
                 DerivedReadToken::invalid().kind);
         }
         assert_eq!(make(vec![7; DerivedReadToken::MAX_BYTES]).encode().unwrap(), None);
+    }
+
+    #[test]
+    fn an_oversized_witness_seals_an_intermediate_cover_with_the_same_scope() {
+        use rtdb_value::coord::Cut;
+
+        let selection = WitnessSelection {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::from([b"home".to_vec()]),
+            families: BTreeSet::new(), valid: ValidSelect::All,
+        };
+        let section = SectionKey { table: selection.table.table_ref(), identity: [3; 32], generation: 7 };
+        let key = |number: u16| [ordered_place(b"home"), vec![b'x'; 84], number.to_be_bytes().to_vec()].concat();
+        let ranges: Vec<_> = (0..120).map(|number| prefix_range(key(number * 4))).collect();
+        let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
+        let witness = WitnessEvidence::new(cut, 41, &ReaderScope::Unrestricted, selection.clone(),
+            DerivedFootprint::ranges(section.clone(), ranges.clone()), Timestamp(50));
+        assert!(witness.try_encode().unwrap().is_none());
+
+        let decoded = WitnessEvidence::decode(&witness.encode().unwrap().unwrap()).unwrap();
+        assert_eq!(decoded.cut(), cut);
+        assert_eq!(decoded.selection(), &selection);
+        let mut cover = Vec::new();
+        decoded.footprint().visit_ranges(|found, range| {
+            assert_eq!(found, &section);
+            cover.push(range.clone());
+        });
+        assert_eq!(cover.len(), ranges.len() / 2);
+        assert!(ranges.iter().all(|(lo, hi)| cover.iter().any(|(start, end)| start <= lo && hi <= end)));
+        assert!(cover.iter().all(|(lo, hi)| !(lo <= &key(6) && &key(6) < hi)));
     }
 
     #[test]

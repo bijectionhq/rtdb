@@ -75,7 +75,10 @@ The encrypted payload binds the captured cut and restore incarnation, the sectio
 The seal has no elapsed-time deadline.
 The judge admits the exact cut against the catalog's retained floor and the ordered history floor raise.
 A hold that keeps a cut readable beyond the usual history window also keeps its witness redeemable.
-The encoded plaintext limit is 16 KiB, above which the place scope is sufficient to describe the fallback dependency.
+The encoded plaintext limit is 16 KiB.
+An oversized witness retries with neighboring candidate ranges merged within their place until a cover fits or no pairs remain.
+The sealer then tries whole candidate places before returning the unsealed place scope.
+Coarsening preserves section generations, place boundaries, exact text statistics and the sealed authority.
 An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
 A typed mutation submits the opaque bytes through `Guard.witnessed`.
 The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.

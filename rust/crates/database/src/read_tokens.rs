@@ -29,7 +29,7 @@ impl ReadTokens {
         tokens::open_claim(self.database_id, self.keys.as_ref(), claim).await
     }
 
-    /// An overbound footprint has no token and the answer uses its place scope.
+    /// Seal the finest cover that fits. The entire place scope is the last fallback.
     pub async fn seal_witness(&self, evidence: &WitnessEvidence) -> Result<Option<Vec<u8>>> {
         if evidence.cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(DerivedReadToken::invalid());

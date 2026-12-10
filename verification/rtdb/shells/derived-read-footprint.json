@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/witness.rs"],
+      "require": {
+        "an oversized witness tries intermediate covers before covering places": "(?s)pub fn encode\\(&self\\).*?if let Some\\(bytes\\) = self\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}.*?while covered\\.footprint\\.merge_neighbours\\(\\) \\{\\s*if let Some\\(bytes\\) = covered\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}\\s*\\}\\s*if covered\\.footprint\\.cover_places\\(\\) \\{ return covered\\.try_encode\\(\\); \\}\\s*Ok\\(None\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/typed/src/query/fuse.rs"
       ],
