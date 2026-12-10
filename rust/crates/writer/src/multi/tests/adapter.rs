@@ -1241,6 +1241,61 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
 }
 
 #[tokio::test]
+async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
+    use rtdb_fold_core::index::section::Sign;
+    use rtdb_tx::typed::{derive::section_key, model::{IndexDef, IndexKind}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut leader = cell.writer(DATABASE, 1).await;
+    let epoch = leader.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef {
+        name: "by_value".into(),
+        kind: IndexKind::Ordered { columns: vec!["value".into()] },
+    });
+    let request = submission(&cell, &leader, 1, vec![], vec![adapter::Mutation::Define(definition.clone())]);
+    let receipt = submit(&mut leader, epoch, request).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+
+    let owner = Arc::new(());
+    let mut follower_seat = cell.reader(DATABASE).await;
+    let mut follower = follower_seat.open_replica_follower(&owner).await.unwrap().follower;
+    assert_eq!(follower.position().0, receipt.basis.position());
+
+    for (retry, ops) in [
+        (2, vec![put_value(b"updated", b"before"), put_value(b"deleted", b"only")]),
+        (3, vec![put_value(b"updated", b"after")]),
+        (4, vec![delete(b"deleted")]),
+    ] {
+        let request = submission(&cell, &leader, retry, vec![], ops);
+        let receipt = submit(&mut leader, epoch, request).await;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        follower.catch_up_to(logkeeper_contract::Lsn(receipt.basis.position())).await.unwrap();
+    }
+
+    let head = leader.head();
+    let table = definition.table.table_ref();
+    let generation = head.meta.definition_at(&table, head.cut().system_time).unwrap().generation;
+    let key = section_key(&definition, "by_value", generation).unwrap();
+    let sections = |head: &rtdb_fold_persisted::head::HeadState| {
+        head.live().head_sections(&key).map(|section| section.section()).collect::<Vec<_>>()
+    };
+    let expected = sections(&head);
+    let entries = expected.iter().flat_map(|section| section.entries()).collect::<Vec<_>>();
+    assert_eq!(entries.iter().filter(|entry| entry.sign == Sign::Plus).count(), 3);
+    assert_eq!(entries.iter().filter(|entry| entry.sign == Sign::Minus).count(), 2);
+
+    let followed = follower.head().unwrap();
+    assert_eq!(followed.cut(), head.cut());
+    assert_eq!(sections(followed), expected);
+
+    let replayed = cell.reader(DATABASE).await.head();
+    assert_eq!(replayed.cut(), head.cut());
+    assert_eq!(sections(&replayed), expected);
+}
+
+#[tokio::test]
 async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
