@@ -14,5 +14,4 @@ Readers emit `ClaimShape::Narrow` IID sets or `ClaimShape::Ordered` `(Iid, Order
 
 `rtdb-ordered-index` holds no object store, file system or async runtime, and depends on neither `rtdb-store` nor `tokio`; both edges are forbidden edges in [README.md](README.md#forbidden-edges).
 The read uses the shared `rtdb-fold-persisted::index` port over the captured partition and its residency buffer pool.
-The legacy Format 16 builder remains registered pending removal of the derived jobs.
-Cancellation arrives as the `tokio-util` token the host's build and read ports already carry; the crate never awaits a runtime primitive.
+Cancellation arrives as the `tokio-util` token of the captured read.

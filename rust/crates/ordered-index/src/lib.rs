@@ -10,17 +10,11 @@ mod domain;
 pub mod plugin;
 #[allow(dead_code)]
 mod replay_coverage;
-pub mod section;
 #[allow(dead_code)]
 mod seek;
 pub mod errors;
 
 pub use plugin::{
-    ClaimBoundValue, ClaimOp, DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT,
-    OrderedClaimPayload, OrderedClaimProvider, OrderedDerivedBuilder, OrderedReader,
+    ClaimBoundValue, ClaimOp, OrderedClaimPayload, OrderedClaimProvider, OrderedReader,
     OrderedSpecCodec, ordered_index_plugin,
-};
-pub use section::{
-    ORDERED_FORMAT_VERSION, OrderedReceipt, OrderedSectionEntry,
-    build_packed_ordered_section, lower_bound_entry, scan_ordered_section,
 };

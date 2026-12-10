@@ -1322,13 +1322,12 @@ mod tests {
     #[tokio::test]
     async fn xt_indexes_projects_captured_declarations_and_renders_options_through_spec_codec() {
         use rtdb_fold_persisted::{
-            derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
             catalog::TrieCatalog,
             live::LiveIndex,
             read::Read,
             catalog::TableCatalog,
         };
-        use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId};
+        use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
         use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider};
 
         struct SpecCodec;
@@ -1352,17 +1351,6 @@ mod tests {
                 unreachable!("catalog tests do not execute scans")
             }
         }
-        struct Builder;
-        #[async_trait]
-        impl DerivedBuilder for Builder {
-            fn descriptor(&self) -> KindDescriptor {
-                KindDescriptor { id: KindId::literal("search"), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie }
-            }
-            async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &dyn rtdb_fold_persisted::derived::CancelCheck) -> Result<BuiltDerived> {
-                unreachable!()
-            }
-        }
-
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "docs"),
             name: "docs_body".into(),
@@ -1383,11 +1371,9 @@ mod tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let registry = Arc::new(
             crate::SideIndexes::new([rtdb_query_scan::side_index::SideIndexPlugin {
-                descriptor: KindDescriptor { id: KindId::literal("search"), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie },
                 spec: Arc::new(SpecCodec),
                 claims: Arc::new(Claims),
                 reader: Arc::new(Reader),
-                builder: Arc::new(Builder),
             }])
             .unwrap(),
         );

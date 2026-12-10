@@ -1,3 +1,3 @@
 = rtdb-spatial
 
-Builds and reads spatial index artefacts.
+Plans and reads SQL spatial claims over signed geometry covering sections.

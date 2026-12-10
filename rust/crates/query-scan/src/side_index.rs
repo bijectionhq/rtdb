@@ -5,10 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{
-    derived::{DerivedBuilder, KindDescriptor},
-    read::Partition,
-};
+use rtdb_fold_persisted::read::Partition;
 use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimProvider};
 use rtdb_unit_store::cache::BufferPool;
@@ -62,12 +59,10 @@ pub trait IndexReader: Send + Sync {
     ) -> Result<IndexAnswer>;
 }
 
-/// One side-index plug-in's complete bundle of descriptor and passive ports.
+/// One signed index plug-in's passive planning and read ports.
 #[derive(Clone)]
 pub struct SideIndexPlugin {
-    pub descriptor: KindDescriptor,
     pub spec: Arc<dyn IndexSpec>,
     pub claims: Arc<dyn ClaimProvider>,
     pub reader: Arc<dyn IndexReader>,
-    pub builder: Arc<dyn DerivedBuilder>,
 }

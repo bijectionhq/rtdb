@@ -1,7 +1,6 @@
 = rtdb-search
 
-Builds and reads full-text search artefacts.
-Bitemporal full-text search: per-owner Format 17 packed `CowTree` search files and passive side-index plug-in ports.
+Plans and reads bitemporal SQL search claims over signed document and term sections.
 The behaviour is specified in link:../../../spec/search.allium[search.allium]; link:../../../dev/architecture/search.md[search architecture] maps each piece to the crate it lives in.
 
 == Surfaces
@@ -11,19 +10,10 @@ The behaviour is specified in link:../../../spec/search.allium[search.allium]; l
 The SQL row scalar uses unit statistics and accepts an optional analyzer.
 The typed index ranks over exact statistics from its admitted signed-section corpus.
 When `CREATE SEARCH INDEX IF NOT EXISTS` finds an existing declaration, the original declaration and its generation are retained.
-`MATCH` can narrow candidates and `ORDER BY SEARCH_SCORE(...) DESC LIMIT k` can issue an ordered claim when a search file covers its column.
-
-== Pieces
-
-`file`::
-A per-owner Format 17 packed `CowTree` search file covering one owner trie, with corpus-independent subtree summaries `(max_tf, min_len)` and opaque owner receipts carrying no corpus counts.
-
-`plugin`::
-Implements the passive `IndexSpec`, `ClaimProvider`, `IndexReader`, and `DerivedBuilder` ports registered in `SideIndexes`.
+`MATCH` can narrow candidates and `ORDER BY SEARCH_SCORE(...) DESC LIMIT k` can issue an ordered claim when the captured declaration covers its column.
+The same signed projection covers current and historical queries.
 
 == Ownership
 
-The builder is a passive object driven by each database's `DerivedLane`.
-The reader is passive and completes on the scan's task; decoded pages and lazy live postings reside in node residency (`BufferPool`).
-Arrow pages hold their storage lease for as long as any reader uses their buffers.
-The live worker publishes immutable posting coverage, and a snapshot scans the suffix outside its covered pages.
+The plug-in implements the passive `IndexSpec`, `ClaimProvider` and `IndexReader` ports registered in `SideIndexes`.
+The reader completes on the scan's task and repairs missing or damaged file sections within the capture.

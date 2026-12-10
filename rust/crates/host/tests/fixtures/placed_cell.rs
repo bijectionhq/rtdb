@@ -41,11 +41,6 @@ pub struct PlacedCell {
 impl PlacedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        Self::building(clock, Vec::new())
-    }
-
-    /// [`Self::new`], whose writers' job passes also build the plug-in `builders`.
-    pub fn building(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, builders: Vec<Arc<dyn DerivedBuilder>>) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
             fn now(&self) -> rtdb_effects::WallTime {
@@ -107,7 +102,7 @@ impl PlacedCell {
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_fold_persisted::derived::DerivedKinds::new(builders).unwrap(), Arc::clone(&memory), settings.erase_ledger_bytes,
+            rtdb_host::node_assembly::default_derived_kinds(Arc::default()).unwrap(), Arc::clone(&memory), settings.erase_ledger_bytes,
         ));
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);

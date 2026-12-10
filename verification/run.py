@@ -1308,7 +1308,7 @@ def main():
     source_paths.extend(ROOT / path for path in (
         "rust/crates/text/src/score/weights.rs",
         "rust/crates/text/src/score/mod.rs",
-        "rust/crates/search/src/file.rs",
+        "rust/crates/search/src/plugin.rs",
         "rust/crates/search/src/lib.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/plan/src/optimize.rs",
@@ -1346,7 +1346,7 @@ def main():
         "rust/crates/azure/src/blob_store.rs",
         "rust/crates/azure/src/lib.rs",
         "rust/crates/unit-store/src/publication.rs",
-        "rust/crates/search/src/file.rs",
+        "rust/crates/fold-persisted/src/index/sql.rs",
         "rust/crates/format/src/lib.rs",
         "rust/crates/flight-sql/src/config.rs",
         "rust/crates/flight-sql/src/service.rs",

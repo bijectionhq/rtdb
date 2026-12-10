@@ -1,9 +1,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
 use rtdb_fold_persisted::index::sql::{SEARCH_KIND, captured_sections};
-use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
+use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
@@ -19,14 +18,6 @@ use rtdb_value::{
     order::{Direction, OrderBound, OrderKey, OwnedOrderKey, TotalF64},
     time::TemporalBounds,
     value::Value,
-};
-
-pub const SEARCH_FORMAT: FormatGeneration = FormatGeneration::new(17).unwrap();
-
-pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
-    id: SEARCH_KIND,
-    format: SEARCH_FORMAT,
-    owner: OwnerPolicy::Trie,
 };
 
 /// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
@@ -398,48 +389,11 @@ fn document_bound(score: f64, length: i64, nulls_first: bool) -> OwnedOrderKey {
     }
 }
 
-pub struct SearchDerivedBuilder;
-
-#[async_trait]
-impl DerivedBuilder for SearchDerivedBuilder {
-    fn descriptor(&self) -> KindDescriptor { DESCRIPTOR }
-
-    async fn build(
-        &self,
-        declaration: Option<&IndexDeclaration>,
-        owner: &OwnerEvents,
-        stager: &dyn DerivedStager,
-        cancellation: &dyn CancelCheck,
-    ) -> Result<BuiltDerived> {
-        let declaration = declaration.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Search builder requires an index declaration")
-        })?;
-        let spec = SearchSpec::decode(&declaration.spec)?;
-        let (bytes, receipt) = crate::file::build_packed_search_tree(
-            &declaration.columns,
-            &declaration.spec,
-            spec.analyzer,
-            &owner.pages,
-            &owner.memory,
-            cancellation,
-        )
-        .await?;
-        let object = stager.stage_bytes(&bytes)?;
-        Ok(BuiltDerived {
-            object,
-            read: ReadPattern::Ranged,
-            receipt: receipt.encode(),
-        })
-    }
-}
-
 pub fn search_plugin() -> SideIndexPlugin {
     SideIndexPlugin {
-        descriptor: DESCRIPTOR,
         spec: Arc::new(SearchSpecCodec),
         claims: Arc::new(SearchClaimProvider),
         reader: Arc::new(SearchReader),
-        builder: Arc::new(SearchDerivedBuilder),
     }
 }
 

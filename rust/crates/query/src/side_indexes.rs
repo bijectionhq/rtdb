@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_fold_persisted::derived::{DerivedBuilder, KindDescriptor, entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR};
+use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_format::derived::{IndexSpec, KindId};
 use rtdb_plan::ClaimProvider;
 use rtdb_query_scan::side_index::{IndexReader, SideIndexPlugin};
@@ -22,14 +22,11 @@ impl SideIndexes {
         let mut by_kind = BTreeMap::new();
         let mut specs = BTreeMap::new();
         for plugin in plugins {
-            let id = plugin.descriptor.id.clone();
+            let id = plugin.spec.kind();
             if id == ENTITY_HISTORY_DESCRIPTOR.id {
                 return Err(Anomaly::from_code(crate::errors::RESERVED_KIND, format!("Intrinsic derived kind {id} cannot be registered as a side-index plug-in")));
             }
-            if plugin.spec.kind() != id
-                || plugin.claims.kind() != id
-                || plugin.reader.kind() != id
-                || plugin.builder.descriptor().id != id
+            if plugin.claims.kind() != id || plugin.reader.kind() != id
             {
                 return Err(Anomaly::from_code(crate::errors::KIND_MISMATCH, format!("All ports of plug-in {id} must report the same kind identity")));
             }
@@ -76,21 +73,8 @@ impl SideIndexes {
         self.plugins.get(kind).map(|plugin| plugin.reader.as_ref())
     }
 
-    pub fn builder(&self, kind: &KindId) -> Option<&dyn DerivedBuilder> {
-        self.plugins.get(kind).map(|plugin| plugin.builder.as_ref())
-    }
-
-    /// Every registered plug-in's builder port, by kind: what a domain's derived lanes build (K-21).
-    pub fn builders(&self) -> impl Iterator<Item = Arc<dyn DerivedBuilder>> + '_ {
-        self.plugins.values().map(|plugin| Arc::clone(&plugin.builder))
-    }
-
     pub fn claim_providers(&self) -> Vec<&dyn ClaimProvider> {
         self.plugins.values().map(|plugin| plugin.claims.as_ref()).collect()
-    }
-
-    pub fn descriptors(&self) -> impl Iterator<Item = &KindDescriptor> {
-        self.plugins.values().map(|plugin| &plugin.descriptor)
     }
 
     pub fn plugins(&self) -> impl Iterator<Item = (&KindId, &SideIndexPlugin)> {
@@ -102,8 +86,7 @@ impl SideIndexes {
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use rtdb_fold_persisted::derived::{BuiltDerived, DerivedStager, OwnerEvents, OwnerPolicy};
-    use rtdb_format::derived::{FormatGeneration, IndexDeclaration};
+    use rtdb_format::derived::IndexDeclaration;
     use rtdb_plan::{AccessClaim, ClaimContext};
     use rtdb_query_scan::side_index::{IndexAnswer, PartitionReadContext};
     use rtdb_value::{id::TableRef, value::Value};
@@ -134,38 +117,25 @@ mod tests {
         }
     }
 
-    struct StubBuilder(KindId);
-    #[async_trait]
-    impl DerivedBuilder for StubBuilder {
-        fn descriptor(&self) -> KindDescriptor {
-            KindDescriptor { id: self.0.clone(), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie }
-        }
-        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, _: &dyn DerivedStager, _: &dyn rtdb_fold_persisted::derived::CancelCheck) -> Result<BuiltDerived> {
-            unreachable!()
-        }
-    }
-
     fn plugin(name: &'static str) -> SideIndexPlugin {
         let id = KindId::literal(name);
         SideIndexPlugin {
-            descriptor: KindDescriptor { id: id.clone(), format: FormatGeneration::new(1).unwrap(), owner: OwnerPolicy::Trie },
             spec: Arc::new(StubSpec(id.clone())),
             claims: Arc::new(StubClaims(id.clone())),
             reader: Arc::new(StubReader(id.clone())),
-            builder: Arc::new(StubBuilder(id)),
         }
     }
 
     #[test]
     fn registry_binds_each_kind_once_and_reserves_entity_history() {
         let registry = SideIndexes::new([plugin("vector"), plugin("search")]).unwrap();
-        assert_eq!(registry.descriptors().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["search", "vector"]);
+        assert_eq!(registry.plugins().map(|(kind, _)| kind.as_str()).collect::<Vec<_>>(), ["search", "vector"]);
         assert!(registry.spec(&KindId::literal("search")).is_some());
         assert_eq!(SideIndexes::new([plugin("search"), plugin("search")]).err().unwrap().code.name, "rtdb.side-index/duplicate-kind");
         assert_eq!(SideIndexes::new([plugin("entity-history")]).err().unwrap().code.name, "rtdb.side-index/reserved-kind");
 
         let mut mismatched = plugin("spatial");
-        mismatched.spec = Arc::new(StubSpec(KindId::literal("search")));
+        mismatched.claims = Arc::new(StubClaims(KindId::literal("search")));
         assert_eq!(SideIndexes::new([mismatched]).err().unwrap().code.name, "rtdb.side-index/kind-mismatch");
     }
 }

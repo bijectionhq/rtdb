@@ -41,6 +41,7 @@ entity SearchIndex {
 -- A signed term intersection nominates candidates for conjunctions and phrases.
 -- The SQL scalar validates each candidate against the full grammar.
 -- A signed document section includes rows whose score is zero or null.
+-- Historical and current SQL search share the same signed projection regardless of the declaration's history option.
 -- An admitted search whose grammar cannot use a term intersection nominates candidates from the signed document section for exact SQL evaluation.
 
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.

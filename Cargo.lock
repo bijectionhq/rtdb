@@ -5191,20 +5191,14 @@ dependencies = [
 name = "rtdb-ordered-index"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
- "arrow-schema",
  "async-trait",
- "bytes",
  "futures",
- "rtdb-budget",
- "rtdb-columnar",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-plan",
  "rtdb-query-scan",
  "rtdb-typed",
  "rtdb-value",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5558,9 +5552,7 @@ name = "rtdb-search"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "bytes",
  "futures",
- "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
@@ -5571,14 +5563,12 @@ dependencies = [
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query-scan",
- "rtdb-seal",
  "rtdb-sql",
  "rtdb-text",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "tokio-util",
 ]
@@ -5768,10 +5758,6 @@ name = "rtdb-spatial"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "bytes",
- "futures",
- "rtdb-budget",
- "rtdb-columnar",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-geometry",
@@ -5780,9 +5766,6 @@ dependencies = [
  "rtdb-query-scan",
  "rtdb-typed",
  "rtdb-value",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
 ]
 
 [[package]]
@@ -6017,10 +6000,7 @@ name = "rtdb-vector"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "bytes",
  "futures",
- "rtdb-budget",
- "rtdb-columnar",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-lang",
@@ -6028,8 +6008,6 @@ dependencies = [
  "rtdb-query-scan",
  "rtdb-typed",
  "rtdb-value",
- "sha2 0.10.9",
- "tokio",
 ]
 
 [[package]]

@@ -166,7 +166,7 @@ The writer takes a resolved transaction through the resolution port.
 `rtdb-query-scan::side_index` owns the passive plug-in contract.
 `rtdb-query` assembles the registry and opens claims against the active declarations of the captured SQL partition.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
-`rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement side-index read and build ports.
+`rtdb-search`, `rtdb-vector`, `rtdb-spatial` and `rtdb-ordered-index` implement the SQL spec, claim and read ports for signed projections.
 Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
 Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 `rtdb-resolve` owns SQL submission checks, DML resolution over the transaction's captured read view and the receiver clock observation port used during resolution.

@@ -1,26 +1,15 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::{
-    derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
-};
 use rtdb_format::{
-    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    derived::{IndexDeclaration, IndexSpec, KindId},
     vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
 };
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
 use rtdb_query_scan::side_index::SideIndexPlugin;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 
-use crate::{ivf, read::{RouterRecords, VectorReader}};
-
-pub const VECTOR_FORMAT: FormatGeneration = FormatGeneration::new(ivf::FORMAT_VERSION).unwrap();
-
-pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
-    id: VECTOR_KIND,
-    format: VECTOR_FORMAT,
-    owner: OwnerPolicy::Trie,
-};
+use crate::read::{RouterRecords, VectorReader};
 
 pub struct VectorSpecCodec;
 
@@ -129,48 +118,11 @@ impl ClaimProvider for VectorClaimProvider {
     }
 }
 
-pub struct VectorDerivedBuilder;
-
-#[async_trait]
-impl DerivedBuilder for VectorDerivedBuilder {
-    fn descriptor(&self) -> KindDescriptor { DESCRIPTOR }
-
-    async fn build(
-        &self,
-        declaration: Option<&IndexDeclaration>,
-        owner: &OwnerEvents,
-        stager: &dyn DerivedStager,
-        cancellation: &dyn CancelCheck,
-    ) -> Result<BuiltDerived> {
-        let declaration = declaration.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Vector builder requires an index declaration")
-        })?;
-        let spec = VectorSpec::decode(&declaration.spec)?;
-        let column = declaration.columns.first().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A vector index requires exactly one vector column")
-        })?;
-        let (bytes, receipt) = ivf::build(
-            &declaration.table,
-            column,
-            &declaration.spec,
-            spec.dimensions as usize,
-            &owner.pages,
-            &owner.memory,
-            cancellation,
-        )
-        .await?;
-        let object = stager.stage_bytes(&bytes)?;
-        Ok(BuiltDerived { object, read: ReadPattern::Ranged, receipt: receipt.encode() })
-    }
-}
-
 pub fn vector_plugin(routers: Arc<dyn RouterRecords>) -> SideIndexPlugin {
     SideIndexPlugin {
-        descriptor: DESCRIPTOR,
         spec: Arc::new(VectorSpecCodec),
         claims: Arc::new(VectorClaimProvider),
         reader: Arc::new(VectorReader(routers)),
-        builder: Arc::new(VectorDerivedBuilder),
     }
 }
 

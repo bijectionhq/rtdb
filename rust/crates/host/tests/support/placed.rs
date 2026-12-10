@@ -15,11 +15,9 @@ use rtdb_keys::StorageDomain;
 use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::HeadState;
 
-use rtdb_fold_persisted::derived::DerivedBuilder;
 use rtdb_fold_persisted::catalog::TrieCatalog;
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_host::node_assembly::default_side_indexes;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_database::attached::PlacementAt;
 use rtdb_session::serving::Attachment;
@@ -131,15 +129,7 @@ impl Placed {
 
     /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `xtdb` attached.
     pub async fn start_with(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
-        Self::start_building(options, services, clock, default_builders()).await
-    }
-
-    /// [`Self::start_with`], whose cell's writers build the plug-in `builders`: pass the builder ports of the plug-ins the
-    /// node's services read with, so the writer publishes what the node's queries read.
-    pub async fn start_building(
-        options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, builders: Vec<Arc<dyn DerivedBuilder>>,
-    ) -> Self {
-        let placed = Self::open(&options, services, clock, builders).await;
+        let placed = Self::open(&options, services, clock).await;
         placed.attach("xtdb").await;
         placed
     }
@@ -147,17 +137,16 @@ impl Placed {
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_builders()).await
+        Self::open(&Self::options(), Self::services(clock.clone(), local), clock).await
     }
 
-    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, builders: Vec<Arc<dyn DerivedBuilder>>) -> Self {
+    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
-        let cell = PlacedCell::building(
+        let cell = PlacedCell::new(
             Arc::new({
                 let clock = clock.clone();
                 move || Timestamp(clock.now().as_micros())
             }),
-            builders,
         );
         let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess));
         Self {
@@ -272,7 +261,7 @@ impl Placed {
         self.seat(name).maintenance().retained_root(None).await.unwrap();
     }
 
-    /// Builds, in this process, every compaction and artefact `name`'s newest root offers, pass after pass until a pass
+    /// Builds, in this process, every compaction, artefact and section `name`'s newest root offers, pass after pass until a pass
     /// applies nothing.
     pub async fn compact_all(&self, name: &str) {
         let (seat, db_id) = (self.seat(name), self.database_id(name));
@@ -281,6 +270,7 @@ impl Placed {
             let Some(root) = seat.maintenance().job_root().await else { return };
             let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
             requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
+            requests.extend(self.cell.jobs().section_requests(db_id, root).await.unwrap());
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
@@ -330,9 +320,4 @@ pub fn row(mut document: StructFields<Value>, valid: Option<ValidTime>) -> Row {
     };
     let cells = document.into_iter().map(|(column, value)| (column, Cell::Value(value))).collect();
     Row { id, valid, cells }
-}
-
-/// The builder ports of the plug-ins a node assembles by default.
-pub fn default_builders() -> Vec<Arc<dyn DerivedBuilder>> {
-    default_side_indexes().unwrap().builders().collect()
 }

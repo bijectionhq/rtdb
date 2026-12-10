@@ -15,4 +15,4 @@ Typed ranking uses the exact admitted corpus over signed sections as described i
 The SQL row scalar takes the document, query and optional analyzer.
 Shared section repair replaces missing or damaged file sections inside the capture.
 The read reports memory admission failure as a typed anomaly.
-The legacy Format 17 builder remains registered pending removal of the derived jobs.
+Historical and current SQL queries share the signed projection regardless of the declaration's `history` option.

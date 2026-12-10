@@ -1,12 +1,9 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::{
-    index::sql::captured_sections,
-    derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
-};
+use rtdb_fold_persisted::index::sql::captured_sections;
 use rtdb_format::{
-    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    derived::{IndexDeclaration, IndexSpec, KindId},
     ordered_index_key::KeyCodec,
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
 };
@@ -24,16 +21,6 @@ use rtdb_query_scan::CandidateIids;
 use rtdb_value::{
     error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{ordered_place, prefix_range, split_ordered_place},
     numeric, value::Value,
-};
-
-use crate::postings;
-
-pub const SPATIAL_FORMAT: FormatGeneration = FormatGeneration::new(postings::FORMAT_VERSION).unwrap();
-
-pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
-    id: SPATIAL_KIND,
-    format: SPATIAL_FORMAT,
-    owner: OwnerPolicy::Trie,
 };
 
 /// Passive registry of named geometry encodings; `tagged-wkb-v1` is built in and application encodings register via Pass A.
@@ -353,44 +340,15 @@ impl IndexReader for SpatialReader {
     }
 }
 
-pub struct SpatialDerivedBuilder;
-
-#[async_trait]
-impl DerivedBuilder for SpatialDerivedBuilder {
-    fn descriptor(&self) -> KindDescriptor { DESCRIPTOR }
-
-    async fn build(
-        &self,
-        declaration: Option<&IndexDeclaration>,
-        owner: &OwnerEvents,
-        stager: &dyn DerivedStager,
-        cancellation: &dyn CancelCheck,
-    ) -> Result<BuiltDerived> {
-        let declaration = declaration.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Spatial builder requires an index declaration")
-        })?;
-        let _spec = SpatialSpec::decode(&declaration.spec)?;
-        let column = declaration.columns.first().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A spatial index requires one geometry column")
-        })?;
-        let (bytes, receipt) =
-            postings::build(&declaration.table, column, &declaration.spec, &owner.pages, &owner.memory, cancellation).await?;
-        let object = stager.stage_bytes(&bytes)?;
-        Ok(BuiltDerived { object, read: ReadPattern::Ranged, receipt: receipt.encode() })
-    }
-}
-
 pub fn spatial_plugin() -> SideIndexPlugin {
     spatial_plugin_with_encodings(GeometryEncodings::default())
 }
 
 pub fn spatial_plugin_with_encodings(encodings: GeometryEncodings) -> SideIndexPlugin {
     SideIndexPlugin {
-        descriptor: DESCRIPTOR,
         spec: Arc::new(SpatialSpecCodec::new(encodings)),
         claims: Arc::new(SpatialClaimProvider),
         reader: Arc::new(SpatialReader),
-        builder: Arc::new(SpatialDerivedBuilder),
     }
 }
 

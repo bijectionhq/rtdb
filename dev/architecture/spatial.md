@@ -15,4 +15,3 @@ A null location contributes no posting, and a non-null location without a deriva
 The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
 Signed sections use the shared file repair and erasure path.
-The legacy Format 5 builder remains registered pending removal of the derived jobs.

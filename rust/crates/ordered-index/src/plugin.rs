@@ -4,13 +4,10 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::{
-    index::sql::captured_sections,
-    derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
-};
+use rtdb_fold_persisted::index::sql::captured_sections;
 use rtdb_format::{
     SystemColumn,
-    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    derived::{IndexDeclaration, IndexSpec, KindId},
     ordered_index_key::{Atom, KeyCodec, ORDERED_KIND},
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
@@ -25,16 +22,6 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
     order::{Direction, OrderBound},
     value::Value,
-};
-
-use crate::section::build_packed_ordered_section;
-
-pub const ORDERED_FORMAT: FormatGeneration = FormatGeneration::new(16).unwrap();
-
-pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
-    id: ORDERED_KIND,
-    format: ORDERED_FORMAT,
-    owner: OwnerPolicy::Trie,
 };
 
 pub struct OrderedSpecCodec;
@@ -396,50 +383,11 @@ impl IndexReader for OrderedReader {
     }
 }
 
-pub struct OrderedDerivedBuilder;
-
-#[async_trait]
-impl DerivedBuilder for OrderedDerivedBuilder {
-    fn descriptor(&self) -> KindDescriptor {
-        DESCRIPTOR
-    }
-
-    async fn build(
-        &self,
-        declaration: Option<&IndexDeclaration>,
-        owner: &OwnerEvents,
-        stager: &dyn DerivedStager,
-        cancellation: &dyn CancelCheck,
-    ) -> Result<BuiltDerived> {
-        let declaration = declaration.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Ordered index builder requires an index declaration")
-        })?;
-        let _ = OrderedSpecCodec.render(&declaration.spec)?;
-        let (bytes, receipt) = build_packed_ordered_section(
-            &declaration.table,
-            &declaration.columns,
-            &declaration.spec,
-            &owner.pages,
-            &owner.memory,
-            cancellation,
-        )
-        .await?;
-        let object = stager.stage_bytes(&bytes)?;
-        Ok(BuiltDerived {
-            object,
-            read: ReadPattern::Ranged,
-            receipt: receipt.encode(),
-        })
-    }
-}
-
 pub fn ordered_index_plugin() -> SideIndexPlugin {
     SideIndexPlugin {
-        descriptor: DESCRIPTOR,
         spec: Arc::new(OrderedSpecCodec),
         claims: Arc::new(OrderedClaimProvider),
         reader: Arc::new(OrderedReader),
-        builder: Arc::new(OrderedDerivedBuilder),
     }
 }
 

@@ -27,30 +27,30 @@ impl AuthUsers for CatalogFixtures {
     fn is_superuser(&self, _: &str) -> bool { false }
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-struct SearchServices {
-    node: NodeServices,
-    artefacts: Vec<Arc<dyn rtdb_fold_persisted::derived::DerivedBuilder>>,
-}
-
-fn services() -> SearchServices {
-    let node = rtdb_host::node_assembly::local_services(
+fn services() -> NodeServices {
+    rtdb_host::node_assembly::local_services(
         Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures),
-    );
-    SearchServices { node, artefacts: placed::default_builders() }
+    )
 }
 fn options() -> NodeOptions { Placed::options() }
 
-async fn placed(options: NodeOptions, services: SearchServices) -> Placed {
+async fn placed(options: NodeOptions, services: NodeServices) -> Placed {
     let clock = TestClock::starting_at(1_000_000);
-    let SearchServices { node, artefacts: kinds } = services;
-    Placed::start_building(options, Placed::services(clock.clone(), node), clock, kinds).await
+    Placed::start_with(options, Placed::services(clock.clone(), services), clock).await
+}
+
+fn search_section(
+    head: &rtdb_fold_persisted::HeadState, table: &TableRef, name: &str,
+) -> rtdb_typed::index::section::SectionKey {
+    let definition = head.meta.definition_at(table, head.cut().system_time).unwrap();
+    let declaration = definition.side_indexes.get(name).unwrap();
+    rtdb_fold_persisted::index::sql::targets(declaration, definition.generation).unwrap()[0].key.clone()
 }
 
 #[tokio::test]
 async fn a_database_without_side_index_plugins_builds_entity_history() {
     let mut services = services();
-    services.artefacts.clear();
-    services.node.side_indexes = Arc::new(rtdb_query::SideIndexes::empty());
+    services.side_indexes = Arc::new(rtdb_query::SideIndexes::empty());
     let placed = placed(options(), services).await;
     let table = TableRef::new("public", "docs");
     assert!(committed(&placed.transact("xtdb", vec![
@@ -192,7 +192,7 @@ async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
 }
 
 #[tokio::test]
-async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_table() {
+async fn the_lane_records_a_signed_section_on_every_settled_search_trie() {
     let options = options();
     let placed = placed(options, services()).await;
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
@@ -203,13 +203,12 @@ async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_tabl
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
     let docs = TableRef::new("public", "docs");
-    let catalog = placed.trie_catalog("xtdb").await;
-    let settled: Vec<_> = catalog.current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
+    let head = placed.head("xtdb").await;
+    let key = search_section(&head, &docs, "docs_body");
+    let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
-        let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} has no search file", trie.key));
-        assert_eq!(record.typed_format_generation(), Some(rtdb_search::SEARCH_FORMAT), "{record:?}");
-        assert_eq!(record.encoding(), rtdb_search::SEARCH_FORMAT.to_string(), "{}", record.encoding());
+        assert!(trie.index_sections().section(&key).is_some(), "{}", trie.key);
     }
     placed.compact_all("xtdb").await;
     placed.stop().await;
@@ -237,7 +236,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
             };
             let result = placed.transact("xtdb", vec![operation]).await;
             if id == 0 { systems.push(result.system_time); }
-            // Two blocks a round make four full level-1 tries by the second, which compact into level-2 tries, each with its own search file.
+            // Two blocks a round make four full level-1 tries by the second, which compact into level-2 tries, each with its own signed section.
             if id == 74 && round < 3 {
                 placed.flush("xtdb").await;
             }
@@ -250,38 +249,18 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     }
     let ids = |rows: Vec<Vec<Value>>| { let mut ids: Vec<_> = rows.into_iter().map(|row| row[0].clone()).map(|value| match value { Value::I64(id) => id, other => panic!("{other:?}") }).collect(); ids.sort_unstable(); ids };
     let docs = TableRef::new("public", "docs");
-    let snapshot = placed.head("xtdb").await.into_snapshot();
-    let slug = &snapshot.table_entry(&docs).unwrap().slug;
-    let settled: Vec<_> = snapshot.trie_catalog().current_tries(&docs).into_iter()
-        .filter(|trie| trie.key.level() > 0)
-        .collect();
-    assert!(!settled.is_empty(), "compaction produced settled tries");
-    for trie in &settled {
-        let record = trie.artefacts.iter()
-            .find(|record| record.kind() == "search")
-            .unwrap_or_else(|| panic!("{} has no per-owner search file", trie.key));
-        assert_eq!(record.scope(), rtdb_format::trie::proto::ArtefactScope::Trie);
-        assert_eq!(record.typed_format_generation(), Some(rtdb_search::SEARCH_FORMAT));
+    let head = placed.head("xtdb").await;
+    let key = search_section(&head, &docs, "docs_body");
+    let tries = head.snapshot().trie_catalog().current_tries(&docs);
+    assert!(tries.iter().any(|trie| trie.key.level() > 0));
+    let mut charged = std::collections::BTreeSet::new();
+    for trie in tries {
+        let object = trie.index_sections().section(&key).unwrap();
+        assert!(charged.insert(object.key.clone()));
+        let observed = placed.cell.buffers.object_store().head_fresh(&object.key).await.unwrap();
+        assert_eq!(object.expected.and_then(|expected| expected.length), Some(observed.size));
+        assert!(trie.artefacts.iter().all(|record| record.kind() != "search"));
     }
-    let mut expected_files = std::collections::BTreeMap::new();
-    for trie in snapshot.trie_catalog().current_tries(&docs) {
-        for record in trie.artefacts.iter().filter(|record| record.kind() == "search") {
-            let key = trie.artefact_key(&slug, record).unwrap().as_str().to_owned();
-            expected_files.insert(key, record.file_size.unwrap());
-        }
-    }
-    let files = rows(session.query_sql(
-        "SELECT object_key, file_size FROM xt.live_trie_artefacts WHERE schema_name = 'public' AND table_name = 'docs' AND kind = 'search'",
-        vec![],
-    ).await.unwrap()).await;
-    assert_eq!(files.len(), expected_files.len(), "each live file is charged once");
-    for file in files {
-        let [Value::Utf8(key), Value::I64(size)] = file.as_slice() else { panic!("invalid file usage: {file:?}") };
-        assert_eq!(expected_files.remove(key), Some(*size));
-        let object = rtdb_blob::key::ObjectKey::new(key.clone()).unwrap();
-        assert_eq!(placed.cell.buffers.object_store().head_fresh(&object).await.unwrap().size, u64::try_from(*size).unwrap());
-    }
-    assert!(expected_files.is_empty());
     let mut compared = 0;
     let mut answers = std::collections::BTreeMap::<&str, std::collections::BTreeSet<Vec<i64>>>::new();
     for query in ["overdue", "invoice overdue", "red blue", "paid book", "absent", "\"red blue\"", "overdue \"late book\""] {
@@ -340,7 +319,7 @@ async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
 }
 
 #[tokio::test]
-async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
+async fn compaction_publishes_each_trie_with_its_signed_search_section() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
@@ -352,15 +331,14 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
     let docs = TableRef::new("public", "docs");
-    let catalog = placed.trie_catalog("xtdb").await;
-    let settled: Vec<_> = catalog.current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
+    let head = placed.head("xtdb").await;
+    let key = search_section(&head, &docs, "docs_body");
+    let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty());
-    let store = Arc::clone(placed.cell.buffers.object_store());
-    let slug = placed.head("xtdb").await.snapshot().table_entry(&docs).unwrap().slug.clone();
+    let store = placed.cell.buffers.object_store();
     for trie in settled {
-        let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
-        let key = trie.artefact_key(&slug, record).unwrap();
-        assert!(store.head(&key).await.is_ok(), "{key} was uploaded before the trie was published");
+        let object = trie.index_sections().section(&key).unwrap();
+        assert!(store.head(&object.key).await.is_ok(), "{}", object.key);
     }
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'overdue')", vec![]).await.unwrap()).await), (0..20).step_by(2).collect::<Vec<_>>());
     drop(session);
@@ -368,7 +346,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
 }
 
 #[tokio::test]
-async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
+async fn a_missing_signed_search_section_is_repaired_inside_the_capture() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
@@ -380,24 +358,20 @@ async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
     let docs = TableRef::new("public", "docs");
-    let snapshot = placed.head("xtdb").await.into_snapshot();
-    let slug = &snapshot.table_entry(&docs).unwrap().slug;
-    let store = Arc::clone(placed.cell.buffers.object_store());
-    let artefacts: Vec<_> = snapshot.trie_catalog().current_tries(&docs).into_iter()
-        .flat_map(|trie| trie.artefacts.iter().filter(|record| record.kind() == "search").map(move |record| trie.artefact_key(slug, record).unwrap()))
-        .collect();
-    assert!(!artefacts.is_empty());
-    let key = artefacts[0].clone();
+    let head = placed.head("xtdb").await;
+    let section = search_section(&head, &docs, "docs_body");
+    let tries = head.snapshot().trie_catalog().current_tries(&docs);
+    let key = tries.iter().find_map(|trie| trie.index_sections().section(&section)).unwrap().key.clone();
+    let store = placed.cell.buffers.object_store();
     store.delete(&key).await.unwrap();
-    store.put(&key, b"not a search file".to_vec().into()).await.unwrap();
     let query = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
-    assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), [0, 2, 4, 6, 8], "an unreadable search file declines to exact scan, costing time not rows");
+    assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), [0, 2, 4, 6, 8]);
     drop(session);
     placed.stop().await;
 }
 
 #[tokio::test]
-async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
+async fn a_dropped_index_leaves_no_active_search_declaration() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
@@ -409,15 +383,13 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
     let docs = TableRef::new("public", "docs");
-    let snapshot = placed.head("xtdb").await.into_snapshot();
-    let slug = &snapshot.table_entry(&docs).unwrap().slug;
-    let recorded: Vec<_> = snapshot.trie_catalog().current_tries(&docs).into_iter()
-        .flat_map(|trie| trie.artefacts.iter().filter(|record| record.kind() == "search").map(move |record| trie.artefact_key(slug, record).unwrap()))
-        .collect();
-    assert!(!recorded.is_empty());
+    let head = placed.head("xtdb").await;
+    let section = search_section(&head, &docs, "docs_body");
+    assert!(head.snapshot().trie_catalog().current_tries(&docs).iter().any(|trie| trie.index_sections().section(&section).is_some()));
     assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     placed.compact_all("xtdb").await;
-    assert!(placed.trie_catalog("xtdb").await.current_tries(&docs).iter().all(|trie| trie.artefacts.iter().all(|record| record.kind() != "search")), "no trie records a dropped search index");
+    let head = placed.head("xtdb").await;
+    assert!(!head.meta.definition_at(&docs, head.cut().system_time).unwrap().side_indexes.contains_key("docs_body"));
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'note')", vec![]).await.unwrap()).await), (0..10).collect::<Vec<_>>());
     drop(session);
     placed.stop().await;
@@ -446,7 +418,7 @@ async fn live_rows_written_between_queries_are_found_as_the_live_index_grows() {
 }
 
 #[tokio::test]
-async fn plain_match_scans_when_the_index_build_cannot_fit() {
+async fn signed_match_and_scores_fit_the_admitted_query_budget() {
     let mut options = options();
     options.execution_memory_bytes = 16 << 20;
     let placed = placed(options, services()).await;
@@ -688,7 +660,7 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
 }
 
 #[tokio::test]
-async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_historical_file() {
+async fn a_signed_index_answers_past_queries_even_with_the_history_option_disabled() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
@@ -706,12 +678,12 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
         placed.compact_all("xtdb").await;
     }
     let docs = TableRef::new("public", "docs");
-    let catalog = placed.trie_catalog("xtdb").await;
-    let tries = catalog.current_tries(&docs);
-    let recorded = |trie: &&rtdb_fold_persisted::catalog::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
-    assert!(tries.iter().any(|trie| trie.key.recency().is_some()), "compaction wrote history to test against");
-    assert!(tries.iter().filter(|trie| trie.key.recency().is_some()).all(|trie| !recorded(trie)), "no historical trie has a search file");
-    assert!(tries.iter().any(|trie| trie.key.recency().is_none() && recorded(trie)), "the current side has search files");
+    let head = placed.head("xtdb").await;
+    let section = search_section(&head, &docs, "docs_body");
+    let tries = head.snapshot().trie_catalog().current_tries(&docs);
+    let history: Vec<_> = tries.iter().filter(|trie| trie.key.recency().is_some()).collect();
+    assert!(!history.is_empty());
+    assert!(history.iter().all(|trie| trie.index_sections().section(&section).is_some()));
     for valid in ["2020-03-01Z", "2020-09-01Z", "2021-06-01Z", "2022-09-01Z"] {
         for system in [Some(systems[0]), Some(systems[1]), None] {
             let at = format!("FOR VALID_TIME AS OF TIMESTAMP '{valid}'{}", system.map_or(String::new(), |time| format!(" FOR SYSTEM_TIME AS OF TIMESTAMP '{}'", chrono::DateTime::from_timestamp_micros(time.0).unwrap().to_rfc3339())));

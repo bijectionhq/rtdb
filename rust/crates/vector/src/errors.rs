@@ -1,14 +1,10 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind};
+use rtdb_value::error::{Code, IncorrectKind, InterruptedKind, Kind};
 
 pub const CANCELLED: Code = Code::new(
     "rtdb.vector/cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
-);
-pub const CORRUPT_FILE: Code = Code::new(
-    "rtdb.vector/corrupt-file",
-    Kind::Fault(FaultKind::CorruptObject),
 );
 pub const DEFINITION: Code = Code::new(
     "rtdb.vector/definition",
@@ -20,10 +16,6 @@ pub const INVALID_CLAIM: Code = Code::new(
 );
 pub const INVALID_COLUMNS: Code = Code::new(
     "rtdb.vector/invalid-columns",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const MISSING_DECLARATION: Code = Code::new(
-    "rtdb.vector/missing-declaration",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const RECALL: Code = Code::new(
