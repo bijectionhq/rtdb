@@ -293,7 +293,7 @@ fn signed(
         &FlatRouting
     };
     let projection = &target.projection;
-    if matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. }) || whole_slices(projection) {
+    if carries_valid_slices(projection) {
         let derived = projection.derive(&projected, routing);
         for &(from, to) in slices {
             if from >= to { continue; }
@@ -315,6 +315,10 @@ fn signed(
         };
         entries.extend(projection.delta(stamp, before, after, routing));
     }
+}
+
+fn carries_valid_slices(projection: &Projection) -> bool {
+    matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. }) || whole_slices(projection)
 }
 
 fn whole_slices(projection: &Projection) -> bool {
@@ -536,7 +540,7 @@ pub fn witness_commits(
     let delta = derive_events(defined, generation, &indexes, events, committed)?;
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
     for target in indexes {
-        let sliced = matches!(target.projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. }));
+        let sliced = carries_valid_slices(&target.projection);
         for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
             if sliced && (!ValidSlice::split(&entry.key).is_some_and(|(_, slice)| slice.from < window.to && window.from < slice.to)
                 || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= after.system_time.0))
@@ -1112,6 +1116,30 @@ mod tests {
         let writes = derive_rows(&defined, 0, vec![put(1, 2, &fox)]).unwrap();
         for use_as in [Use::Live, Use::Unchanged] {
             assert_eq!(footprint.matcher(use_as).commit(&writes, false, |_| true, |_| true), Effect::Recheck);
+        }
+    }
+
+    #[test]
+    fn ordered_witnesses_match_committed_valid_slices_at_the_selected_instant() {
+        use crate::typed::{filter::ValidSelect, witness::DerivedFootprint};
+        use rtdb_fold_core::index::witness::{Effect, Use};
+
+        let mut defined = parts();
+        defined.def.valid_time = true;
+        let row = row(b"a", b"one");
+        let mut outside = put(1, 2, &row);
+        outside.valid_time = Interval::from_micros(20, 30).unwrap();
+        let mut inside = put(1, 3, &row);
+        inside.valid_time = Interval::from_micros(0, 10).unwrap();
+        let key = section_key(&defined.def, "by_part", 0).unwrap();
+        let footprint = DerivedFootprint::ranges(key, vec![ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()]);
+        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let writes = witness_commits(
+            &defined, 0, vec![outside, inside], at, ValidSelect::At(5), RowAccess::All, None, &footprint,
+        ).unwrap();
+        assert_eq!(writes.keys().copied().collect::<Vec<_>>(), [3]);
+        for use_as in [Use::Live, Use::Unchanged] {
+            assert_eq!(footprint.matcher(use_as).commit(&writes[&3], false, |_| true, |_| true), Effect::Recheck);
         }
     }
 

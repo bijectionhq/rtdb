@@ -110,6 +110,7 @@ rule ReadTotal {
     -- Wave 46 I6 and round-27 E7: a total is an ordered projection keyed by place and group values.
     -- An ordered row projection over a temporal or expiring table uses the same whole-slice retractions and surviving fragments.
     -- Its identity binds the sliced key format.
+    -- Ordered witness evaluation applies the read's valid selector and expiration to both signs of these entries before matching.
     -- Covered ordered aggregates combine signed block summaries over ranges or constant-value prefixes.
     -- A bounded aggregate continuation partitions these prefixes at one retained cut.
     -- A replacement retracts each affected valid slice in full and asserts any fragments that remain.
