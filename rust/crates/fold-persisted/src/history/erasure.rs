@@ -37,12 +37,36 @@ pub(crate) struct Erasure {
     /// settled at. An event it holds is never counted again at the place: not by a replay, a repeated copy or share, nor
     /// after a handoff, which carries the entries of the places it moves ([`DbHead::with_carried_settlements`]).
     pub(crate) settled_events: Map<(SectionKey, Vec<u8>, [u8; 32]), Timestamp>,
+    /// The settle-once ledger of owner corrections (SHARD-v2 R51): each owner's numeric text-erase corrections this head
+    /// applied, keyed by the version of the decision (the `Xact`'s, or the erase's own) and the owner whose evidence they
+    /// are, with the system time they were applied at. A correction it holds is never applied again.
+    pub(crate) settled_corrections: Map<(u64, u32), Timestamp>,
 }
 
 /// The settle-once ledger entries of some logical places, keyed as a head holds them: projection section, place, event identity.
 pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 32]), Timestamp>;
 
 impl DbHead {
+    /// Applies `owner`'s numeric text-erase corrections `evidence` at this head's cut once (SHARD-v2 R51): the settle-once
+    /// seam for an owner's authenticated evidence, keyed by (decision version, owner). Evidence the ledger holds applies
+    /// nothing, so a share folded again, or its copy after its `Xact`, is a no-op. The caller authenticated the evidence as
+    /// `owner`'s for this decision ([`crate::sections::TextEraseCorrections::cut`] is the decision's).
+    pub fn settle_owner_corrections(&self, owner: u32, evidence: crate::sections::TextEraseCorrections) -> Result<Self> {
+        let key = (evidence.cut().basis.position(), owner);
+        if self.index.erasure.settled_corrections.contains_key(&key) {
+            return Ok(self.clone());
+        }
+        let mut next = self.with_text_erase_corrections(evidence)?;
+        let time = next.head().system_time;
+        next.index_mut().erasure.settled_corrections.insert(key, time);
+        Ok(next)
+    }
+
+    /// Whether this head applied `owner`'s corrections of the decision at `version`.
+    pub fn owner_corrections_settled(&self, version: u64, owner: u32) -> bool {
+        self.index.erasure.settled_corrections.contains_key(&(version, owner))
+    }
+
     /// Settles `event` into this head's partial once (SHARD-v2 R44): its kept count is added at its place, at this head's
     /// cut, and the event recorded in the settle-once ledger, keyed by (event, place). An event the ledger holds settles
     /// nothing, so applying it again is a no-op. The caller authenticated the event against the record ending it.
@@ -522,5 +546,24 @@ mod tests {
         assert_eq!(receiver.with_carried_settlements(moved, &carried).erasure().settled_events, receiver.erasure().settled_events,
             "a repeated handoff changes nothing");
         assert!(meta.with_carried_settlements(|_, place| place == b"us", &carried).erasure().settled_events.is_empty());
+    }
+
+    /// SHARD-v2 R51: an owner's corrections apply once per (decision version, owner): applying them again is a no-op, another
+    /// owner's of the same decision apply on their own, and the ledger is durable. GUESSED fixture (unrun): evidence naming no
+    /// place applies no epoch change, so only the ledger moves.
+    #[test]
+    fn an_owners_corrections_settle_once_per_decision_and_owner() {
+        use rtdb_value::schema::Schema;
+        let meta = erase(&DbHead::genesis(INC), 5, 100);
+        let evidence = || crate::sections::TextEraseCorrections::new(meta.head(), Default::default()).unwrap();
+        let once = meta.settle_owner_corrections(1, evidence()).unwrap();
+        assert!(once.owner_corrections_settled(5, 1));
+        assert!(!once.owner_corrections_settled(5, 2));
+        let twice = once.settle_owner_corrections(1, evidence()).unwrap();
+        assert_eq!(twice.erasure().settled_corrections, once.erasure().settled_corrections, "a second application is a no-op");
+        let other = twice.settle_owner_corrections(2, evidence()).unwrap();
+        assert!(other.owner_corrections_settled(5, 2));
+        let restored = Erasure::try_decode(&other.erasure().encode().unwrap()).unwrap();
+        assert_eq!(restored.settled_corrections, other.erasure().settled_corrections, "the ledger is durable");
     }
 }

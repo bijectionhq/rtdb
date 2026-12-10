@@ -1006,3 +1006,48 @@ fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
     assert_eq!(judged.opened_answers().count(), 0, "only an answer that opened is collected");
     assert!(judged.adapter.as_ref().unwrap().owner_kept.is_some());
 }
+
+/// SHARD-v2 R44: a kept event is authenticated against the sealed record that ends it and the applying head before anything
+/// settles: one naming another cut, owner, row, place, version, generation or database, or whose expiry evidence shows the row
+/// expired at the cut, is refused `rtdb.shard/kept-event-forged`. GUESSED fixture (unrun): an unplaced table lies at `Home`,
+/// whose owner is home (shard 0).
+#[test]
+fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before_it_settles() {
+    use super::db_writer::{ErasedRow, KeptCount, authenticate_kept_event};
+    use rtdb_index::kept_total::KeptEvent;
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let table = TableRef::new("app", "items");
+    let meta = head.meta.define(table.clone(), rtdb_fold_persisted::meta::BranchTable::default(), Timestamp::MIN).unwrap();
+    let generation = meta.table(&table).unwrap().generation;
+    let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 4), system_time: Timestamp(50) };
+    let versions = vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), ordinal: 1 }];
+    let erased = ErasedRow { table: &table, place: b"eu", iid: rtdb_value::id::Iid([6; 16]), versions: &versions };
+    let event = KeptEvent {
+        database: [1; 16], ended_at: 4, owner: 0, table: table.clone(), generation, projection: [4; 32], place: b"eu".to_vec(),
+        row: [6; 16], version: (20, 1), deadline: Some(90),
+    };
+    let count = KeptCount { index: "total".into(), projection: [4; 32], event: Some(event.clone()) };
+    authenticate_kept_event(&head, &meta, cut, &erased, &count, &event).unwrap();
+    let forged = [
+        KeptEvent { database: [2; 16], ..event.clone() },
+        KeptEvent { ended_at: 5, ..event.clone() },
+        KeptEvent { owner: 1, ..event.clone() },
+        KeptEvent { table: TableRef::new("app", "other"), ..event.clone() },
+        KeptEvent { generation: generation + 1, ..event.clone() },
+        KeptEvent { projection: [5; 32], ..event.clone() },
+        KeptEvent { place: b"us".to_vec(), ..event.clone() },
+        KeptEvent { row: [7; 16], ..event.clone() },
+        KeptEvent { version: (20, 2), ..event.clone() },
+        KeptEvent { deadline: Some(50), ..event.clone() },
+    ];
+    for forged in forged {
+        let refused = authenticate_kept_event(&head, &meta, cut, &erased, &count, &forged).unwrap_err();
+        assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED, "{forged:?}");
+    }
+}

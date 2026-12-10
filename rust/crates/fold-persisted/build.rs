@@ -141,8 +141,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// The descriptors before the kept-event settlement (SHARD-v2 R44): `rtdb.tx` `Effect.EraseVersions.KeptCount` without its
-/// `event` field and `Event` message, and `ErasureSnapshot` without its `settled_events` field and `SettledEvent` message. A
-/// family whose descriptors hold neither file is unchanged.
+/// `event` field and `Event` message, and `ErasureSnapshot` without its settle-once ledgers (SHARD-v2 R44, R51: fields 5 and
+/// 6, `SettledEvent` and `SettledCorrection`), so the id is the one before both ledgers, which landed unbuilt in consecutive
+/// commits. A family whose descriptors hold neither file is unchanged.
 fn before_kept_settlement(canonical: &FileDescriptorSet) -> FileDescriptorSet {
     let mut previous = canonical.clone();
     for file in &mut previous.file {
@@ -158,8 +159,8 @@ fn before_kept_settlement(canonical: &FileDescriptorSet) -> FileDescriptorSet {
             }
             "registers.proto" => {
                 if let Some(snapshot) = file.message_type.iter_mut().find(|ty| ty.name() == "ErasureSnapshot") {
-                    snapshot.nested_type.retain(|ty| ty.name() != "SettledEvent");
-                    snapshot.field.retain(|field| field.number() != 5);
+                    snapshot.nested_type.retain(|ty| ty.name() != "SettledEvent" && ty.name() != "SettledCorrection");
+                    snapshot.field.retain(|field| field.number() < 5);
                 }
             }
             _ => {}

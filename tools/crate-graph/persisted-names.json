@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_CATALOG_HEAD_SNAPSHOT_ID"
@@ -41,7 +41,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_DEFINITIONS_SNAPSHOT_ID"
@@ -51,7 +51,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_ERASURE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_ERASURE_SNAPSHOT_ID"
@@ -68,7 +68,7 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_CUT_SNAPSHOT_ID"
@@ -78,7 +78,7 @@
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_WITNESS_SNAPSHOT_ID"
@@ -131,7 +131,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_LINEAGE_SNAPSHOT_ID"
@@ -162,7 +162,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:6bba37ce1fcb2a469ad50b8320453de283a2c0b158f0a3d5d288236c7587b88d",
+   "schema_id": "proto:57d696a91336a9ac7edd9fb02b3a1e5589118ad9fe1b7903db281a2f11c2fa53",
    "ancestors": [
     "expr:crate::schemas::NAMED_RETENTION_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_RETENTION_SNAPSHOT_ID"
@@ -186,7 +186,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:0cd8890045a3a8fa1af624aeb1ddc131159c812c31b0f17d12b4d56bbf8bda98",
+   "schema_id": "proto:12215d92bb1583409c97fe70cd071f646a6530b585978433cf0bb4fb33c01553",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_SCOPED_HOLD_EDIT_ID"
    ],
@@ -229,7 +229,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:0cd8890045a3a8fa1af624aeb1ddc131159c812c31b0f17d12b4d56bbf8bda98",
+   "schema_id": "proto:12215d92bb1583409c97fe70cd071f646a6530b585978433cf0bb4fb33c01553",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_TABLE_DEFINITIONS_ID"
    ],
@@ -4023,6 +4023,9 @@
    "rtdb.fold.ErasureSnapshot.KeptCount.schema=1",
    "rtdb.fold.ErasureSnapshot.KeptCount.table=2",
    "rtdb.fold.ErasureSnapshot.KeptCount.time=6",
+   "rtdb.fold.ErasureSnapshot.SettledCorrection.owner=2",
+   "rtdb.fold.ErasureSnapshot.SettledCorrection.time=3",
+   "rtdb.fold.ErasureSnapshot.SettledCorrection.version=1",
    "rtdb.fold.ErasureSnapshot.SettledEvent.event=6",
    "rtdb.fold.ErasureSnapshot.SettledEvent.generation=3",
    "rtdb.fold.ErasureSnapshot.SettledEvent.place=5",
@@ -4034,6 +4037,7 @@
    "rtdb.fold.ErasureSnapshot.closed_through=2",
    "rtdb.fold.ErasureSnapshot.deadlines=1",
    "rtdb.fold.ErasureSnapshot.kept_counts=4",
+   "rtdb.fold.ErasureSnapshot.settled_corrections=6",
    "rtdb.fold.ErasureSnapshot.settled_events=5",
    "rtdb.fold.FilteredBirthCensusEntry.aggregate=3",
    "rtdb.fold.FilteredBirthCensusEntry.position=1",
@@ -6090,6 +6094,7 @@
    "rtdb.fold.ErasedUnitEntry",
    "rtdb.fold.ErasureSnapshot",
    "rtdb.fold.ErasureSnapshot.KeptCount",
+   "rtdb.fold.ErasureSnapshot.SettledCorrection",
    "rtdb.fold.ErasureSnapshot.SettledEvent",
    "rtdb.fold.FilteredBirthCensusEntry",
    "rtdb.fold.FlushCut",

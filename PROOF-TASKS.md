@@ -2770,3 +2770,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) for every place, the kept total summed over its owners' partials counts each counted event at most once, whatever sequence of replays, share copies, resolution folds, failovers and handoffs presents it; (2) an event is settled only where its identity names the record that ends it, the erased row, version, place, projection section and generation, and the owner of the row's cell at that cut, with expiry evidence showing the row unexpired there; any other is refused before anything settles; (3) at N = 1 no event is carried and the kept counts equal today's.
 - maps-to: SHARD-v2 R44 (needs file R44), R57 §3.1; `verification/rtdb/shells/kept-settlement.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_kept_event_settles_once_per_place_and_only_an_authenticated_identity_settles`.
+
+## SHARD-v2 R51 owner corrections settle once per (decision, owner)
+
+- status: todo
+- cause: a placed head applies an owner's numeric text-erase corrections through a settle-once ledger keyed by (decision version, owner), and the R44 settle-once ledger of a place moves with every handoff touching it.
+- files: `rust/crates/fold-persisted/src/history/erasure.rs`, `rust/crates/tx/src/transact/db_writer.rs`, `rust/crates/shard/src/writer/adoption.rs`.
+- obligation: (1) an owner's corrections of one decision change the place's epochs exactly once, whatever replays, copies or catch-ups present them; (2) after any sequence of handoffs, an event settled at a place is settled at every later owner of it, and its count lies in exactly one partial.
+- maps-to: SHARD-v2 R44, R51; `verification/rtdb/shells/{kept-settlement,shard-kept-totals,text-statistics-epoch}.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_kept_event_settles_once_per_place_and_only_an_authenticated_identity_settles`.

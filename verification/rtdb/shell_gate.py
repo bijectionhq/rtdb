@@ -1060,8 +1060,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "erasure replaces the affected text corpus before the same stage is installed",
-            "meta = meta.with_text_erase_corrections(evidence.clone())?;",
-            ("", "meta = meta.clone();"),
+            "meta.with_text_erase_corrections(evidence.clone())?\n        } else {\n            meta.settle_owner_corrections(kept_owner.0, evidence.clone())?",
+            ("meta.clone()\n        } else {\n            meta.clone()", "meta.with_text_erase_corrections(evidence.clone())?\n        } else {\n            meta.with_text_erase_corrections(evidence.clone())?"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
@@ -5906,6 +5906,15 @@ class ShellTests(unittest.TestCase):
              "if event.id != decoded.id() {", ("if false {",)),
             ("a participant settles the events of its Xact share as their owner",
              ".with_foreign_deadlines(foreign).with_kept_owner(own)", (".with_foreign_deadlines(foreign)",)),
+            ("an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)",
+             "let key = (evidence.cut().basis.position(), owner);",
+             ("let key = (evidence.cut().basis.position(), 0);", "let key = (0, owner);")),
+            ("an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)",
+             "if self.index.erasure.settled_corrections.contains_key(&key) {", ("if false {",)),
+            ("applied corrections are recorded in the ledger",
+             "next.index_mut().erasure.settled_corrections.insert(key, time);", ("let _ = (key, time);",)),
+            ("the settle-once ledger of every place a handoff touches moves with it to the receiver (SHARD-v2 R44)",
+             "meta = meta.with_carried_settlements(touched, &settled);", ("let _ = &settled;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -9248,7 +9257,7 @@ class ShellTests(unittest.TestCase):
              "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",
              ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",)),
             ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
-             "if meta.moved_carries(both) == head.meta.moved_carries(both) {\n            return Ok(carried);\n        }",
+             "if meta.moved_carries(both) == head.meta.moved_carries(both) && meta.moved_settlements(touched) == head.meta.moved_settlements(touched) {\n            return Ok(carried);\n        }",
              ("",)),
             ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
              "flush.flush(self, through).await?;", ("let _ = through;",)),

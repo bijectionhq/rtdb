@@ -7,7 +7,17 @@
       "require": {
         "a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)": "let key = \\(section, event\\.place\\.clone\\(\\), event\\.id\\(\\)\\);",
         "an event the ledger holds settles nothing, so applying it again is a no-op": "if self\\.index\\.erasure\\.settled_events\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
-        "a settled event is recorded in the ledger with its count": "next\\.index_mut\\(\\)\\.erasure\\.settled_events\\.insert\\(key, time\\);"
+        "a settled event is recorded in the ledger with its count": "next\\.index_mut\\(\\)\\.erasure\\.settled_events\\.insert\\(key, time\\);",
+        "an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)": "let key = \\(evidence\\.cut\\(\\)\\.basis\\.position\\(\\), owner\\);\\s*if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
+        "applied corrections are recorded in the ledger": "next\\.index_mut\\(\\)\\.erasure\\.settled_corrections\\.insert\\(key, time\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "the settle-once ledger of every place a handoff touches moves with it to the receiver (SHARD-v2 R44)": "let settled = giver\\.meta\\.moved_settlements\\(touched\\);[\\s\\S]*?meta = meta\\.with_carried_settlements\\(touched, &settled\\);"
       }
     },
     {

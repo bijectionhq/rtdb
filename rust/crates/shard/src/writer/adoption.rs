@@ -327,13 +327,19 @@ impl ShardWriter {
         let replaced = giver.meta.moved_carries(replace);
         let absorbed = giver.meta.moved_carries(absorb);
         handoff.finish()?;
-        let carried = !replaced.is_empty() || !absorbed.is_empty();
+        // The settle-once ledger of every place the handoff touches moves with it (SHARD-v2 R44), joined to the receiver's: an
+        // event the giver settled is settled at the place, so the receiver, now owning its row's cell, never settles it again,
+        // whether or not the giver's partial moves with it.
+        let touched = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.touches_place(table, at);
+        let settled = giver.meta.moved_settlements(touched);
+        let carried = !replaced.is_empty() || !absorbed.is_empty() || !settled.is_empty();
         let mut meta = head.meta.with_handed_carries(replace, &replaced)?;
         if let Some(origin) = handoff.origin() {
             meta = meta.with_absorbed_carries(absorb, origin, &absorbed);
         }
+        meta = meta.with_carried_settlements(touched, &settled);
         handoff.finish()?;
-        if meta.moved_carries(both) == head.meta.moved_carries(both) {
+        if meta.moved_carries(both) == head.meta.moved_carries(both) && meta.moved_settlements(touched) == head.meta.moved_settlements(touched) {
             return Ok(carried);
         }
         self.rebase(head.with_meta(Arc::new(meta)))?;

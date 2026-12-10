@@ -142,6 +142,14 @@ message ErasureSnapshot {
   repeated LineageMaskEntry applied_lineage_erases = 3;
   repeated KeptCount kept_counts = 4;
   repeated SettledEvent settled_events = 5;
+  // One entry of the owner-correction settle-once ledger (SHARD-v2 R51): the decision's version, the owner whose numeric
+  // text-erase corrections were applied, and the system time they were applied at.
+  message SettledCorrection {
+    uint64 version = 1;
+    uint32 owner = 2;
+    sint64 time = 3;
+  }
+  repeated SettledCorrection settled_corrections = 6;
 }
 
 // The catalog register's pending flush and last root, and the erase punctures it has folded.

@@ -470,7 +470,7 @@ pub(crate) fn kept_event_forged(message: &'static str) -> Anomaly {
 /// one of the versions the erase ends, the count's projection, the table's generation at the cut and the shard owning the row's
 /// cell there, and its expiry evidence shows the row unexpired at the cut. Anything else is a forged identity, refused before
 /// anything is settled.
-fn authenticate_kept_event(
+pub(crate) fn authenticate_kept_event(
     base: &HeadState, meta: &DbHead, cut: Cut, erased: &ErasedRow<'_>, count: &KeptCount, event: &rtdb_index::kept_total::KeptEvent,
 ) -> Result<()> {
     let generation = meta.table(erased.table).map(|definition| definition.generation);
@@ -544,7 +544,8 @@ pub(crate) struct RecordBody<'a> {
     /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
     /// share that another shard owns (SHARD-v2 R12).
     pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
-    /// The shard this staging settles kept events for (SHARD-v2 R44): an event another shard owns is that owner's to settle.
+    /// The shard this staging applies for (SHARD-v2 R44, R51): it settles the kept events whose row cell it owns, an event
+    /// another shard owns being that owner's, and its own corrections once per decision.
     pub(crate) kept_owner: rtdb_format::log_record::shard::ShardId,
 }
 
@@ -804,7 +805,13 @@ fn stage_over(
                 return Err(super::invalid_record());
             }
         }
-        meta = meta.with_text_erase_corrections(evidence.clone())?;
+        // A database of shards applies an owner's corrections once per (decision, owner) (SHARD-v2 R51), the owner being the
+        // shard this staging applies for; at N = 1 they apply as before.
+        meta = if before.shard_placement().is_absent() {
+            meta.with_text_erase_corrections(evidence.clone())?
+        } else {
+            meta.settle_owner_corrections(kept_owner.0, evidence.clone())?
+        };
     }
     if evidence.is_none_or(TextEraseCorrections::has_sources) {
         crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;

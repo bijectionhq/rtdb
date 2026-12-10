@@ -387,6 +387,9 @@ impl Schema for Erasure {
                 schema: key.table.schema.clone(), table: key.table.table.clone(), generation: key.generation,
                 projection: key.identity.to_vec(), place: place.clone(), event: event.to_vec(), time: time.0,
             }).collect(),
+            settled_corrections: self.settled_corrections.iter().map(|((version, owner), time)| proto::erasure_snapshot::SettledCorrection {
+                version: *version, owner: *owner, time: time.0,
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -438,7 +441,16 @@ impl Schema for Erasure {
                 return Err(invalid("An erasure snapshot settles an event twice at one place"));
             }
         }
-        Ok(Self { deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, absorbed_counts, settled_events })
+        let mut settled_corrections = Map::new();
+        for settled in snapshot.settled_corrections {
+            if settled_corrections.insert((settled.version, settled.owner), Timestamp(settled.time)).is_some() {
+                return Err(invalid("An erasure snapshot settles an owner's corrections twice at one decision"));
+            }
+        }
+        Ok(Self {
+            deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, absorbed_counts, settled_events,
+            settled_corrections,
+        })
     }
 }
 

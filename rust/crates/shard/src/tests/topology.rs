@@ -1335,3 +1335,41 @@ async fn an_absorbed_partial_is_set_once_by_a_handoff_and_its_replay() {
     two.carry_kept_totals(one.head(), handoff.place, &[split_half(false)]).unwrap();
     assert_eq!(total(&two), 5, "a replay of the handoff sets the absorbed entry again, never adds it twice");
 }
+
+/// SHARD-v2 R44: an event the giver settled at a place is settled at the receiver once the handoff touches the place, so the
+/// receiver, now owning the erased row's cell, settles nothing when the event is presented again (a replayed share, a copy,
+/// another ending of it), and a replay of the handoff changes nothing. GUESSED fixtures (unrun), as the absorption test's.
+#[tokio::test]
+async fn a_kept_event_the_giver_settled_settles_nothing_at_the_receiver_after_a_handoff() {
+    use rtdb_fold_persisted::history::SettledEvents;
+    use rtdb_index::kept_total::KeptEvent;
+    use rtdb_value::timestamp::Timestamp;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![split_half(true)], ShardId(2), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(split_places);
+    let mut two = database.writer(ShardId(2), 1).await.with_typed_places(split_places);
+    one.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let event = KeptEvent {
+        database: [0; 16], ended_at: 1, owner: 1, table: TableRef::new("app", "items"), generation: 1, projection: [7; 32],
+        place: b"split".to_vec(), row: [0x50; 16], version: (100, 0), deadline: None,
+    };
+    let settled = SettledEvents::from([((key.clone(), b"split".to_vec(), event.id()), Timestamp(100))]);
+    let head = one.head().clone();
+    let meta = head.meta.with_carried_settlements(|_, _| true, &settled);
+    one.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
+    assert!(!two.head().meta.kept_event_settled(&event));
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![split_half(false)]).await.unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None)
+        .await.unwrap().unwrap();
+    assert!(two.head().meta.kept_event_settled(&event), "the giver's settle-once ledger moved with the place");
+    let total = |meta: &rtdb_fold_persisted::history::DbHead| meta.kept_erased_total(&key, b"split", Timestamp::MAX, Timestamp::MAX).unwrap().count;
+    let again = two.head().meta.settle_kept_event(&KeptEvent { owner: 2, ended_at: 9, ..event.clone() }, Timestamp::MIN).unwrap();
+    assert_eq!(total(&again), total(&*two.head().meta), "the receiver settles nothing for an event the giver settled");
+    two.carry_kept_totals(one.head(), handoff.place, &[split_half(false)]).unwrap();
+    assert!(two.head().meta.kept_event_settled(&event), "a replay of the handoff changes nothing");
+}
