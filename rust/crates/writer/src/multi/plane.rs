@@ -170,11 +170,8 @@ pub trait Plane: Send + Sync + 'static {
     /// before the earlier cut's hold is released. At one shard it is [`CursorCover::local`].
     async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover>;
 
-    /// The authority over the database's one reservation book (SHARD-v2 R40): the public reserve verb, the check of a decision's
-    /// turn and the end of a settled attempt's turn. At N > 1 it is home's durable book, tenure-bound to the home this writer runs;
-    /// at N = 1 the writer's own book ([`WriterCore::local_turns`]), so the adapter reaches it the same way at every N. It is
-    /// handed out between two of the writer's requests and used outside the actor: a reservation that waits for home's lease
-    /// renewal blocks no writer request.
+    /// Exposes Home's tenure-bound reservation authority outside the writer task, so lease renewal holds no writer request.
+    /// A plane without Home answers its in-process reservation interface.
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>>;
 
     /// Runs a staged-publication verb of a database of shards (SHARD-v2 R37, R57 §7) after the writer checked its binding, its

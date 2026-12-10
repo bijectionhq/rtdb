@@ -912,6 +912,16 @@ impl PlacedDatabase {
         }).await
     }
 
+    pub async fn redeem_adapter_conflict(
+        &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
+        class: rtdb_typed::reservation::ClassToken, deadline: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<rtdb_typed::reservation::Grant> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, class, deadline))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub async fn adapter_stage_publication(
         &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
         id: rtdb_tx::publication::PublicationId,

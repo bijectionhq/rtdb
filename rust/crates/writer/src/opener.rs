@@ -143,6 +143,7 @@ pub struct DatabaseOpener {
     keys: Arc<dyn KeyService>,
     settings: DatabaseSettings,
     staging_stock_bytes: u64,
+    reservation_limits: Option<rtdb_typed::reservation::Limits>,
     buffers: Arc<BufferPool>,
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
@@ -158,12 +159,18 @@ impl DatabaseOpener {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
         attach_root_objects(&parent_roots, Arc::clone(&store));
-        Self { domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, buffers, page_cache, parent_roots, incidents, reclaim, ports }
+        Self { domain, units, store, keys, settings, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports }
     }
 
     /// Sets the durable staging stock of every database opened by this deployment.
     pub fn with_staging_stock(mut self, bytes: u64) -> Self {
         self.staging_stock_bytes = bytes;
+        self
+    }
+
+    /// Enables conflict reservations for single-log databases opened by this deployment.
+    pub fn with_reservation_limits(mut self, limits: rtdb_typed::reservation::Limits) -> Self {
+        self.reservation_limits = Some(limits);
         self
     }
 
@@ -264,6 +271,7 @@ impl DatabaseOpener {
             wall: Arc::clone(&self.settings.wall),
             limits: self.settings.limits,
             staging_stock_bytes: self.staging_stock_bytes,
+            reservation_limits: self.reservation_limits,
             fold_meta_limits: self.settings.fold_meta_limits,
             flush_max_age: self.settings.flush_max_age,
             memory: Arc::clone(&self.settings.memory),

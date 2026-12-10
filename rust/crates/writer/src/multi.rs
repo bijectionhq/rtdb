@@ -90,6 +90,7 @@ pub struct MultiOptions {
     pub limits: Limits,
     /// Durable bytes of open staged publications allowed for this database.
     pub staging_stock_bytes: u64,
+    pub reservation_limits: Option<rtdb_typed::reservation::Limits>,
     /// The caps on the fold metadata's maps.
     pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
@@ -378,6 +379,7 @@ impl WriterCore {
             options.database,
             options.masking_marks.clone(),
         ));
+        let turns = Arc::new(turns::LocalTurns::with_limits(options.reservation_limits));
         Ok(Self {
             db_log,
             options,
@@ -399,7 +401,7 @@ impl WriterCore {
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             plane_state: None,
             read_pins: Arc::default(),
-            turns: Arc::default(),
+            turns,
         })
     }
 

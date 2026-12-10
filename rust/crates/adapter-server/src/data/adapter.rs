@@ -899,6 +899,10 @@ impl WriteCall {
             self.bound_scope().await?;
         }
         let turn = order.turn?;
+        let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
+        let grant = submit_grant(&self.principal);
+        let within = submit.within;
+        let reserve_on_conflict = order.reserve_on_conflict;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
@@ -910,14 +914,39 @@ impl WriteCall {
         };
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
-                self.writer_epoch.unwrap_or(writer.epoch.0), principal, submit, seal, submit_grant(&self.principal),
+                epoch, principal, submit, seal, grant,
                 self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, speculation, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
-        if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = &mut reply
-            && let Some(conflict) = self.seal_failed_guard(principal, &retry_key, &guards, &receipt).await
-        {
+        if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = &mut reply {
+            let Some((conflict, incarnation)) = self.seal_failed_guard(principal, &retry_key, &guards, &receipt).await else {
+                if reserve_on_conflict.is_some() {
+                    return Err(Reason::IncompleteHistory(proto::Empty {}));
+                }
+                return Ok(reply);
+            };
+            if let Some(offer) = reserve_on_conflict {
+                let position = receipt.basis.position();
+                let attachment = self.attachment();
+                let scope = self.principal.reader_scope(self.database.name());
+                let evidence = attachment.read_tokens().open_reservation_conflict(
+                    &conflict, principal, &scope, incarnation, position..=position,
+                ).await.map_err(|error| refusal_of(&error))?;
+                let deadline = match within {
+                    Some(rtdb_typed::submit::HistoryWindow::Before(before) | rtdb_typed::submit::HistoryWindow::Between { before, .. }) =>
+                        offer.deadline.min(before),
+                    _ => offer.deadline,
+                };
+                let deadline = grant.map_or(deadline, |grant| deadline.min(grant.expiry));
+                let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.class, deadline, &self.cancellation)
+                    .await.map_err(|error| refusal_of(&error))?;
+                failed.reservation = Some(proto::ReservationGrant {
+                    ticket: Some(typed_wire::reservation_ticket_to_wire(&reservation.ticket)),
+                    count: reservation.count,
+                    lease_micros: reservation.lease_micros,
+                });
+            }
             failed.reservation_conflict = conflict.into();
         }
         Ok(reply)
@@ -925,7 +954,7 @@ impl WriteCall {
 
     async fn seal_failed_guard(
         &self, principal: [u8; 32], retry_key: &[u8], guards: &[rtdb_typed::submit::Guard], receipt: &rtdb_typed::submit::AdapterReceipt,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<(Vec<u8>, u64)> {
         use rtdb_typed::{reservation::DecidingConflict, submit::{Evidence, Refusal}};
         use sha2::{Digest, Sha256};
 
@@ -940,7 +969,8 @@ impl WriteCall {
             database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,
             position: receipt.basis.position(), attempt, guard: *guard,
         };
-        attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope).await.ok()
+        let sealed = attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope).await.ok()?;
+        Some((sealed, incarnation))
     }
 
     fn receipt_principal(&self) -> [u8; 32] {

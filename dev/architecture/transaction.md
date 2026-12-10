@@ -93,6 +93,10 @@ The home journal has a single redemption event for a conflict identity and the t
 The placement fold keeps the original sequence, lapse and lease charge in the checkpoint after a live turn ends.
 A duplicate redemption record cannot add a second turn or resurrect the first turn.
 The writer compares the set against the tokens of live turns at ordering.
+A hosted `SubmitRequest.reserve_on_conflict` supplies the class token and deadline the writer uses if a common guard conflicts.
+The returned `AssertFailed` carries both the opaque deciding evidence and the issued `ReservationGrant`.
+The next attempt supplies its ticket in `SubmitRequest.reservation_ticket`.
+The grant reports count and lease microseconds under that ticket so repeated delivery can be charged once.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.
 Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).

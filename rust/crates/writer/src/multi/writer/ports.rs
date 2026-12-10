@@ -660,10 +660,7 @@ impl WriterHandle {
         }
     }
 
-    /// The authority over the database's one reservation book (SHARD-v2 R40): home's durable book at N > 1, this writer's own at
-    /// N = 1 ([`Plane::turns`](super::super::plane::Plane::turns)). Fetched between two of the writer's requests; its calls run
-    /// outside the writer task. The adapter's reserve verb, its check of a submit's turn and its end of a settled attempt's turn
-    /// are this authority's.
+    /// Fetches the plane's reservation authority between two writer requests.
     pub async fn turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
         self.call_control(WriterControl::Turns).await
     }

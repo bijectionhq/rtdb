@@ -1,20 +1,10 @@
 //! The reservation authority a database's writer reaches through its [`Plane`](super::plane::Plane) (SHARD-v2 R40, Bijection K1).
 //!
-//! A reservation is a turn in the database's one FIFO sequence, held by one authority: at N > 1 home's durable book
-//! (`Home::reserve`, `Home::check_turn`, `Home::finish_turn` of the shard runtime), at N = 1 the book of the one writer, held
-//! here ([`LocalTurns`]). The public reserve verb, the check of a decision's turn and the end of a settled attempt's turn are one
-//! trait ([`TurnAuthority`]) whichever answers, so the adapter reaches the book the same way at every N
-//! ([`WriterHandle::turns`](super::writer::WriterHandle::turns)); the ticket it issues travels back with the submit through
-//! [`WriterHandle::adapter_submit_ordered`](super::writer::WriterHandle::adapter_submit_ordered).
-//!
-//! **Time is the writer's, never the requester's.** No method takes the instant it is judged at: the authority reads its own
-//! effects-port time, floored at the newest keeper-witnessed lower bound of the log it appends to, so a requester whose clock
-//! stands still cannot keep a turn alive. The only instant a requester names is its own `deadline`, which can only shorten the
-//! turn it asks for (a turn lapses at the earlier of that deadline and the attempt lease).
-//!
-//! At N = 1 the book is not durable (no home runs, no record is written): a restarted writer holds no turn, and a ticket it
-//! issued before is refused `InvalidTicket`. N = 1 submissions are not ordered by it: the single-log writer decides in arrival
-//! order, as it always did.
+//! Hosted Submit redeems a deciding guard conflict at the writer (N = 1) or at Home (N > 1).
+//! The durable grant supplies the ticket that travels with the next ordered Submit.
+//! The ordering authority judges on its own clock, floored at its keeper witness.
+//! The caller's deadline can only shorten the attempt lease.
+//! The low-level plane interface also supplies an in-process book for local callers.
 
 use std::sync::{Arc, Mutex};
 
@@ -25,8 +15,7 @@ use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
 /// The instant a turn is judged at: the effects port's time, floored at the keepers' witnessed lower bound.
 pub type TurnClock = Arc<dyn Fn() -> Timestamp + Send + Sync>;
 
-/// What a database's one reservation book answers (SHARD-v2 R40): the public reserve verb, the check of a decision's turn and the
-/// end of a settled attempt's turn. Tenure-bound: it names the writer that handed it out, and answers a stopped one with an error.
+/// Tenure-bound plane access to Home's reservation book, or the in-process authority when there is no shard runtime.
 #[async_trait]
 pub trait TurnAuthority: Send + Sync {
     /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`), for the commit-label class `class`:
@@ -52,7 +41,7 @@ pub trait TurnAuthority: Send + Sync {
     fn set_limits(&self, limits: Limits);
 }
 
-/// The book of a database of one shard, shared by every authority the writer hands out.
+/// The in-process authority and configured limits of the single-log writer.
 #[derive(Default)]
 pub(crate) struct LocalTurns {
     state: Mutex<LocalBook>,
@@ -65,6 +54,10 @@ struct LocalBook {
 }
 
 impl LocalTurns {
+    pub(super) fn with_limits(limits: Option<Limits>) -> Self {
+        Self { state: Mutex::new(LocalBook { limits, ..LocalBook::default() }) }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, LocalBook> { self.state.lock().unwrap_or_else(|error| error.into_inner()) }
 
     /// The authority over this book for the database `database` at `incarnation`, judging on `clock`.

@@ -79,7 +79,17 @@ fn all_reasons() -> Vec<Reason> {
             predecessor_micros: Some(10),
         }),
         Reason::LeadsTooFar(Empty {}),
-        Reason::AssertFailed(refusal::AssertFailed { guard_index: 0, ..Default::default() }),
+        Reason::AssertFailed(refusal::AssertFailed {
+            guard_index: 0,
+            reservation_conflict: Bytes::from_static(b"conflict evidence"),
+            reservation: Some(proto::ReservationGrant {
+                ticket: Some(proto::ReservationTicket {
+                    database_id: Bytes::from_static(&[9; 16]), sequence: 4, lapse_micros: Some(30),
+                }),
+                count: 1,
+                lease_micros: 10,
+            }),
+        }),
         Reason::KeyConflict(Empty {}),
         Reason::KeyExpired(Empty {}),
         Reason::Unavailable(Empty {}),

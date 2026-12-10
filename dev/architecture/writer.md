@@ -17,6 +17,7 @@ A reserved attempt defers only to an earlier turn whose footprint its writes wou
 Lapse is the earlier of the caller deadline and the configured attempt lease.
 Deferred work has no effects, and lapse settles the attempt as `Expired`.
 The grant reports the reservation count and admitted lease duration for charging.
+A deployment enables single-log issuance with `DatabaseOpener::with_reservation_limits`, which caps the live grants and the lease of each attempt.
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
 On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.

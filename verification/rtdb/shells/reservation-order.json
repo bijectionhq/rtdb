@@ -53,7 +53,8 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "(?s)SubmitResult::Refused \\{ reason: Reason::AssertFailed\\(failed\\), \\.\\. \\}.*?seal_failed_guard\\(principal, &retry_key, &guards, &receipt\\)\\.await.*?failed\\.reservation_conflict = conflict\\.into\\(\\).*?Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard \\}\\)\\) = &receipt\\.adapter.*?guards\\.get\\(\\*guard\\)\\?.*?reservation_incarnation\\(receipt\\.basis\\)\\?.*?seal_reservation_conflict\\(evidence, failed, &scope\\)"
+        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "(?s)SubmitResult::Refused \\{ reason: Reason::AssertFailed\\(failed\\), \\.\\. \\}.*?seal_failed_guard\\(principal, &retry_key, &guards, &receipt\\)\\.await.*?failed\\.reservation_conflict = conflict\\.into\\(\\).*?Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard \\}\\)\\) = &receipt\\.adapter.*?guards\\.get\\(\\*guard\\)\\?.*?reservation_incarnation\\(receipt\\.basis\\)\\?.*?seal_reservation_conflict\\(evidence, failed, &scope\\)",
+        "the hosted conflict returns a ticket only from a durable redemption": "(?s)if let Some\\(offer\\) = reserve_on_conflict \\{.*?open_reservation_conflict\\(\\s*&conflict, principal, &scope, incarnation, position\\.\\.=position,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;.*?redeem_adapter_conflict\\(epoch, evidence, offer\\.class, deadline, &self\\.cancellation\\)\\s*\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*failed\\.reservation = Some\\(proto::ReservationGrant \\{\\s*ticket: Some\\(typed_wire::reservation_ticket_to_wire\\(&reservation\\.ticket\\)\\),\\s*count: reservation\\.count,\\s*lease_micros: reservation\\.lease_micros,"
       }
     },
     {
@@ -69,7 +70,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted submit orders under exactly its decoded ticket and opaque yield set": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;.*?\\.adapter_submit_ordered\\(\\s*self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\), principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, speculation, &self\\.cancellation,"
+        "the hosted submit orders under exactly its decoded ticket and opaque yield set": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;\\s*let epoch = self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\);\\s*let grant = submit_grant\\(&self\\.principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, speculation, &self\\.cancellation,"
       }
     },
     {

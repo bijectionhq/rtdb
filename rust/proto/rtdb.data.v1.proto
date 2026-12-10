@@ -780,6 +780,18 @@ message ReservationTicket {
   optional sint64 lapse_micros = 3;
 }
 
+// A caller that wants its next attempt reserved if a guard conflicts.
+message ReserveOnConflict {
+  bytes class_token = 1;
+  optional sint64 deadline_micros = 2;
+}
+
+message ReservationGrant {
+  ReservationTicket ticket = 1;
+  uint32 count = 2;
+  uint64 lease_micros = 3;
+}
+
 message SubmitRequest {
   bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
@@ -809,6 +821,8 @@ message SubmitRequest {
   ReservationTicket reservation_ticket = 15;
   // An opaque 32-byte commit scope, effective only with assert-reader-scope.
   optional bytes reader_scope_token = 16;
+  // Requests automatic reservation after a caller guard conflict.
+  ReserveOnConflict reserve_on_conflict = 17;
 }
 
 message PublicationTarget {
@@ -2775,6 +2789,8 @@ message Refusal {
     uint32 guard_index = 1;
     // Opaque evidence of the deciding guard's footprint, bound to this database and caller.
     bytes reservation_conflict = 2;
+    // The durable grant for the next attempt, including the stock charge.
+    ReservationGrant reservation = 3;
   }
   message CounterBound { uint32 mutation_index = 1; }
   message BasisAfterPredecessor { uint32 guard_index = 1; uint64 predecessor = 2; }
