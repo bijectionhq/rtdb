@@ -210,7 +210,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         database: "replica-only".into(),
         installation,
         instance,
-        storage: driver.files().clone(),
+        storage: driver.placed().files().clone(),
         read: driver,
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
@@ -387,7 +387,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         async fn check_erased_since(
             &self, basis: &rtdb_database::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<()> {
-            self.inner.query().check_erased_since(basis, cancellation).await
+            self.inner.placed().check_erased_since(basis, cancellation).await
         }
 
         async fn admit_sql(
@@ -436,7 +436,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let running = Running::start_native(Some("secret"), FlightTransport::default(), native, &["writer-db"]).await;
     let inner = running.serving("writer-db");
     assert_eq!(inner.database_id(), *database.as_bytes());
-    let storage = inner.files().clone();
+    let storage = inner.placed().files().clone();
     let fenced = Arc::new(FencedExactDriver {
         inner,
         tokens,

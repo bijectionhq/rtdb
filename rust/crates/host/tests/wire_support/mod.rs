@@ -64,7 +64,7 @@ impl Running {
         });
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let multi = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate());
+        let multi = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), None).await.unwrap();

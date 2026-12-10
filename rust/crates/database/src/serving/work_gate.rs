@@ -22,7 +22,7 @@ pub enum GateEntry {
 }
 
 #[derive(Default)]
-pub(super) struct WriterWorkGate {
+pub struct WriterWorkGate {
     closed: AtomicBool,
     admitted: Arc<RwLock<()>>,
 }
@@ -42,11 +42,11 @@ impl WriterWorkGate {
         self.closed.load(Ordering::Acquire)
     }
 
-    pub(super) fn close(&self) {
+    pub fn close(&self) {
         self.closed.store(true, Ordering::Release);
     }
 
-    pub(super) async fn wait_drained(&self) {
+    pub async fn wait_drained(&self) {
         drop(self.admitted.write().await);
     }
 }

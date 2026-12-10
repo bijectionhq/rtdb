@@ -39,7 +39,11 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
-use rtdb_session::node_runtime::{Database, Node};
+use rtdb_database::{
+    attached::LocalCatalog,
+    serving::{ServingAttachment, ServingCatalog, check_attachment},
+};
+use rtdb_effects::{Monotonic, WallClock};
 use rtdb_value::error::Anomaly;
 use tonic::{
     Request, Response, Status, Streaming,
@@ -83,7 +87,9 @@ pub struct PoolData {
 }
 
 struct Inner {
-    node: Node,
+    catalog: Arc<dyn ServingCatalog>,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     routes: DataRoutes,
     /// The listener admission's chain admission, which admits each change-feed interest's own chain; absent, the
     /// listener admits no capability chain.
@@ -97,8 +103,14 @@ pub struct DataService(Arc<Inner>);
 
 impl DataService {
     /// `chains` is the listener admission's ([`rtdb_grpc::admission::AdmissionLayer::chains`]).
-    pub fn new(node: Node, routes: DataRoutes, chains: Option<ChainAdmission>) -> Self {
-        Self(Arc::new(Inner { node, routes, chains }))
+    pub fn new<A: ServingAttachment>(
+        catalog: Arc<LocalCatalog<A>>,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
+        routes: DataRoutes,
+        chains: Option<ChainAdmission>,
+    ) -> Self {
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains }))
     }
 }
 
@@ -123,11 +135,9 @@ impl AdmittedRoutes for DataService {
     }
 }
 
-/// What keeps a call's database in place while the call runs: pool ingress's writer hold and the node's active-call
-/// hold.
+/// Holds a pool writer in place for the call.
 struct Held {
     _ingress: Option<Box<dyn Send + Sync>>,
-    _active: Option<Box<dyn Send + Sync>>,
 }
 
 /// Where an admitted writer call, or a change feed (`C`, a read call), runs.
@@ -236,8 +246,8 @@ impl DataService {
     /// The call, not yet bound to a database, under the admitted principal and the request's writer epoch.
     fn unbound(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Call<()> {
         Call::unbound(
-            self.0.node.monotonic(),
-            Arc::clone(self.0.node.clock()),
+            Arc::clone(&self.0.monotonic),
+            Arc::clone(&self.0.wall),
             Arc::clone(admitted.principal()),
             admitted.cancellation().clone(),
             writer_epoch,
@@ -278,19 +288,27 @@ impl DataService {
     }
 
     /// The database this node's catalog serves under `name`, held for the call and checked attached.
-    fn attachment(&self, admitted: &Admitted, name: &str, ingress: Option<Box<dyn Send + Sync>>) -> Result<(Arc<Database>, Held), Status> {
+    fn attachment(&self, admitted: &Admitted, name: &str, ingress: Option<Box<dyn Send + Sync>>) -> Result<(Arc<dyn ServingAttachment>, Held), Status> {
         // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
-        let database = self.0.node.catalog().database(name)
+        let database = self.0.catalog.serving(name)
             .map_err(|_| pre(Anomaly::gone(format!("No open database is named {name} here"))))?;
-        let held = Held { _ingress: ingress, _active: self.0.node.hold_active_call(&database) };
+        let held = Held { _ingress: ingress };
         self.check(admitted, &database, RefusalEffect::NotApplied)?;
         Ok((database, held))
     }
 
     /// The call still serves `database`: its principal is still provisioned on it, a capability is unexpired, the call
     /// is live, and the catalog still attaches it.
-    fn check(&self, admitted: &Admitted, database: &Arc<Database>, effect: RefusalEffect) -> Result<(), Status> {
-        rtdb_session::check_attachment(admitted.principal(), database, &self.0.node, admitted.cancellation())
+    fn check(&self, admitted: &Admitted, database: &Arc<dyn ServingAttachment>, effect: RefusalEffect) -> Result<(), Status> {
+        check_attachment(
+            database.as_ref(), admitted.principal().user_id(), || {
+                if let Some(capability) = admitted.principal().capability() {
+                    capability.check(self.0.wall.now())?;
+                }
+                Ok(())
+            },
+            admitted.cancellation(), || self.0.catalog.require_current(database),
+        )
             .map_err(|error| status_from_anomaly(error, effect))
     }
 
@@ -314,7 +332,7 @@ impl DataService {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
-                ReaderTarget::Replica(attachment) => (Reading::Replica { attachment, read, name: name.clone() }, Held { _ingress: None, _active: None }),
+                ReaderTarget::Replica(attachment) => (Reading::Replica { attachment, read, name: name.clone() }, Held { _ingress: None }),
                 ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
             None => {
@@ -390,7 +408,7 @@ impl DataService {
             Some(view) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
                 let cutoff = admitted.routed_delivery().then(|| routed_answer_cutoff(
-                    grant.transport().transport_deadline(), true, self.0.node.monotonic(), Arc::clone(self.0.node.clock()),
+                    grant.transport().transport_deadline(), true, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall),
                 )).flatten();
                 (cutoff, Some(grant))
             }
@@ -453,7 +471,7 @@ impl DataService {
             return Err(cancelled_status(RefusalEffect::NotApplied));
         }
         match database.catalog() {
-            Some(database) => self.0.node.catalog().with_current_attachment(database, || Ok(())).map_err(|_| unavailable_status(
+            Some(database) => self.0.catalog.require_current(database).map_err(|_| unavailable_status(
                 "Database attachment changed during the request", RefusalEffect::NotApplied,
             )),
             None => Ok(()),

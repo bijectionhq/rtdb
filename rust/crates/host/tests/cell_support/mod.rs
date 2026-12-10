@@ -848,7 +848,7 @@ impl Node {
     pub async fn fresh_read(&self, db: Db, ids: &[i64]) -> Result<(Lsn, BTreeMap<i64, String>, u64)> {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
-        let files = driver.files();
+        let files = driver.placed().files();
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
         let cut = read.cut();
         let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(files.engine_files())).await?;
@@ -1173,7 +1173,7 @@ impl Node {
         let database = self.server.node().catalog().database(&catalog_name(DatabaseId::from(db.0)))?;
         let driver = database.serving();
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
-        let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(driver.files().engine_files())).await?;
+        let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(driver.placed().files().engine_files())).await?;
         let tries = capture.partitions().first().read().head().catalog().tries(&docs()).await?;
         Ok(tries.descriptors().iter()
             .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())

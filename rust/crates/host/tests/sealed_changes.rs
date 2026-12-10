@@ -411,14 +411,14 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap().cut();
-    let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
+    let attachment = Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     let below = older.basis.position();
     let query = rtdb_adapter_api::typed::queries(&count_at(db, below).queries).unwrap().remove(0);
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &cancellation)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation)
     };
     assert!(bounded(Some(below), None).await.is_ok());
     assert!(bounded(None, Some(below)).await.is_ok());
@@ -431,7 +431,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
     }
     assert_eq!(
-        attachment.follower().unwrap().check_delivery(older.basis, Timestamp(200), &cancellation).await.unwrap_err().code,
+        attachment.follower().unwrap().placed().check_delivery(older.basis, Timestamp(200), &cancellation).await.unwrap_err().code,
         rtdb_writer::errors::CUT_RETIRED,
     );
 }
@@ -508,13 +508,13 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap();
     let held = InflightBasis::of(&stale);
-    let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
+    let attachment = Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0);
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &cancellation)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation)
     };
     let (rows, delivery) = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
@@ -849,11 +849,11 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let query = rtdb_adapter_api::typed::queries(&count_at(db, second).queries).unwrap().remove(0);
     let follower = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap();
-    let follower = rtdb_session::serving::Attachment::new(follower, Arc::clone(&cell.memory));
+    let follower = rtdb_session::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(follower, Arc::clone(&cell.memory)));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
         let head = rtdb_database::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
-        let live = rtdb_database::feeds::read_typed(&head, follower.files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
-        let (followed, _) = follower.adapter_read_replica(
+        let live = rtdb_database::feeds::read_typed(&head, follower.placed().files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
+        let (followed, _) = follower.placed().adapter_read_replica(
             vec![query.clone()], bound, until, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel,
         ).await.unwrap();
         for answer in [&live.answers[0].answer, &followed.answers[0].answer] {

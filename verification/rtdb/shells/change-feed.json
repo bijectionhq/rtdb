@@ -27,10 +27,10 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/serving/multi.rs"
+        "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the Multi feed reads each page on its selected head": "(?s)impl FeedPort<'_>\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.0\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request,\\s*&ReaderScope::Unrestricted\\)\\.await",
+        "the Multi feed reads each page on its selected head": "(?s)pub async fn changes\\((?:(?!\\n    \\}).)*?self\\.changes_with_storage\\(request, &self\\.storage, &ReaderScope::Unrestricted, cancellation\\)\\.await(?:(?!\\nimpl ).)*?pub async fn changes_with_storage\\((?:(?!\\n    \\}).)*?request\\.poll_attachment\\(self\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.change_source_with\\(&head, storage\\),\\s*request,\\s*scope\\)\\.await",
         "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*ChangeSource \\{ head, storage: &self\\.storage,"
       }
     },
@@ -56,7 +56,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.storage\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.changes_with_storage\\(request, &storage, scope, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
+        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let storage = self\\.0\\.placed\\.files\\(\\)\\.with_read_context_source\\(&context\\.0\\.read_context_source\\(\\)\\);\\s*let page = context\\.0\\.reading\\(self\\.0\\.placed\\.changes_with_storage\\(request, &storage, scope, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
       }
     },
     {
@@ -65,7 +65,7 @@
       ],
       "require": {
         "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\s*\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*database\\.name\\(\\),\\s*ports\\.principal,\\s*false,\\s*cancellation,\\s*\\)\\)\\s*\\.await\\s*\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let scope = ports\\.principal\\.reader_scope\\(database\\.name\\(\\)\\);\\s*feed\\.changes_with_delivery\\(change, context, &scope, cancellation\\)\\.await",
-        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?database\\.serving\\(\\)\\.authorize_provisioned\\(principal\\.user_id\\(\\)\\)\\?;\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, read\\) = match self \\{.*?feed\\.changes_with_delivery\\(change, context, &scope, cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, read\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = self\\.ports\\(\\);\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
+        "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?rtdb_database::serving::check_attachment\\(\\s*database\\.as_ref\\(\\), principal\\.user_id\\(\\), \\|\\| \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?let \\(page, read\\) = match self \\{.*?feed\\.changes_with_delivery\\(change, context, &scope, cancellation\\)\\.await\\?.*?feed\\.changes_scoped\\(change, scope, cancellation\\)\\.await\\?.*?\\};\\s*let snapshot = ports\\.node\\.monotonic\\(\\)\\.now\\(\\);\\s*self\\.check_delivery_after_read\\(snapshot\\)\\.await\\?;\\s*Ok\\(\\(page, read\\)\\).*?async fn check_delivery_after_read\\(&self, snapshot: rtdb_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = self\\.ports\\(\\);\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
       }
     },
     {
@@ -90,6 +90,14 @@
       ],
       "require": {
         "the change-feed delta projection applies erase masking before range filtering": "(?s)fn project<'a, G>\\(.*?let mut admission = admit\\(basis, effect\\);\\s*if matches!\\(touch, Touch::Erase\\(_\\)\\) \\{\\s*admission\\.latest_erasure = None;\\s*\\}\\s*if admission\\s*\\.latest_erasure\\s*\\.is_some_and\\(\\|erasure\\| erasure <= basis\\.seen && at < erasure\\)\\s*\\{\\s*return GroupAdmission \\{\\s*visible: false,\\s*withheld: false,\\s*latest_erasure: admission\\.latest_erasure,\\s*\\};\\s*\\}\\s*if !selection\\.selects\\(touch\\) \\{.*?fn selected_page<'a, G>\\(.*?project_batches\\(.*?\\|basis, at, effect\\| project\\(request\\.selection, basis, at, effect, &mut admit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "shared attachment admission checks live grant, capability, cancellation, and current attachment": "(?s)pub fn check_attachment\\(.*?attachment\\.placed\\(\\)\\.authorize_provisioned\\(principal\\)\\?;\\s*check_capability\\(\\)\\?;\\s*if cancellation\\.is_cancelled\\(\\) \\{\\s*return Err\\(interrupted\\(\\)\\);\\s*\\}\\s*require_current\\(\\)\\.map_err\\("
       }
     }
   ]

@@ -4189,7 +4189,6 @@ dependencies = [
  "rtdb-net",
  "rtdb-observe",
  "rtdb-reclaim",
- "rtdb-session",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-trust",

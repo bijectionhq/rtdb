@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/serving/multi.rs"
+        "rust/crates/database/src/serving.rs"
       ],
       "require": {
         "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?match at \\{\\s*TypedCut::Head => self\\.handle\\.confirm_head_read\\(\\)\\.await\\?,\\s*TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*\\}\\s*TypedCut::Exact\\(_\\) => \\{\\}\\s*\\}\\s*self\\.handle\\.protected_answer\\(",

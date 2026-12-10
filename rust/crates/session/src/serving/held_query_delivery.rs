@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::ServingAttachment;
+use rtdb_database::serving::ServingAttachment;
 use crate::connection::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
@@ -60,18 +60,18 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let query = attachment.serving().query();
-        query.check_read_delivery(None, cancellation).await?;
-        if let Some(basis) = &self.inflight { query.check_erased_since(basis, cancellation).await?; }
+        let placed = attachment.placed();
+        placed.check_read_delivery(None, cancellation).await?;
+        if let Some(basis) = &self.inflight { placed.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
     async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_database::delivery::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let query = attachment.serving().query();
-        let permit = query.release_read(None, cancellation).await?;
-        if let Some(basis) = &self.inflight { query.check_erased_since(basis, cancellation).await?; }
+        let placed = attachment.placed();
+        let permit = placed.release_read(None, cancellation).await?;
+        if let Some(basis) = &self.inflight { placed.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
     }
 }
@@ -83,5 +83,5 @@ impl<A: ServingAttachment> rtdb_database::delivery::PlaintextReleaseCheck for He
 }
 
 fn interrupted() -> Anomaly {
-    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
+    Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")
 }

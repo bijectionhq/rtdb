@@ -31,9 +31,9 @@ pub trait ExactReplicaRead: Send + Sync {
 
 #[async_trait::async_trait]
 impl ExactReplicaRead for Attachment {
-    fn database_id(&self) -> [u8; 16] { Attachment::database_id(self) }
+    fn database_id(&self) -> [u8; 16] { self.placed().database_id() }
 
-    fn read_tokens(&self) -> ReadTokens { Attachment::read_tokens(self) }
+    fn read_tokens(&self) -> ReadTokens { self.placed().read_tokens() }
 
     async fn admit_sql(
         &self, at: ReadSelector, database: &str, sql: &str, now: Timestamp, cancellation: &CancellationToken,
@@ -44,11 +44,11 @@ impl ExactReplicaRead for Attachment {
     async fn check_read_delivery(
         &self, generation: Option<u64>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        self.query().check_read_delivery(generation, cancellation).await
+        self.placed().check_read_delivery(generation, cancellation).await
     }
 
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
-        self.query().check_erased_since(basis, cancellation).await
+        self.placed().check_erased_since(basis, cancellation).await
     }
 }
 

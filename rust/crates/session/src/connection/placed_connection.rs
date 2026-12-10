@@ -57,7 +57,7 @@ impl Node {
             }
         };
         authorize_principal(principal, &local, right, self.now())?;
-        local.serving().authorize_provisioned(principal.user_id())?;
+        local.serving().placed().authorize_provisioned(principal.user_id())?;
         Ok(Some(local))
     }
 
@@ -247,7 +247,7 @@ impl SessionPlacement {
         node.ensure_open()?;
         let local = node.catalog().database(&database)?;
         authorize_principal(&identity, &local, Right::Read, node.now())?;
-        local.serving().authorize_provisioned(identity.user_id())?;
+        local.serving().placed().authorize_provisioned(identity.user_id())?;
         let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(node.memory());
         let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });
@@ -432,4 +432,4 @@ fn lost_placement(database: &str) -> Anomaly {
     Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
 
-fn cancelled() -> Anomaly { Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled") }
+fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_database::errors::OPERATION_CANCELLED, "Operation was cancelled") }

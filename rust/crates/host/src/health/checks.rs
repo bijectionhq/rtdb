@@ -30,7 +30,7 @@ impl HealthChecks {
         let (mut unhealthy, mut writing, mut unflushed) = (0usize, 0usize, 0u64);
         let mut critical = Vec::new();
         for (name, database) in &databases {
-            match database.serving().health().status() {
+            match database.serving().placed().health().status() {
                 AttachmentHealth::Failed(error) => {
                     unhealthy += 1;
                     if name == "xtdb" { critical.push(format!("{name} (ingestion error: {error})")); }
@@ -63,7 +63,7 @@ impl HealthChecks {
         };
         let mut flushed = 0usize;
         for (_, database) in &databases {
-            match database.serving().health().finish_block().await {
+            match database.serving().placed().health().finish_block().await {
                 Ok(cut) => flushed += usize::from(cut),
                 Err(error) => return HealthResponse::text(500, format!("Error flushing block: {error}")),
             }

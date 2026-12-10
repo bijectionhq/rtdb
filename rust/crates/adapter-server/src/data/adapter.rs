@@ -32,8 +32,7 @@ use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
-use rtdb_session::node_runtime::Database;
-use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
+use rtdb_database::serving::{AdapterLifecyclePort, PlacedDatabase, ServingAttachment};
 use {rtdb_tx::transact::LiveWitness, rtdb_typed::witness::WitnessEvidence};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
@@ -69,7 +68,7 @@ pub trait AdapterIngress: Debug + Send + Sync {
 /// Where a bounded read runs.
 pub enum ReaderTarget {
     /// On this member, from the followed replica of the database.
-    Replica(Arc<Attachment>),
+    Replica(Arc<PlacedDatabase>),
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(rtdb_net::NetStream),
 }
@@ -84,10 +83,10 @@ pub enum WriterTarget {
 pub(crate) enum Reading {
     /// This node's catalog attachment, the database's writer here, which each delivered reply re-checks: it answers
     /// every read, a linearizable one at its confirmed head.
-    Catalog(Arc<Database>),
+    Catalog(Arc<dyn ServingAttachment>),
     /// Through pool ingress, the followed replica of a database another node may write, bound to the one bounded read
     /// it may answer: at or above that read's cut, once the replica has applied it, never at the replica's own head.
-    Replica { attachment: Arc<Attachment>, read: ReplicaRead, name: String },
+    Replica { attachment: Arc<PlacedDatabase>, read: ReplicaRead, name: String },
 }
 
 impl Reading {
@@ -99,7 +98,7 @@ impl Reading {
     }
 
     /// The catalog attachment a read runs on, which each delivered reply re-checks; a replica has none.
-    pub(crate) fn catalog(&self) -> Option<&Arc<Database>> {
+    pub(crate) fn catalog(&self) -> Option<&Arc<dyn ServingAttachment>> {
         match self {
             Self::Catalog(database) => Some(database),
             Self::Replica { .. } => None,
@@ -107,22 +106,22 @@ impl Reading {
     }
 }
 
-/// What a call is bound to: the session attachment whose ports it drives.
+/// What a call is bound to: the placed database whose ports it drives.
 pub(crate) trait Serves: Send + Sync {
-    fn serving(&self) -> &Attachment;
+    fn serving(&self) -> &PlacedDatabase;
 }
 
 impl Serves for Reading {
-    fn serving(&self) -> &Attachment {
+    fn serving(&self) -> &PlacedDatabase {
         match self {
-            Self::Catalog(database) => database.serving(),
+            Self::Catalog(database) => database.placed(),
             Self::Replica { attachment, .. } => attachment.as_ref(),
         }
     }
 }
 
-impl Serves for Arc<Database> {
-    fn serving(&self) -> &Attachment { Database::serving(self.as_ref()) }
+impl Serves for Arc<dyn ServingAttachment> {
+    fn serving(&self) -> &PlacedDatabase { self.as_ref().placed() }
 }
 
 /// An admitted data call under its principal and writer epoch, bound to the database `D` once admitted on it.
@@ -159,7 +158,7 @@ impl Pause {
 /// A read call: bound to a catalog attachment or a pool reader.
 pub(crate) type ReadCall = Call<Reading>;
 /// A writer call: bound only to a catalog attachment, the one that serves the adapter's lifecycle verbs.
-pub(crate) type WriteCall = Call<Arc<Database>>;
+pub(crate) type WriteCall = Call<Arc<dyn ServingAttachment>>;
 
 impl Call<()> {
     /// A call not yet bound to a database.
@@ -232,8 +231,8 @@ impl<D: Serves> Call<D> {
     /// The database the call is bound to.
     pub(crate) fn database(&self) -> &D { &self.database }
 
-    /// The session attachment the call drives.
-    fn attachment(&self) -> &Attachment { self.database.serving() }
+    /// The placed database the call drives.
+    fn attachment(&self) -> &PlacedDatabase { self.database.serving() }
 
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     pub(crate) async fn bound_scope(&self) -> Outcome<()> {
@@ -701,7 +700,7 @@ impl ChangeFeedPort for FeedPort {
 
 /// The attached database's head, as the typed change projection reads it.
 struct AttachedChanges<'a> {
-    attachment: &'a Attachment,
+    attachment: &'a PlacedDatabase,
     database: DatabaseId,
     cancellation: &'a CancellationToken,
 }
@@ -720,7 +719,7 @@ impl TypedChangeSource for AttachedChanges<'_> {
 
 impl WriteCall {
     /// The adapter's lifecycle verbs: only a catalog write call obtains them.
-    fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.adapter_lifecycle() }
+    fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.placed().adapter_lifecycle() }
 
     /// The writer the submit session binds at admission: its log and writer epoch.
     pub(crate) async fn bind_writer(&self) -> Outcome<WriterBinding> {
@@ -947,7 +946,7 @@ fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
 /// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the
 /// writer's to give, and its absence refuses nothing.
-async fn tip_evidence(attachment: &Attachment, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
+async fn tip_evidence(attachment: &PlacedDatabase, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
     let tip = attachment.adapter_tip_seal(cancellation).await.ok()??;
     Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
@@ -1078,14 +1077,14 @@ mod tests {
         const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
 
         /// The cell's writer of `DATABASE` at node 1, reading its suspension records from `registers`, and its epoch.
-        async fn writer(cell: &PlacedCell, registers: &Registers) -> (Arc<Attachment>, u64, Seat) {
+        async fn writer(cell: &PlacedCell, registers: &Registers) -> (Arc<PlacedDatabase>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.row_deadline_store = Some(registers.shared().objects().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }));
             let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-            let writer = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
+            let writer = Arc::new(PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
             let epoch = writer.local_writer_epoch().await.unwrap();
             (writer, epoch, seat)
         }
@@ -1099,18 +1098,18 @@ mod tests {
         }
 
         /// `attachment` bound to the bounded read `request` names.
-        fn replica(attachment: Arc<Attachment>, request: &ReadRequest) -> Reading {
+        fn replica(attachment: Arc<PlacedDatabase>, request: &ReadRequest) -> Reading {
             Reading::Replica { attachment, read: bounded(request), name: request.database.clone() }
         }
 
         /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
         /// checks over it.
-        fn writer_reading(writer: &Arc<Attachment>) -> Reading {
+        fn writer_reading(writer: &Arc<PlacedDatabase>) -> Reading {
             replica(Arc::clone(writer), &ReadRequest { min_cut: Some(0), ..read() })
         }
 
         /// A read call bound to `writer`'s database at the writer epoch `epoch`.
-        async fn reading(writer: &Arc<Attachment>, epoch: u64) -> Arc<ReadCall> {
+        async fn reading(writer: &Arc<PlacedDatabase>, epoch: u64) -> Arc<ReadCall> {
             Arc::new(call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap())
         }
 
@@ -1119,7 +1118,7 @@ mod tests {
         }
 
         /// Defines the typed table `public.rows` through the writer's own typed submit.
-        async fn define(writer: &Attachment) {
+        async fn define(writer: &PlacedDatabase) {
             let cancellation = CancellationToken::new();
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
@@ -1264,7 +1263,7 @@ mod tests {
         }
 
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
-        async fn feed(writer: &Arc<Attachment>) -> FeedPort {
+        async fn feed(writer: &Arc<PlacedDatabase>) -> FeedPort {
             let opened = call(None).await.bind(writer_reading(writer), Right::Read).unwrap();
             FeedPort::new(opened, None, RequestOrigin::default(), None, None)
         }
@@ -1371,7 +1370,7 @@ mod tests {
         /// A typed change page read of `writer`'s database by a feed opened under no writer epoch, whose one interest
         /// (id 1) follows every place of `public.rows` under its own call bound to the writer epoch `epoch`, held at
         /// `pause` once its page is captured.
-        async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
+        async fn paused_poll(writer: &Arc<PlacedDatabase>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
             let opened = call(None).await.paused_after_capture(Arc::clone(pause));
             let opened = opened.bind(writer_reading(writer), Right::Read).unwrap();
             let interest = call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap();
@@ -1514,7 +1513,7 @@ mod tests {
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
             let request = ReadRequest {
@@ -1571,7 +1570,7 @@ mod tests {
             define(&writer).await;
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
@@ -1600,7 +1599,7 @@ mod tests {
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
+            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
@@ -1626,7 +1625,7 @@ mod tests {
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
-            let follower = Attachment::new(followed, Arc::clone(&cell.memory));
+            let follower = PlacedDatabase::new(followed, Arc::clone(&cell.memory));
             for evidence in [
                 rtdb_database::feeds::AdapterReadEvidence::None,
                 rtdb_database::feeds::AdapterReadEvidence::Digest,

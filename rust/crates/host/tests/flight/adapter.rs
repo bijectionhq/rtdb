@@ -285,7 +285,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::PlacedDatabase::new(
             rtdb_database::DatabaseHandle::open(std::sync::Arc::new(reader)), Arc::clone(&self.readers.memory),
         ))))
     }
@@ -379,7 +379,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await)).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::PlacedDatabase::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -553,7 +553,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
 #[tokio::test]
 async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_names() {
     let (writer, node, ingress) = writer_and_counting_node().await;
-    let epoch = writer.serving("tenant").local_writer_epoch().await.unwrap();
+    let epoch = writer.serving("tenant").placed().local_writer_epoch().await.unwrap();
     let head = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
     for request in [
@@ -1164,8 +1164,8 @@ mod writer_scope {
             }),
         );
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let writer = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
-        let epoch = writer.local_writer_epoch().await.unwrap();
+        let writer = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = writer.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
@@ -1183,7 +1183,7 @@ mod writer_scope {
     /// Defines the typed table `public.rows` through the writer's own typed submit.
     async fn define(writer: &Attachment) {
         let cancellation = tokio_util::sync::CancellationToken::new();
-        let bound = writer.adapter_writer(&cancellation).await.unwrap();
+        let bound = writer.placed().adapter_writer(&cancellation).await.unwrap();
         let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
         let request = proto::SubmitRequest {
             database_id: TENANT.to_wire(),
@@ -1194,7 +1194,7 @@ mod writer_scope {
             ..Default::default()
         };
         let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-        writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
+        writer.placed().adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
 
@@ -1281,12 +1281,12 @@ mod writer_scope {
         let registers = crate::fixtures::cell::registers();
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, _, seat) = start(&cell, &registers).await;
-        let successor = Arc::new(Attachment::new(
+        let successor = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
             rtdb_database::DatabaseHandle::open(
                 std::sync::Arc::new(suspension::successor(&cell, DATABASE, 2, epoch).await),
             ),
             Arc::clone(&cell.memory),
-        ));
+        )));
         let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
         assert!(successor_epoch > epoch);
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
@@ -1459,7 +1459,7 @@ mod erase {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
@@ -1528,9 +1528,9 @@ mod erase {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
-            let initial = Attachment::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory));
+            let initial = Attachment::new(rtdb_database::serving::PlacedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory)));
             let cancellation = tokio_util::sync::CancellationToken::new();
-            let bound = initial.adapter_writer(&cancellation).await.unwrap();
+            let bound = initial.placed().adapter_writer(&cancellation).await.unwrap();
             let binding = rtdb_adapter_server::protocol::WriterBinding {
                 database: rtdb_adapter_server::protocol::DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
@@ -1538,14 +1538,14 @@ mod erase {
             };
             let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
             let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-            let (receipt, _) = initial.adapter_submit(
+            let (receipt, _) = initial.placed().adapter_submit(
                 bound.epoch, [0; 32], lowered, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();
             receipt.basis.position()
         };
         let suspended_writer = crate::fixtures::suspension::suspended(&cell, DATABASE, 1, fence).await;
-        let serving = Arc::new(Attachment::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory)));
-        let epoch = serving.local_writer_epoch().await.unwrap();
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
@@ -1624,7 +1624,7 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
     use tower::Service;
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut service = DataService::new(running.node.clone(), DataRoutes::Catalog, None);
+    let mut service = DataService::new(Arc::clone(running.node.catalog()), running.node.monotonic(), Arc::clone(running.node.clock()), DataRoutes::Catalog, None);
     let contract = include_str!("../../../../proto/rtdb.data.v1.proto");
     let methods: Vec<_> = contract.lines()
         .filter_map(|line| line.trim_start().strip_prefix("rpc "))

@@ -1,6 +1,6 @@
 //! Refusal and anomaly codes raised by a placed database and its catalog.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
 
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
 pub const ANSWER_EGRESS: Code = Code::new("rtdb.cell/answer-egress", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -54,4 +54,20 @@ pub const READ_EMPTY: Code = Code::new(
 pub const TRANSACTION_ORDER: Code = Code::new(
     "rtdb/transaction-order",
     Kind::Fault(FaultKind::Internal),
+);
+pub const REQUEST_CANCELLED: Code = Code::new(
+    "rtdb/request-cancelled",
+    Kind::Interrupted(InterruptedKind::Cancelled),
+);
+pub const OPERATION_CANCELLED: Code = Code::new(
+    "rtdb.session/operation-cancelled",
+    Kind::Interrupted(InterruptedKind::Cancelled),
+);
+pub const DATABASE_NOT_GRANTED: Code = Code::new(
+    "rtdb.session/database-not-granted",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
+pub const UNAVAILABLE: Code = Code::new(
+    "rtdb/unavailable",
+    Kind::Unavailable(UnavailableKind::Unavailable),
 );

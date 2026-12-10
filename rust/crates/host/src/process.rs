@@ -338,10 +338,10 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
     read: &rtdb_database::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
-) -> Result<Arc<rtdb_session::serving::Attachment>> {
+) -> Result<Arc<rtdb_database::serving::PlacedDatabase>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(
-        rtdb_session::serving::Attachment::new(reads.reader(db_id, read).await?, Arc::clone(memory))
+        rtdb_database::serving::PlacedDatabase::new(reads.reader(db_id, read).await?, Arc::clone(memory))
             .with_capability_scope(pool.to_owned(), feed_key),
     ))
 }

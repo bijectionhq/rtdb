@@ -974,7 +974,7 @@ class ShellTests(unittest.TestCase):
              "read_capture::admit(&admission.mask(&head), storage, at).await?",
              "read_capture::admit(&admission.mask(&self.current_head().await?), storage, at).await?"),
             ("an active query carries the captured head and its admission into its admitted read",
-             "Ok(HeldRead::from(self.handle.admit_read(&self.storage, at).await?))",
+             "Ok(HeldRead::from(self.placed.handle().admit_read(self.placed.files(), at).await?))",
              "Ok(HeldRead::from(self.handle.admit_read(&self.storage, ReadSelector::latest()).await?))"),
             ("a session write reads the admitted head and cut with every table resident",
              "head.read(admitted.cut(), &head.all_tables()?).await",
@@ -6380,7 +6380,7 @@ class ShellTests(unittest.TestCase):
              "let at = ReadSelector::linearizable();\n                if let Some(reads)",
              "let at = ReadSelector::latest();\n                if let Some(reads)"),
             ("a session write resolves at a linearizable read with every table resident, across shards every part at one version",
-             "let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;",
+             "let cuts = sharded_read::select(&reads, &reads.every_shard(), self.placed.files(), at).await?;",
              "let cuts = sharded_read::select(&reads, &BTreeSet::from([ShardId::HOME]), &self.storage, at).await?;"),
             ("an across batch's base is home's part re-cut at the read's version",
              "let base = part_at(home, shards.cut)?;", "let base = home.clone();"),
@@ -7538,7 +7538,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
     def test_feed_rejects_a_page_from_another_head(self):
-        read = "change_page(self.0.change_source(&head), request, &ReaderScope::Unrestricted).await"
+        read = "change_page(self.change_source_with(&head, storage), request, scope).await"
         self.check_rejected_replacements(
             "change-feed", "the Multi feed reads each page on its selected head",
             read, (read.replace("&head", "&other_head"),),
@@ -7604,13 +7604,13 @@ class ShellTests(unittest.TestCase):
             ("impl ReadCall {\n    /// The adapter's lifecycle verbs: only a catalog write call obtains them.\n    fn lifecycle",),
         )
         self.check_rejected_replacements(
-            "view-cache", "only the session crate constructs the adapter lifecycle port, and the attachment's lifecycle verbs stay crate-private",
-            "pub struct AdapterLifecyclePort<'a>(pub(crate) &'a Attachment);",
-            ("pub struct AdapterLifecyclePort<'a>(pub &'a Attachment);",),
+            "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
+            "pub struct AdapterLifecyclePort<'a>(&'a PlacedDatabase);",
+            ("pub struct AdapterLifecyclePort<'a>(pub &'a PlacedDatabase);",),
         )
         self.check_rejected_replacements(
-            "view-cache", "only the session crate constructs the adapter lifecycle port, and the attachment's lifecycle verbs stay crate-private",
-            "    pub(crate) async fn erase_status(&self,",
+            "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
+            "    async fn erase_status(&self,",
             ("    pub async fn erase_status(&self,",),
         )
 
@@ -7622,7 +7622,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
-        used = "let page = context.0.reading(self.changes_with_storage(request, &storage, scope, cancellation)).await?;"
+        used = "let page = context.0.reading(self.0.placed.changes_with_storage(request, &storage, scope, cancellation)).await?;"
         self.check_rejected_replacements(
             "change-feed", "feed reading and delivery share the same plaintext context",
             used, (used.replace("context.0.reading", "other_context.0.reading"),),
@@ -7813,15 +7813,15 @@ class ShellTests(unittest.TestCase):
 
     def test_replica_delivery_must_use_the_query_port(self):
         self.check_rejected_replacements(
-            "view-cache", "the replica attachment forwards delivery to the query port",
-            "self.query().check_read_delivery(generation, cancellation).await", ("Ok(())",),
+            "view-cache", "the replica attachment forwards delivery to the placed database",
+            "self.placed().check_read_delivery(generation, cancellation).await", ("Ok(())",),
             control_id="view-cache/replica-delivery-forwards-to-query-port",
         )
 
     def test_read_delivery_enters_writer_gate_before_releasing_plaintext(self):
         self.check_rejected_replacements(
             "view-cache", "read delivery enters the writer gate before releasing guarded plaintext",
-            "let admitted = self.0.writer_gate.enter()?;", ("let admitted = None;",),
+            "let admitted = self.enter()?;", ("let admitted = None;",),
         )
 
     def test_retained_replay_rejects_decoding_past_the_selected_end(self):

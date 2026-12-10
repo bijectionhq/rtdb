@@ -335,7 +335,7 @@ impl NodeDriver {
 }
 
 fn closed() -> Anomaly { Anomaly::from_code(crate::errors::NODE_CLOSED, "Node is closed") }
-fn cancelled() -> Anomaly { Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled") }
+fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_database::errors::OPERATION_CANCELLED, "Operation was cancelled") }
 
 #[cfg(test)]
 mod query_owner_tests {
@@ -372,9 +372,9 @@ impl rtdb_database::attached::LocalAttachments for Node {
         &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
         access: Option<rtdb_database::attached::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
-        let serving = crate::serving::Attachment::new(handle, Arc::clone(self.memory()))
+        let serving = crate::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)
-            .with_capability_scope(pool, feed_key);
+            .with_capability_scope(pool, feed_key));
         self.attach_multi(name, Arc::new(serving), placement, permit).await.map(drop)
     }
 

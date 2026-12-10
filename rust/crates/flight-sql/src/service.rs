@@ -301,7 +301,7 @@ impl Service {
             session.resolve_database(requested_database, &self.0.node)?
         };
         if let Some(attachment) = &attachment {
-            attachment.serving().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
+            attachment.serving().placed().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
         let delivery_route = request.metadata().get(rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER);

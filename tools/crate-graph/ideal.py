@@ -105,6 +105,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses the placed database contracts.',
     ('rtdb-flight-sql', 'rtdb-fold-persisted'): 'A protocol translator reaches database reads only through session and cell ports.',
     ('rtdb-flight-sql', 'rtdb-store'): 'A protocol translator reaches stored objects only through the cell.',
     ('rtdb-native-api', 'rtdb-fold-persisted'): 'A protocol translator reaches database reads only through session and cell ports.',

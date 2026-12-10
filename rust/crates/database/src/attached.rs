@@ -162,9 +162,9 @@ impl<A: LocalAttachment> LocalCatalog<A> {
             if tokio::time::timeout_at(deadline, notified).await.is_err() { return false; }
         }
     }
-    pub fn with_current_attachment<T>(&self, attachment: &Arc<A>, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub fn with_current_attachment<T>(&self, attachment: &Arc<impl LocalAttachment + ?Sized>, operation: impl FnOnce() -> Result<T>) -> Result<T> {
         let current = self.value.read();
-        if !current.get(attachment.name()).is_some_and(|database| Arc::ptr_eq(database, attachment)) {
+        if !current.get(attachment.name()).is_some_and(|database| std::ptr::addr_eq(Arc::as_ptr(database), Arc::as_ptr(attachment))) {
             return Err(no_database(attachment.name()));
         }
         operation()

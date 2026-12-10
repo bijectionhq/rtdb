@@ -6,6 +6,7 @@ pub mod attached;
 pub mod erase_status;
 pub mod errors;
 pub mod feeds;
+pub mod serving;
 pub mod replica;
 
 pub mod delivery;

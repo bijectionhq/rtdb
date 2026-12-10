@@ -130,14 +130,14 @@ async fn a_full_query_at_two_shards_through_the_session() {
         // SHARD-v2 §3): it refuses that basis Busy until one is durable, and the node that runs home writes it when asked.
         // Once it is in the log, a follower assigned after it reads at the writer's version, every row once.
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
-        let reads = writer.handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
+        let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
         reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
-            let follower = Arc::new(Attachment::new(
+            let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
                 rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap(),
                 Arc::clone(&placed.cell.memory),
-            ));
+            )));
             let assigned = follower.follower().unwrap();
             match assigned.query(ReadSelector::at_least(fresh), node.now(), false, &cancellation).await {
                 Ok((view, _)) => break (follower, assigned, view),
@@ -148,11 +148,11 @@ async fn a_full_query_at_two_shards_through_the_session() {
                 Err(error) => panic!("home's Mark proves every shard complete, and the follower reads at the writer's version: {error:?}"),
             }
         };
-        let files = follower.handle().files();
+        let files = follower.placed().handle().files();
         assert!(view.cut().basis.position() >= fresh.position());
         assert_eq!(read_notes(view, &files, &placed).await, [note("far"), note("near"), note("far again")]);
         // Delivery of the writer's version, shard 1's write above home's head, is checked across every shard.
-        assigned.check_delivery(fresh, node.now(), &cancellation).await.unwrap();
+        assigned.placed().check_delivery(fresh, node.now(), &cancellation).await.unwrap();
 
         // A follower read bounded to shard 1 is complete through shard 1's head, and reads its later row.
         let bounded = format!("SELECT note FROM orders WHERE customer = {far}");
@@ -197,13 +197,13 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         let last_real = writer.query().admit_sql(ReadSelector::latest(), "xtdb", &bounded_to_one, node.now(), &cancellation).await.unwrap().cut.basis;
         let head = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         assert_eq!(head, last_real, "the writer's head across shards is shard 1's last write: nothing idle wrote above it");
-        let reads = writer.handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
+        let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
         reads.mark(rtdb_value::coord::Version(head.position())).await.unwrap();
 
-        let follower = Arc::new(Attachment::new(
+        let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
             rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap(),
             Arc::clone(&placed.cell.memory),
-        ));
+        )));
         let assigned = follower.follower().unwrap();
         let (view, _) = tokio::time::timeout(
             Duration::from_secs(5),
@@ -211,7 +211,7 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         ).await.expect("a follower AtLeast the head waits for no idle shard").expect("the follower proves every shard complete through the head");
         assert_eq!(view.cut().basis, head, "the follower answers at the writer's head");
         // Delivery of the head is checked across every shard.
-        assigned.check_delivery(head, node.now(), &cancellation).await.unwrap();
+        assigned.placed().check_delivery(head, node.now(), &cancellation).await.unwrap();
         placed.stop().await;
     }).await.unwrap();
 }

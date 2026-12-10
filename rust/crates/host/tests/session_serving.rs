@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 use rtdb_cell::seat::Seat;
+use rtdb_database::serving::{PlacedDatabase, WriterWorkGate};
 mod fixtures;
 
 use rtdb_value::labels::DecisionVisibility;
@@ -85,23 +86,25 @@ async fn titles(read: HeldRead, cell: &PlacedCell) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn an_owned_writer_gate_drains_after_read_delivery() {
+async fn a_writer_gate_drains_after_read_delivery() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory))
-        .with_writer_gate();
+    let gate = Arc::new(WriterWorkGate::default());
+    let writer = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory))
+        .with_writer_gate(Arc::clone(&gate));
     let cancellation = CancellationToken::new();
-    let permit = writer.query().release_read(None, &cancellation).await.unwrap().unwrap();
+    let permit = writer.release_read(None, &cancellation).await.unwrap().unwrap();
 
-    let drain = writer.drain_writer();
+    gate.close();
+    let drain = gate.wait_drained();
     tokio::pin!(drain);
     assert!(futures::poll!(drain.as_mut()).is_pending());
-    assert!(matches!(writer.query().release_read(None, &cancellation).await,
+    assert!(matches!(writer.release_read(None, &cancellation).await,
         Err(error) if matches!(error.kind, rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
 
     drop(permit);
-    drain.await.unwrap();
+    drain.await;
 }
 
 #[tokio::test]
@@ -110,9 +113,9 @@ async fn a_scratch_database_refuses_writes() {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let cancellation = CancellationToken::new();
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-    let scratch = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let scratch = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory)));
 
     assert_eq!(scratch.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap_err().code.name, "rtdb/no-writer");
 }
@@ -122,9 +125,9 @@ async fn a_scratch_database_refuses_to_run_jobs() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let scratch = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let seat = Seat::new(cell.reader(id).await);
     let dispatcher = Arc::new(fixtures::jobs::without_workers(cell.jobs()));
-    assert_eq!(scratch.handle().run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code.name, "rtdb/no-writer");
+    assert_eq!(seat.run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code.name, "rtdb/no-writer");
 }
 
 #[tokio::test]
@@ -163,7 +166,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
     let first = writer.transact(initial).await.unwrap();
     let head = CapturedHead::from(writer.applied_head().await.unwrap());
     let original = head.read(head.cut(), &[TableRef::new("public", "notes")]).await.unwrap();
-    let follower = Arc::new(Attachment::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&memory)));
+    let follower = Arc::new(Attachment::new(PlacedDatabase::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&memory))));
     let reader = follower.follower().unwrap();
     let second = writer.transact(write(2, "two", Some(Timestamp(20)))).await.unwrap();
     let cancellation = CancellationToken::new();
@@ -171,7 +174,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
 
     // No reader drives the follower: its replica follows the log, and admits the writer's second write once applied.
     let until = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(10));
-    follower.handle().admitted_head(second.basis.position(), until).await.unwrap();
+    follower.placed().handle().admitted_head(second.basis.position(), until).await.unwrap();
     let (local, evidence) = select(ReadSelector::latest(), true).await.unwrap();
     assert_eq!(local.cut().basis, second.basis);
     let evidence = evidence.unwrap();
@@ -185,7 +188,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
 
     let (scope, _) = reader.query(ReadSelector::exact(first.basis), Timestamp(200), false, &cancellation).await.unwrap();
     assert_eq!(scope.cut().basis, first.basis);
-    reader.check_retained_delivery(&cancellation).await.unwrap();
+    reader.placed().check_retained_delivery(&cancellation).await.unwrap();
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)])).unwrap();
         let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC") };
@@ -213,7 +216,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
     let id = Uuid::from_u128(1);
     let buffers = Arc::clone(&cell.buffers);
     cell.create(id).await;
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let driver = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancel = CancellationToken::new();
     let first = driver
         .write().transact(write(1, "one", None).into(), &cancel)
@@ -298,7 +301,7 @@ async fn a_waiting_change_page_answers_when_the_next_write_applies() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let driver = Arc::new(Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
+    let driver = Arc::new(Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory))));
     let cancel = CancellationToken::new();
     let first = driver.write().transact(write(1, "one", None).into(), &cancel).await.unwrap();
     let wait = Duration::from_secs(30);
@@ -326,7 +329,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let driver = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     assert!(driver.write().features().contains(&TRANSACT_REQUIRES));
     let cancel = CancellationToken::new();
     let mut declared = write(1, "declaration", None);
@@ -417,14 +420,14 @@ async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let driver = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancel = CancellationToken::new();
     let table = TableRef::new("public", "notes");
     let declared = single(1, CatalogEffect::Declare {
         table: table.clone(), change: fixtures::fold::label_visibility("label"),
     });
     let base = driver.write().transact(declared.into(), &cancel).await.unwrap().basis;
-    let claim = driver.read_tokens().seal_claim(&ClaimEvidence {
+    let claim = driver.placed().read_tokens().seal_claim(&ClaimEvidence {
         basis: base,
         footprint: ClaimFootprint::from_regions([ClaimRegion::Table(table.clone())]),
         binding: Default::default(),
@@ -459,13 +462,13 @@ async fn a_writer_reports_its_epoch_and_unflushed_bytes_and_a_reader_reports_tha
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
-    let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.health().status() else { panic!("{:?}", writer.health().status()) };
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
+    let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.placed().health().status() else { panic!("{:?}", writer.placed().health().status()) };
     writer.write().transact(write(1, "one", None).into(), &CancellationToken::new()).await.unwrap();
-    let AttachmentHealth::Writing { writer_epoch, unflushed_bytes } = writer.health().status() else { panic!("{:?}", writer.health().status()) };
-    assert_eq!(Some(writer_epoch), writer.local_writer_epoch().await);
+    let AttachmentHealth::Writing { writer_epoch, unflushed_bytes } = writer.placed().health().status() else { panic!("{:?}", writer.placed().health().status()) };
+    assert_eq!(Some(writer_epoch), writer.placed().local_writer_epoch().await);
     assert!(unflushed_bytes > before, "a write is unflushed until a cut covers it");
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     assert_eq!(reader.health().status(), AttachmentHealth::Following);
     assert!(!reader.health().finish_block().await.unwrap(), "a follower has no flush to run");
 }
@@ -474,10 +477,10 @@ async fn a_writer_reports_its_epoch_and_unflushed_bytes_and_a_reader_reports_tha
 async fn a_requested_block_flushes_a_writer_whose_policy_calls_for_a_cut() {
     let (_cell, clock, writer, _) = clocked_writer().await;
     writer.write().transact(write(1, "one", None).into(), &CancellationToken::new()).await.unwrap();
-    let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.health().status() else { panic!("{:?}", writer.health().status()) };
+    let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.placed().health().status() else { panic!("{:?}", writer.placed().health().status()) };
     clock.fetch_add(61_000_000, Ordering::Relaxed);
-    assert!(writer.health().finish_block().await.unwrap(), "a write past the flush age is cut");
-    let AttachmentHealth::Writing { unflushed_bytes, .. } = writer.health().status() else { panic!("{:?}", writer.health().status()) };
+    assert!(writer.placed().health().finish_block().await.unwrap(), "a write past the flush age is cut");
+    let AttachmentHealth::Writing { unflushed_bytes, .. } = writer.placed().health().status() else { panic!("{:?}", writer.placed().health().status()) };
     assert!(unflushed_bytes < before, "the cut absorbs the write");
 }
 
@@ -490,7 +493,7 @@ async fn clocked_writer() -> (PlacedCell, Arc<AtomicI64>, Attachment, Seat) {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let seat = Seat::new(cell.writer(id, 1).await);
-    let writer = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
     (cell, clock, writer, seat)
 }
 
@@ -588,13 +591,13 @@ fn single(key: u8, op: impl Into<Effects>) -> GuardedWrite {
 
 /// The read `reply` admits at `at`, whose statements each open the tables they scan.
 async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelector) -> Result<HeldRead> {
-    rtdb_database::read_capture::admit(&reply, writer.files(), at).await.map(HeldRead::from)
+    rtdb_database::read_capture::admit(&reply, writer.placed().files(), at).await.map(HeldRead::from)
 }
 
 /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
 async fn both_heads(writer: &Attachment, at: ReadSelector) -> [Arc<CapturedHead>; 2] {
-    let mirrored = writer.handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
-    [Arc::new(mirrored), writer.handle().coalesced_head().await.unwrap()]
+    let mirrored = writer.placed().handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
+    [Arc::new(mirrored), writer.placed().handle().coalesced_head().await.unwrap()]
 }
 
 #[tokio::test]
@@ -604,7 +607,7 @@ async fn a_quiet_writer_serves_exact_and_at_least_reads_from_its_mirrored_head_a
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     let ahead = Basis::new(first.basis.database_id(), first.basis.position() + 1);
     for at in [ReadSelector::latest(), ReadSelector::linearizable(), ReadSelector::as_of(first.system_time), ReadSelector::exact(ahead), ReadSelector::at_least(ahead)] {
-        assert!(writer.handle().mirrored_head(at).await.unwrap().is_none(), "{at:?}");
+        assert!(writer.placed().handle().mirrored_head(at).await.unwrap().is_none(), "{at:?}");
     }
     let [mirrored, confirmed] = both_heads(&writer, ReadSelector::at_least(first.basis)).await;
     assert_eq!(mirrored.cut(), confirmed.cut());
@@ -728,9 +731,9 @@ async fn a_read_before_an_erase_reads_the_row_absent_before_its_rewrite() {
 #[tokio::test]
 async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row() {
     let (_cell, _, writer, written, _, seat) = erased_in_a_flushed_file().await;
-    let head = writer.handle().coalesced_head().await.unwrap();
+    let head = writer.placed().handle().coalesced_head().await.unwrap();
     let notes = [TableRef::new("public", "notes")];
-    let below = rtdb_database::read_capture::exact(&head, writer.files(), written).await.unwrap();
+    let below = rtdb_database::read_capture::exact(&head, writer.placed().files(), written).await.unwrap();
     head.read(below, &notes).await.unwrap();
     let unread = fixtures::lineage::without_lineage_erasures(seat.maintenance().applied_head().await.unwrap());
     assert_eq!(unread.read(below, &notes).await.unwrap_err().code.name, "rtdb/erased-since-basis");
@@ -742,23 +745,23 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     let streaming = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     let basis = InflightBasis::of(&streaming);
-    writer.query().check_erased_since(&basis, &cancellation).await.unwrap();
+    writer.placed().check_erased_since(&basis, &cancellation).await.unwrap();
 
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let deadline = fixtures::lineage::erase_deadline(t_e);
     cell.set_keeper_interval(deadline.0, deadline.0 + 1);
-    writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
+    writer.placed().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
     cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
-    let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
+    let refused = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 
     let rebased = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
-    writer.query().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
+    writer.placed().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
         .expect("a stream re-based past the erase holds it");
     assert_eq!(titles(rebased, &cell).await, Vec::<Value>::new());
 }
@@ -768,7 +771,7 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     let opened = writer.query().write_read(&cancellation).await.unwrap();
@@ -779,9 +782,9 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
     let deadline = fixtures::lineage::erase_deadline(t_e);
     cell.set_keeper_interval(deadline.0, deadline.0 + 1);
-    writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
+    writer.placed().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
     cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
-    let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
+    let refused = writer.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 }
 
@@ -790,7 +793,7 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     let streaming = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
@@ -798,12 +801,12 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
     let raised = cell.with_erase_inflight(fixtures::lineage::widest_erase_inflight());
-    let failed_over = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(raised.writer(id, 2).await)), Arc::clone(&cell.memory));
+    let failed_over = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(raised.writer(id, 2).await)), Arc::clone(&cell.memory)));
     let recorded = fixtures::lineage::erase_deadline(t_e);
     cell.set_keeper_interval(recorded.0, recorded.0 + 1);
-    failed_over.query().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
+    failed_over.placed().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
     cell.set_keeper_interval(recorded.0 + 1, recorded.0 + 2);
-    let refused = failed_over.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
+    let refused = failed_over.placed().check_erased_since(&basis, &cancellation).await.unwrap_err();
     assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
         "a later raise of the cell's bound does not extend an erase recorded before it");
 }
@@ -848,15 +851,15 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
     seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
-    let child = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory));
+    let child = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
     clock.store(20, Ordering::Relaxed);
     let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
     clock.store(30, Ordering::Relaxed);
-    parent.handle().transact(erase_note(4, 1).into()).await.unwrap();
+    parent.placed().handle().transact(erase_note(4, 1).into()).await.unwrap();
     cell.past_lease();
     child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
-    child.handle().coalesced_head().await.unwrap();
+    child.placed().handle().coalesced_head().await.unwrap();
     for reply in both_heads(&child, ReadSelector::exact(own)).await {
         let view = admit_from(&child, reply, ReadSelector::exact(own)).await.unwrap();
         let mut read = titles(view, &cell).await;
@@ -881,14 +884,14 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
     seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
-    let child = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory));
+    let child = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
     clock.store(20, Ordering::Relaxed);
     child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap();
     let pii = Value::Utf8("pii".into());
     assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
     clock.store(30, Ordering::Relaxed);
-    parent.handle().transact(erase_note(3, 1).into()).await.unwrap();
+    parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     let titles = imaged_titles(&child).await.unwrap();
     assert!(!titles.contains(&pii), "{titles:?}");
@@ -903,20 +906,20 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     let (at, root) = seat.maintenance().retained_root(None).await.unwrap();
     seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
-    let child = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory));
+    let child = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
     clock.store(20, Ordering::Relaxed);
     let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
-    let mirrored = child.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+    let mirrored = child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
     let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
     clock.store(30, Ordering::Relaxed);
-    parent.handle().transact(erase_note(3, 1).into()).await.unwrap();
+    parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
-    assert!(child.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
+    assert!(child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
     let view = child.query().admit(ReadSelector::exact(written), Timestamp(30), &cancellation).await.unwrap();
     assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
-    let mirrored = child.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
+    let mirrored = child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
     let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 }
@@ -930,7 +933,7 @@ async fn a_child_whose_key_leases_end_before_its_mark_lease()
     let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
     cell.create(parent_id).await;
     let parent_seat = Seat::new(cell.writer(parent_id, 1).await);
-    let parent = Attachment::new(Arc::clone(parent_seat.handle()), Arc::clone(&cell.memory));
+    let parent = Attachment::new(PlacedDatabase::new(Arc::clone(parent_seat.handle()), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
     parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
@@ -938,7 +941,7 @@ async fn a_child_whose_key_leases_end_before_its_mark_lease()
     parent_seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child_seat = Seat::new(cell.writer(child_id, 1).await);
-    let child = Attachment::new(Arc::clone(child_seat.handle()), Arc::clone(&cell.memory));
+    let child = Attachment::new(PlacedDatabase::new(Arc::clone(child_seat.handle()), Arc::clone(&cell.memory)));
     child.write().transact(note(4, 3, "own").into(), &cancellation).await.unwrap();
     let view = child.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
@@ -1004,7 +1007,7 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
     cell.create(id).await;
     let cancellation = CancellationToken::new();
     let seat = Seat::new(cell.writer(id, 1).await);
-    let writer = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     writer.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
@@ -1040,7 +1043,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancel = CancellationToken::new();
     let declared = single(1, CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
@@ -1057,7 +1060,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
 
     let mut columns = Vec::new();
     for reply in both_heads(&writer, ReadSelector::exact(raw.basis)).await {
-        let (view, basis) = scope.query(&reply, writer.files(), &cell.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
+        let (view, basis) = scope.query(&reply, writer.placed().files(), &cell.memory, ReadSelector::latest(), Timestamp(11)).await.unwrap();
         assert_eq!(basis, raw.basis);
         assert_eq!(view.reader_scope, rtdb_value::labels::ReaderScope::scoped(scope.labels.clone()));
         let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
@@ -1073,7 +1076,7 @@ async fn superseded_writer() -> (PlacedCell, Attachment, Basis) {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let written = writer.write().transact(note(1, 1, "one").into(), &CancellationToken::new()).await.unwrap().basis;
     (cell, writer, written)
 }
@@ -1086,7 +1089,7 @@ async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_run
         successor.transact(note(key, i64::from(key), "later")).await.unwrap();
     }
 
-    let mirrored = writer.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
+    let mirrored = writer.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
     assert!(mirrored.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
     let view = admit_from(&writer, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert_eq!(view.cut().basis, written);
@@ -1104,7 +1107,7 @@ async fn an_old_exact_cut_is_served_from_the_mirror_past_flushes_and_a_history_w
     }
 
     let at = ReadSelector::exact(written);
-    let reply = writer.handle().mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
+    let reply = writer.placed().handle().mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
     assert!(reply.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
     let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
     assert_eq!(view.cut().basis, written);
@@ -1121,7 +1124,7 @@ async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
     let at = ReadSelector::exact(first.basis);
-    let reply = writer.handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror serves");
+    let reply = writer.placed().handle().mirrored_head(at).await.unwrap().expect("a quiet writer's mirror serves");
     let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
     assert_eq!(view.cut().basis, first.basis);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -1134,7 +1137,7 @@ async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_
     successor.transact(erase_note(2, 1)).await.unwrap();
     successor.transact(note(3, 3, "later")).await.unwrap();
 
-    assert!(writer.handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none());
+    assert!(writer.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none());
     let view = writer.query().admit(ReadSelector::exact(written), Timestamp(10), &CancellationToken::new()).await.unwrap();
     assert_eq!(view.cut().basis, written);
     assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
@@ -1144,7 +1147,7 @@ fn linearizable() -> ReadSelector { ReadSelector::linearizable() }
 
 /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed writer and its successor.
 async fn deposed_writer(cell: &PlacedCell, id: Uuid) -> (Attachment, Attachment, Basis) {
-    let serving = |database| Attachment::new(DatabaseHandle::open(std::sync::Arc::new(database)), Arc::clone(&cell.memory));
+    let serving = |database| Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(database)), Arc::clone(&cell.memory)));
     cell.create(id).await;
     let cancellation = CancellationToken::new();
     let db_writer = serving(cell.writer(id, 1).await);
@@ -1161,7 +1164,7 @@ async fn a_resend_to_the_writer_with_the_same_fingerprint_returns_the_decided_ou
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(9);
     cell.create(id).await;
-    let writer = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let writer = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     let fingerprinted = |title: &str, fingerprint: [u8; 32]| GuardedWrite { request_digest: Some(fingerprint), ..note(3, 1, title) };
     let decided = writer.write().transact(fingerprinted("first", [5; 32]).into(), &cancellation).await.unwrap();
@@ -1200,7 +1203,7 @@ async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(1);
     cell.create(id).await;
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
     let (read, view) = driver.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
     assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
     assert!(read.answers.is_empty(), "a read that names no query reads the cut alone");
@@ -1312,7 +1315,7 @@ fn note_text(row: &rtdb_typed::model::Row) -> Option<&str> {
 async fn notes_table(
     definition: rtdb_typed::submit::Mutation,
     writes: &[(&[u8], Option<&str>)],
-) -> (PlacedCell, Attachment) {
+) -> (PlacedCell, PlacedDatabase) {
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
@@ -1331,8 +1334,21 @@ async fn notes_table(
             assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
         }
     }
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     (cell, driver)
+}
+
+#[tokio::test]
+async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
+    let (_cell, database) = notes_table(notes_definition(), &[(b"key", Some("value"))]).await;
+    let (page, _) = database.adapter_read(
+        vec![notes_rows(1, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None,
+        &rtdb_value::labels::ReaderScope::Unrestricted, &CancellationToken::new(),
+    ).await.unwrap();
+    let (rows, _) = answered_rows(&page);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0.id.as_slice(), b"key");
+    assert_eq!(note_text(&rows[0].0), Some("value"));
 }
 
 #[tokio::test]
@@ -1391,7 +1407,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![note_write(b"other", None)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Text {
         index: "by_text".into(), query: "FOX".into(), project: Projection::All, limit: 1, after: None,
@@ -1444,7 +1460,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
         note_write(b"blank", Some("")),
     ]);
 
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
     let probe = |query: &str| notes_query(Shape::Text {
@@ -1505,7 +1521,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     }
     clock.fetch_add(10, Ordering::SeqCst);
     submit_typed!(&writer, epoch, 6, vec![note_write(&[128], None)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Text {
         index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 0, after: None,
@@ -1572,7 +1588,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     assert!(writer.flush().await.unwrap().is_some());
     clock.fetch_add(10, Ordering::SeqCst);
     let later = submit_typed!(&writer, epoch, 2, vec![note_write(b"a", None), vector(b"d", "wanted", [1.0, 0.0])]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Vector {
         index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 1, after: None,
@@ -1631,7 +1647,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![note_write(b"a", None)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let scope = ReaderScope::Unrestricted;
     let mut query = notes_query(Shape::Fuse {
@@ -1692,7 +1708,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
         .max_by_key(|sections| sections.last_written).unwrap();
     let [(_, lost)] = sections.sections.as_slice() else { panic!("expected the updated row's total section") };
     cell.lose_units(&BTreeSet::from([lost.key.clone()])).await;
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let query = |value: &str| notes_query(Shape::Total { index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
     for (at, count) in [(first.basis.position(), 1), (second.basis.position(), 0)] {
@@ -1745,7 +1761,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     writer.raise_floor(floor.basis.position()).await.unwrap();
 
     let seat = Seat::new(writer);
-    let driver = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     rewrite_erasures(&cell, id, &seat).await;
     let head = seat.maintenance().applied_head().await.unwrap();
     let table = notes().table_ref();
@@ -1867,7 +1883,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![put(b"a", b"left"), put(b"b", b"left")]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     for (descending, expected) in [
         (false, [(b'a', b"left".as_slice()), (b'a', b"right".as_slice()), (b'b', b"left".as_slice())]),
@@ -1921,7 +1937,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![put(b"left\0member", "z", 10, 20), put(b"right", "a", 0, 30)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     for (descending, expected) in [
         (false, [("a", b"left\0member".as_slice(), 0), ("a", b"left\0member", 20), ("a", b"right", 0), ("z", b"left\0member", 10)]),
@@ -1980,7 +1996,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
         clock.fetch_add(10, Ordering::SeqCst);
         submit_typed!(&writer, epoch, (batch + 1) as u8, mutations);
     }
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let order = vec![OrderKey { column: Column::Field("text".into()), descending: false }];
     let mut rows = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
@@ -2056,7 +2072,7 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![put(b"a", "z", 10, 20)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let mut count = notes_query(Shape::Count);
     count.predicate.valid = ValidSelect::At(15);
     count.predicate.filter = Some(Filter::Compare {
@@ -2120,7 +2136,7 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
     let changed = submit_typed!(&writer, epoch, 2, vec![put(b"split", 2, 10, 20, None)]).basis.position();
     clock.store(80_000_000, Ordering::SeqCst);
     let expired = submit_typed!(&writer, epoch, 3, vec![put(b"hidden", 2, 0, 30, None)]).basis.position();
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
     let mut count = notes_query(Shape::Count);
     count.predicate.valid = ValidSelect::At(15);
@@ -2173,7 +2189,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![point(b"second", "geo", 30.0)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Spatial {
         index: "geo".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500_000.0) },
@@ -2310,7 +2326,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
 
-    let driver = Attachment::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let query = |index: &str| notes_query(Shape::Total { index: index.into(), group: Vec::new() });
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(
@@ -2384,7 +2400,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         put(b"live", b"public", "picked", Value::Int64(-4), 1),
     ]);
     assert!(matches!(head.adapter, Some(Evidence::Applied { .. })));
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let query = notes_query(Shape::Total { index: "total_by_text".into(), group: vec![Value::Utf8("picked".into())] });
     let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
@@ -2489,7 +2505,7 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
     let short = submit_typed!(&writer, epoch, 1, vec![put(b"short", Some(Instant::At(150)))]);
     clock.fetch_add(100, Ordering::SeqCst);
     submit_typed!(&writer, epoch, 2, vec![put(b"plain", None)]);
-    let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
 
     let ids = |read: &rtdb_database::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
@@ -2519,7 +2535,7 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     let marker = restored.value.recorded().0;
     assert!(marker > cold.value.recorded().0);
 
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
     let seal = read.exact_seal.unwrap();
@@ -2552,7 +2568,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let second = request(2, "two");
     let third = request(3, "three");
     let seat = Seat::new(writer);
-    let driver = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let principal = [4; 32];
     driver.adapter_submit(epoch, principal, defined, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
@@ -2585,7 +2601,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let mut writer = cell.writer(id, 2).await;
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;
     let reopened_seat = Seat::new(writer);
-    let reopened = Attachment::new(Arc::clone(reopened_seat.handle()), Arc::clone(&cell.memory));
+    let reopened = PlacedDatabase::new(Arc::clone(reopened_seat.handle()), Arc::clone(&cell.memory));
     let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
@@ -2627,7 +2643,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     writer.flush().await.unwrap();
 
     let seat = Seat::new(writer);
-    let driver = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let request = |after, scope: Option<rtdb_value::labels::LabelScope>| AdapterChangesRequest {
         table: table.clone(), ranges: vec![], after, through: None,
@@ -2744,7 +2760,7 @@ async fn adapter_read_reports_genesis_census_register_identity() {
     let birth = fixtures::lineage::empty_birth(register.clone());
     cell.logs().bear(id, &birth).await.unwrap();
 
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     for at in [None, Some(0)] {
         let (read, _) = reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
@@ -2772,7 +2788,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
 
     let mut writer = cell.writer(id, 1).await;
     let cut1 = writer.transact(note(1, 1, "before-edit")).await.unwrap();
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
 
     // Reader before the first edit observes R1 at head.
@@ -2839,13 +2855,13 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
 
     // Native fork at the pre-edit cut inherits R1.
     fixtures::lineage::adopt_native_fork(&cell, &parent_reader, native_before_edit, Some(cut1.basis.position())).await;
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(native_before_edit).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(native_before_edit).await)), Arc::clone(&cell.memory));
     let (read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
     assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
 
     // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
     fixtures::lineage::adopt_native_fork(&cell, &parent_reader, native_at_head, None).await;
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(native_at_head).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(native_at_head).await)), Arc::clone(&cell.memory));
     let (head_read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
     assert_eq!((head_read.register.version(), head_read.register.digest()), (r2.version(), r2.digest()));
     let (past_read, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
@@ -2859,7 +2875,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     ] {
         let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
         fixtures::lineage::adopt_filtered_fork(&cell, &parent_reader, child, at, &filter).await;
-        let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(child).await)), Arc::clone(&cell.memory));
+        let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(child).await)), Arc::clone(&cell.memory));
         let (read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
         assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
     }
@@ -2890,7 +2906,7 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     clock.store(300, Ordering::SeqCst);
     writer.transact(note(3, 3, "third")).await.unwrap();
 
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
 
     writer.restore_to(cut2.system_time, None).await.unwrap();
@@ -2905,7 +2921,7 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     let restorer = cell.storage().reader_database(id).await.unwrap();
     let (restored, _) = restorer.restore_cold(&log, cut1.system_time, cold.version).await.unwrap();
     let marker = restored.value.recorded().0;
-    let cold_reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let cold_reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     for at in [None, Some(marker), Some(cut1.basis.position())] {
         let (read, _) = cold_reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
         let expected = if at == Some(cut1.basis.position()) { &r1 } else { &r3 };
@@ -2934,7 +2950,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         }};
     }
     async fn value_at(reader: &Attachment, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<String> {
-        let (page, _) = reader.adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, cancel).await?;
+        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, cancel).await?;
         Ok(note_text(&answered_rows(&page).0[0].0).expect("the note has text").to_owned())
     }
 
@@ -2945,7 +2961,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     let third = put!(3, "three");
     writer.flush().await.unwrap();
 
-    let reader = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+    let reader = Attachment::new(PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory)));
     let cancel = CancellationToken::new();
 
     // Before any restore, reads at p1, p2, p3 each return S_p.
@@ -2967,7 +2983,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(rtdb_database::read_capture::resolve(&head1, &files1, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
     assert_eq!(rtdb_database::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
 
-    let reader_after_first = Attachment::new(handle1, Arc::clone(&cell.memory));
+    let reader_after_first = Attachment::new(PlacedDatabase::new(handle1, Arc::clone(&cell.memory)));
     let refused = value_at(&reader_after_first, Some(third.basis.position()), &cancel).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE, "after restore, reading p in (cap, marker) refuses Undone and never returns S_cap");
     assert_eq!(refused.context["restored-marker"], m1);
@@ -2997,7 +3013,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     }
     assert_eq!(rtdb_database::read_capture::resolve(&head2, &files2, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
 
-    let reader_after_second = Attachment::new(handle2, Arc::clone(&cell.memory));
+    let reader_after_second = Attachment::new(PlacedDatabase::new(handle2, Arc::clone(&cell.memory)));
     for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
         let err = value_at(&reader_after_second, Some(undone_pos), &cancel).await.unwrap_err();
         assert_eq!(err.code.name, rtdb_value::error::CUT_UNDONE, "nested restore refuses pos {undone_pos}");
@@ -3047,7 +3063,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let refusal = writer.adapter_submit(epoch, [4; 32], guard, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority).await.unwrap().0;
     assert!(matches!(refusal.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
     let seat = Seat::new(writer);
-    let driver = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let driver = PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
     let mut after = None;
     for _ in 0..2 {

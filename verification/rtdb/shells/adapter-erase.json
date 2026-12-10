@@ -11,11 +11,11 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/serving/multi.rs"
+        "rust/crates/database/src/serving.rs"
       ],
       "require": {
         "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+adapter_submit\\([^)]*\\)\\s*->\\s*Result<\\(rtdb_typed::submit::AdapterReceipt,\\s*Option<rtdb_log::sealed_frame::SealedFrame>\\)>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*cancellation\\.run_until_cancelled\\(self\\.handle\\.adapter_submit\\(epoch,\\s*principal,\\s*submit,\\s*seal,\\s*grant,\\s*visibility\\)\\)",
-        "the adapter answers erase status under the selected writer lock": "async\\s+fn\\s+erase_status\\(&self,\\s*position:\\s*u64,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_database::erase_status::ErasureState>\\s*\\{\\s*self\\.serve\\(async\\s*\\{"
+        "the adapter answers erase status under the selected writer lock": "async\\s+fn\\s+erase_status\\(&self,\\s*position:\\s*u64,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<crate::erase_status::ErasureState>\\s*\\{\\s*self\\.serve\\(async\\s*\\{"
       }
     },
     {

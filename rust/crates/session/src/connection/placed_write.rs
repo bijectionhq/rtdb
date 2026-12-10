@@ -217,8 +217,8 @@ async fn finish(database: &Database, staged: Staged, cancellation: &Cancellation
     let anchor = across.as_ref().map_or(Place::Home, Across::anchor);
     let (catalog_effects, row_effects, evidence) = database.finish_batch(batch).await?.into_parts();
     let ops = ResolvedEffects::from((catalog_effects, row_effects)).anchored_at(anchor);
-    let authority = database.serving().read_tokens();
+    let authority = database.serving().placed().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
-        .ok_or_else(|| Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled"))??;
+        .ok_or_else(|| Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled"))??;
     Ok(ClaimedWrite { ops, claim, visibility })
 }

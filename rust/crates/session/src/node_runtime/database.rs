@@ -13,9 +13,8 @@ use tokio_util::sync::CancellationToken;
 use rtdb_database::attached::{LocalAttachment, PlacementAt, PlacementToken};
 
 use super::NodeOptions;
-use crate::serving::{
-    Attachment, ServingAttachment,
-};
+use crate::serving::Attachment;
+use rtdb_database::serving::{PlacedDatabase, ServingAttachment};
 use rtdb_effects::WallClock;
 
 pub(crate) struct PlacedServingAttachment {
@@ -60,17 +59,14 @@ impl Database {
     pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
     pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
 
-    /// The adapter's lifecycle verbs (feed holds, pin release, erase status): only a catalog attachment serves them.
-    pub fn adapter_lifecycle(&self) -> crate::serving::AdapterLifecyclePort<'_> { crate::serving::AdapterLifecyclePort(self.serving()) }
+    pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.placed().database_id()) }
 
-    pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
-
-    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.serving.read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.serving.placed().read_tokens() }
 
     pub fn name(&self) -> &str { &self.name }
 
     /// The 16-byte id of the database this attachment serves.
-    pub fn database_id(&self) -> [u8; 16] { self.serving.database_id() }
+    pub fn database_id(&self) -> [u8; 16] { self.serving.placed().database_id() }
 
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
     pub fn attachment(&self) -> u64 { self.attachment }
@@ -102,7 +98,7 @@ impl LocalAttachment for Database {
 }
 
 impl ServingAttachment for Database {
-    fn serving(&self) -> &Attachment { Database::serving(self) }
+    fn placed(&self) -> &PlacedDatabase { self.serving.placed().as_ref() }
 }
 
 /// SQL resolution of a session's write on this database (`crate::connection::placed_write`).
@@ -169,7 +165,7 @@ impl DatabaseFactory {
     /// The attachment of `name` that `placed` serves: it reads and resolves through the driver's own files.
     pub(crate) fn open(&self, name: String, placed: PlacedServingAttachment, parent: &CancellationToken) -> Result<Arc<Database>> {
         let PlacedServingAttachment { driver, token } = placed;
-        let storage = driver.files().clone();
+        let storage = driver.placed().files().clone();
         let memory = Arc::clone(&self.memory);
         let query_cpu = Arc::new(rtdb_query::QueryCpu::new(self.cpu.clone()));
         let cancellation = parent.child_token();

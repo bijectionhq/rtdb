@@ -238,7 +238,7 @@ impl NativeService {
             QueryTarget::Catalog(database) => {
                 self.check_query_delivery(call, database, basis, generation).await?;
                 if let Some(inflight) = inflight {
-                    database.serving().query().check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
+                    database.serving().placed().check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 }
                 self.check_attachment(call, database)
             }

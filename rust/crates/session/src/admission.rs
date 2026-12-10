@@ -85,7 +85,7 @@ pub(crate) fn authorize_principal(
         let covered = match capability.coverage() {
             Coverage::Cell => true,
             Coverage::Database { id, .. } => *id == database.database_id(),
-            Coverage::KeyRanges { ranges } => database.serving().feed_key()
+            Coverage::KeyRanges { ranges } => database.serving().placed().feed_key()
                 .is_some_and(|key| ranges.iter().any(|range| range.contains(key))),
         };
         if !covered {
@@ -129,16 +129,16 @@ pub fn check_attachment(
     node: &Node,
     cancellation: &CancellationToken,
 ) -> Result<()> {
-    database.serving().authorize_provisioned(principal.user_id())?;
-    if let Some(capability) = principal.capability() {
-        capability.check(WallTime::from_micros(node.now().0))?;
-    }
-    if cancellation.is_cancelled() {
-        return Err(interrupted());
-    }
-    node.catalog().with_current_attachment(database, || Ok(())).map_err(|_| {
-        Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request")
-    })
+    rtdb_database::serving::check_attachment(
+        database.as_ref(), principal.user_id(), || {
+            if let Some(capability) = principal.capability() {
+                capability.check(WallTime::from_micros(node.now().0))?;
+            }
+            Ok(())
+        },
+        cancellation,
+        || node.catalog().with_current_attachment(database, || Ok(())),
+    )
 }
 
 impl Admitted<'_> {
@@ -187,7 +187,7 @@ impl Admitted<'_> {
         self.check_still_attached()?;
         if generation.is_some() {
             let ports = self.ports();
-            ports.database.serving().query().check_read_delivery(generation, ports.cancellation).await?;
+            ports.database.serving().placed().check_read_delivery(generation, ports.cancellation).await?;
         }
         self.check_still_attached()
     }
@@ -278,5 +278,5 @@ impl Admitted<'_> {
 }
 
 fn interrupted() -> Anomaly {
-    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
+    Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")
 }

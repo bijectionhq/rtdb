@@ -126,10 +126,6 @@ pub const DATABASE_CLOSED: Code = Code::new(
     "rtdb.session/database-closed",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
-pub const DATABASE_NOT_GRANTED: Code = Code::new(
-    "rtdb.session/database-not-granted",
-    Kind::Forbidden(ForbiddenKind::PermissionDenied),
-);
 pub const DISCARD_IN_TX: Code = Code::new(
     "rtdb.session/discard-in-tx",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -172,10 +168,6 @@ pub const MISSING_PARAMETER: Code = Code::new(
 );
 pub const NODE_CLOSED: Code = Code::new(
     "rtdb.session/node-closed",
-    Kind::Interrupted(InterruptedKind::Cancelled),
-);
-pub const OPERATION_CANCELLED: Code = Code::new(
-    "rtdb.session/operation-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
 pub const PARAMETER_COUNT_MISMATCH: Code = Code::new(
@@ -242,15 +234,7 @@ pub const IDEMPOTENCY_CONFLICT: Code = Code::new(
     "rtdb/idempotency-conflict",
     Kind::Conflict(ConflictKind::Conflict),
 );
-pub const REQUEST_CANCELLED: Code = Code::new(
-    "rtdb/request-cancelled",
-    Kind::Interrupted(InterruptedKind::Cancelled),
-);
 pub const SOURCE_BARRIER_IN_TRANSACTION: Code = Code::new(
     "rtdb/source-barrier-in-transaction",
     Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const UNAVAILABLE: Code = Code::new(
-    "rtdb/unavailable",
-    Kind::Unavailable(UnavailableKind::Unavailable),
 );

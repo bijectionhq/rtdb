@@ -175,7 +175,7 @@ impl Running {
                 auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
                 node.cancellation().child_token(), maximum_concurrent_calls,
             );
-            let data = grpc.data.map(|routes| admission.admit(DataService::new(node.clone(), routes, admission.chains().cloned())));
+            let data = grpc.data.map(|routes| admission.admit(DataService::new(Arc::clone(node.catalog()), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned())));
             let cell = grpc.cell.map(|routes| {
                 admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
             });
@@ -215,7 +215,7 @@ impl Running {
         let version = self.attachments.fetch_add(1, Ordering::Relaxed);
         let node = u8::try_from(version).expect("fewer than 256 attachments");
         let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
-        let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_writer_gate());
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot");
         let placement = PlacementAt { database: id, version, segment: u128::from(version) };
         self.node.attach_multi(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
@@ -241,7 +241,7 @@ impl Running {
 
     pub fn serving(&self, name: &str) -> Arc<Attachment> { self.placed(name, |placed| Arc::clone(&placed.serving)) }
 
-    pub fn token_authority(&self, name: &str) -> ReadTokens { self.serving(name).read_tokens() }
+    pub fn token_authority(&self, name: &str) -> ReadTokens { self.serving(name).placed().read_tokens() }
 
     /// The identity keys of `table` in `name` at its writer's head.
     pub async fn iids(&self, name: &str, table: &TableRef) -> TableIids {

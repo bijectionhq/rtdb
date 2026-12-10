@@ -254,7 +254,7 @@ impl ServerDriver {
                     auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
                     cancellation.child_token(), maximum_concurrent_calls,
                 );
-                let data = rtdb_adapter_server::data::service::DataService::new(node.clone(), match pool_data {
+                let data = rtdb_adapter_server::data::service::DataService::new(Arc::clone(node.catalog()), node.monotonic(), Arc::clone(node.clock()), match pool_data {
                     Some(pool) => rtdb_adapter_server::data::service::DataRoutes::Pool(pool),
                     None => rtdb_adapter_server::data::service::DataRoutes::Catalog,
                 }, admission.chains().cloned());
