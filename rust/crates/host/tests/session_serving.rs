@@ -3044,7 +3044,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     }));
     let (read, _) = driver.adapter_read(
         queries.into(), Some(later.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None,
-        &ReaderScope::Unrestricted, &CancellationToken::new(),
+        &ReaderScope::Unrestricted, &CancellationToken::new(), false,
     ).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Total { count: 2, sums: Vec::new() });
     assert_eq!(read.answers[1].answer, Answer::Total { count: 3, sums: Vec::new() });
