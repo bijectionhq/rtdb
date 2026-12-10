@@ -111,7 +111,10 @@ pub(super) fn split_receiver_base(
     let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
     let base = base.census_for_split_receiver(|cell| ranges.iter().any(|range| range.holds(cell)))?;
     let catalog = base.catalog().with_catalog_id(catalog).with_places(Some(places))?.with_shard_roots(Vec::new())?;
-    Ok(base.with_catalog(Arc::new(catalog)))
+    // The receiver holds no staged publication of its giver's: its parts reach it by the range-filtered handoff, those whose
+    // cells moved and no others (SHARD-v2 R37, R57 §7).
+    let meta = Arc::new(base.meta.without_staging());
+    Ok(base.with_catalog(Arc::new(catalog)).with_meta(meta))
 }
 
 /// Splits `places`, which `giver` owns, off to the new shard `receiver` under its first epoch (SHARD-v1 §9 steps 3 and

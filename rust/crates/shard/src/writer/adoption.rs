@@ -281,6 +281,58 @@ impl ShardWriter {
         Ok(counts || epochs)
     }
 
+    /// Carries the staged publication parts whose cells the handoff moves from `giver`'s sealed staging root into this shard's
+    /// (SHARD-v2 R37, R57 §7 step 3), with their stock and their unit custody, before the `Adopted` that makes this shard the
+    /// owner of the cells. Answers whether the staging root changed, which is what its caller flushes for.
+    ///
+    /// Each part is authenticated by the receiver against the giver's sealed leaf (digest, unit custody and cell span under
+    /// this shard's catalog) before it is charged, and keeps its address and digest, so the manifest a publisher holds still
+    /// names it and a Publish resolves it here. A part that straddles the boundary is held by both sides, whole. Keyed by the
+    /// `Place` like the carries beside it: once adopted it does nothing, and run again before the `Adopted` it finds the parts
+    /// installed and edits nothing. A giver that holds no staging root needs no ground, as at N = 1.
+    pub(crate) async fn carry_staged_parts(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
+        let giving = giver.meta.staging_root();
+        if self.adopted(place) || giving == &rtdb_fold_persisted::history::StagingRoot::EMPTY {
+            return Ok(false);
+        }
+        self.require_placed()?;
+        let Some(ground) = self.port.staging_ground() else {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                "This shard's database holds no staging pages, so the giver's staged parts cannot move into it"));
+        };
+        let moved: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+        let head = self.pipeline.durable().head().clone();
+        let held = head.meta.staging_root().clone();
+        let directory = rtdb_writer::publication::Directory::new(ground.pages.as_ref(), &ground.memory);
+        let Some(edit) = directory.adopt_moved(&held, giving, &moved, head.snapshot(), ground.limit).await? else {
+            return Ok(false);
+        };
+        let meta = head.meta.with_handed_staging(&edit.predecessor, edit.next)?;
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        Ok(true)
+    }
+
+    /// Retires the staged parts wholly inside the cells a handoff gave away, once the receiver's `Adopted` is durable (SHARD-v2
+    /// R57 §7 step 7): their stock returns to this shard, and a part that straddles the boundary stays until its publication
+    /// settles. Answers whether the staging root changed. Repeated, it finds none left.
+    pub(crate) async fn retire_staged_parts(&mut self, places: &[PlaceRange]) -> Result<bool> {
+        let head = self.pipeline.durable().head().clone();
+        let held = head.meta.staging_root().clone();
+        if held == rtdb_fold_persisted::history::StagingRoot::EMPTY {
+            return Ok(false);
+        }
+        let Some(ground) = self.port.staging_ground() else {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                "This shard's database holds no staging pages, so its staged parts cannot be retired"));
+        };
+        let moved: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+        let directory = rtdb_writer::publication::Directory::new(ground.pages.as_ref(), &ground.memory);
+        let Some(edit) = directory.retire_moved(&held, &moved).await? else { return Ok(false) };
+        let meta = head.meta.with_handed_staging(&edit.predecessor, edit.next)?;
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        Ok(true)
+    }
+
     /// Carries the moved places' text statistics, per (key, place), opaquely and whole: no label is picked, merged or summed
     /// here, and nothing is recounted (SHARD-v2 ix-stats, R27, R36, R57 §3.1).
     ///

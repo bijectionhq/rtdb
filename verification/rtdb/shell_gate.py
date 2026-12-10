@@ -6156,6 +6156,39 @@ class ShellTests(unittest.TestCase):
             "pub fn holds_cell(&self, cell: Cell) -> bool { self.ranges.iter().any(|range| range.holds(cell)) }", (
             "pub fn holds_cell(&self, cell: Cell) -> bool { self.require_whole_places().is_ok() && self.ranges.iter().any(|range| range.holds(cell)) }",))
 
+    def test_staged_publication_parts_move_with_their_cells_authenticated_whole_and_idempotently(self):
+        shell = "staged-handoff"
+        for law, original, mutants in (
+            ("a handed part is authenticated against the giver's sealed leaf before it is charged or installed (SHARD-v2 R37, R57 §7)",
+             "self.authenticate(&held, snapshot).await?;",
+             ("",)),
+            ("a leaf of the same address under another digest at the receiver is refused, never overwritten (SHARD-v2 R37)",
+             "Some(_) => return Err(moved_part()),", ("Some(_) => continue,",)),
+            ("a part moves whole when any of its cells moves, and is never split (SHARD-v2 R37, R57 §7)",
+             ".filter(|held| held.reach != Reach::Outside) {", (".filter(|held| held.reach == Reach::Within) {",)),
+            ("the giver retires only the parts wholly inside the moved cells, and keeps one that straddles the boundary (SHARD-v2 R37, R57 §7 step 7)",
+             ".filter(|held| held.reach == Reach::Within).collect();", (".filter(|held| held.reach != Reach::Outside).collect();",)),
+            ("a receiver without the stock for the parts refuses the handoff before its Adopted (SHARD-v2 R37)",
+             "if charge > limit {", ("if charge > u64::MAX {",)),
+            ("a handed part's rows lie in its cell span under the receiver's catalog (SHARD-v2 R37, R57 §1)",
+             "part.validate_cell(snapshot, held.address.cell).map_err(", ("Ok::<(), ()>(()).map_err(",)),
+            ("a handed part's body equals its unit custody (SHARD-v2 R37)",
+             "if part.units() != held.part.units {", ("if false {",)),
+            ("the staged-part carry is keyed by the Place: once adopted it does nothing (SHARD-v2 R57 §7)",
+             "if self.adopted(place) || giving == &rtdb_fold_persisted::history::StagingRoot::EMPTY {",
+             ("if giving == &rtdb_fold_persisted::history::StagingRoot::EMPTY {",)),
+            ("every adoption carries the moved staged parts before the receiver's Adopted (SHARD-v2 R37, R57 §7 step 3)",
+             "let staged = receiver.carry_staged_parts(giver_head, handoff.place, &handoff.places).await?;",
+             ("let staged = false;",)),
+            ("a split receiver starts with none of its giver's staged parts: they reach it by the handoff of their cells (SHARD-v2 R37, R57 §7)",
+             "let meta = Arc::new(base.meta.without_staging());", ("let meta = Arc::clone(&base.meta);",)),
+            ("the giver retires the moved staged parts after the receiver's Adopted is durable and before its own flush (SHARD-v2 R57 §7 step 7)",
+             "giving.retire_staged_parts(&handoff.places).await?;", ("",)),
+            ("a handed staging root installs only over the exact predecessor the handoff read (SHARD-v2 R37)",
+             "if &self.index.staging != predecessor {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut(self):
         shell = "cell-tiling"
         names = "each owner's answer names exactly the cells it owns at the pinned cut (SHARD-v2 R57 §4)"

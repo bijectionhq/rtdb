@@ -315,6 +315,7 @@ pub async fn merge_remote(
             // The giver's head, read as a follower reads it, holds its carries whether or not its log still holds the erase.
             let followed = heads.durable_head(giver).await?.head;
             let carried = home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;
+            let carried = home_writer.carry_staged_parts(&followed, handoff.place, &handoff.places).await? || carried;
             // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
             carries_durable = home_writer.publish_carries(flush, carried).await?;
             let root = listed.as_ref().map(|root| root.root.digest);

@@ -13,6 +13,9 @@ use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, Public
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 
+mod handoff;
+pub use handoff::Reach;
+
 const ABANDON_PRUNE_PAGE: usize = 64;
 
 pub struct Directory<'a> {

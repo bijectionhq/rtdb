@@ -641,7 +641,9 @@ pub(super) async fn stage_adoption(
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
     let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
-    Ok((tail, carried))
+    // And its staged publication parts, by cell span, authenticated against the giver's sealed staging root (SHARD-v2 R37, R57 §7).
+    let staged = receiver.carry_staged_parts(giver_head, handoff.place, &handoff.places).await?;
+    Ok((tail, carried || staged))
 }
 
 /// `shard`'s committed frames in `(after, through]`, read from `log`, the log its stream lives in: its own database's,
@@ -700,6 +702,7 @@ pub(super) async fn finish_merge_own(
         // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
         home_writer.carry_slots(port.log().as_ref(), &handoff.places).await?;
         let carried = home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;
+        let carried = home_writer.carry_staged_parts(giver.head(), handoff.place, &handoff.places).await? || carried;
         // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
         carries_durable = home_writer.publish_carries(flush, carried).await?;
         let root = giver_root.as_ref().map(|root| root.root.digest);

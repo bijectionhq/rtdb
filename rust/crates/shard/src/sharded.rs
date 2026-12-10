@@ -569,6 +569,11 @@ impl Sharded {
         let writer = self.writers.get_mut(&receiver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         writer.append_adopted(handoff.place, handoff.giver, None, tail).await?;
         self.flush_shard(receiver).await?;
+        // The giver retires the staged parts that moved, now that the receiver durably holds them and has adopted the cells
+        // (SHARD-v2 R57 §7 step 7); a part across the boundary stays with it until its publication settles.
+        if let Some(giving) = self.writers.get_mut(&giver) {
+            giving.retire_staged_parts(&handoff.places).await?;
+        }
         if giver != ShardId::HOME {
             self.flush_shard(giver).await?;
         }

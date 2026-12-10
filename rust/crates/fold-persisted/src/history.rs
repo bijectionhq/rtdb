@@ -572,6 +572,30 @@ impl Head<HostRegisters> {
 
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
 
+    /// This head with no open publication and no retained abandonment: what a shard split off a giver starts from, whose
+    /// staged parts reach it only by the range-filtered handoff of the `Place` that gave it its cells (SHARD-v2 R37, R57 §7).
+    pub fn without_staging(&self) -> Self {
+        if self.index.staging == StagingRoot::EMPTY {
+            return self.clone();
+        }
+        let mut next = self.clone();
+        Arc::make_mut(&mut next.index).staging = StagingRoot::EMPTY;
+        next
+    }
+
+    /// This head holding `next` as its staging root, once a range-filtered handoff built it over exactly `predecessor`
+    /// (SHARD-v2 R37, R57 §7 step 3). Not a control record: the root reaches the receiver's own checkpoint with the flush that
+    /// precedes its `Adopted`, as its other carries do. A root that is no longer `predecessor` is refused, so a repeated
+    /// handoff recomputes its edit from the root it finds.
+    pub fn with_handed_staging(&self, predecessor: &StagingRoot, next: StagingRoot) -> Result<Self> {
+        if &self.index.staging != predecessor {
+            return Err(invalid("The staging root moved under the handoff that edits it"));
+        }
+        let mut head = self.clone();
+        Arc::make_mut(&mut head.index).staging = next;
+        Ok(head)
+    }
+
     pub fn source(&self) -> &Source { &self.rest.0 }
 
     pub fn census(&self) -> &CensusHostRegister { &self.rest.1 }
