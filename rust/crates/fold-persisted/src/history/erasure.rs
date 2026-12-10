@@ -44,14 +44,12 @@ impl DbHead {
         Ok(next)
     }
 
-    pub fn kept_erased_count(
+    pub fn kept_erased_total(
         &self, section: &SectionKey, place: &[u8], through: Timestamp, valid_until: Timestamp,
-    ) -> Result<u64> {
+    ) -> Result<rtdb_typed::total::KeptTotal> {
         let lo = (section.clone(), place.to_vec(), Timestamp::MIN);
         let hi = (section.clone(), place.to_vec(), through);
-        self.index.erasure.kept_counts.range(lo..=hi)
-            .filter(|((_, _, at), _)| *at < valid_until)
-            .try_fold(0u64, |rows, (_, count)| rows.checked_add(*count).ok_or_else(kept_count_overflow))
+        rtdb_typed::total::kept_total(self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count)), valid_until)
     }
 
     /// The kept counts at the logical places `keep` holds, as this head's root and tail hold them now (SHARD-v2 ix-guard,
@@ -194,7 +192,7 @@ mod tests {
             (b"home".as_slice(), 100, 100, 0),
             (b"away".as_slice(), 100, i64::MAX, 0),
         ] {
-            assert_eq!(meta.kept_erased_count(&key, place, Timestamp(through), Timestamp(until)).unwrap(), count);
+            assert_eq!(meta.kept_erased_total(&key, place, Timestamp(through), Timestamp(until)).unwrap().count, count);
         }
     }
 

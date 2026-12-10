@@ -371,9 +371,9 @@ impl MemoryDatabase {
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
-    pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope) -> Result<Option<Version>> {
+    pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
         registration.0.check_registered_context(self.id, self.state.incarnation, scope)?;
-        self.match_witness(&registration.0, Use::Live, scope)
+        self.match_witness(&registration.0, Use::Live, scope, now)
     }
 
     fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence> {
@@ -381,12 +381,14 @@ impl MemoryDatabase {
         WitnessEvidence::decode(&payload)
     }
 
-    fn match_witness(&self, witness: &WitnessEvidence, use_as: Use, scope: &ReaderScope) -> Result<Option<Version>> {
+    fn match_witness(&self, witness: &WitnessEvidence, use_as: Use, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
         let since = witness.cut().basis.position();
         self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
         let mut matcher = witness.footprint().matcher(use_as);
         let selection = witness.selection();
-        Ok(self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))).find_map(|(&at, entry)| {
+        let time = witness.footprint().total_time();
+        let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
+        let matching_commit = self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))).find_map(|(&at, entry)| {
             let changed = entry.changes.get(&selection.table);
             let new_place = !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
                 selection.predicate().admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
@@ -398,10 +400,13 @@ impl MemoryDatabase {
                 table.into_iter().flat_map(|table| table.rows.values().flatten())
                     .find(|version| version.version == signed.version)
                     .and_then(|event| event.row.as_ref())
-                    .is_some_and(|row| selection.valid.admits(&row.valid) && access.admits(label.and_then(|label| typed_label(row, &label.column))))
+                    .is_some_and(|row| valid.admits(&row.valid) && time.is_none_or(|time| row.live_at(time.frame.live_at.0))
+                        && access.admits(label.and_then(|label| typed_label(row, &label.column))))
             };
             (matcher.commit(&entry.delta, invalidated, admitted, |_| true) == Effect::Recheck).then_some(Version(at))
-        }))
+        });
+        Ok(matching_commit.or_else(|| time.and_then(|time| time.recheck_at)
+            .filter(|&boundary| boundary <= now).map(|_| Version(self.head))))
     }
 }
 
@@ -738,7 +743,7 @@ impl Predecessor for PredecessorView<'_> {
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)?;
-        self.db.match_witness(&witness, Use::Unchanged, self.scope).map_err(|_| Refusal::InvalidReadWitness)
+        self.db.match_witness(&witness, Use::Unchanged, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
     fn family_root(&self) -> bool { self.db.root }
@@ -1113,6 +1118,50 @@ mod tests {
     }
 
     #[test]
+    fn total_witness_rechecks_when_only_frame_time_changes() {
+        use crate::query::TotalFrame;
+
+        let scope = ReaderScope::Unrestricted;
+        for moving in [false, true] {
+            let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+            let Mutation::Define(mut def) = definition() else { unreachable!() };
+            def.expires = !moving;
+            def.valid_time = moving;
+            def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
+                group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+            } }];
+            apply(&mut db, 1, vec![Mutation::Define(def)]);
+            let Mutation::Put { table, mut row } = put(1, "fox", b"subject") else { unreachable!() };
+            if moving {
+                row.valid_from = Some(crate::submit::Instant::At(2));
+                row.valid_to = Some(crate::submit::Instant::At(8));
+            } else {
+                row.expires = Some(crate::submit::Instant::At(10));
+            }
+            apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+            let cut = db.cut();
+
+            let read = |now, valid| {
+                let mut query = text();
+                query.predicate.valid = valid;
+                query.shape = Shape::Total { index: "total".into(), group: Vec::new(), frame: Some(TotalFrame {
+                    live_at: Timestamp(now), moving_valid_time: moving,
+                }) };
+                complete(db.read(&[query], Some(cut.basis.position()), &scope, 1 << 20, Timestamp(now))).unwrap()
+            };
+            let before = read(5, if moving { ValidSelect::At(3) } else { ValidSelect::All });
+            assert_eq!(before.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+            let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope, Timestamp(5)).unwrap();
+            assert_eq!(db.witness_changes(&registration, &scope, Timestamp(9)).unwrap(), None);
+
+            let after = read(10, if moving { ValidSelect::At(8) } else { ValidSelect::All });
+            assert_eq!(after.result.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
+            assert_eq!(db.cut(), cut);
+            assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(Version(cut.basis.position())));
+        }
+    }
+
+    #[test]
     fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -1128,9 +1177,9 @@ mod tests {
         let after = hits(&db, None);
         assert_eq!(before[0].0, after[0].0);
         assert_ne!(before[0].1, after[0].1);
-        assert_eq!(db.witness_changes(&registration, &scope).unwrap(), None);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(3)).unwrap(), None);
 
         apply(&mut db, 4, vec![put(103, "fox", b"one")]);
-        assert_eq!(db.witness_changes(&registration, &scope).unwrap(), Some(Version(db.cut().basis.position())));
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(4)).unwrap(), Some(Version(db.cut().basis.position())));
     }
 }

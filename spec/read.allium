@@ -691,3 +691,7 @@ surface ReadSurface {
 
 -- Typed answers use one passive evaluator over a cut-pinned section source.
 -- The source supplies admitted row versions and repaired signed entries at that cut.
+-- A signed total admits committed versions at the recorded cut and evaluates their expiry at its frame time.
+-- An omitted total frame uses the cut's system time as its evaluation time.
+-- A moving valid instant advances by the elapsed frame time and preserves its offset from that frame.
+-- A total's authenticated witness binds its frame and the first clock boundary that can change its answer, even when the recorded cut is unchanged.

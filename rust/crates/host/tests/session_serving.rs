@@ -1854,7 +1854,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     cell.lose_units(&BTreeSet::from([lost.key.clone()])).await;
     let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let query = |value: &str| notes_query(Shape::Total { index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
+    let query = |value: &str| notes_query(Shape::Total { frame: None, index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
     for (at, count) in [(first.basis.position(), 1), (second.basis.position(), 0)] {
         let (page, _) = driver.adapter_read(
             vec![query("before"), query("after")], Some(at), NoEvidence, &ReaderScope::Unrestricted, &cancel,
@@ -1923,7 +1923,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let lost = sections.into_iter().last().unwrap();
     cell.lose_units(&BTreeSet::from([lost])).await;
     let query = |value: &str, at| {
-        let mut query = notes_query(Shape::Total { index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
+        let mut query = notes_query(Shape::Total { frame: None, index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
         query.predicate.valid = ValidSelect::At(at);
         query
     };
@@ -2471,7 +2471,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     assert!(writer.flush().await.unwrap().is_some());
 
     let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
-    let query = |index: &str| notes_query(Shape::Total { index: index.into(), group: Vec::new() });
+    let query = |index: &str| notes_query(Shape::Total { frame: None, index: index.into(), group: Vec::new() });
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(
         vec![query("kept"), query("ordinary")], Some(erase.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
@@ -2539,7 +2539,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     let cancel = CancellationToken::new();
     let scope = ReaderScope::Unrestricted;
     let total = |index: &str, group: &str| {
-        let mut query = notes_query(Shape::Total { index: index.into(), group: vec![Value::Utf8(group.into())] });
+        let mut query = notes_query(Shape::Total { frame: None, index: index.into(), group: vec![Value::Utf8(group.into())] });
         query.predicate.places.insert(b"west".to_vec());
         query
     };
@@ -2622,7 +2622,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     assert!(matches!(head.adapter, Some(Evidence::Applied { .. })));
     let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let query = notes_query(Shape::Total { index: "total_by_text".into(), group: vec![Value::Utf8("picked".into())] });
+    let query = notes_query(Shape::Total { frame: None, index: "total_by_text".into(), group: vec![Value::Utf8("picked".into())] });
     let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
     for (cut, count, sum, scoped_sum) in [(at.basis, 3, 2 * i128::from(i64::MAX), i128::from(i64::MAX)), (head.basis, 2, -4, -4)] {
         for (scope, count, sum) in [
@@ -2638,6 +2638,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
                 (scope == &ReaderScope::Unrestricted).then_some(0));
         }
         let grouped = |label| notes_query(Shape::Total {
+            frame: None,
             index: "total_by_text_label".into(), group: vec![Value::Utf8("picked".into()), Value::Binary(vec![label])],
         });
         let (page, _) = driver.adapter_read(

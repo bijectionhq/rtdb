@@ -15,7 +15,7 @@
 //! seek gives.
 //!
 //! The lineage's erase ledgers apply as they do to every read: an erased version reads as absent. A row whose
-//! `_expires` has passed at the cut reads as absent.
+//! `_expires` has passed at the cut (or the explicit frame of a total) reads as absent.
 //!
 //! Each sought key resolves to the versions visible at the cut alone (`rtdb_fold_persisted::persisted::seek_ranges`), so
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
@@ -40,12 +40,12 @@ use crate::{
     index::{projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint,
-        SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking,
+        SectionCursor, SectionPosition, Shape, SpatialProbe, TotalFrame, VectorCandidate, VectorCandidates, VectorRanking,
         VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     seek::{self as index, Index, ReadSeek},
     text::{Document, Hit, TextRead, epochs::{PartitionBudget, PartitionLimit, PublishedStatistics}},
-    witness::DerivedFootprint,
+    witness::{DerivedFootprint, TotalTime},
 };
 
 /// A row's read-local origin.
@@ -110,13 +110,13 @@ pub trait SectionSource: Sync {
         &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess<'_>, _limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> { Ok(None) }
 
-    fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64>;
+    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<crate::total::KeptTotal>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
 
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Seek<Vec<u8>>>> + Send;
-    fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
+    fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Seek<Vec<(VersionId, AdapterRow)>>>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
@@ -407,9 +407,10 @@ pub async fn answer<S: SectionSource>(
                     pages = pages.saturating_add(cost.ordered_pages);
                     versions = versions.saturating_add(cost.ordered_versions);
                 }
-                Shape::Total { index, group } => {
+                Shape::Total { index, group, frame } => {
+                    let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
                     let (answer, footprint) = total_answer(
-                        captured, cut, defined, &query.predicate, index, group, &members, admission, access, visibility,
+                        captured, frame, defined, &query.predicate, index, group, &members, admission, access, visibility,
                     ).await?;
                     section_answers.insert(number, (answer, Some(footprint)));
                 }
@@ -473,8 +474,8 @@ pub async fn answer<S: SectionSource>(
             }
         }
         let row_ranges = if every { vec![index::whole_range()] } else { places.iter().map(|place| index::place_rows(place)).collect() };
-        let seek = captured.rows(defined, row_ranges, admission).await?;
-        let point = captured.rows(defined, named.iter().map(|key| index::row_point(key)).collect(), admission).await?;
+        let seek = captured.rows(defined, row_ranges, None, admission).await?;
+        let point = captured.rows(defined, named.iter().map(|key| index::row_point(key)).collect(), None, admission).await?;
         if access == RowAccess::All {
             work.insert(table.clone(), AdapterWork {
                 ordered_pages: pages.saturating_add(seek.pages).saturating_add(point.pages),
@@ -703,7 +704,7 @@ async fn spatial_answer<S: SectionSource>(
                     }
                 }
                 if candidates.is_empty() { continue; }
-                let found = captured.rows(defined, candidates.keys().map(|key| index::row_point(key)).collect(), budget).await?;
+                let found = captured.rows(defined, candidates.keys().map(|key| index::row_point(key)).collect(), None, budget).await?;
                 work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
                 work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
                 for (version, (row, origin)) in found.entries.into_iter().flatten() {
@@ -822,7 +823,7 @@ async fn ordered_answer<S: SectionSource>(
         }).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
         examined += batch.len();
-        let found = captured.rows(defined, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), budget).await?;
+        let found = captured.rows(defined, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), None, budget).await?;
         work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
         work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
         for ((entry, _, keys), histories) in batch.into_iter().zip(found.entries) {
@@ -895,7 +896,7 @@ async fn vector_answer<S: SectionSource>(
         let admitted = if matches!(access, RowAccess::Labels(_)) {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
-            Some(admitted_versions(captured, defined, keys, budget).await?)
+            Some(admitted_versions(captured, defined, keys, None, budget).await?)
         } else {
             None
         };
@@ -1008,7 +1009,7 @@ async fn score_vector_candidates<S: SectionSource>(
         if batch.is_empty() { break; }
         let versions: BTreeSet<_> = batch.iter().map(|candidate| candidate.version).collect();
         let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
-        let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
+        let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
         work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
         work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
         for (version, (row, origin)) in found.entries.into_iter().flatten() {
@@ -1074,7 +1075,7 @@ async fn text_answer<S: SectionSource>(
             keys.extend(text.document_rows(&text.ranges(&local), &source.sections)?);
             Ok::<_, Anomaly>(keys)
         })?;
-        Some(admitted_versions(captured, defined, documents, budget).await?)
+        Some(admitted_versions(captured, defined, documents, None, budget).await?)
     } else {
         None
     };
@@ -1147,7 +1148,7 @@ async fn text_answer<S: SectionSource>(
         }
         let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
-            let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+            let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
             work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
             work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
             for (version, row) in found.entries.into_iter().flatten() {
@@ -1201,7 +1202,7 @@ fn ranking_digest(ranked: &[Hit<'_>]) -> [u8; 32] {
 }
 
 async fn total_answer<S: SectionSource>(
-    captured: &S, cut: Cut, defined: &Defined, predicate: &crate::filter::Predicate,
+    captured: &S, frame: TotalFrame, defined: &Defined, predicate: &crate::filter::Predicate,
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     access: RowAccess<'_>, label_column: Option<&str>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
@@ -1217,7 +1218,9 @@ async fn total_answer<S: SectionSource>(
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
     let mut places = section_places(predicate, members);
+    let window = predicate.valid.section_window();
     let mut kept = 0u64;
+    let mut recheck_at = None;
     let admits_carry = |place: &[u8]| access == RowAccess::All
         || label_column == Some(crate::model::PLACE) && access.admits(Some(place));
     if *keeps_erased {
@@ -1227,10 +1230,13 @@ async fn total_answer<S: SectionSource>(
                 places.insert(place.to_vec());
             }
         }
-        let valid_until = Timestamp(predicate.valid.section_window().to);
         for place in places.iter().filter(|place| admits_carry(place)) {
-            let rows = captured.kept_erased_count(&key, place, valid_until)?;
-            kept = kept.checked_add(rows).ok_or_else(|| invalid_predicate("A kept total exceeds the count domain"))?;
+            let carry = captured.kept_erased_total(&key, place, Timestamp(window.to))?;
+            kept = crate::total::add_kept(kept, carry.count)?;
+            if frame.moving_valid_time && let Some(next) = carry.next_admission {
+                let boundary = index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
+                recheck_at = recheck_at.into_iter().chain(boundary).min();
+            }
         }
     }
     let mut ranges = Vec::new();
@@ -1242,35 +1248,44 @@ async fn total_answer<S: SectionSource>(
         }
         ranges.sort_unstable();
     }
+    let footprint = |key, ranges, recheck_at| ReadFootprint {
+        derived: Some(DerivedFootprint::ranges(key, ranges).with_total_time(TotalTime { frame, recheck_at })),
+        ..predicate.into()
+    };
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
-        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, range_footprint(predicate, key, ranges)));
+        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None)));
     };
     let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
     let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
     let admitted = if matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
         let mut rows = BTreeSet::new();
         for read in &reads {
-            rows.extend(crate::total::group_rows(read, &ranges, predicate.valid, cut.system_time.0, group.len())?);
+            let valid = if frame.moving_valid_time { ValidSelect::All } else { predicate.valid };
+            rows.extend(crate::total::group_rows(read, &ranges, valid, frame.live_at.0, group.len())?);
         }
-        Some(admitted_versions(captured, defined, rows, budget).await?)
+        Some(admitted_versions(captured, defined, rows, Some(frame.live_at), budget).await?)
     } else {
         None
     };
     // Each owner's wide partial, combined exactly; the overflow policy acts once, on the combination (SHARD-v2 R35).
-    let partials: Vec<_> = reads.iter().map(|read| crate::total::partial(
-        &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(),
-    )).collect();
+    let partials: Vec<_> = reads.into_iter().map(|read| {
+        let read = read.with_admitted_versions(admitted.as_ref());
+        let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
+            .min().map(Timestamp);
+        recheck_at = recheck_at.into_iter().chain(next).min();
+        crate::total::partial(&read, &ranges, predicate.valid, frame.live_at.0, sums.len())
+    }).collect();
     let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;
     let Answer::Total { count, .. } = &mut answer else { unreachable!("the signed total answers a total") };
-    *count = count.checked_add(kept).ok_or_else(|| invalid_predicate("A kept total exceeds the count domain"))?;
-    Ok((answer, range_footprint(predicate, key, ranges)))
+    *count = crate::total::add_kept(*count, kept)?;
+    Ok((answer, footprint(key, ranges, recheck_at)))
 }
 
 /// Resolves only the rows named by the selected index ranges, using the same visibility as a typed row read.
 async fn admitted_versions<S: SectionSource>(
-    captured: &S, defined: &Defined, keys: BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    captured: &S, defined: &Defined, keys: BTreeSet<Vec<u8>>, live_at: Option<Timestamp>, budget: &mut S::Budget,
 ) -> Result<BTreeSet<VersionId>> {
-    let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+    let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), live_at, budget).await?;
     Ok(found.entries.into_iter().flatten().map(|(version, _)| version).collect())
 }
 

@@ -535,6 +535,22 @@ impl<'a> IndexRead<'a> {
         self.entries_valid(range, ScanDirection::Forward, window, now)
     }
 
+    /// The first clock boundary that can change the total without a new commit.
+    pub fn total_boundary(&self, range: &KeyRange, window: ValidSlice, live_at: i64, moving: bool) -> Option<i64> {
+        if !moving {
+            return self.scan_valid(range, window, live_at).filter_map(temporal_bounds)
+                .map(|(_, expiry)| expiry).filter(|expiry| *expiry < i64::MAX).min();
+        }
+        self.sections.iter().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
+            .filter_map(temporal_bounds).filter_map(|(slice, expiry)| {
+                if expiry <= live_at || slice.to <= window.from { return None; }
+                let admission = clock_at_valid_boundary(live_at, window.from, slice.from);
+                if admission.is_some_and(|at| at >= expiry) { return None; }
+                let removal = clock_at_valid_boundary(live_at, window.from, slice.to);
+                admission.into_iter().chain(removal).chain((expiry < i64::MAX).then_some(expiry)).min()
+            }).min()
+    }
+
     /// Produces each live version once, in either index direction.
     pub fn entries_valid<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
@@ -644,6 +660,13 @@ impl<'a> IndexRead<'a> {
 }
 
 fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
+
+/// Project a future valid instant into the evaluation clock, retaining the current offset.
+pub(crate) fn clock_at_valid_boundary(live_at: i64, valid_at: i64, boundary: i64) -> Option<i64> {
+    (boundary > valid_at && boundary < i64::MAX).then(|| {
+        i64::try_from(i128::from(live_at) + i128::from(boundary) - i128::from(valid_at)).ok()
+    }).flatten()
+}
 
 fn valid_weight(entry: &SignedEntry, window: ValidSlice, now: i64) -> i128 {
     temporal_bounds(entry).filter(|(_, expiry)| now < *expiry).map_or(0, |(slice, _)| slice.within(window))

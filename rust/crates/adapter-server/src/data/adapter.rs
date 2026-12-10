@@ -1140,6 +1140,7 @@ mod tests {
                     index: "by_group".into(), group: vec![proto::TypedValue {
                         value: Some(proto::typed_value::Value::Utf8("chosen".into())),
                     }],
+                    frame: None,
                 })),
                 staged: None,
                 section_after: None,

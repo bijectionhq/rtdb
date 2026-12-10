@@ -1,5 +1,6 @@
 //! Durable sections and row histories pinned for the passive typed engine.
 
+use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
@@ -312,14 +313,14 @@ impl SectionSource for DurableSections<'_> {
         self.range.text_statistics(key, place, terms, access, limit)
     }
 
-    fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: rtdb_value::timestamp::Timestamp) -> Result<u64> {
+    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_typed::total::KeptTotal> {
         if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
             // The residue of a place lies in the head of the owner it had at the cut.
             let owner = self.owner_of(&key.table, place)?;
             let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-            return head.fold().meta.kept_erased_count(key, place, self.cut.system_time, valid_until);
+            return head.fold().meta.kept_erased_total(key, place, self.cut.system_time, valid_until);
         }
-        self.range.kept_erased_count(key, place, valid_until)
+        self.range.kept_erased_total(key, place, valid_until)
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
@@ -386,13 +387,13 @@ impl SectionSource for DurableSections<'_> {
         Ok(Seek { entries, pages: found.pages, versions: found.versions })
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut ReadBudget)
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut ReadBudget)
         -> Result<Seek<Vec<(VersionId, AdapterRow)>>>
     {
         let Some(ranked) = &self.ranked else {
             let table = def.def.table.table_ref();
             let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) else {
-                return seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, budget).await;
+                return seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await;
             };
             // A range of one place is its owner's; a range of no one place, every owner's, whose rows are kept where the
             // owner owned their place at the cut.
@@ -408,7 +409,7 @@ impl SectionSource for DurableSections<'_> {
                 }
                 if mine.is_empty() { continue; }
                 let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-                let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, mine, budget).await?;
+                let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, mine, live_at.unwrap_or(self.cut.system_time), budget).await?;
                 for group in rows.entries {
                     let mut kept = Vec::with_capacity(group.len());
                     for found_row in group {
@@ -432,7 +433,7 @@ impl SectionSource for DurableSections<'_> {
         for (owner, ranges) in by_owner {
             let head = ranked.heads.get(&owner).ok_or_else(missing_rank_owner)?;
             let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-            let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, ranges, budget).await?;
+            let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await?;
             found.entries.extend(rows.entries);
             found.pages = found.pages.saturating_add(rows.pages);
             found.versions = found.versions.saturating_add(rows.versions);
@@ -555,7 +556,7 @@ impl SectionSource for DurableSections<'_> {
 
 async fn seek_rank_rows(
     head: &CapturedHead, captured: &OrderedRanges<'_>, cut: Cut, scope: &ReaderScope, def: &Defined,
-    ranges: Vec<KeyRange>, budget: &mut ReadBudget,
+    ranges: Vec<KeyRange>, live_at: Timestamp, budget: &mut ReadBudget,
 ) -> Result<Seek<Vec<(VersionId, AdapterRow)>>> {
     let table = def.def.table.table_ref();
     let found = seek_ranges(captured, &table, ranges, budget).await?;
@@ -566,7 +567,7 @@ async fn seek_rank_rows(
     for group in found.entries {
         let mut rows = Vec::new();
         for (id, events) in group {
-            rows.extend(row_versions(captured, cut, def, &id, &events, visible).await?);
+            rows.extend(row_versions(captured, cut, live_at, def, &id, &events, visible).await?);
         }
         entries.push(rows);
     }
@@ -575,7 +576,7 @@ async fn seek_rank_rows(
 
 /// The typed version slices this captured cut sees, before any query-specific filter or projection.
 async fn row_versions(
-    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, id: &EntityId, events: &[StoredEvent],
+    captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
     visible: impl Fn(&StructFields<Value>) -> bool,
 ) -> Result<Vec<(VersionId, AdapterRow)>> {
     let EntityId::Binary(id) = id else { return Err(not_typed(&defined.def.table)) };
@@ -598,7 +599,7 @@ async fn row_versions(
             };
             for (from, to) in shown {
                 let row = cells::row(defined, id, Interval::from_micros(from, to)?, stored)?;
-                if row.live_at(cut.system_time.0) {
+                if row.live_at(live_at.0) {
                     rows.push((version_of(&event), (row, origin)));
                 }
             }

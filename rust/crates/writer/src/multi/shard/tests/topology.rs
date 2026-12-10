@@ -911,7 +911,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
         two.head().meta.moved_carries(|_, _| true), KeptCarries::from([(at(b"moved"), 3)]),
         "the receiver's carry for the moved places equals the giver's, and no other place's",
     );
-    assert_eq!(two.head().meta.kept_erased_count(&key, b"moved", Timestamp(100), Timestamp::MAX).unwrap(), 3,
+    assert_eq!(two.head().meta.kept_erased_total(&key, b"moved", Timestamp(100), Timestamp::MAX).unwrap().count, 3,
         "a purge reads the moved place's total at its new owner");
     assert_eq!(one.head().meta.moved_carries(|_, _| true), giver_holds, "the giver keeps what it held");
 

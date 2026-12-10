@@ -442,6 +442,10 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         Wire::Total(total) => Shape::Total {
             index: total.index.clone(),
             group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
+            frame: total.frame.as_ref().map(|frame| rtdb_typed::query::TotalFrame {
+                live_at: rtdb_value::timestamp::Timestamp(frame.live_at_micros),
+                moving_valid_time: frame.moving_valid_time,
+            }),
         },
         Wire::Text(text) => Shape::Text {
             index: text.index.clone(), query: text.query.clone(), project: projection(text.project.as_ref()), limit: text.limit,

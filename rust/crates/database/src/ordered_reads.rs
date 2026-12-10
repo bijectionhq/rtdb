@@ -78,8 +78,8 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// The residue is part of the authenticated head at the same cut as the row sections.
-    pub fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64> {
-        self.head.meta.kept_erased_count(key, place, self.cut.system_time, valid_until)
+    pub fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_typed::total::KeptTotal> {
+        self.head.meta.kept_erased_total(key, place, self.cut.system_time, valid_until)
     }
 
     pub fn kept_erased_places<'b>(&'b self, key: &'b SectionKey) -> impl Iterator<Item = &'b [u8]> {

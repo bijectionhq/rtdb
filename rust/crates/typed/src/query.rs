@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::coord::TimedCut;
+use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -26,7 +26,7 @@ pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatist
 use ranked::RankOrder;
 
 use super::{
-    filter::{Keyset, OrderKey, Predicate, check_order},
+    filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order},
     model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, Value},
 };
 
@@ -60,6 +60,13 @@ pub enum Measure {
     Max(String),
 }
 
+/// A total's evaluation clock. A moving valid instant advances by the same elapsed time as this clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalFrame {
+    pub live_at: Timestamp,
+    pub moving_valid_time: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
@@ -68,7 +75,7 @@ pub enum Shape {
     Text { index: String, query: String, project: Projection, limit: u32, #[serde(default)] after: Option<RankedCursor> },
     Vector { index: String, vector: Vec<F32>, near: Option<Nearness>, project: Projection, limit: u32, after: Option<RankedCursor> },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
-    Total { index: String, group: Vec<Value> },
+    Total { index: String, group: Vec<Value>, frame: Option<TotalFrame> },
     Fuse { text: TextProbe, vector: VectorProbe, project: Projection, limit: u32, after: Option<RankedCursor> },
 }
 
@@ -183,9 +190,12 @@ impl Query {
                 }
                 Ok(())
             }
-            Shape::Total { index: name, group } => {
+            Shape::Total { index: name, group, frame } => {
                 if !self.staged.is_empty() {
                     return Err("A signed total requires a committed view".into());
+                }
+                if frame.is_some_and(|frame| frame.moving_valid_time) && !matches!(self.predicate.valid, ValidSelect::At(_)) {
+                    return Err("A moving total requires a valid-time instant".into());
                 }
                 let Some(IndexKind::Total { group_by, .. }) = def.index(name).map(|index| &index.kind) else {
                     return Err(format!("Table {} has no total projection {name}", def.table));

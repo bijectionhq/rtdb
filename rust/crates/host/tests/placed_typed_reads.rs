@@ -103,7 +103,7 @@ async fn two_owners() -> (PlacedDatabase, PlacedCell) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_total_over_two_owners_counts_the_rows_of_both() {
     let (driver, _cell) = two_owners().await;
-    let total = query(Shape::Total { index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
+    let total = query(Shape::Total { frame: None, index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
     let (read, _) = driver.adapter_read(vec![total], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Total { count: u64::from(ROWS), sums: Vec::new() });
 }

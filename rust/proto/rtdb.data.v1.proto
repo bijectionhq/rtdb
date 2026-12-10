@@ -951,8 +951,15 @@ message Query {
   // Reads a single group from a total projection. The predicate selects
   // places and valid time.
   message Total {
+    message Frame {
+      sint64 live_at_micros = 1;
+      // When true, the predicate's valid instant advances with frame time.
+      bool moving_valid_time = 2;
+    }
     string index = 1;
     repeated TypedValue group = 2;
+    // When omitted, expiry is evaluated at the recorded cut's system time.
+    Frame frame = 3;
   }
   message Text {
     string index = 1;

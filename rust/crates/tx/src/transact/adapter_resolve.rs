@@ -567,7 +567,9 @@ fn witness_part_at(
         corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
         epochs.first_change(selected, Version(since), Version(latest.max(since)))
     });
-    let expiry = if defined.def.expires {
+    let expiry = if let Some(time) = witness.footprint().total_time() {
+        time.recheck_at
+    } else if defined.def.expires {
         expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter_map(|row| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| match row.columns.get(column) {

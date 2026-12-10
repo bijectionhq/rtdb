@@ -82,14 +82,10 @@ impl SectionSource for MemorySections<'_> {
         self.state.tables.get(&TableName::new(&table.schema, &table.table)?)?.visibility.as_ref().map(|label| label.column.as_str())
     }
 
-    fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64> {
+    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<crate::total::KeptTotal> {
         let start = (key.clone(), place.to_vec(), Timestamp::MIN);
         let end = (key.clone(), place.to_vec(), self.cut.system_time);
-        self.state.kept_counts.range(start..=end).filter(|((_, _, at), _)| *at < valid_until)
-            .try_fold(0u64, |count, (_, rows)| count.checked_add(*rows).ok_or_else(|| {
-                let kind = Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid);
-                Anomaly::from_code(kind.code(), "The kept count exceeds the count domain")
-            }))
+        crate::total::kept_total(self.state.kept_counts.range(start..=end).map(|((_, _, at), rows)| (*at, *rows)), valid_until)
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
@@ -119,7 +115,7 @@ impl SectionSource for MemorySections<'_> {
         Ok(Seek { entries, pages: 0, versions: 0 })
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Seek<Vec<(VersionId, AdapterRow)>>> {
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Seek<Vec<(VersionId, AdapterRow)>>> {
         let table = &self.state.tables[&def.def.table];
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
@@ -129,7 +125,7 @@ impl SectionSource for MemorySections<'_> {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
                 for (row, event) in table.visible(history, |event| self.mask.contains(&event.version)) {
-                    if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| typed_label(&row, &label.column))) {
+                    if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| typed_label(&row, &label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         rows.push((event.version, (row, event.origin(self.database))));
                         versions += 1;

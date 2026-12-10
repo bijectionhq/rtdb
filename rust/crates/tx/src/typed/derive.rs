@@ -447,6 +447,9 @@ pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<StoredEvent>, after: TimedCut,
     valid: rtdb_typed::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_typed::witness::DerivedFootprint,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
+    let time = footprint.total_time();
+    let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { rtdb_typed::filter::ValidSelect::All } else { valid };
+    let live_at = time.map_or(after.system_time, |time| time.frame.live_at);
     let window = valid.section_window();
     let committed = |event: &StoredEvent| event.system_from > after.system_time;
     if events.iter().filter(|event| committed(event)).any(|event| {
@@ -472,7 +475,7 @@ pub fn witness_commits(
                 else { slice.from < window.to && window.from < slice.to }
             };
             if sliced && (!ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
-                || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= after.system_time.0))
+                || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= live_at.0))
             {
                 continue;
             }

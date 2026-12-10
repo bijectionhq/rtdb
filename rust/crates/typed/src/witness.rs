@@ -12,7 +12,7 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope,
 use serde::{Deserialize, Serialize};
 
 use super::{filter::{Predicate, ValidSelect}, model::TableName};
-use crate::text::epochs::{EpochSelection, TextEpochs};
+use crate::{query::TotalFrame, text::epochs::{EpochSelection, TextEpochs}};
 
 /// A witness's read scope. It includes the temporal selector and every place the
 /// query may read, including family members not present at the captured cut.
@@ -55,7 +55,7 @@ pub struct WitnessEvidence {
 
 impl WitnessEvidence {
     const LIFETIME_MICROS: i64 = 5 * 60 * 1_000_000;
-    const ENCODING: &'static [u8] = b"rtdb.witness\x02";
+    const ENCODING: &'static [u8] = b"rtdb.witness\x03";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: WitnessSelection,
@@ -120,6 +120,14 @@ fn witness_encoding() -> impl Options {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DerivedFootprint {
     projections: Vec<ProjectionFootprint>,
+    total_time: Option<TotalTime>,
+}
+
+/// The evaluation clock and first possible time-only change of a total over the captured cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalTime {
+    pub frame: TotalFrame,
+    pub recheck_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,15 +149,22 @@ impl DerivedFootprint {
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys), epochs: Arc::default(),
-        }] }
+        }], total_time: None }
     }
 
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(),
-        }] }
+        }], total_time: None }
     }
+
+    pub(crate) fn with_total_time(mut self, total_time: TotalTime) -> Self {
+        self.total_time = Some(total_time);
+        self
+    }
+
+    pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
 
     /// This footprint recording the label epochs a read summed, per section and place (SHARD-v2 ix-guard, R26). A read
     /// across owners records each owner part's observation (`rtdb_writer`'s `observed_epochs`); the witness is judged
@@ -160,6 +175,7 @@ impl DerivedFootprint {
     }
 
     pub fn combine(mut self, other: Self) -> Self {
+        debug_assert!(self.total_time.is_none() && other.total_time.is_none());
         self.projections.extend(other.projections);
         self
     }

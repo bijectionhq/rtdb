@@ -241,9 +241,13 @@ pub fn query_to_wire(
                 })
                 .collect(),
         }),
-        Shape::Total { index, group } => q::Shape::Total(q::Total {
+        Shape::Total { index, group, frame } => q::Shape::Total(q::Total {
             index: index.clone(),
             group: group.iter().map(value_to_wire).collect(),
+            frame: frame.map(|frame| q::total::Frame {
+                live_at_micros: frame.live_at.0,
+                moving_valid_time: frame.moving_valid_time,
+            }),
         }),
         Shape::Text {
             index,
