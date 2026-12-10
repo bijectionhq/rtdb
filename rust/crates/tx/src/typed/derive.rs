@@ -205,7 +205,9 @@ fn text_source_deltas(
     Ok(places)
 }
 
-pub(crate) fn labelled_corpus_deltas(at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>) -> Result<LabelDeltas> {
+pub(crate) fn labelled_corpus_deltas<'a>(
+    at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>, labels: &BTreeMap<VersionId, TextLabel>,
+) -> Result<LabelDeltas> {
     let mut partitions = BTreeMap::<_, Vec<_>>::new();
     for entry in entries {
         let label = labels.get(&entry.version).ok_or_else(|| Anomaly::from_code(

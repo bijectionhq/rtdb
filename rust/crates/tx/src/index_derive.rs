@@ -10,13 +10,14 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}, text::epochs::{PlaceEpochs, TextLabel}};
+use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}, text::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, key_terms, labelled_corpus_deltas, statistics_label};
 use crate::transact::Effect;
 
 const HOME: &[u8] = b"";
+type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
 
 pub(crate) fn needs_epoch_rows(
     meta: &DbHead, definition: &BranchTable, table: &TableRef, place: &[u8], time: i64,
@@ -82,17 +83,16 @@ pub(crate) fn derive_write<'a>(
         let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
         let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
         for target in text {
-            let mut places = sql_partitions(at, time, &table_delta[&target.key], &labels)?;
+            let mut places = sql_source_deltas(at, time, &table_delta[&target.key], &labels, snapshot, &target.key)?;
             if class.is_home() { places.entry(HOME.to_vec()).or_default(); }
             let mut work = Vec::new();
-            for (place, mut changes) in places {
+            for (place, changes) in places {
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                 let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
                 let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
-                for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                 work.push((place, changes, previous, due));
             }
-            let mut rebuilt = LabelDeltas::new();
+            let mut rebuilt = PlaceSourceDeltas::new();
             if work.iter().any(|(_, _, previous, due)| previous.is_none() || !due.is_empty()) {
                 if rows.is_none() { rows = Some(rows_after_write(table, snapshot, histories, &events)?); }
                 let due_places = work.iter().filter(|(_, _, previous, due)| previous.is_none() || !due.is_empty())
@@ -102,25 +102,31 @@ pub(crate) fn derive_write<'a>(
                     snapshot, visibility.as_ref(), at, time, &due_places,
                 )?;
             }
-            for (place, mut changes, previous, due) in work {
-                let mut partitions = rebuilt.remove(&place).unwrap_or_default();
-                if previous.is_some() {
-                    partitions.retain(|label, _| due.contains(label));
-                }
-                for delta in partitions.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
-                let next = if let Some(previous) = previous {
-                    for label in due {
-                        changes.remove(&label);
-                        partitions.entry(label).or_default();
+            for (place, changes, previous, due) in work {
+                let observed = rebuilt.remove(&place).unwrap_or_default();
+                let next = match previous {
+                    Some(previous) if previous.has_live_source_history() => {
+                        let changes = previous.reconcile_sources(&due, changes, observed)?;
+                        previous.apply_sources(cut, changes, floor)?
                     }
-                    let mut next = previous.apply(Version(at), time, changes, floor)?;
-                    next.reconcile_partitions(cut, floor, partitions)?;
-                    next
-                } else {
-                    let next = PlaceEpochs::from_partitions(cut, visibility_column, partitions)?;
-                    match meta.text_epochs(&target.key, &place).filter(|epochs| epochs.matches_visibility(visibility_column)) {
-                        Some(previous) => previous.with_restored_successor(next),
-                        None => next,
+                    Some(previous) => {
+                        let mut changes = source_label_deltas(&changes);
+                        let mut partitions = source_label_deltas(&observed);
+                        partitions.retain(|label, _| due.contains(label));
+                        for label in due {
+                            changes.remove(&label);
+                            partitions.entry(label).or_default();
+                        }
+                        let mut next = previous.apply(Version(at), time, changes, floor)?;
+                        next.reconcile_partitions(cut, floor, partitions)?;
+                        next
+                    }
+                    None => {
+                        let next = PlaceEpochs::from_sources(cut, visibility_column, observed)?;
+                        match meta.text_epochs(&target.key, &place).filter(|epochs| epochs.matches_visibility(visibility_column)) {
+                            Some(previous) => previous.with_restored_successor(next),
+                            None => next,
+                        }
                     }
                 };
                 meta.install_text_epochs(target.key.clone(), place, next);
@@ -149,17 +155,14 @@ fn rows_after_write(
 fn rebuild_partitions<'a>(
     target: &IndexTarget<'_>, class: &PlacementClass, rows: impl IntoIterator<Item = &'a Vec<StoredEvent>>,
     snapshot: &Snapshot, visibility: Option<&Visibility>, at: u64, time: i64, due_places: &BTreeSet<&[u8]>,
-) -> Result<LabelDeltas> {
-    let mut rebuilt = LabelDeltas::new();
+) -> Result<PlaceSourceDeltas> {
+    let mut rebuilt = PlaceSourceDeltas::new();
     for history in rows {
         let entries = sql::current_text_entries(target, class, history, at, time)?;
         let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect();
-        for (place, partitions) in sql_partitions(at, time, &entries, &labels)? {
+        for (place, partitions) in sql_source_deltas(at, time, &entries, &labels, snapshot, &target.key)? {
             if !due_places.contains(place.as_slice()) { continue; }
-            let held = rebuilt.entry(place).or_default();
-            for (label, delta) in partitions {
-                held.entry(label).or_default().accumulate(delta);
-            }
+            rebuilt.entry(place).or_default().extend(partitions);
         }
     }
     Ok(rebuilt)
@@ -204,11 +207,33 @@ pub(crate) fn clear_erased_epochs(
     Ok(())
 }
 
-fn sql_partitions(
+fn sql_source_deltas(
     at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>,
+    snapshot: &Snapshot, key: &SectionKey,
+) -> Result<PlaceSourceDeltas> {
+    let mut sources = BTreeMap::<VersionId, Vec<_>>::new();
+    for entry in entries {
+        sources.entry(entry.version).or_default().push(entry);
+    }
+    let mut places = PlaceSourceDeltas::new();
+    for (version, entries) in sources {
+        for (place, partitions) in sql_partitions(at, time, entries, labels)? {
+            let held = places.entry(place.clone()).or_default();
+            for (label, mut delta) in partitions {
+                key_terms(&mut delta.corpus, snapshot, key, &place);
+                held.insert(version, (label, delta));
+            }
+        }
+    }
+    Ok(places)
+}
+
+fn sql_partitions<'a>(
+    at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>, labels: &BTreeMap<VersionId, TextLabel>,
 ) -> Result<LabelDeltas> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL text statistics entry");
-    let mut partitions = labelled_corpus_deltas(at, time, entries, labels)?;
+    let entries: Vec<_> = entries.into_iter().collect();
+    let mut partitions = labelled_corpus_deltas(at, time, entries.iter().copied(), labels)?;
     for entry in entries {
         let (key, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;
         let (place, rest) = split_ordered_place(key).ok_or_else(corrupt)?;

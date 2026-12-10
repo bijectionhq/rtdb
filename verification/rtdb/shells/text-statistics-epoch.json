@@ -75,8 +75,9 @@
       ],
       "require": {
         "SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication": "let \\(place, rest\\) = split_ordered_place\\(key\\)\\.ok_or_else\\(corrupt\\)\\?;[\\s\\S]*?let labels = partitions\\.entry\\(place\\)\\.or_default\\(\\);",
-        "SQL publishes epochs under the same place that keys the term counts": "key_terms\\(&mut delta\\.corpus, snapshot, &target\\.key, &place\\);[\\s\\S]*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
-        "a named SQL erase clears the epochs under the erased put's canonical locality": "let place = sql::put_place\\(table, class, cells\\)\\?;\\s*meta\\.clear_text_place_epochs\\(table, &place\\);"
+        "SQL publishes epochs under the same place that keys the term counts": "(?s)let mut places = sql_source_deltas\\(at, time, &table_delta\\[&target\\.key\\], &labels, snapshot, &target\\.key\\)\\?;.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);.*?fn sql_source_deltas\\(.*?for \\(place, partitions\\) in sql_partitions\\(at, time, entries, labels\\)\\? \\{.*?key_terms\\(&mut delta\\.corpus, snapshot, key, &place\\);\\s*held\\.insert\\(version, \\(label, delta\\)\\);",
+        "a named SQL erase clears the epochs under the erased put's canonical locality": "let place = sql::put_place\\(table, class, cells\\)\\?;\\s*meta\\.clear_text_place_epochs\\(table, &place\\);",
+        "SQL due partitions fold the exact version-local replacement as a signed delta": "(?s)Some\\(previous\\) if previous\\.has_live_source_history\\(\\) => \\{\\s*let changes = previous\\.reconcile_sources\\(&due, changes, observed\\)\\?;\\s*previous\\.apply_sources\\(cut, changes, floor\\)\\?"
       }
     },
     {
@@ -217,7 +218,7 @@
         "rust/crates/tx/src/index_derive.rs"
       ],
       "require": {
-        "transaction evidence owns the complete SQL text statistics transition of its named place": "for \\(place, mut changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
+        "transaction evidence owns the complete SQL text statistics transition of its named place": "for \\(place, changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
       }
     },
     {

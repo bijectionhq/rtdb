@@ -42,6 +42,8 @@ entity SearchIndex {
 -- Historical and current SQL search share the same signed projection regardless of the declaration's history option.
 -- An admitted search whose grammar cannot use a term intersection nominates candidates from the signed document section for exact SQL evaluation.
 -- Home SQL apply and replay publish independent text statistics epochs from the signed changes under the label of each source version.
+-- New SQL checkpoints retain version-local numeric histories, including the future valid-time boundaries of each source version.
+-- Reconciliation at a due boundary folds the signed difference from those source images under the ordinary drift rules.
 -- SQL scores rare term frequencies exactly from admitted posting ranges at the pinned cut.
 -- The next valid-time boundary of each label partition is authenticated with its epoch.
 -- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.

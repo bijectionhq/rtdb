@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
-pub use sources::{SourceDeltas, SourceErase};
+pub use sources::{SourceDeltas, SourceErase, by_label as source_label_deltas};
 use sources::Sources;
 
 /// Labels are domain-separated lineage digests. The unlabelled partition has no label digest.
@@ -456,6 +456,15 @@ impl PlaceEpochs {
 
     pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = crate::projection::VersionId> + '_ {
         self.sources.iter().flat_map(move |sources| sources.versions_of(iid))
+    }
+
+    /// Replaces the due labels' numeric images while keeping the ordinary changes to other labels.
+    pub fn reconcile_sources(
+        &self, due: &BTreeSet<TextLabel>, mut changes: SourceDeltas, observed: SourceDeltas,
+    ) -> Result<SourceDeltas> {
+        if due.is_empty() { return Ok(changes); }
+        self.sources.as_ref().ok_or_else(invalid)?.reconcile(due, &mut changes, observed)?;
+        Ok(changes)
     }
 
     /// Resolves the erased source versions to numeric changes in the original sample intervals.
@@ -1114,6 +1123,33 @@ mod tests {
         assert_eq!(moving.documents.values.at(Version(10)).unwrap().1.clock, None);
         assert_eq!(moving.length.values.at(Version(11)).unwrap().1.clock, Some(Timestamp(110)));
         assert_eq!(moving.live.as_ref().unwrap().clock, Some(Timestamp(110)));
+    }
+
+    #[test]
+    fn sql_source_reconciliation_keeps_old_samples_and_clears_the_due_boundary() -> Result<()> {
+        use crate::projection::VersionId;
+
+        let old = VersionId { iid: [1; 16], system_from: 100, ordinal: 1 };
+        let kept = VersionId { iid: [2; 16], ..old };
+        let stable = delta(CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::new() });
+        let before = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([
+            (old, (None, PartitionDelta { expiries: BTreeMap::from([(200, 1)]), ..stable.clone() })),
+            (kept, (None, stable.clone())),
+        ]))?;
+        let due = before.due_partitions(200);
+        assert_eq!(due, BTreeSet::from([None]));
+        let changes = before.reconcile_sources(&due, SourceDeltas::new(), BTreeMap::from([(kept, (None, stable))]))?;
+        let after = before.apply_sources(cut(20, 200), changes, Version(0))?;
+        assert!(after.due_partitions(200).is_empty());
+        assert_eq!(after.statistics(Version(20), &[]).unwrap().0, Version(10));
+        let erase = SourceErase { retired: BTreeSet::from([old]), changes: SourceDeltas::new() };
+        let evidence = after.source_erasure(cut(30, 300), &erase)?.unwrap();
+        let corrected = after.apply_source_erasure(cut(30, 300), &erase, evidence, Version(0))?;
+        for at in [Version(10), Version(20), Version(30)] {
+            let (_, statistics) = corrected.statistics(at, &[]).unwrap();
+            assert_eq!((statistics.documents, statistics.length), (1, 1));
+        }
+        Ok(())
     }
 
     #[test]

@@ -34,6 +34,27 @@ impl Sources {
         self.0.range(first..=last).map(|(version, _)| *version)
     }
 
+    pub(super) fn reconcile(&self, due: &BTreeSet<TextLabel>, changes: &mut SourceDeltas, observed: SourceDeltas) -> Result<()> {
+        changes.retain(|_, (label, _)| !due.contains(label));
+        for (&version, source) in &self.0 {
+            if due.contains(&source.label)
+                && let Some(previous) = source.current().filter(|image| **image != PartitionDelta::default())
+            {
+                let mut delta = PartitionDelta::default();
+                delta.subtract(previous);
+                changes.insert(version, (source.label, delta));
+            }
+        }
+        for (version, (label, image)) in observed {
+            if due.contains(&label) {
+                let (previous_label, delta) = changes.entry(version).or_insert_with(|| (label, PartitionDelta::default()));
+                if *previous_label != label { return Err(invalid()); }
+                delta.accumulate(image);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn erase(
         &self, at: Version, edit: &SourceErase,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
@@ -152,7 +173,7 @@ impl Source {
     }
 }
 
-pub(super) fn by_label(sources: &SourceDeltas) -> BTreeMap<TextLabel, PartitionDelta> {
+pub fn by_label(sources: &SourceDeltas) -> BTreeMap<TextLabel, PartitionDelta> {
     let mut changes = BTreeMap::<_, PartitionDelta>::new();
     for (label, delta) in sources.values() {
         changes.entry(*label).or_default().accumulate(delta.clone());

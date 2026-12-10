@@ -18,6 +18,8 @@ A current committed SQL read uses the sum of its admitted label epochs under one
 Historical and valid-time selections, inspected reads, overlays, unavailable epochs and patterns on placed tables use exact signed corpus statistics from the same pinned owners.
 Apply and replay publish text epochs from signed changes under the locality and label of each source version, for staged and active SQL projections.
 SQL publishes a partition's future valid-time boundaries in its authenticated deadline timeline.
+New SQL checkpoints preserve the numeric contribution of each exact source version under its own label and locality.
+When an admitted boundary is due, reconciliation replaces the live numeric images of just the due labels and folds the signed difference with the remaining labels' ordinary changes.
 When the statement clock reaches an admitted boundary, exact statistics serve that read until the next table write rebuilds the affected partition.
 An erase clears the home SQL projection's epochs at its cut, so subsequent scoring uses the masked signed corpus until publication resumes.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
