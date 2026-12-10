@@ -1,6 +1,6 @@
 //! The index entries typed rows derive (wave 46 I1, round-27 E1; `dev/architecture/index.md`).
 //!
-//! Each declared ordered index of a typed table is a [`Projection`]. A staged write derives, for every index of every
+//! Each maintained index of a typed table is a [`Projection`]. A staged write derives, for every index of every
 //! typed table it writes, the signed entries of its events ([`derive_write`]): an event retracts the entries of each
 //! version it leaves with no visible valid time (a put or a delete covering it, an erase ending the row), and a put
 //! asserts its own. The versions a write starts from are read from the row's history at the write's basis
@@ -13,9 +13,10 @@
 
 use std::collections::BTreeMap;
 
+pub use rtdb_fold_core::index::projection::VersionId;
 use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
-    index::{projection::{FlatRouting, Kind, Projection, RowImage, VersionId}, section::{Section, SignedEntry}},
+    index::{projection::{FlatRouting, Kind, Projection, RowImage}, section::{Section, Sign, SignedEntry, ValidSlice}},
 };
 use std::sync::Arc;
 
@@ -35,14 +36,17 @@ use rtdb_value::{
 
 use super::{cells, model::{Defined, ID, IndexKind, Row, TableDef, TableName}};
 
-/// The projection the typed store maintains for a declared index of `kind`: one for each ordered index. Text, vector and
-/// spatial indexes are ranked by their own readers (wave 46 I3, I4), whose projections arrive as staged generations.
+/// The projection the typed store maintains for a declared index of `kind`.
 pub fn projection(kind: &IndexKind) -> Option<Projection> {
     match kind {
         IndexKind::Ordered { columns } => Some(Projection {
             kind: Kind::Ordered { columns: columns.clone() }, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
         }),
-        IndexKind::Text { .. } | IndexKind::Vector { .. } | IndexKind::Spatial { .. } => None,
+        IndexKind::Text { column, analyzer } => Some(Projection {
+            kind: Kind::Text { column: column.clone(), analyzer: analyzer.0 },
+            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
+        }),
+        IndexKind::Vector { .. } | IndexKind::Spatial { .. } => None,
     }
 }
 
@@ -123,7 +127,7 @@ struct Asserted {
     remaining: Vec<(i64, i64)>,
 }
 
-fn version_of(event: &StoredEvent) -> VersionId {
+pub fn version_of(event: &StoredEvent) -> VersionId {
     VersionId { iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal() }
 }
 
@@ -134,6 +138,67 @@ fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
     remaining.iter().flat_map(|&(start, end)| {
         [(start, end.min(lo)), (start.max(hi), end)].into_iter().filter(|(from, to)| from < to)
     }).collect()
+}
+
+/// One version's entries for the valid-time slices that an event asserts or ends.
+fn signed(
+    projection: &Projection, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
+    entries: &mut Vec<SignedEntry>,
+) {
+    if matches!(projection.kind, Kind::Text { .. }) {
+        let derived = projection.derive(image, &FlatRouting);
+        for &(from, to) in slices {
+            if from >= to { continue; }
+            entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
+                let mut key = key.clone();
+                image.version.encode(&mut key);
+                ValidSlice { from, to }.append(&mut key);
+                let mut payload = payload.clone();
+                payload.extend_from_slice(&image.row.expires.unwrap_or(i64::MAX).to_be_bytes());
+                SignedEntry {
+                    key, version: image.version, at: stamp.0, time: stamp.1, sign, payload, summary: summary.clone(),
+                }
+            }));
+        }
+    } else if whole {
+        let (before, after) = match sign {
+            Sign::Minus => (Some(image as &dyn RowImage), None),
+            Sign::Plus => (None, Some(image as &dyn RowImage)),
+        };
+        entries.extend(projection.delta(stamp, before, after, &FlatRouting));
+    }
+}
+
+/// Apply an event over the same timeline for write, history replay and file repair.
+fn derive_event(
+    held: &mut Vec<Asserted>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
+    indexes: &[(Projection, SectionKey)], delta: &mut IndexDelta,
+) {
+    let replaced = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
+    for mut version in std::mem::take(held) {
+        let previous = std::mem::take(&mut version.remaining);
+        version.remaining = outside(&previous, replaced);
+        if let Some(stamp) = stamp {
+            let ended: Vec<_> = previous.into_iter().map(|(from, to)| (from.max(replaced.0), to.min(replaced.1)))
+                .filter(|(from, to)| from < to).collect();
+            if !ended.is_empty() {
+                for (projection, key) in indexes {
+                    signed(projection, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(),
+                        delta.entry(key.clone()).or_default());
+                }
+            }
+        }
+        if !version.remaining.is_empty() { held.push(version); }
+    }
+    if let Some(image) = put {
+        let remaining = vec![span(&event.valid_time)];
+        if let Some(stamp) = stamp {
+            for (projection, key) in indexes {
+                signed(projection, stamp, &image, Sign::Plus, &remaining, true, delta.entry(key.clone()).or_default());
+            }
+        }
+        held.push(Asserted { image, remaining });
+    }
 }
 
 /// The image of a stored put of `defined`'s table.
@@ -229,33 +294,11 @@ pub fn derive_write(
                 rows.insert(event.iid, asserted(defined, table, generation, &history, erasures)?);
             }
             let held = rows.get_mut(&event.iid).unwrap_or_else(|| unreachable!("inserted above"));
-            let mut ended = Vec::new();
-            match &event.operation {
-                StoredOperation::Erase => ended.append(held),
-                StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => {
-                    let valid = span(&event.valid_time);
-                    for mut version in std::mem::take(held) {
-                        version.remaining = outside(&version.remaining, valid);
-                        if version.remaining.is_empty() { ended.push(version) } else { held.push(version) }
-                    }
-                }
-            }
             let put = match &event.operation {
                 StoredOperation::Put(stored) => Some(image(defined, &event, stored)?),
                 _ => None,
             };
-            for (projection, key) in &indexes {
-                let entries = delta.entry(key.clone()).or_default();
-                for version in &ended {
-                    entries.extend(projection.delta((at, time), Some(&version.image), None, &FlatRouting));
-                }
-                if let Some(put) = &put {
-                    entries.extend(projection.delta((at, time), None, Some(put), &FlatRouting));
-                }
-            }
-            if let Some(put) = put {
-                held.push(Asserted { remaining: vec![span(&event.valid_time)], image: put });
-            }
+            derive_event(held, &event, put, Some((at, time)), &indexes, &mut delta);
         }
     }
     Ok(delta)
@@ -331,43 +374,19 @@ fn derive_events(
         let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
         let time = event.system_from.0;
         let held = rows.entry(event.iid).or_default();
-        let mut ended = Vec::new();
-        match &event.operation {
-            StoredOperation::Erase => ended.append(held),
-            _ => {
-                let valid = span(&event.valid_time);
-                for mut version in std::mem::take(held) {
-                    version.remaining = outside(&version.remaining, valid);
-                    if version.remaining.is_empty() { ended.push(version) } else { held.push(version) }
-                }
-            }
-        }
         let put = match &event.operation {
             StoredOperation::Put(stored) if generation == 0 || cells::written_position(stored).is_some_and(|written| written >= generation) => {
                 Some(image(defined, &event, stored)?)
             }
             _ => None,
         };
-        if emit(&event) {
-            for (projection, key) in indexes {
-                let entries = delta.entry(key.clone()).or_default();
-                for version in &ended {
-                    entries.extend(projection.delta((at, time), Some(&version.image), None, &FlatRouting));
-                }
-                if let Some(put) = &put {
-                    entries.extend(projection.delta((at, time), None, Some(put), &FlatRouting));
-                }
-            }
-        }
-        if let Some(put) = put {
-            held.push(Asserted { remaining: vec![span(&event.valid_time)], image: put });
-        }
+        derive_event(held, &event, put, emit(&event).then_some((at, time)), indexes, &mut delta);
     }
     Ok(delta)
 }
 
 /// The typed store's [`SectionDerivation`] over the tables `definitions` defines at the read: what derives a file's
-/// section of one of their ordered indexes again where its stored one is missing or damaged, or where a staged
+/// section of one of their indexes again where its stored one is missing or damaged, or where a staged
 /// generation has none yet.
 pub struct TypedDerivation {
     pub definitions: BTreeMap<TableName, Defined>,
@@ -491,12 +510,46 @@ mod tests {
     }
 
     #[test]
-    fn the_projection_of_an_ordered_index_is_maintained_and_no_other_kind_is() {
+    fn the_ordered_and_text_projections_are_maintained_with_distinct_keys() {
         let mut defined = parts();
-        defined.def.indexes.push(IndexDef { name: "by_text".to_owned(), kind: IndexKind::Text { column: "part".to_owned() } });
-        assert_eq!(section_keys(&defined.def, 7).map(|(name, ..)| name).collect::<Vec<_>>(), ["by_part"]);
-        assert!(section_key(&defined.def, "by_text", 7).is_none());
+        defined.def.indexes.push(IndexDef { name: "by_text".to_owned(), kind: IndexKind::Text { column: "part".to_owned(), analyzer: Default::default() } });
+        assert_eq!(section_keys(&defined.def, 7).map(|(name, ..)| name).collect::<Vec<_>>(), ["by_part", "by_text"]);
+        assert_ne!(section_key(&defined.def, "by_text", 7), section_key(&defined.def, "by_part", 7));
         assert_eq!(section_key(&defined.def, "by_part", 7).unwrap().generation, 7);
+    }
+
+    #[test]
+    fn text_retractions_respect_valid_slices_expiry_and_erase_masks() {
+        use crate::typed::{filter::ValidSelect, model::TextAnalyzer, text::TextRead};
+
+        let mut defined = parts();
+        let analyzer = TextAnalyzer::try_from("english_stop".to_owned()).unwrap();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer };
+        defined.def.valid_time = true;
+        defined.def.expires = true;
+        let mut original = row(b"a", b"");
+        original.columns.insert("part".to_owned(), Value::Utf8("The foxes run".to_owned()));
+        let mut update = original.clone();
+        update.columns.insert("part".to_owned(), Value::Utf8("Owls wait".to_owned()));
+        update.expires = Some(25);
+        let older = put(1, 1, &original);
+        let mut newer = put(1, 2, &update);
+        newer.valid_time = Interval::from_micros(10, 20).unwrap();
+        let entries = derive_rows(&defined, 0, vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
+        let sections = [Section::new(entries)];
+        let places = [b"home".to_vec()].into();
+        let hits = |cut, valid, now, query, mask: &EraseMask| {
+            TextRead::new(&places, analyzer, query, &ValidSelect::At(valid), now)
+                .rank(&IndexRead { sections: &sections, cut, mask }).unwrap()
+        };
+        let unmasked = EraseMask::default();
+        assert_eq!(hits(1, 15, 20, "FOX", &unmasked)[0].version, version_of(&older));
+        assert!(hits(2, 15, 20, "fox", &unmasked).is_empty());
+        assert_eq!(hits(2, 5, 20, "fox", &unmasked).len(), 1);
+        assert_eq!(hits(2, 15, 24, "owl", &unmasked).len(), 1);
+        assert!(hits(2, 15, 25, "owl", &unmasked).is_empty());
+        assert!(hits(2, 5, 25, "fox", &EraseMask::new([version_of(&older)])).is_empty());
     }
 
     #[test]

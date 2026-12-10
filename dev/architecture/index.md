@@ -63,5 +63,14 @@ The model and the typed store's ordered indexes are cut over: the logged `table$
 - Erasure (stage 7): `Patcher::patch_file` rewrites every section beside the file it patches without the entries and retractions naming an erased version, in the same patch; the metadata patch's replacement carries the file's whole section set (`LineageSuccessors::follow` takes it), and the replaced section objects are punctured with the file's derived objects.
   The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` waits for a vector projection.
 
+Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy (`IndexDef.text_analyzer`, default `simple`).
+The analyzer name and version are part of the projection identity, so changing the declaration stages a generation with the ordinary section backfill.
+The same apply and repair function derives document and term entries, including the valid-time slice in the key and expiry in the payload.
+A partial update retracts the intersection it supersedes, preserving the predecessor's contribution outside that slice.
+Point-in-valid-time statistics sum signed contributions directly, while an interval selects versions with a nonempty net intersection.
+The read holds one repaired section view while it sums document counts, lengths and per-term document frequencies over the selected places and scores matching postings.
+It then point-reads candidates in score order, checks the row filter, and returns their projected rows.
+The section and head purge surfaces cover text, including erased tokens in retraction keys.
+
 The cutover of the SQL side-index plug-ins follows stage 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.

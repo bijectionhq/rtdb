@@ -83,6 +83,33 @@ impl SignedEntry {
     fn order(&self) -> (&[u8], VersionId, u64, Sign) { (&self.key, self.version, self.at, self.sign) }
 }
 
+/// The valid-time slice over which a ranked entry asserts or retracts its version.
+/// The slice is a key suffix, so compaction can cancel entries only over the same slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValidSlice {
+    pub from: i64,
+    pub to: i64,
+}
+
+impl ValidSlice {
+    pub fn append(self, key: &mut Vec<u8>) {
+        key.extend_from_slice(&self.from.to_be_bytes());
+        key.extend_from_slice(&self.to.to_be_bytes());
+    }
+
+    pub fn split(key: &[u8]) -> Option<(&[u8], Self)> {
+        let (key, tail) = key.split_at_checked(key.len().checked_sub(16)?)?;
+        let (from, to) = tail.split_at(8);
+        Some((key, Self { from: i64::from_be_bytes(from.try_into().ok()?), to: i64::from_be_bytes(to.try_into().ok()?) }))
+    }
+
+    pub fn width(self) -> i128 { (i128::from(self.to) - i128::from(self.from)).max(0) }
+
+    fn within(self, window: Self) -> i128 {
+        Self { from: self.from.max(window.from), to: self.to.min(window.to) }.width()
+    }
+}
+
 /// The versions a logical erase removed: every entry and every retraction naming one is hidden, at every cut, from the
 /// erase on. A retraction is hidden too, because its key discloses the erased version's content.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -309,19 +336,36 @@ impl<'a> IndexRead<'a> {
     pub fn entries<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        self.entries_by(range, direction, |key| key, |_| 1)
+    }
+
+    /// The ranked entries live at the cut and valid in `window`. The time slice follows the version in the key,
+    /// so the merge nets all slices of that version in one group, including partial retractions.
+    pub fn scan_valid<'read>(
+        &'read self, range: &KeyRange, window: ValidSlice, now: i64,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        self.entries_by(range, ScanDirection::Forward, valid_key, move |entry| valid_weight(entry, window, now))
+    }
+
+    fn entries_by<'read, W: Fn(&SignedEntry) -> i128 + 'read>(
+        &'read self, range: &KeyRange, direction: ScanDirection, key_of: fn(&[u8]) -> &[u8], weight: W,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read, W> {
         let mut runs = self.sections.iter().filter_map(|section| Run::new(section.in_range(range).iter(), direction))
             .collect::<BinaryHeap<_>>();
-        let same_version = |left: &SignedEntry, right: &SignedEntry| left.version == right.version && left.key == right.key;
+        let same_version = move |left: &SignedEntry, right: &SignedEntry| {
+            left.version == right.version && key_of(&left.key) == key_of(&right.key)
+        };
         std::iter::from_fn(move || {
             while let Some(run) = runs.pop() {
                 let first = run.head;
                 let mut next = Some(run);
-                let mut net = 0i64;
+                let mut net = 0i128;
                 let mut assertion = None;
                 while let Some(run) = next {
                     if self.counted(run.head) {
-                        net += run.head.sign.factor();
-                        if run.head.sign == Sign::Plus {
+                        let amount = weight(run.head);
+                        net += amount * i128::from(run.head.sign.factor());
+                        if amount > 0 && run.head.sign == Sign::Plus {
                             assertion = Some(run.head);
                         }
                     }
@@ -346,11 +390,31 @@ impl<'a> IndexRead<'a> {
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> Summary {
+        self.summarize(range, sums, |_| true)
+    }
+
+    /// Exact signed totals for ranked entries at the same system cut and valid instant as `scan_valid`.
+    pub fn summary_valid(&self, range: &KeyRange, window: ValidSlice, now: i64) -> Summary {
+        if window.width() == 1 {
+            return self.summarize(range, 0, |entry| valid_weight(entry, window, now) > 0);
+        }
+        self.scan_valid(range, window, now).fold(Summary::default(), |total, entry| total.add(&entry.summary))
+    }
+
+    fn summarize(&self, range: &KeyRange, sums: usize, applies: impl Fn(&SignedEntry) -> bool) -> Summary {
         self.sections.iter()
             .flat_map(|section| section.in_range(range).iter())
-            .filter(|entry| self.counted(entry))
+            .filter(|entry| self.counted(entry) && applies(entry))
             .fold(Summary::zero(sums), |total, entry| total.add(&entry.signed_summary()))
     }
+}
+
+fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
+
+fn valid_weight(entry: &SignedEntry, window: ValidSlice, now: i64) -> i128 {
+    let Some(expiry) = entry.payload.last_chunk::<8>().copied().map(i64::from_be_bytes) else { return 0 };
+    if now >= expiry { return 0; }
+    ValidSlice::split(&entry.key).map_or(0, |(_, slice)| slice.within(window))
 }
 
 #[cfg(test)]

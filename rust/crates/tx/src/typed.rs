@@ -7,3 +7,4 @@ pub mod filter;
 pub mod index;
 pub mod model;
 pub mod query;
+pub mod text;

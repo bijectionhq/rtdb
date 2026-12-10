@@ -121,6 +121,7 @@ impl Projection {
                 digest.update([2]);
                 text(&mut digest, column);
                 text(&mut digest, analyzer.name());
+                digest.update(rtdb_text::ANALYZER_VERSION.to_be_bytes());
             }
             Kind::Spatial { column } => {
                 digest.update([3]);
@@ -189,13 +190,14 @@ impl Projection {
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
             }
             Kind::Text { column, analyzer } => {
-                let FieldValue::Utf8(text) = row.field(column) else { return Derived::default() };
                 let mut frequencies: BTreeMap<String, u32> = BTreeMap::new();
                 let mut length: u32 = 0;
-                analyzer.visit_tokens(text, |token| {
-                    *frequencies.entry(token.to_owned()).or_default() += 1;
-                    length = length.saturating_add(1);
-                });
+                if let FieldValue::Utf8(text) = row.field(column) {
+                    analyzer.visit_tokens(text, |token| {
+                        *frequencies.entry(token.to_owned()).or_default() += 1;
+                        length = length.saturating_add(1);
+                    });
+                }
                 entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
                 for (term, frequency) in frequencies {
                     let mut body = vec![TEXT_TERM];

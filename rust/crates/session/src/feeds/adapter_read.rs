@@ -28,13 +28,20 @@ use rtdb_format::index_key::{KeyRange, split_ordered_place};
 use tokio_util::sync::CancellationToken;
 
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
-use rtdb_format::event::StoredOperation;
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, SectionKey};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
-use rtdb_tx::typed::{cells, index::{self, Index, ReadSeek}, model::{Defined, Row, TableDef, TableName, held_table}, query::{Answer, Query}};
+use rtdb_tx::typed::{
+    cells,
+    derive::{TypedDerivation, VersionId, section_key, version_of},
+    index::{self, Index, ReadSeek},
+    model::{Defined, IndexKind, Row, TableDef, TableName, held_table},
+    query::{Answer, Query, Shape},
+    text::TextRead,
+};
 use rtdb_format::place::{family_of, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, time::Interval, value::Value, coord::Cut as Basis};
 
@@ -118,38 +125,53 @@ pub(crate) async fn read_typed_at(
     let registry = cells::definitions();
     let names: BTreeSet<TableName> = queries.iter().map(|query| query.predicate.table.clone()).collect();
     let mut opened: BTreeSet<TableRef> = names.iter().map(TableName::table_ref).collect();
-    opened.extend(queries.iter().filter(|query| !query.predicate.families.is_empty()).map(|query| Index::Places.of(&query.predicate.table)));
+    opened.extend(queries.iter()
+        .filter(|query| !query.predicate.families.is_empty() || (is_text(query) && query.predicate.every_place()))
+        .map(|query| Index::Places.of(&query.predicate.table)));
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
     let definitions = registered(&captured, &mut admission).await?;
-    let own = cut.basis.database_id();
-    let now = cut.system_time.0;
+    for query in queries {
+        let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
+        query.check(&defined.def).map_err(invalid_predicate)?;
+    }
     let seeks = ordered_seeks(&captured, queries, &definitions);
     let entry_tables: BTreeSet<TableRef> = seeks.values().flatten().flatten()
         .filter_map(|seek| match &seek.key { EntryKey::Units { .. } => Some(seek.table.clone()), EntryKey::Ordered { .. } => None }).collect();
     let indexed = if entry_tables.is_empty() { None } else { Some(OrderedRanges::open(head, storage, cut, &entry_tables).await?) };
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut work = BTreeMap::new();
+    let mut ranked = BTreeMap::new();
+    let derivation = TypedDerivation { definitions: definitions.clone() };
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
-        let selected: Vec<_> = queries.iter().map(|query| &query.predicate).filter(|predicate| predicate.table == *name).collect();
-        let families: BTreeSet<Vec<u8>> = selected.iter().flat_map(|predicate| predicate.families.iter().cloned()).collect();
+        let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| query.predicate.table == *name).collect();
+        let families: BTreeSet<Vec<u8>> = selected.iter().flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
+        let all_ranked_places = selected.iter().any(|(_, query)| is_text(query) && query.predicate.every_place());
         let mut pages = 0u64;
         let mut versions = 0u64;
         let mut members = BTreeSet::new();
-        if !families.is_empty() {
-            let ranges = families.iter().map(|family| index::family_entries(family)).collect();
+        if all_ranked_places || !families.is_empty() {
+            let ranges = if all_ranked_places { vec![index::whole_range()] }
+                else { families.iter().map(|family| index::family_entries(family)).collect() };
             let found = seek_ranges(&captured, &Index::Places.of(name), ranges, &mut admission).await?;
             (pages, versions) = (found.pages, found.versions);
             for (id, _) in found.entries.into_iter().flatten() {
                 let EntityId::Binary(key) = id else { continue };
-                if let Some((place, _)) = split_ordered_place(&key) && families.contains(family_of(&place)) {
+                if let Some((place, _)) = split_ordered_place(&key) && (all_ranked_places || families.contains(family_of(&place))) {
                     members.insert(place);
                 }
             }
         }
+        for &(number, query) in selected.iter().filter(|(_, query)| is_text(query)) {
+            let (answer, cost) = text_answer(&captured, cut, defined, query, &members, &derivation, &mut admission).await?;
+            ranked.insert(number, answer);
+            pages = pages.saturating_add(cost.ordered_pages);
+            versions = versions.saturating_add(cost.ordered_versions);
+        }
+        let selected: Vec<_> = selected.into_iter().filter(|(_, query)| !is_text(query)).map(|(_, query)| &query.predicate).collect();
         // A query no index serves reads every row at its places, or the whole table where it selects every place; one
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
@@ -181,7 +203,6 @@ pub(crate) async fn read_typed_at(
         let read_whole = |place: &[u8]| every || places.contains(place);
         let mut named = BTreeSet::new();
         // A table read whole holds every row an entry could name.
-        let derivation = rtdb_tx::typed::derive::TypedDerivation { definitions: definitions.clone() };
         for ((index_table, _), (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
             let entries: Vec<Vec<u8>> = match &key {
                 EntryKey::Ordered { section, .. } => {
@@ -216,39 +237,97 @@ pub(crate) async fn read_typed_at(
         });
         let mut table_rows = Vec::new();
         for (id, events) in seek.entries.into_iter().flatten().chain(point.entries.into_iter().flatten()) {
-            let EntityId::Binary(id) = id else { return Err(not_typed(name)) };
-            let mut covered = Vec::new();
-            for event in captured.history(&table, &events) {
-                let stored = match &event.operation {
-                    StoredOperation::Put(stored) => Some(stored),
-                    StoredOperation::Delete | StoredOperation::Redacted => None,
-                    StoredOperation::Erase => break,
-                };
-                let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-                let shown = cells::uncovered(&covered, lo, hi);
-                if let Some(stored) = stored && !shown.is_empty() {
-                    let origin = match written(stored) {
-                        Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                        None => AdapterOrigin { database: None, position: captured.written_at(event.system_from).await? },
-                    };
-                    for (from, to) in shown {
-                        let row = cells::row(defined, &id, Interval::from_micros(from, to)?, stored)?;
-                        if row.live_at(now) {
-                            table_rows.push((row, origin));
-                        }
-                    }
-                }
-                cells::cover(&mut covered, lo, hi);
-            }
+            table_rows.extend(row_versions(&captured, cut, defined, &id, &events).await?.into_iter().map(|(_, row)| row));
         }
         rows.insert(name.clone(), table_rows);
     }
-    let answers = queries.iter().map(|query| {
+    let answers = queries.iter().enumerate().map(|(number, query)| {
         let def = &definitions[&query.predicate.table].def;
-        query.check(def).map_err(|message| Anomaly::from_code(crate::errors::INVALID_PREDICATE, message))?;
-        Ok(TypedAnswer { def: def.clone(), answer: query.answer(def, &rows[&query.predicate.table]) })
+        let answer = ranked.remove(&number).or_else(|| query.answer(def, &rows[&query.predicate.table]))
+            .ok_or_else(|| invalid_predicate("No section plan for the ranked query"))?;
+        Ok(TypedAnswer { def: def.clone(), answer })
     }).collect::<Result<Vec<_>>>()?;
     Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
+}
+
+fn is_text(query: &Query) -> bool { matches!(query.shape, Shape::Text { .. }) }
+
+fn invalid_predicate(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
+}
+
+async fn text_answer(
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, members: &BTreeSet<Vec<u8>>,
+    derivation: &TypedDerivation, budget: &mut ReadBudget,
+) -> Result<(Answer<AdapterRow>, AdapterWork)> {
+    let Shape::Text { index: name, query: terms, project, limit } = &query.shape else { unreachable!() };
+    let Some(IndexKind::Text { analyzer, .. }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
+    let selected = query.predicate.places.iter().cloned()
+        .chain(members.iter().filter(|place| query.predicate.admits_place(place)).cloned()).collect();
+    let text = TextRead::new(&selected, *analyzer, terms, &query.predicate.valid, cut.system_time.0);
+    let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
+    let Some(range) = text.section_range() else { return Ok((Answer::Ranked(Vec::new()), work)); };
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
+    let sections = captured.index_sections(&key, &range, derivation, budget).await?;
+    let ranked = text.rank(&sections.read())?;
+    let limit = rtdb_tx::typed::query::effective_limit(*limit);
+    let mut answers = Vec::new();
+    for candidates in ranked.chunks(128) {
+        let keys: BTreeSet<_> = candidates.iter().map(|hit| &hit.key).collect();
+        let found = seek_ranges(captured, &table, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
+        work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
+        work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
+        let mut passing = BTreeMap::new();
+        for (id, events) in found.entries.into_iter().flatten() {
+            for (version, row) in row_versions(captured, cut, defined, &id, &events).await? {
+                if query.predicate.matches(&row.0) {
+                    passing.entry(version).or_insert(row);
+                }
+            }
+        }
+        for hit in candidates {
+            if let Some((row, origin)) = passing.remove(&hit.version) {
+                answers.push(((project.apply(row), origin), hit.score));
+                if answers.len() == limit { return Ok((Answer::Ranked(answers), work)); }
+            }
+        }
+    }
+    Ok((Answer::Ranked(answers), work))
+}
+
+/// The typed version slices this captured cut sees, before any query-specific filter or projection.
+async fn row_versions(
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, id: &EntityId, events: &[StoredEvent],
+) -> Result<Vec<(VersionId, AdapterRow)>> {
+    let EntityId::Binary(id) = id else { return Err(not_typed(&defined.def.table)) };
+    let table = defined.def.table.table_ref();
+    let own = cut.basis.database_id();
+    let mut covered = Vec::new();
+    let mut rows = Vec::new();
+    for event in captured.history(&table, events) {
+        let stored = match &event.operation {
+            StoredOperation::Put(stored) => Some(stored),
+            StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Erase => break,
+        };
+        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
+        let shown = cells::uncovered(&covered, lo, hi);
+        if let Some(stored) = stored && !shown.is_empty() {
+            let origin = match written(stored) {
+                Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
+                None => AdapterOrigin { database: None, position: captured.written_at(event.system_from).await? },
+            };
+            for (from, to) in shown {
+                let row = cells::row(defined, id, Interval::from_micros(from, to)?, stored)?;
+                if row.live_at(cut.system_time.0) {
+                    rows.push((version_of(&event), (row, origin)));
+                }
+            }
+        }
+        cells::cover(&mut covered, lo, hi);
+    }
+    Ok(rows)
 }
 
 /// A query's seek through an index: the table its entries are of (the `units` index table, or the typed table whose
@@ -283,7 +362,7 @@ fn ordered_seeks(
     captured: &OrderedRanges<'_>, queries: &[Query], definitions: &BTreeMap<TableName, Defined>,
 ) -> BTreeMap<TableName, Vec<Option<IndexSeek>>> {
     let mut seeks: BTreeMap<TableName, Vec<Option<IndexSeek>>> = BTreeMap::new();
-    for query in queries {
+    for query in queries.iter().filter(|query| !is_text(query)) {
         let name = &query.predicate.table;
         let seek = definitions.get(name).and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
             ReadSeek::Places => None,

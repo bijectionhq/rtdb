@@ -239,13 +239,30 @@ pub struct ColumnDef {
     pub backfill: Option<Value>,
 }
 
+/// The analyzer named by a typed text declaration, including its stop-word policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct TextAnalyzer(pub rtdb_text::Analyzer);
+
+impl TryFrom<String> for TextAnalyzer {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        rtdb_text::Analyzer::parse(&name).map(Self).ok_or_else(|| format!("Unknown text analyzer {name}"))
+    }
+}
+
+impl From<TextAnalyzer> for String {
+    fn from(analyzer: TextAnalyzer) -> Self { analyzer.0.name().to_owned() }
+}
+
 /// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IndexKind {
     /// An ordered index over `(_place, columns…, _id)`.
     Ordered { columns: Vec<String> },
-    /// A ranked full-text index over one `Utf8` column, scored by BM25 over the filtered corpus.
-    Text { column: String },
+    /// A ranked full-text index over one `Utf8` column, scored using corpus statistics from the selected places.
+    Text { column: String, #[serde(default)] analyzer: TextAnalyzer },
     /// An exact cosine scan over one `Vector` column.
     Vector { column: String },
     /// Distance and containment over one `Point` column.
@@ -368,7 +385,7 @@ impl TableDef {
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
                         && columns.iter().all(|column| fits(column, &ColumnType::ordered))
                 }
-                IndexKind::Text { column } => fits(column, &|ty| *ty == ColumnType::Utf8),
+                IndexKind::Text { column, .. } => fits(column, &|ty| *ty == ColumnType::Utf8),
                 IndexKind::Vector { column } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. })),
                 IndexKind::Spatial { column } => fits(column, &|ty| *ty == ColumnType::Point),
             };

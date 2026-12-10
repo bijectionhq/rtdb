@@ -79,6 +79,20 @@ rule ReadAtCut {
             if e.plus then e.rows else 0 - e.rows)
 }
 
+rule RankTextAtCut {
+    -- I4, round 27 converged 8 and E6: document count and length and each query term's document frequency are exact at the cut over the selected places.
+    -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe.
+    -- A partial supersede or delete retracts only the predecessor's affected valid-time slice.
+    -- Statistics and postings apply the same valid selector, expiry and erasure mask.
+    -- The row filter selects hits after statistics are established, and callers cannot supply statistics.
+    when: TextRanked(state, selected_corpus, statistics_corpus, hit_versions)
+
+    ensures:
+        statistics_corpus = selected_corpus
+        for v in hit_versions:
+            not state.erased.contains(v)
+}
+
 rule CarrySectionsThroughFlushAndMerge {
     -- Stage 3+4: a flush writes each frozen head section beside the file it publishes for the table, sealed and retired
     -- with it; a filtered fork's birth file carries the sections derived from its rows alone.

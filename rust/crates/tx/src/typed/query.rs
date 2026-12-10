@@ -1,7 +1,8 @@
 //! Typed reads: each [`Query`] names one table, its places and an optional filter, and a [`Shape`].
 //! A query is answered exactly over the table's rows visible at one cut: rows in a keyset order, a count, grouped
 //! aggregates, or a ranked text, vector or spatial read.
-//! Ranked reads rank the filtered corpus: text by BM25, vectors by exact cosine similarity, points by distance.
+//! Text reads score matching postings using the corpus at the selected places, then test the row filter.
+//! Vector and spatial reads use cosine similarity and great-circle distance.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -100,15 +101,6 @@ pub fn haversine_m(lon1: f64, lat1: f64, lon2: f64, lat2: f64) -> f64 {
     2.0 * EARTH_RADIUS_M * a.sqrt().min(1.0).asin()
 }
 
-/// The BM25 parameters text ranking uses.
-pub const BM25_K1: f64 = 1.2;
-pub const BM25_B: f64 = 0.75;
-
-/// The terms of `text`: maximal runs of alphanumeric characters, lowercased.
-pub fn terms(text: &str) -> Vec<String> {
-    text.split(|character: char| !character.is_alphanumeric()).filter(|term| !term.is_empty()).map(str::to_lowercase).collect()
-}
-
 impl Query {
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
@@ -176,9 +168,10 @@ impl Query {
 
     /// Answers the query over every row version visible at one cut, `visible`, each with what the reader attaches to
     /// it. `def` is the table's definition, against which the query was checked.
-    pub fn answer<R: Clone>(&self, def: &TableDef, visible: &[(Row, R)]) -> Answer<(Row, R)> {
+    /// The section-native shapes have a separate input and produce no answer here.
+    pub fn answer<R: Clone>(&self, def: &TableDef, visible: &[(Row, R)]) -> Option<Answer<(Row, R)>> {
         let mut selected: Vec<&(Row, R)> = visible.iter().filter(|(row, _)| self.predicate.matches(row)).collect();
-        match &self.shape {
+        Some(match &self.shape {
             Shape::Rows { project, order, limit, after } => {
                 if let Some(after) = after {
                     let bound = Filter::Keyset { order: order.clone(), key: after.clone(), side: KeysetSide::After };
@@ -205,10 +198,7 @@ impl Query {
                     measures: measures.iter().map(|measure| measured(measure, &rows)).collect(),
                 }).collect())
             }
-            Shape::Text { index, query, project, limit } => {
-                let IndexKind::Text { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
-                Answer::Ranked(rank_text(column, query, &selected, effective_limit(*limit), project))
-            }
+            Shape::Text { .. } => return None,
             Shape::Vector { index, vector, project, limit } => {
                 let IndexKind::Vector { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
                 let mut ranked: Vec<_> = selected.iter().filter_map(|(row, extra)| match row.columns.get(column) {
@@ -238,7 +228,7 @@ impl Query {
                 ranked.truncate(effective_limit(*limit));
                 Answer::Ranked(ranked)
             }
-        }
+        })
     }
 }
 
@@ -279,42 +269,10 @@ pub fn cosine(stored: &[F32], query: &[F32]) -> Option<f64> {
     (left > 0.0 && right > 0.0 && dot.is_finite()).then(|| dot / (left.sqrt() * right.sqrt()))
 }
 
-/// BM25 over the filtered corpus: document frequencies and the mean length are those of the rows the predicate
-/// selected, so a place never sees another place's statistics.
-fn rank_text<R: Clone>(column: &str, query: &str, corpus: &[&(Row, R)], limit: usize, project: &Projection) -> Vec<((Row, R), F64)> {
-    let query: BTreeSet<String> = terms(query).into_iter().collect();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    let documents: Vec<(&(Row, R), Vec<String>)> = corpus.iter().map(|entry| {
-        let text = match entry.0.columns.get(column) { Some(Value::Utf8(text)) => terms(text), _ => Vec::new() };
-        (*entry, text)
-    }).collect();
-    let count = documents.len() as f64;
-    let mean = documents.iter().map(|(_, text)| text.len() as f64).sum::<f64>() / count.max(1.0);
-    let frequency: BTreeMap<&String, f64> = query.iter().map(|term| {
-        (term, documents.iter().filter(|(_, text)| text.contains(term)).count() as f64)
-    }).collect();
-    let mut ranked: Vec<_> = documents.iter().filter_map(|(entry, text)| {
-        let length = text.len() as f64;
-        let score: f64 = query.iter().map(|term| {
-            let occurrences = text.iter().filter(|word| *word == term).count() as f64;
-            if occurrences == 0.0 { return 0.0; }
-            let documents_with = frequency[term];
-            let idf = (1.0 + (count - documents_with + 0.5) / (documents_with + 0.5)).ln();
-            idf * occurrences * (BM25_K1 + 1.0) / (occurrences + BM25_K1 * (1.0 - BM25_B + BM25_B * length / mean.max(f64::MIN_POSITIVE)))
-        }).sum();
-        (score > 0.0).then(|| ((project.apply(entry.0.clone()), entry.1.clone()), F64(score)))
-    }).collect();
-    ranked.sort_by(|(left, left_score), (right, right_score)| right_score.cmp(left_score).then_with(|| left.0.id.cmp(&right.0.id)));
-    ranked.truncate(limit);
-    ranked
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typed::{filter::{Column, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
+    use crate::typed::{filter::{Column, ValidSelect}, model::{ColumnDef, TableName, ValidTime}};
 
     fn def() -> TableDef {
         TableDef {
@@ -323,7 +281,7 @@ mod tests {
                 ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None },
                 ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
             ],
-            indexes: vec![IndexDef { name: "by_body".into(), kind: IndexKind::Text { column: "body".into() } }],
+            indexes: Vec::new(),
             valid_time: false,
             expires: false,
         }
@@ -348,7 +306,7 @@ mod tests {
         let rows = vec![row(b"a", b"p", 3, ""), row(b"b", b"p", 1, ""), row(b"c", b"q", 2, ""), row(b"d", b"p", 2, "")];
         let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
         let read = query(Shape::Rows { project: Projection::All, order: order.clone(), limit: 2, after: None });
-        let Answer::Rows { rows: page, resume } = read.answer(&def(), &rows) else { panic!("rows") };
+        let Some(Answer::Rows { rows: page, resume }) = read.answer(&def(), &rows) else { panic!("rows") };
         assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
     }
@@ -357,15 +315,7 @@ mod tests {
     fn an_integer_sum_that_overflows_answers_null() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count, Measure::Sum("n".into())] });
-        assert_eq!(read.answer(&def(), &rows), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
-    }
-
-    #[test]
-    fn text_ranks_only_matching_rows_of_the_filtered_corpus() {
-        let rows = vec![row(b"a", b"p", 0, "red fox"), row(b"b", b"p", 0, "blue fox fox"), row(b"c", b"q", 0, "fox"), row(b"d", b"p", 0, "owl")];
-        let read = query(Shape::Text { index: "by_body".into(), query: "Fox".into(), project: Projection::All, limit: 0 });
-        let Answer::Ranked(ranked) = read.answer(&def(), &rows) else { panic!("ranked") };
-        assert_eq!(ranked.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"a".to_vec()]);
+        assert_eq!(read.answer(&def(), &rows), Some(Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }])));
     }
 
     #[test]

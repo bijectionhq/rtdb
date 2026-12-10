@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, range_work}};
-pub use rtdb_fold_persisted::index::{SectionDerivation, SectionKey};
+pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation, SectionKey};
 use rtdb_format::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
@@ -86,11 +86,18 @@ impl<'a> OrderedRanges<'a> {
     ) -> Result<Vec<Vec<u8>>> {
         let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };
         let hi = if ranges.iter().any(|(_, hi)| hi.is_empty()) { Vec::new() } else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
-        let memory = Arc::clone(budget.0.reservation_mut().budget());
-        let repair = Repair { memory: &memory, derivation };
-        let sections = repaired_sections_at(self.head.snapshot(), self.storage.engine_files(), key, &(lo, hi), self.cut.basis.position(), repair).await?;
+        let sections = self.index_sections(key, &(lo, hi), derivation, budget).await?;
         let read = sections.read();
         Ok(ranges.iter().flat_map(|range| read.scan(range)).map(|entry| entry.key.clone()).collect())
+    }
+
+    /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
+    pub async fn index_sections(
+        &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+    ) -> Result<IndexSections> {
+        let memory = Arc::clone(budget.0.reservation_mut().budget());
+        let repair = Repair { memory: &memory, derivation };
+        repaired_sections_at(self.head.snapshot(), self.storage.engine_files(), key, range, self.cut.basis.position(), repair).await
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {

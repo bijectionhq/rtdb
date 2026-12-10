@@ -1306,6 +1306,55 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
 }
 
 #[tokio::test]
+async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_documents() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{
+            filter::{Column, Compare, Filter},
+            model::{IndexDef, IndexKind, Value},
+            query::{Answer, Projection, Shape},
+        },
+    };
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap() },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let before = submit_typed!(&writer, epoch, 1, vec![note_write(b"kept", Some("The foxes")), note_write(b"other", Some("owl owl owl"))]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![note_write(b"other", None)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::Text { index: "by_text".into(), query: "FOX".into(), project: Projection::All, limit: 1 });
+    query.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"kept".to_vec()) });
+
+    for (at, expected) in [
+        (Some(before.basis.position()), 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
+        (None, (1.0_f64 + 0.5 / 1.5).ln()),
+    ] {
+        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &cancel).await.unwrap();
+        let Answer::Ranked(hits) = &read.answers[0].answer else { panic!("expected text hits") };
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0.0.id.as_slice(), b"kept");
+        assert!((hits[0].1.0 - expected).abs() < 1e-12);
+    }
+}
+
+#[tokio::test]
 async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
     let keys: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
     let (_cell, driver) = notes_table(notes_definition(), &keys.map(|key| (key, Some("v")))).await;

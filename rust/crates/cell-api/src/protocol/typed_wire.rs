@@ -104,7 +104,11 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             name: index.name.clone(),
             kind: match index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))? {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
-                Kind::Text(column) => IndexKind::Text { column: column.clone() },
+                Kind::Text(column) => IndexKind::Text {
+                    column: column.clone(),
+                    analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
+                        .map_err(|_: String| invalid("unknown typed text analyzer"))?.unwrap_or_default(),
+                },
                 Kind::Vector(column) => IndexKind::Vector { column: column.clone() },
                 Kind::Spatial(column) => IndexKind::Spatial { column: column.clone() },
             },
@@ -130,10 +134,14 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             name: index.name.clone(),
             kind: Some(match &index.kind {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-                IndexKind::Text { column } => Kind::Text(column.clone()),
+                IndexKind::Text { column, .. } => Kind::Text(column.clone()),
                 IndexKind::Vector { column } => Kind::Vector(column.clone()),
                 IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
             }),
+            text_analyzer: match &index.kind {
+                IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
+                _ => None,
+            },
         }).collect(),
         valid_time: def.valid_time,
         expires: def.expires,

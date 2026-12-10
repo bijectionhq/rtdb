@@ -5869,6 +5869,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-source-state",
+ "rtdb-text",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",

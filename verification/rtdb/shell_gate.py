@@ -5172,7 +5172,7 @@ class ShellTests(unittest.TestCase):
              "row.expires.is_some() && row.live_at(after.0)", "row.expires.is_some()"),
             ("a typed change read drops a row expired at its batch's time",
              "let live = times.get(&touch.at).is_none_or(|time| row.live_at(time.0));", "let live = true;"),
-            ("a typed read answers only rows live at its cut", "if row.live_at(now) {", "if true {"),
+            ("a typed read answers only rows live at its cut", "if row.live_at(cut.system_time.0) {", "if true {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

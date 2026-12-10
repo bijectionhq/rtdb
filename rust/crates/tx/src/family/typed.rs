@@ -159,10 +159,14 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
         name: Some(index.name.clone()),
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-            IndexKind::Text { column } => Kind::Text(column.clone()),
+            IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column } => Kind::Vector(column.clone()),
             IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
         }),
+        text_analyzer: match &index.kind {
+            IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
+            _ => None,
+        },
     }
 }
 
@@ -172,7 +176,11 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
         name: required(index.name, "an index's name")?,
         kind: match required(index.kind, "an index's kind")? {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
-            Kind::Text(column) => IndexKind::Text { column },
+            Kind::Text(column) => IndexKind::Text {
+                column,
+                analyzer: index.text_analyzer.map(TryInto::try_into).transpose()
+                    .map_err(|message: String| invalid(message))?.unwrap_or_default(),
+            },
             Kind::Vector(column) => IndexKind::Vector { column },
             Kind::Spatial(column) => IndexKind::Spatial { column },
         },

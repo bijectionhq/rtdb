@@ -181,13 +181,16 @@ message IndexDef {
   string name = 1;
   oneof kind {
     Ordered ordered = 2;
-    // BM25 over one Utf8 column, scored over the filtered corpus.
+    // BM25 over one Utf8 column, with statistics over the read's selected places.
     string text = 3;
     // Exact cosine over one Vector column.
     string vector = 4;
     // Distance and containment over one Point column.
     string spatial = 5;
   }
+  // For a text index. Defaults to "simple". Language analyzers ending in
+  // "_stop" remove that language's stop words.
+  optional string text_analyzer = 6;
 }
 
 // A typed table's whole definition. Defining an identical definition again

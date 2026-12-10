@@ -97,13 +97,16 @@ entity TypedRead {
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
     -- An empty intersection seeks nothing.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
-    -- every file visible at the cut, netted, with every erased version masked; a visible file with no section refuses
-    -- rtdb.index/section-missing, never an empty set.
+    -- every file visible at the cut, netted, with every erased version masked.
+    -- A missing or damaged file section is derived again.
+    -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.
+    -- Statistics for scoring are independent of the row filter (index RankTextAtCut).
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
     -- An entry names exactly a version visible at the cut; the query applies its whole filter to the rows read, so its
     -- answer is the one a seek of every row at its places gives.
-    -- A query naming no place and no family selects every place: its table is sought whole, as one key range.
+    -- A query naming no place and no family selects every place.
+    -- A ranked text query enumerates those places through the places index.
     -- Admission grants such a query only to a read bound to the database's current writer epoch; any other read is
     -- refused Unauthorized.
     cut: history/Version
