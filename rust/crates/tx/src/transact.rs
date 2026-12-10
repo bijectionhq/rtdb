@@ -514,6 +514,10 @@ pub struct ResolvedTransact {
     /// Whether its receipt row lies at a place the applying shard does not own, so applying it writes no receipt row
     /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
     receipt_elsewhere: bool,
+    /// The rows whose armed deadlines in its submit frame lie at a place the applying shard does not own, which applying
+    /// it must not arm (SHARD-v2 R12, §4): a cross-shard share carries the whole frame, so each participant arms only
+    /// the deadlines of its own rows. Set only by [`log_entry::share_for`]; empty in every record a log holds.
+    foreign_deadlines: BTreeSet<rtdb_value::row_deadline::RowAddress>,
     /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
     /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
@@ -646,6 +650,12 @@ impl ResolvedTransact {
             Effect::Place { table, placement } => Some((table.clone(), placement.clone())),
             _ => None,
         }).collect()
+    }
+
+    /// This record applied by a shard that must not arm the deadlines of `foreign`, rows it does not own.
+    pub fn with_foreign_deadlines(mut self, foreign: BTreeSet<rtdb_value::row_deadline::RowAddress>) -> Self {
+        self.foreign_deadlines = foreign;
+        self
     }
 
     /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.

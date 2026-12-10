@@ -371,7 +371,31 @@ pub fn share_for(
     let TransactionRecord::Tx(tx) = share_transaction(share)?;
     let placement = head.meta.shard_placement();
     let elsewhere = placement.owner(tx.anchor()).shard != own;
-    Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere)))
+    let foreign = foreign_deadlines(&tx, head, own)?;
+    Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere).with_foreign_deadlines(foreign)))
+}
+
+/// The rows whose deadlines a cross-shard share's submit frame arms that `own` does not own by `head`'s placement map
+/// (SHARD-v2 R12): a share carries the whole frame, so each participant arms only the deadlines of the rows it owns, at the
+/// place the row's table gives its key's logical place ([`crate::typed::placer::declared_place`]).
+fn foreign_deadlines(
+    tx: &crate::transact::ResolvedTransact, head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
+) -> Result<std::collections::BTreeSet<rtdb_value::row_deadline::RowAddress>> {
+    use rtdb_typed::judge::BatchOutcome;
+
+    let Some(bytes) = tx.adapter_frame() else { return Ok(Default::default()) };
+    let frame = crate::adapter::SubmitFrame::decode(bytes)?;
+    let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { return Ok(Default::default()) };
+    let placement = head.meta.shard_placement();
+    Ok(row_deadlines.iter().map(|edit| rtdb_value::row_deadline::RowAddress {
+        table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec(),
+    }).filter(|row| {
+        let place = match rtdb_value::place::split_key(&row.row_key) {
+            Some((name, _)) => crate::typed::placer::declared_place(head, &row.table, name),
+            None => rtdb_value::id::Place::Home,
+        };
+        placement.owner(place).shard != own
+    }).collect())
 }
 
 /// Whether an effect masks what an older cut reads. A transaction's metadata never does, and is no effect: a cut below

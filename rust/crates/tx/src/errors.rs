@@ -23,11 +23,12 @@ pub const FORK_DEPTH_MISMATCH: Code = Code::new("rtdb/fork-depth-mismatch", Kind
 pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(FaultKind::Internal));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
+/// A global record (V6') mixed with writes at places another shard owns: a definition, a drop or an erase by unit that
+/// writes a row, or holds a copy, at a place the deciding shard does not own (SHARD-v2 §5, R33). Refused definitely, with
+/// nothing appended: the work is split into one submission per owner.
+pub const GLOBAL_MIXED: Code = Code::new("rtdb.shard/global-mixed", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const GROUPED_COUNT_CONSTRAINT: Code =
     Code::new("rtdb/grouped-count-constraint", Kind::Conflict(ConflictKind::Conflict));
-/// A hold decided at home whose source place another shard owns at the grant: only home decides a hold until the owner-shard
-/// port lands, so the call is retried once the place is home's again (SHARD-v2 R33).
-pub const HOLD_OFF_HOME: Code = Code::new("rtdb.shard/hold-off-home", Kind::Busy(BusyKind::Busy));
 pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));

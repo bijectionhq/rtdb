@@ -83,7 +83,7 @@ fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
 }
 
 /// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`.
-fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
+pub(super) fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
     let logs = std::iter::once((0, database.log.frames())).chain((1..4).map(|shard| (shard, database.own_frames(ShardId(shard)))));
     let mut frames = Vec::new();
     for (stream, logged) in logs {
@@ -98,7 +98,7 @@ fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
 }
 
 /// The streams holding an `Xact` at `v`, a copy of its commit or refusal, and a `Void` copy of it, each sorted.
-fn streams_of(database: &Database, v: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+pub(super) fn streams_of(database: &Database, v: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let (mut xacts, mut copies, mut voids) = (Vec::new(), Vec::new(), Vec::new());
     for (stream, _, record) in cross_frames(database) {
         match record {
@@ -113,7 +113,7 @@ fn streams_of(database: &Database, v: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
 }
 
 /// The version of the first cross-shard transaction the database's logs hold.
-fn first_xact(database: &Database) -> u64 {
+pub(super) fn first_xact(database: &Database) -> u64 {
     cross_frames(database).into_iter().find_map(|(_, _, record)| match record {
         ShardRecord::Xact { v, .. } | ShardRecord::Copy { v, .. } => Some(v),
         _ => None,

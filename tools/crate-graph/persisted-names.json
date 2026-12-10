@@ -1438,7 +1438,7 @@
    "rtdb.shard/fork-unflushed",
    "rtdb.shard/fresh-behind",
    "rtdb.shard/giver-incomplete",
-   "rtdb.shard/hold-off-home",
+   "rtdb.shard/global-mixed",
    "rtdb.shard/home-only-anchor-elsewhere",
    "rtdb.shard/home-slot-held",
    "rtdb.shard/home-unreachable",
@@ -11590,6 +11590,12 @@
     "error.code rtdb.shard/adoption-unpublishable"
    ],
    "reason": "SHARD-v2 R4: a seated node publishes its shard root through PublishShardRoot, so no adoption is unpublishable; the retryable refusal is root-unlisted"
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/hold-off-home"
+   ],
+   "reason": "SHARD-v2 \u00a75, R33: the hold owner port replaces rtdb.shard/hold-off-home (Busy, retryable) with rtdb.shard/global-mixed (Unsupported): an erase is a global record decided at home, and one that holds a copy at a place another shard owns is a global mixed with placed writes, refused definitely"
   }
  ]
 }

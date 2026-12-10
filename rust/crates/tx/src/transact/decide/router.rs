@@ -184,7 +184,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
         admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
-        adapter_frame: None, receipt_elsewhere: false, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })
 }

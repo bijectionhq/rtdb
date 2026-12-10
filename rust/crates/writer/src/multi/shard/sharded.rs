@@ -1370,12 +1370,13 @@ impl WriterCore {
         }
     }
 
-    /// A typed submission over placed tables (SHARD-v2), anchored at the place of the one shard that owns every place it
-    /// reaches, so it routes to that owner and decides there: its receipt lies at the anchor, and a placement move that
-    /// takes the anchor's place away answers it `Moved`. The anchor is the least place the owner holds that the submission
-    /// names, which is the same for a retry. A submission over no placed table keeps its `Home` anchor, a definition, a
-    /// drop and an erase reach `Home` or every place, and one that spans owners is a cross-shard typed transaction, which
-    /// no writer runs yet (SHARD-v2 §4, lane 2): refused [`SHARD_CROSS_SHARD`](crate::multi::shard::errors::SHARD_CROSS_SHARD).
+    /// A typed submission over placed tables (SHARD-v2), anchored at the place `Reach::anchor` names, so it routes to the
+    /// owner that coordinates it: its receipt lies at the anchor, a placement move that takes the anchor's place away
+    /// answers it `Moved`, and a submission that writes places other shards own is a cross-shard transaction its
+    /// coordinator runs (SHARD-v2 §4). The anchor is the least place it writes that is not `Home`, the same for a retry.
+    /// A submission over no placed table keeps its `Home` anchor, and a definition, a drop and an erase are global
+    /// records (V6') that stay at `Home`: one that also writes another shard's place is refused
+    /// [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED) (§5).
     fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite> {
         let Some((_, submit)) = transact.adapter_submit() else { return Ok(transact) };
         if submit.sweep_entries().is_some() {
@@ -1386,7 +1387,7 @@ impl WriterCore {
         if reach.is_home() {
             return Ok(transact);
         }
-        transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_cross_shard)?;
+        transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_global_mixed)?;
         Ok(transact)
     }
 

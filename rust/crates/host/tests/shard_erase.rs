@@ -7,7 +7,7 @@ mod fixtures;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
+use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value}};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -27,6 +27,12 @@ fn define() -> adapter::Mutation {
         expires: false,
         place_by: None,
     })
+}
+
+/// The same table, placed across the owners by its keys' place (SHARD-v2 typed place_by).
+fn define_placed() -> adapter::Mutation {
+    let adapter::Mutation::Define(def) = define() else { unreachable!("a definition") };
+    adapter::Mutation::Define(TableDef { place_by: Some(PlaceBy::place()), ..def })
 }
 
 /// A row of place `place` carrying `unit`.
@@ -157,4 +163,55 @@ async fn an_erase_by_unit_with_rows_in_a_shared_base_file_is_covered_in_the_give
         assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, the receiver's included: {evidence:?}");
     }
     assert!(evidence.patched + evidence.punctured > 0, "the shared file's copy was rewritten or punctured, not skipped: {evidence:?}");
+}
+
+/// SHARD-v2 §4, §5, R5c (unrun; fixtures guessed, see VERIFY-DEBT): a table placed across the owners by its keys' place
+/// takes 48 rows of one unit in a single typed submission that spans both owners, a cross-shard transaction. The erase by
+/// that unit is a global record decided at home, and the erase job purges the unit's versions in home's database and in
+/// shard 1's, the member's purge waiting for both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erase_by_unit_over_a_placed_table_is_covered_in_every_owner() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+
+    clock.store(105, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
+    clock.store(110, Ordering::SeqCst);
+    let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None).await
+        .expect("a submission over both owners commits as one cross-shard transaction");
+    writer.flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None).await
+        .expect("an erase by unit over a table placed across owners is a global record home decides");
+    writer.flush().await.unwrap();
+
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap()[0];
+    let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, position).await;
+    let shards = entry.shards();
+    assert_eq!(shards.len(), 1, "the entry names the database of shard 1's stream: {entry:?}");
+
+    let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.get(&position).expect("the erase job ran the erase");
+    assert_eq!(outcome.audit, Some(Default::default()), "no owner's file still holds an erased version: {outcome:?}");
+    for database in std::iter::once(&DATABASE).chain(&shards) {
+        assert!(outcome.reached.contains(database), "the job reached {database}: {outcome:?}");
+    }
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(evidence.covered.contains_key(&DATABASE), "home's database is covered: {evidence:?}");
+    for shard in &shards {
+        assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, so the member's purge can reach Purged: {evidence:?}");
+    }
 }

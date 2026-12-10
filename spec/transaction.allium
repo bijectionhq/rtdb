@@ -251,8 +251,12 @@ rule FailSessionTransaction {
 -- its definition declares the one catalog placement SQL PLACE BY declares, PlaceBy over the key's _place component (presence-only: place_by names no column), for the table and for
 -- each of its index tables, and every row and index entry of it lies at the place its key names. A table defined without
 -- place_by stays at Home, unplaced, as every table was before placement.
--- A typed submission over placed tables is decided by the one shard that owns every place it reaches, and its receipt is
--- anchored at the least of those places; one that spans owners is refused, until typed cross-shard transactions land.
+-- A typed submission over placed tables is coordinated by the owner of its anchor, the least place it writes that is not
+-- Home, and the owners of the other places it writes are the participants of a cross-shard transaction (SHARD-v2 §4):
+-- it is decided through the typed judge at the granted time over the reads of every owner at the version below its own,
+-- and every refusal of that decision (Expired, ProtectedRowUnreadable, Erased) ends in a Refuse every participant copies.
+-- A definition, a drop and an erase by unit are global records (V6') decided at Home and folded by every shard; one that
+-- also writes a place another shard owns, or holds a copy at one, is refused rtdb.shard/global-mixed (§5, R33).
 -- A read of a placed table at N > 1 reads every owner at one pinned cut, at the cut's one system time, and keeps from each owner only the places it owned at the cut, before anything merges.
 -- A total takes each owner's wide partial, combines them exactly, and applies its overflow policy once, to the combination.
 -- An ordered or spatial read merges the owners' sections in the index's own order, and its cursor binds the state of every owner it read.

@@ -763,16 +763,21 @@ impl ShardWriter {
         if self.shard != ShardId::HOME && home_only(request) {
             return Err(moved(placement.version(), ShardId::HOME));
         }
-        // A typed submission over placed tables is decided by the one shard that owns every place it reaches, at the head
-        // this writer holds now (SHARD-v2): one that spans owners is a cross-shard typed transaction, refused until the
-        // writers run those (lane 2), and one whose owner is another shard than the anchor's names it.
+        // A typed submission over placed tables is coordinated by the owner of its anchor, at the head this writer holds now
+        // (SHARD-v2 §4): one whose places that owner does not all hold becomes a cross-shard transaction
+        // ([`ShardWriter::cross_participants`]) before it reaches here. A stale anchor names the owner it moved to, and a
+        // global record that writes another shard's place is refused (§5).
         if let Some((_, submit)) = request.adapter_submit() && submit.sweep_entries().is_none() {
             let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
             if !reach.is_home() {
-                match reach.single_owner(placement) {
-                    Some(owner) if owner == self.shard => {}
-                    Some(owner) => return Err(misrouted(placement.version(), owner)),
-                    None => return Err(typed_cross_shard()),
+                let anchor = reach.anchor(placement).ok_or_else(typed_global_mixed)?;
+                let owner = placement.owner(anchor).shard;
+                if owner != self.shard {
+                    return Err(misrouted(placement.version(), owner));
+                }
+                if self.peers.is_none() && reach.reaches_beyond(placement, self.shard) {
+                    return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                        "A shard writer with no peers reads and writes its own places only"));
                 }
             }
         }
@@ -1009,21 +1014,23 @@ fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
 /// branch. Home owns all of it. The adapter submissions a shard other than home runs are its own expiry sweep, which
 /// only deletes the rows it expires at the places the shard owns, anchored at the place of its page (SHARD-v2 R11), and a
 /// typed submission over placed tables that one owner decides, which names the place of its rows as its anchor
-/// ([`ShardWriter::route`] checks it: the admission anchors it, a definition, a drop and an erase stay at `Home`).
+/// ([`ShardWriter::route`] checks it: the admission anchors it, a definition, a drop and an erase are global records and
+/// stay at `Home`).
 pub(super) fn home_only(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
         || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
 }
 
-/// The refusal of a typed submission that reaches places of more than one shard, or every place of a database whose places
-/// more than one shard holds: a cross-shard typed transaction, which no writer runs until typed cross-shard transactions
-/// land (SHARD-v2 §4). Definite: nothing of it was granted.
-pub(super) fn typed_cross_shard() -> Anomaly {
-    cross_shard("A typed submission reaches places that more than one shard owns, which no writer runs as one transaction yet")
+/// The refusal of a typed submission that defines or drops a table, or erases by unit, and writes a place another shard
+/// owns: a global record (V6') mixed with placed writes, which stays refused in a cross-shard transaction (SHARD-v2 §5).
+/// Definite: nothing of it was granted.
+pub(super) fn typed_global_mixed() -> Anomaly {
+    Anomaly::from_code(rtdb_tx::errors::GLOBAL_MIXED,
+        "A definition, a drop or an erase by unit is a global record, which writes no place another shard owns")
 }
 
-/// The refusal of work that reaches the places of more than one shard where only one owner can run it: a typed submission
-/// or read whose rows lie at several owners (SHARD-v2 §4). Unsupported, retryable by no one: the work is never admitted.
+/// The refusal of a read that reaches the places of more than one shard where only one owner can serve it: a typed read
+/// over a placed table's index sections or change feed (SHARD-v2 §4). Unsupported, retryable by no one: it is never admitted.
 pub fn cross_shard(message: &'static str) -> Anomaly {
     Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD, message)
 }

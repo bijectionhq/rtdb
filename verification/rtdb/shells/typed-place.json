@@ -57,8 +57,10 @@
         "rust/crates/tx/src/typed/spread.rs"
       ],
       "require": {
-        "a submission that is open has one owner only where no other shard holds a range (SHARD-v2 typed place_by)": "if\\s+self\\.open\\s+\\{[^}]*?if\\s+placement\\.shards\\(\\)\\.any\\(\\|shard\\|\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}",
-        "a submission's receipt is anchored at the least place its single owner holds (SHARD-v2 typed place_by)": "self\\.places\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|place\\|\\s+placement\\.owner\\(\\*place\\)\\.shard\\s+==\\s+owner\\)"
+        "a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place another shard owns (SHARD-v2 §5)": "if\\s*self\\.gating\\s*\\{\\s*return\\s*self\\.places\\.iter\\(\\)\\.all\\(\\|place\\|\\s*placement\\.owner\\(\\*place\\)\\.shard\\s*==\\s*ShardId::HOME\\)\\.then_some\\(Place::Home\\);\\s*\\}",
+        "a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)": "Some\\(self\\.places\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|place\\|\\s*!place\\.is_home\\(\\)\\)\\.unwrap_or\\(Place::Home\\)\\)",
+        "a definition, a drop and an erase by unit are the global records (V6') of a typed submission (SHARD-v2 §5)": "let\\s*gating\\s*=\\s*submit\\.all_ops\\(\\)\\.any\\(\\|op\\|\\s*matches!\\(op,\\s*Mutation::Define\\(_\\)\\s*\\|\\s*Mutation::DefineGoverned\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::DropTable\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::Erase\\(_\\)\\)\\);",
+        "a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)": "\\|\\|\\s*\\(self\\.open\\s*\\&\\&\\s*placement\\.shards\\(\\)\\.chain\\(\\[ShardId::HOME\\]\\)\\.any\\(\\|shard\\|\\s*\\{\\s*shard\\s*!=\\s*own\\s*\\&\\&\\s*\\(shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}\\)\\)"
       }
     },
     {
@@ -66,8 +68,9 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "a typed submission is decided by the one shard that owns every place it reaches, and one that spans owners is refused (SHARD-v2 typed place_by)": "let\\s+reach\\s+=\\s+rtdb_tx::typed::spread::reach\\(self\\.head\\(\\)\\.snapshot\\(\\),\\s+submit\\);\\s+if\\s+!reach\\.is_home\\(\\)\\s+\\{\\s+match\\s+reach\\.single_owner\\(placement\\)\\s+\\{\\s+Some\\(owner\\)\\s+if\\s+owner\\s+==\\s+self\\.shard\\s+=>\\s+\\{\\}\\s+Some\\(owner\\)\\s+=>\\s+return\\s+Err\\(misrouted\\(placement\\.version\\(\\),\\s+owner\\)\\),\\s+None\\s+=>\\s+return\\s+Err\\(typed_cross_shard\\(\\)\\),",
-        "a typed submission's rows lie at the places it reaches (SHARD-v2 typed place_by)": "places\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\),\\s+submit\\)\\.places\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
+        "a typed submission is coordinated by the owner of its anchor, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(placement\\.version\\(\\),\\s*owner\\)\\);\\s*\\}",
+        "a shard writer with no peers refuses a typed submission that reaches another shard (SHARD-v2 §4)": "if\\s*self\\.peers\\.is_none\\(\\)\\s*\\&\\&\\s*reach\\.reaches_beyond\\(placement,\\s*self\\.shard\\)\\s*\\{",
+        "a typed submission's rows lie at the places it reaches (SHARD-v2 typed place_by)": "places\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\),\\s*submit\\)\\.places\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
       }
     },
     {
@@ -75,7 +78,7 @@
         "rust/crates/writer/src/multi/shard/sharded.rs"
       ],
       "require": {
-        "an admitted typed submission is anchored at the place of its single owner, and one that spans owners is refused (SHARD-v2 typed place_by)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(super::writer::typed_cross_shard\\)\\?;"
+        "an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(super::writer::typed_global_mixed\\)\\?;"
       }
     },
     {
@@ -83,7 +86,8 @@
         "rust/crates/writer/src/multi/shard/writer/cross.rs"
       ],
       "require": {
-        "a typed submission is never a cross-shard transaction until the owners run one (SHARD-v2 typed place_by)": "if\\s+ready\\.transact\\.adapter_submit\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+        "an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)": "if\\s*ready\\.transact\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_some\\(\\)\\)\\s*\\{\\s*return\\s*None;\\s*\\}",
+        "a typed global record that writes another shard's place is refused at admission, and no other typed submission is refused for spanning owners (SHARD-v2 §4, §5)": "reach\\.anchor\\(placement\\)\\.ok_or_else\\(super::typed_global_mixed\\)\\?;"
       }
     },
     {
@@ -93,6 +97,42 @@
       "require": {
         "a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it (SHARD-v2 typed place_by)": "if\\s+let\\s+Some\\(placed\\)\\s+=\\s+self\\.placed\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+self\\.placed_read\\(&table\\)\\)\\s+\\{[\\s\\S]*?self\\.owner_of\\(&table,\\s+&place\\)\\?\\s+!=\\s+\\*owner",
         "a read of a placed table's index sections that is not ranked reads each owner's, never home's head alone (SHARD-v2 typed place_by, R30)": "if\\s+self\\.ranked\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.placed_read\\(\\&key\\.table\\)\\s+\\{\\s+let\\s+parts\\s+=\\s+self\\.placed_sections\\(key,\\s+range,\\s+budget\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a participant of a cross-shard share arms only the deadlines of the rows it owns (SHARD-v2 R12, §4)": "let\\s*foreign\\s*=\\s*foreign_deadlines\\(\\&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\)\\)",
+        "a row's deadline is foreign to the shard the placement map of its table gives the row's place to another (SHARD-v2 R12, §4)": "placement\\.owner\\(place\\)\\.shard\\s*!=\\s*own"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)": "if\\s*foreign_deadlines\\.contains\\(\\&row\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/**/*.rs",
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "forbid": {
+        "no typed write is refused SHARD_CROSS_SHARD: a submission across owners is a cross-shard transaction (SHARD-v2 §4)": "^[^/\\n]*\\bSHARD_CROSS_SHARD\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs",
+        "rust/crates/writer/src/multi/shard/writer/cross.rs",
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "forbid": {
+        "no typed submission is refused for spanning owners: the refusal of a global mixed with placed writes is the only one (SHARD-v2 §4, §5)": "^[^/\\n]*\\btyped_cross_shard\\b"
       }
     }
   ]

@@ -3178,8 +3178,8 @@ class ShellTests(unittest.TestCase):
              "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let floor = floor;"),
             ("each participant's share holds the decision's effects at the places it owns",
-             "tx.retaining_places(&head, |place| placement.owner(place).shard == shard)?",
-             "tx.retaining_places(&head, |_place| true)?"),
+             "tx.retaining_places_and_routers(&head, |place| placement.owner(place).shard == shard, self.typed_places)?",
+             "tx.retaining_places_and_routers(&head, |_place| true, self.typed_places)?"),
             ("every write asks the observed time and no terminal", "time: TimeReq::Observed(floor.0), global }",
              "time: TimeReq::Observed(floor.0), global: true }"),
             ("home grants an ordinary batch one version per write, no terminal",
@@ -6954,19 +6954,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
-    def test_a_hold_is_decided_only_where_home_owns_its_source_place_at_the_grant(self):
+    def test_a_hold_is_ordered_by_the_owner_of_its_source_place_and_never_mixed_into_a_global_record_of_another(self):
         shell = "shard-holder-reads"
-        check = ("crate::typed::hold_places::require_home_holds(\n"
+        check = ("crate::typed::hold_places::require_owned_holds(\n"
                  "                &decided.effects, view.meta().shard_placement(), Version(position),\n"
-                 "                &crate::typed::placer::Locator::new(view.head, typed_places),\n"
+                 "                &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,\n"
                  "            )?;")
         for law, original, mutants in (
-            ("a hold is decided only where its source place is home's at the grant (SHARD-v2 R33)",
-             check, ("", check.replace("Version(position)", "Version(0)"), check.replace("&decided.effects", "&[]"))),
-            ("a hold whose source place another shard owns at the grant is refused Busy, retryable (SHARD-v2 R33)",
-             "if placement.owner_at(places.place(&table, &place), grant.0)?.shard != ShardId::HOME {",
-             ("if false {", "if placement.owner_at(places.place(&table, &place), grant.0)?.shard == ShardId::HOME {",
-              "if placement.owner(places.place(&table, &place)).shard != ShardId::HOME {")),
+            ("a hold is ordered by the decision of the owner of its source place, which for an erase, a global record, is home (SHARD-v2 R33)",
+             check, ("", check.replace("Version(position)", "Version(0)"), check.replace("&decided.effects", "&[]"),
+                     check.replace("rtdb_format::log_record::shard::ShardId::HOME", "rtdb_format::log_record::shard::ShardId(1)"))),
+            ("a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, §5)",
+             "if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner != deciding) {",
+             ("if false {", "if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner == deciding) {",
+              "if hold_owners(effects, placement, grant, places)?.is_empty() {")),
+            ("the owners of the held copies are the owners of their source places at the grant (SHARD-v2 R33)",
+             "placement.owner_at(places.place(&table, &place), grant.0)?.shard",
+             ("placement.owner(places.place(&table, &place)).shard", "placement.owner_at(places.place(&table, &place), 0)?.shard",
+              "placement.owner_at(Place::Home, grant.0)?.shard")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -7292,21 +7297,41 @@ class ShellTests(unittest.TestCase):
             (f"the declared placement of a table is read from the head's catalog ({v})",
              "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
              ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
-            (f"a submission that is open has one owner only where no other shard holds a range ({v})",
-             "if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {", ("if false {",)),
-            (f"a submission's receipt is anchored at the least place its single owner holds ({v})",
-             "self.places.iter().copied().find(|place| placement.owner(*place).shard == owner)", ("self.places.iter().copied().next()",)),
-            (f"a typed submission is decided by the one shard that owns every place it reaches, and one that spans owners is refused ({v})",
-             "Some(owner) if owner == self.shard => {}", ("Some(_) => {}",)),
-            (f"a typed submission is decided by the one shard that owns every place it reaches, and one that spans owners is refused ({v})",
-             "None => return Err(typed_cross_shard()),", ("None => {}",)),
+            ("a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place another shard owns (SHARD-v2 §5)",
+             "if self.gating {", ("if false {",)),
+            ("a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place another shard owns (SHARD-v2 §5)",
+             "self.places.iter().all(|place| placement.owner(*place).shard == ShardId::HOME).then_some(Place::Home)",
+             ("self.places.iter().any(|place| placement.owner(*place).shard == ShardId::HOME).then_some(Place::Home)", "Some(Place::Home)")),
+            ("a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)",
+             "self.places.iter().copied().find(|place| !place.is_home())", ("self.places.iter().copied().next()", "self.places.iter().copied().last()")),
+            ("a definition, a drop and an erase by unit are the global records (V6') of a typed submission (SHARD-v2 §5)",
+             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));",
+             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. }));",
+              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Erase(_)));")),
+            ("a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)",
+             "|| (self.open && placement.shards()", ("|| (false && placement.shards()",)),
+            ("a typed submission is coordinated by the owner of its anchor, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
+             "if owner != self.shard {\n                    return Err(misrouted(placement.version(), owner));", ("if false {\n                    return Err(misrouted(placement.version(), owner));",)),
+            ("a typed submission is coordinated by the owner of its anchor, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
+             "let anchor = reach.anchor(placement).ok_or_else(typed_global_mixed)?;", ("let anchor = reach.anchor(placement).unwrap_or(Place::Home);",)),
+            ("a shard writer with no peers refuses a typed submission that reaches another shard (SHARD-v2 §4)",
+             "if self.peers.is_none() && reach.reaches_beyond(placement, self.shard) {", ("if false {", "if self.peers.is_none() {")),
             (f"a typed submission's rows lie at the places it reaches ({v})",
              "places.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).places().iter().copied());", ("",)),
-            (f"an admitted typed submission is anchored at the place of its single owner, and one that spans owners is refused ({v})",
-             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_cross_shard)?;",
+            ("an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
+             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_global_mixed)?;",
              ("transact.anchor = reach.anchor(head.meta.shard_placement()).unwrap_or(Place::Home);",)),
-            (f"a typed submission is never a cross-shard transaction until the owners run one ({v})",
-             "if ready.transact.adapter_submit().is_some() {\n            return None;\n        }", ("",)),
+            ("an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)",
+             "if ready.transact.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_some()) {\n            return None;\n        }", ("",
+              "if ready.transact.adapter_submit().is_some() {\n            return None;\n        }")),
+            ("a typed global record that writes another shard's place is refused at admission, and no other typed submission is refused for spanning owners (SHARD-v2 §4, §5)",
+             "reach.anchor(placement).ok_or_else(super::typed_global_mixed)?;", ("reach.anchor(placement);",)),
+            ("a participant of a cross-shard share arms only the deadlines of the rows it owns (SHARD-v2 R12, §4)",
+             "let foreign = foreign_deadlines(&tx, head, own)?;", ("let foreign = Default::default();",)),
+            ("a row's deadline is foreign to the shard the placement map of its table gives the row's place to another (SHARD-v2 R12, §4)",
+             "placement.owner(place).shard != own", ("placement.owner(place).shard == own", "false")),
+            ("staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)",
+             "if foreign_deadlines.contains(&row) {\n                continue;\n            }", ("",)),
             (f"a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it ({v})",
              "if let Some(place) = place && self.owner_of(&table, &place)? != *owner { continue; }",
              ("if let Some(place) = place && false { continue; }",)),
@@ -7321,9 +7346,20 @@ class ShellTests(unittest.TestCase):
         )
         self.check_forbidden_replacements(
             shell, f"no placer locates a typed place by its bytes alone: every locator names the table ({v})",
-            "pub(super) fn typed_cross_shard() -> Anomaly {",
-            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(super) fn typed_cross_shard() -> Anomaly {",
-             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(super) fn typed_cross_shard() -> Anomaly {"),
+            "pub(super) fn typed_global_mixed() -> Anomaly {",
+            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(super) fn typed_global_mixed() -> Anomaly {",
+             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(super) fn typed_global_mixed() -> Anomaly {"),
+        )
+        self.check_forbidden_replacements(
+            shell, "no typed write is refused SHARD_CROSS_SHARD: a submission across owners is a cross-shard transaction (SHARD-v2 §4)",
+            "use std::collections::BTreeSet;\n\nuse rtdb_format::log_record::shard::ShardId;\nuse rtdb_fold_persisted::{history::ShardPlacement, snapshot::Snapshot};",
+            ("use std::collections::BTreeSet;\n\nuse rtdb_format::log_record::shard::ShardId;\nuse rtdb_fold_persisted::{history::ShardPlacement, snapshot::Snapshot};\n"
+             "fn refused() { let _ = SHARD_CROSS_SHARD; }",),
+        )
+        self.check_forbidden_replacements(
+            shell, "no typed submission is refused for spanning owners: the refusal of a global mixed with placed writes is the only one (SHARD-v2 §4, §5)",
+            "pub(super) fn typed_global_mixed() -> Anomaly {",
+            ("pub(super) fn typed_cross_shard() -> Anomaly { typed_global_mixed() }\npub(super) fn typed_global_mixed() -> Anomaly {",),
         )
 
     def test_a_placed_typed_read_orders_nothing_in_the_shard_layer_applies_a_total_s_policy_once_and_merges_the_feed_by_version(self):

@@ -5,6 +5,8 @@
 //! a seat transfer that moves the place moves the copies held at it, whichever shard's iid prefix their keys would
 //! otherwise lie at. The place is located by its source table's placement ([`super::placer`]).
 
+use std::collections::BTreeSet;
+
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::model::{TableName, held_table};
@@ -28,22 +30,28 @@ pub fn hold_place(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
     }
 }
 
-/// Refuses a decision whose held copies lie at a source place that `placement` does not give home at `grant`
-/// (SHARD-v2 R33): `owner_at(source_place, grant)` must be home for each, `places` locating the place name under its
-/// source table. Home decides every hold, since an erase is home's work, so a hold decided here is sound only where home
-/// also owns the source place; any other owner is refused Busy [`HOLD_OFF_HOME`](crate::errors::HOLD_OFF_HOME),
-/// retryable. This is the hook the owner-shard port of a hold replaces (SHARD-v2 R33, lane 2). At N = 1 the placement
-/// map answers home at every cut and the check always passes.
-pub fn require_home_holds(
-    effects: &[Effect], placement: &ShardPlacement, grant: Version, places: &Locator,
+/// The shard that owns the source place of each held copy `effects` write at `grant`, `places` locating a place name under
+/// its source table (SHARD-v2 R33): the owners whose serial decisions order the copies, as the owner of any row is.
+pub fn hold_owners(effects: &[Effect], placement: &ShardPlacement, grant: Version, places: &Locator) -> Result<BTreeSet<ShardId>> {
+    effects.iter().filter_map(hold_place)
+        .map(|(table, place)| Ok(placement.owner_at(places.place(&table, &place), grant.0)?.shard))
+        .collect()
+}
+
+/// Refuses a decision by `deciding` whose held copies lie at a source place another shard owns at `grant` (SHARD-v2 R33,
+/// §5): a held copy is ordered by the serial decision of the owner of its source place, so a decision by the owner holds
+/// exactly its own places, and an erase that holds copies at another owner's places is a global record (V6') mixed with
+/// placed writes, which stays refused in a cross-shard transaction. Refused [`GLOBAL_MIXED`](crate::errors::GLOBAL_MIXED),
+/// definitely: nothing was appended, and the erase retries over the units each owner holds. At N = 1 the placement map
+/// answers home at every cut and the check always passes.
+pub fn require_owned_holds(
+    effects: &[Effect], placement: &ShardPlacement, grant: Version, places: &Locator, deciding: ShardId,
 ) -> Result<()> {
-    for (table, place) in effects.iter().filter_map(hold_place) {
-        if placement.owner_at(places.place(&table, &place), grant.0)?.shard != ShardId::HOME {
-            return Err(Anomaly::from_code(
-                crate::errors::HOLD_OFF_HOME,
-                "A hold's source place is owned by a shard other than home at the grant, and only home decides a hold",
-            ));
-        }
+    if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner != deciding) {
+        return Err(Anomaly::from_code(
+            crate::errors::GLOBAL_MIXED,
+            "A hold's source place is owned by a shard other than the one deciding the erase, and a global record mixed with placed writes is refused",
+        ));
     }
     Ok(())
 }
@@ -113,24 +121,36 @@ mod tests {
     fn far(_: &HeadState, _: &TableRef, _: &[u8]) -> Place { Place::At([0x90, 0, 0, 0]) }
 
     #[test]
-    fn a_hold_whose_source_place_home_owns_is_decided() {
+    fn a_hold_whose_source_place_the_deciding_shard_owns_is_decided() {
         let placement = shard_two_owns_the_upper_half();
-        assert!(require_home_holds(&[copy_of(b"near")], &placement, Version(9), &at(near)).is_ok());
-        assert!(require_home_holds(&[copy_of(b"near")], &placement, Version(9), &at(home)).is_ok());
-        assert!(require_home_holds(&[], &placement, Version(9), &at(near)).is_ok(), "no hold, nothing to check");
+        assert!(require_owned_holds(&[copy_of(b"near")], &placement, Version(9), &at(near), ShardId::HOME).is_ok());
+        assert!(require_owned_holds(&[copy_of(b"near")], &placement, Version(9), &at(home), ShardId::HOME).is_ok());
+        assert!(require_owned_holds(&[copy_of(b"far")], &placement, Version(9), &at(far), ShardId(2)).is_ok(), "shard 2 decides its own holds");
+        assert!(require_owned_holds(&[], &placement, Version(9), &at(near), ShardId::HOME).is_ok(), "no hold, nothing to check");
     }
 
     #[test]
-    fn a_hold_whose_source_place_shard_2_owns_is_refused_busy() {
+    fn the_owners_of_the_held_copies_are_the_owners_of_their_source_places() {
         let placement = shard_two_owns_the_upper_half();
         let held = [copy_of(b"near"), copy_of(b"far")];
-        let refused = require_home_holds(&held, &placement, Version(9), &at(far_for_far)).unwrap_err();
-        assert_eq!(refused.code, crate::errors::HOLD_OFF_HOME);
-        assert!(refused.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy)));
+        assert_eq!(hold_owners(&held, &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId::HOME, ShardId(2)]));
+        assert_eq!(hold_owners(&held[..1], &placement, Version(9), &at(far_for_far)).unwrap(), BTreeSet::from([ShardId::HOME]));
+        assert!(hold_owners(&[], &placement, Version(9), &at(far)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_hold_whose_source_place_another_shard_owns_is_refused_as_a_global_mixed_with_placed_writes() {
+        let placement = shard_two_owns_the_upper_half();
+        let held = [copy_of(b"near"), copy_of(b"far")];
+        let refused = require_owned_holds(&held, &placement, Version(9), &at(far_for_far), ShardId::HOME).unwrap_err();
+        assert_eq!(refused.code, crate::errors::GLOBAL_MIXED);
+        assert!(refused.is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)));
+        let refused = require_owned_holds(&held[..1], &placement, Version(9), &at(far_for_far), ShardId(2)).unwrap_err();
+        assert_eq!(refused.code, crate::errors::GLOBAL_MIXED, "a shard decides only the holds at its own places");
     }
 
     #[test]
     fn at_one_shard_the_check_always_passes() {
-        assert!(require_home_holds(&[copy_of(b"far")], &ShardPlacement::default(), Version(9), &at(far)).is_ok());
+        assert!(require_owned_holds(&[copy_of(b"far")], &ShardPlacement::default(), Version(9), &at(far), ShardId::HOME).is_ok());
     }
 }

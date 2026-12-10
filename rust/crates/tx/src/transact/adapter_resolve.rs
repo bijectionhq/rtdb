@@ -1176,10 +1176,11 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key)?;
             then.check_constraints()?;
             let mut decided = then.into_decided();
-            // A hold is decided by home alone, so its source place must be home's at the grant (SHARD-v2 R33).
-            crate::typed::hold_places::require_home_holds(
+            // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
+            // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
+            crate::typed::hold_places::require_owned_holds(
                 &decided.effects, view.meta().shard_placement(), Version(position),
-                &crate::typed::placer::Locator::new(view.head, typed_places),
+                &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
@@ -1204,7 +1205,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(canonical_request),
-            adapter_frame: Some(frame), receipt_elsewhere: false, appended: None,
+            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
         },
         cut,
     })

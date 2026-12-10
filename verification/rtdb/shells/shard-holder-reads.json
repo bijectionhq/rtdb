@@ -28,7 +28,8 @@
       "require": {
         "only a copy in sys.held names a hold place (SHARD-v2 R33)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) \\{\\s*return None;\\s*\\}",
         "a held copy's place is its source_place column (SHARD-v2 R33)": "Some\\(Value::Binary\\(place\\)\\) => Some\\(\\(source, place\\.clone\\(\\)\\)\\),",
-        "a hold whose source place another shard owns at the grant is refused Busy, retryable (SHARD-v2 R33)": "if placement\\.owner_at\\(places\\.place\\(&table, &place\\), grant\\.0\\)\\?\\.shard != ShardId::HOME \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::HOLD_OFF_HOME,"
+        "the owners of the held copies are the owners of their source places at the grant (SHARD-v2 R33)": "\\.map\\(\\|\\(table,\\s*place\\)\\|\\s*Ok\\(placement\\.owner_at\\(places\\.place\\(\\&table,\\s*\\&place\\),\\s*grant\\.0\\)\\?\\.shard\\)\\)",
+        "a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, §5)": "if\\s*hold_owners\\(effects,\\s*placement,\\s*grant,\\s*places\\)\\?\\.iter\\(\\)\\.any\\(\\|owner\\|\\s*\\*owner\\s*!=\\s*deciding\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::GLOBAL_MIXED,"
       }
     },
     {
@@ -36,7 +37,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a hold is decided only where its source place is home's at the grant (SHARD-v2 R33)": "let mut decided = then\\.into_decided\\(\\);\\s*// A hold is decided by home alone[^\\n]*\\n\\s*crate::typed::hold_places::require_home_holds\\(\\s*&decided\\.effects,\\s*view\\.meta\\(\\)\\.shard_placement\\(\\),\\s*Version\\(position\\),\\s*&crate::typed::placer::Locator::new\\(view\\.head,\\s*typed_places\\),\\s*\\)\\?;"
+        "a hold is ordered by the decision of the owner of its source place, which for an erase, a global record, is home (SHARD-v2 R33)": "let mut decided = then\\.into_decided\\(\\);\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*crate::typed::hold_places::require_owned_holds\\(\\s*\\&decided\\.effects,\\s*view\\.meta\\(\\)\\.shard_placement\\(\\),\\s*Version\\(position\\),\\s*\\&crate::typed::placer::Locator::new\\(view\\.head,\\s*typed_places\\),\\s*rtdb_format::log_record::shard::ShardId::HOME,\\s*\\)\\?;"
       }
     },
     {

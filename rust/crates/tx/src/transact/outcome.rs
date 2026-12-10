@@ -59,7 +59,7 @@ impl TransactionRecord {
             commit_ts: timestamp_of(message.commit_ts, "a record's commit time")?,
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
-            receipt_elsewhere: false,
+            receipt_elsewhere: false, foreign_deadlines: Default::default(),
             appended: None,
         };
         tx.validate_admission()?;
@@ -412,7 +412,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
-            request: Some(request), adapter_frame: None, receipt_elsewhere: false, appended: None,
+            request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
         }
     }
 

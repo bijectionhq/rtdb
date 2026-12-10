@@ -482,6 +482,9 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
+    /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
+    /// share that another shard owns (SHARD-v2 R12).
+    pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
 }
 
 /// Stages `record` and the receipt row at `cut` over `base`. Both the leader's resolve and a
@@ -524,7 +527,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects } = record;
+    let RecordBody { metadata, effects, foreign_deadlines } = record;
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -619,6 +622,9 @@ fn stage_over(
         }
         for edit in row_deadlines {
             let row = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
+            if foreign_deadlines.contains(&row) {
+                continue;
+            }
             match edit.armed {
                 Some(armed) => buffer.put_byte_key(table.clone(), row_deadline_armed_cells(&row, &edit.address.role, armed)?, valid)?,
                 None => buffer.delete(table.clone(), &row_deadline_slot_id(&row, &edit.address.role), valid)?,

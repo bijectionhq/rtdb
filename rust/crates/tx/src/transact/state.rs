@@ -510,7 +510,7 @@ impl TransactState {
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions, hold address and source step.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
-        let record = RecordBody { metadata: &tx.metadata, effects: &effects };
+        let record = RecordBody { metadata: &tx.metadata, effects: &effects, foreign_deadlines: &tx.foreign_deadlines };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
         let Staged { write, meta, sections } =
@@ -666,7 +666,7 @@ pub(crate) fn prepare(
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
-            let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects };
+            let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects, foreign_deadlines: &tx.foreign_deadlines };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.
             let staged = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);

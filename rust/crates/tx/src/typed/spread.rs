@@ -2,14 +2,16 @@
 //! each table it names holds.
 //!
 //! A submission over no table the database places is home's work, decided at home as it was before placement ([`Reach::is_home`]).
-//! One over placed tables names the places it can name before it reads: each row it writes or reads, each explicit place
-//! of a guard, at the [`Place`] the table's placement gives the key's logical place ([`super::placer::place_in`]), and a
-//! table not placed at `Home`. What it cannot name before it reads (a family of places, every place, an erase by unit,
-//! which reaches every table's versions of a unit, a dropped table, a sealed witness) is `open`.
+//! One over placed tables names the places it can name before it reads: each row it writes, each explicit place of a
+//! guard, at the [`Place`] the table's placement gives the key's logical place ([`super::placer::place_in`]), and a table
+//! not placed at `Home`. What it cannot name before it reads (a family of places, every place, an erase by unit, which
+//! reaches every table's versions of a unit, a sealed witness) is `open`: read at every owner at the version below the
+//! decision's, as any read of another shard is.
 //!
-//! The submission is decided by the one owner of all its places. A submission that spans owners, or is open where another
-//! shard owns a place, is a cross-shard typed transaction, which this lane refuses (SHARD-v2 §4, lane 2): the writer admits
-//! only [`Reach::single_owner`].
+//! A submission is decided by one coordinator, the owner of its [`Reach::anchor`], and the owners of the other places it
+//! writes are the participants of the cross-shard transaction it becomes (SHARD-v2 §4). A submission that defines or drops
+//! a table, or erases by unit, writes a global record that gates every shard (V6'), decided at `Home`: it names no place
+//! another shard owns, since a global mixed with placed writes stays refused (§5, [`Reach::anchor`]).
 
 use std::collections::BTreeSet;
 
@@ -25,44 +27,57 @@ use super::placer::place_in;
 pub struct Reach {
     /// Whether it names a table the database places, or defines one placed.
     placed: bool,
-    /// The places it names: each row's, each explicit guard place's, and `Home` for a table not placed and for the registry.
+    /// The places it writes: each row's, and `Home` for a table not placed and for the registry.
     places: BTreeSet<Place>,
-    /// Whether it reaches places it cannot name before it reads.
+    /// The places its guards read that it names: another owner's places are read at the version below the decision's.
+    reads: BTreeSet<Place>,
+    /// Whether it reads places it cannot name before it reads.
     open: bool,
+    /// Whether it defines or drops a table, or erases by unit: a global record that gates every shard (V6'), decided at `Home`.
+    gating: bool,
 }
 
 impl Reach {
     /// Whether it touches no placed table: home's work, as before placement.
     pub fn is_home(&self) -> bool { !self.placed }
 
-    /// The places it names.
+    /// The places it writes.
     pub fn places(&self) -> &BTreeSet<Place> { &self.places }
 
-    /// Whether it reaches places it cannot name before it reads.
+    /// Whether it reads places it cannot name before it reads.
     pub fn is_open(&self) -> bool { self.open }
 
-    /// The shard that owns every place the submission reaches under `placement`, `None` where it spans owners or is open
-    /// where another shard holds a range. A submission that names no place has its anchor's owner: `Home`.
-    pub fn single_owner(&self, placement: &ShardPlacement) -> Option<ShardId> {
-        let mut owners: BTreeSet<ShardId> = self.places.iter().map(|place| placement.owner(*place).shard).collect();
-        if self.open {
-            // It can reach any place, so one shard must own them all: home, which owns every place no range names.
-            if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
-                return None;
-            }
-            owners.insert(ShardId::HOME);
+    /// Whether it writes a global record that gates every shard (V6'): a definition, a drop or an erase by unit.
+    pub fn is_gating(&self) -> bool { self.gating }
+
+    /// The place its receipt is anchored at, whose owner coordinates it (SHARD-v2 §4): `Home` for a global record, which
+    /// only home decides, and otherwise the least place it writes that is not `Home`, or `Home` where it writes none.
+    /// A pure function of the submission and the placement, so a retry anchors where the first attempt did.
+    ///
+    /// `None` for a global record that writes a place another shard owns: a global mixed with placed writes stays refused
+    /// in a cross-shard transaction (SHARD-v2 §5).
+    pub fn anchor(&self, placement: &ShardPlacement) -> Option<Place> {
+        if self.gating {
+            return self.places.iter().all(|place| placement.owner(*place).shard == ShardId::HOME).then_some(Place::Home);
         }
-        let mut owners = owners.into_iter();
-        let owner = owners.next().unwrap_or(ShardId::HOME);
-        owners.next().is_none().then_some(owner)
+        Some(self.places.iter().copied().find(|place| !place.is_home()).unwrap_or(Place::Home))
     }
 
-    /// The place its receipt is anchored at: the least place it names that its owner holds, `Home` where home is the
-    /// owner. A pure function of the submission and the placement, so a retry anchors where the first attempt did.
-    pub fn anchor(&self, placement: &ShardPlacement) -> Option<Place> {
-        let owner = self.single_owner(placement)?;
-        if owner == ShardId::HOME { return Some(Place::Home); }
-        self.places.iter().copied().find(|place| placement.owner(*place).shard == owner)
+    /// The shards that own the places it writes, and its anchor's: its coordinator and its participants.
+    pub fn owners(&self, placement: &ShardPlacement) -> BTreeSet<ShardId> {
+        let mut owners: BTreeSet<ShardId> = self.places.iter().map(|place| placement.owner(*place).shard).collect();
+        owners.extend(self.anchor(placement).map(|anchor| placement.owner(anchor).shard));
+        owners
+    }
+
+    /// Whether deciding it reads or writes anything a shard other than `own` holds, which a writer with no peers cannot do:
+    /// a place it names that another shard owns, or any place at all where it is open and another shard holds one.
+    pub fn reaches_beyond(&self, placement: &ShardPlacement, own: ShardId) -> bool {
+        let other = |place: &Place| placement.owner(*place).shard != own;
+        self.places.iter().any(other) || self.reads.iter().any(other)
+            || (self.open && placement.shards().chain([ShardId::HOME]).any(|shard| {
+                shard != own && (shard == ShardId::HOME || !placement.ranges_of(shard).is_empty())
+            }))
     }
 }
 
@@ -82,43 +97,50 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
         return Reach::default();
     }
     let keys = snapshot.lineage_keys();
-    let mut reach = Reach { placed: true, places: BTreeSet::new(), open: erases || witnessed };
-    let place_of = |reach: &mut Reach, table: &TableName, place: &[u8]| {
-        reach.places.insert(place_in(keys, &class(table), place));
+    let gating = submit.all_ops().any(|op| matches!(op,
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
+    let mut reach = Reach { placed: true, places: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed, gating };
+    let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
+        places.insert(place_in(keys, &class(table), place));
     };
+    // The tables whose rows the submission writes: each lies at Home where no `place_by` places it, with its registry.
+    let mut written: BTreeSet<TableName> = BTreeSet::new();
     for (table, key) in submit.rows() {
+        written.insert(table.clone());
         match rtdb_value::place::split_key(&key) {
-            Some((place, _)) => place_of(&mut reach, &table, place),
+            Some((place, _)) => place_of(&mut reach.places, &table, place),
             None => reach.open = true,
         }
     }
     for guard in submit.all_guards() {
         let Some(predicate) = guard.predicate() else { continue };
         if class(&predicate.table).is_home() {
-            reach.places.insert(Place::Home);
+            reach.reads.insert(Place::Home);
         } else if predicate.every_place() || !predicate.families.is_empty() {
             reach.open = true;
         } else {
             for place in &predicate.places {
-                place_of(&mut reach, &predicate.table, place);
+                place_of(&mut reach.reads, &predicate.table, place);
             }
         }
     }
     for op in submit.all_ops() {
         match op {
             // A definition and a drop write the registry row, which lies at `Home`; a drop empties every place of its table.
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } => { reach.places.insert(Place::Home); }
-            Mutation::DropTable { table, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
+                written.insert(def.table.clone());
                 reach.places.insert(Place::Home);
-                if !class(table).is_home() { reach.open = true; }
+            }
+            Mutation::DropTable { table, .. } => {
+                written.insert(table.clone());
+                reach.places.insert(Place::Home);
             }
             Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => {}
         }
     }
-    // A table the submission names that is not placed lies at Home with its registry.
-    let unplaced = submit.tables().into_iter().any(|table| class(&table).is_home());
-    if unplaced { reach.places.insert(Place::Home); }
+    for add in submit.all_adds() { written.insert(add.table.clone()); }
+    if written.iter().any(|table| class(table).is_home()) { reach.places.insert(Place::Home); }
     reach
 }
 
@@ -136,7 +158,11 @@ mod tests {
         DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap().shard_placement().clone()
     }
 
-    fn reaching(places: &[Place], open: bool) -> Reach { Reach { placed: true, places: places.iter().copied().collect(), open } }
+    fn reaching(places: &[Place], open: bool) -> Reach {
+        Reach { placed: true, places: places.iter().copied().collect(), reads: BTreeSet::new(), open, gating: false }
+    }
+
+    fn global(places: &[Place]) -> Reach { Reach { gating: true, ..reaching(places, true) } }
 
     #[test]
     fn a_submission_naming_no_placed_table_is_home_s_work_and_reaches_no_place() {
@@ -145,31 +171,50 @@ mod tests {
     }
 
     #[test]
-    fn a_submission_whose_places_one_shard_owns_is_that_shard_s_and_anchors_at_its_least_place() {
+    fn a_submission_anchors_at_the_least_place_it_writes_that_is_not_home_and_its_owner_coordinates() {
         let two = placement(2, 0x40, 0x80);
         let (a, b) = (Place::At([0x50, 0, 0, 1]), Place::At([0x50, 0, 0, 2]));
         let reach = reaching(&[b, a], false);
-        assert_eq!(reach.single_owner(&two), Some(ShardId(2)));
-        assert_eq!(reach.anchor(&two), Some(a), "the anchor is the least place the owner holds");
+        assert_eq!(reach.anchor(&two), Some(a), "the anchor is the least place it writes");
+        assert_eq!(reach.owners(&two), BTreeSet::from([ShardId(2)]));
         let at_home = reaching(&[Place::Home, Place::At([0x10, 0, 0, 0])], false);
-        assert_eq!(at_home.single_owner(&two), Some(ShardId::HOME));
-        assert_eq!(at_home.anchor(&two), Some(Place::Home), "a submission home owns anchors at Home");
+        assert_eq!(at_home.anchor(&two), Some(Place::At([0x10, 0, 0, 0])), "home coordinates a submission whose places it owns");
+        assert_eq!(at_home.owners(&two), BTreeSet::from([ShardId::HOME]));
+        assert_eq!(reaching(&[Place::Home], false).anchor(&two), Some(Place::Home), "a Home table anchors at Home");
+        assert_eq!(reaching(&[], false).anchor(&two), Some(Place::Home), "a submission that writes no place anchors at Home");
     }
 
     #[test]
-    fn a_submission_across_owners_has_no_single_owner() {
+    fn a_submission_across_owners_is_anchored_and_every_owner_is_a_participant() {
         let two = placement(2, 0x40, 0x80);
         let across = reaching(&[Place::At([0x50, 0, 0, 0]), Place::At([0x10, 0, 0, 0])], false);
-        assert_eq!(across.single_owner(&two), None);
-        assert_eq!(across.anchor(&two), None);
-        assert_eq!(reaching(&[Place::At([0x50, 0, 0, 0]), Place::Home], false).single_owner(&two), None, "a Home table is home's");
+        assert_eq!(across.anchor(&two), Some(Place::At([0x10, 0, 0, 0])), "the least place coordinates");
+        assert_eq!(across.owners(&two), BTreeSet::from([ShardId::HOME, ShardId(2)]));
+        let with_home_table = reaching(&[Place::At([0x50, 0, 0, 0]), Place::Home], false);
+        assert_eq!(with_home_table.anchor(&two), Some(Place::At([0x50, 0, 0, 0])));
+        assert_eq!(with_home_table.owners(&two), BTreeSet::from([ShardId::HOME, ShardId(2)]), "a Home table is home's share");
     }
 
     #[test]
-    fn an_open_submission_is_single_owner_only_where_no_other_shard_holds_a_range() {
+    fn a_global_record_anchors_at_home_and_is_refused_where_it_writes_a_place_another_shard_owns() {
         let two = placement(2, 0x40, 0x80);
-        assert_eq!(reaching(&[], true).single_owner(&two), None);
-        assert_eq!(reaching(&[], true).single_owner(&ShardPlacement::default()), Some(ShardId::HOME));
-        assert_eq!(reaching(&[Place::At([0x50, 0, 0, 0])], true).single_owner(&two), None);
+        assert_eq!(global(&[]).anchor(&two), Some(Place::Home), "an erase writes no place of its own");
+        assert_eq!(global(&[Place::Home, Place::At([0x10, 0, 0, 0])]).anchor(&two), Some(Place::Home));
+        assert_eq!(global(&[Place::Home, Place::At([0x50, 0, 0, 0])]).anchor(&two), None, "a global mixed with placed writes stays refused");
+        assert_eq!(global(&[Place::At([0x50, 0, 0, 0])]).anchor(&ShardPlacement::default()), Some(Place::Home), "at N = 1 home owns every place");
+    }
+
+    #[test]
+    fn a_submission_reaches_beyond_a_shard_by_the_places_it_writes_reads_or_may_read() {
+        let two = placement(2, 0x40, 0x80);
+        let near = Place::At([0x10, 0, 0, 0]);
+        let far = Place::At([0x50, 0, 0, 0]);
+        assert!(!reaching(&[near], false).reaches_beyond(&two, ShardId::HOME));
+        assert!(reaching(&[near, far], false).reaches_beyond(&two, ShardId::HOME));
+        assert!(reaching(&[far], false).reaches_beyond(&two, ShardId::HOME));
+        let reading = Reach { reads: BTreeSet::from([far]), ..reaching(&[near], false) };
+        assert!(reading.reaches_beyond(&two, ShardId::HOME), "a guard read of another shard's place needs its peer");
+        assert!(reaching(&[], true).reaches_beyond(&two, ShardId::HOME), "an open read reaches every owner");
+        assert!(!reaching(&[], true).reaches_beyond(&ShardPlacement::default(), ShardId::HOME), "at N = 1 nothing is another shard's");
     }
 }

@@ -22,9 +22,15 @@
 //!   witnessed lower bound at the grant, and `before` on the witnessed upper bound. The upper bound is enforced again
 //!   by `admit_before` on the keeper witness of the `Xact`'s append: a late one lands nothing, and C appends `Refuse`.
 //!
+//! A typed submission is a transaction like any other (SHARD-v2 §4): the owner of its anchor coordinates it, the owners of
+//! the other places it writes are its participants, and it is decided through the typed judge at the granted time over
+//! the reads of every owner at `v − 1`. Every refusal of the decision (`Expired`, `ProtectedRowUnreadable`, `Erased`, an
+//! immutability or an index refusal) is the answer of a `Refuse` `Xact`, copied by every participant.
+//!
 //! A definition, a custody change or any other operation only home runs is a global record (V6), never a cross-shard
-//! transaction, and neither is a scoped write nor a global mixed with placed writes: they stay refused
-//! [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD) where they reach another shard. At N = 1 no writer has peers,
+//! transaction, and neither is a scoped write nor a global mixed with placed writes: they stay refused, a typed global
+//! (a definition, a drop, an erase by unit) [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED), the rest
+//! [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD), where they reach another shard. At N = 1 no writer has peers,
 //! every key is its own, and none of this runs.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
@@ -323,9 +329,10 @@ impl ShardWriter {
         if !matches!(ready.kind, Kind::Plain | Kind::Granted { .. }) {
             return None;
         }
-        // A typed submission is decided by one owner: one that spans owners is refused at admission
-        // ([`ShardWriter::route`]) until typed cross-shard transactions land (SHARD-v2 §4, lane 2).
-        if ready.transact.adapter_submit().is_some() {
+        // An expiry sweep is its owner's alone. Any other typed submission is row work at the places its rows name
+        // ([`row_places`]): one whose owners are several is a cross-shard transaction, its coordinator the owner of its
+        // anchor (SHARD-v2 §4).
+        if ready.transact.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_some()) {
             return None;
         }
         let placement = self.head().meta.shard_placement();
@@ -389,7 +396,14 @@ impl ShardWriter {
         if owner.shard != self.shard {
             return Err(moved(placement.version(), owner.shard));
         }
-        if home_only(request) {
+        if let Some((_, submit)) = request.adapter_submit().filter(|(_, submit)| submit.sweep_entries().is_none()) {
+            // A typed submission is a cross-shard transaction wherever its rows lie, unless it is a global record (a
+            // definition, a drop or an erase by unit), which writes no place another shard owns (SHARD-v2 §5).
+            let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
+            if !reach.is_home() {
+                reach.anchor(placement).ok_or_else(super::typed_global_mixed)?;
+            }
+        } else if home_only(request) {
             return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,
                 "A definition, custody change or other operation only home runs is a global record, never a cross-shard transaction"));
         }
@@ -630,7 +644,7 @@ impl ShardWriter {
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
         for shard in every {
-            let share = tx.retaining_places(&head, |place| placement.owner(place).shard == shard)?;
+            let share = tx.retaining_places_and_routers(&head, |place| placement.owner(place).shard == shard, self.typed_places)?;
             let writes = share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
