@@ -21,7 +21,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "definition admission checks the kept projection before staging or declaring it": "(?s)crate::index_projection::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?return stage\\(view, &def\\.table, &needed, mutation, selected_branch\\);"
+        "definition admission checks the kept projection before staging or declaring it": "(?s)Mutation::Define\\(def\\) \\| Mutation::DefineGoverned \\{ def, \\.\\. \\} \\| Mutation::Stage \\{ def, \\.\\. \\} => \\{.*?crate::index_projection::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?match \\(op, committed\\) \\{\\s*\\(Mutation::Stage \\{ table, lease, \\.\\. \\}, committed\\) => \\{.*?emitted\\.push\\(stage\\(committed, &target, lease, identity\\.time\\.0, mutation\\)\\?\\);\\s*\\}.*?emitted\\.push\\(Write::Define \\{ def: next, lineage, visibility \\}\\);.*?\\(_, None\\) => emitted\\.push\\(Write::Define \\{ def: def\\.clone\\(\\), lineage: Lineage::Fresh, visibility \\}\\)"
       }
     },
     {

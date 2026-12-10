@@ -58,7 +58,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "the hosted change projection takes its batch time from the touch position": "let\\s+time\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*if let Some\\(selected\\) = change\\.clone\\(\\)\\.select\\(selection, touch\\.visible, time\\.0\\)"
+        "the hosted change projection takes its batch time from the touch position": "let\\s+time\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let selected = match &change \\{\\s*HostedChange::Row\\(change\\) => change\\.clone\\(\\)\\.select\\(selection, touch\\.visible, time\\.0\\)\\.map\\(HostedChange::Row\\),"
       }
     },
     {

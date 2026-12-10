@@ -8,7 +8,7 @@
         "an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60)": "IndexKind::Ordered\\s+\\{\\s+columns\\s+\\}\\s+=>\\s+\\{[^}]*columns\\.iter\\(\\)\\.all\\(\\|column\\|\\s+column\\s+==\\s+WRITTEN_COLUMN\\s+\\|\\|\\s+fits\\(column,\\s+\\&ColumnType::ordered\\)\\)",
         "a row names no column it does not declare, but the version filled at commit is read back, never written (SHARD-v2 R60)": "name\\.as_str\\(\\)\\s+!=\\s+WRITTEN_COLUMN\\s+&&\\s+def\\.column\\(name\\)\\.is_none\\(\\)",
         "the version filled at commit reads as an Int64 only where an index of the table orders by it (SHARD-v2 R60)": "None\\s+if\\s+name\\s+==\\s+WRITTEN_COLUMN\\s+&&\\s+self\\.reads_written\\(\\)\\s+=>\\s+Some\\(\\&WRITTEN_TYPE\\)",
-        "a table reads its version when an index it has or stages orders by it (SHARD-v2 R60)": "self\\.def\\.reads_written\\(\\)\\s+\\|\\|\\s+self\\.staged\\.iter\\(\\)\\.any\\(\\|stage\\|\\s+stage\\.index\\.reads_written\\(\\)\\)"
+        "a table reads its version when an active index orders by it (SHARD-v2 R60)": "pub fn reads_written\\(&self\\) -> bool \\{ self\\.indexes\\.iter\\(\\)\\.any\\(IndexDef::reads_written\\) \\}"
       }
     },
     {
@@ -21,11 +21,27 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/index_projection.rs"
+      ],
+      "require": {
+        "index images are projected for active and live staged indexes (SHARD-v2 R60)": "(?s)pub fn maintained_keys\\(.*?let active = section_keys\\(&defined\\.def, generation\\).*?let staged = defined\\.live_staged\\(now_micros\\)\\.filter_map\\(.*?let projection = staged_projection\\(&defined\\.def, stage\\)\\?;.*?active\\.chain\\(staged\\)\\.filter\\(.*?pub fn index_targets\\(.*?maintained_keys\\(defined, generation, now_micros\\)\\.map\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/typed/cells.rs"
       ],
       "require": {
-        "a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)": "if\\s+defined\\.reads_written\\(\\)\\s+&&\\s+let\\s+Some\\(written\\)\\s+=\\s+written\\.and_then\\(\\|position\\|\\s+i64::try_from\\(position\\)\\.ok\\(\\)\\)\\s+\\{\\s+columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
+        "a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)": "if\\s+def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Some\\(written\\)\\s+=\\s+written\\.and_then\\(\\|position\\|\\s+i64::try_from\\(position\\)\\.ok\\(\\)\\)\\s+\\{\\s+columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
         "the version filled at commit is never stored as a column (SHARD-v2 R60)": "if\\s+!value\\.is_null\\(\\)\\s+&&\\s+name\\s+!=\\s+rtdb_typed::model::WRITTEN_COLUMN\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "hosted index images include the commit version during apply and staged backfill (SHARD-v2 R60)": "(?s)fn image\\(.*?let mut row = cells::row\\(defined, key, event\\.valid_time, cells\\)\\?;\\s*if let Some\\(written\\) = cells::written_position\\(cells\\)\\.and_then\\(\\|position\\| i64::try_from\\(position\\)\\.ok\\(\\)\\) \\{\\s*row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.into\\(\\), rtdb_typed::model::Value::Int64\\(written\\)\\);.*?fn asserted\\(.*?image\\(defined, event, stored\\)\\?.*?fn retained_image\\(.*?image\\(defined, event, stored\\)\\.map\\(Some\\).*?impl SectionDerivation for TypedDerivation.*?derive_file\\(&target, file, histories, \\|event\\| retained_image\\(defined, key\\.generation, event\\)\\)"
       }
     },
     {
@@ -33,7 +49,8 @@
         "rust/crates/typed/src/memory.rs"
       ],
       "require": {
-        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(crate::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);"
+        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(crate::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
+        "memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)": "(?s)fn image\\(&self, def: &Defined\\).*?let mut row = self\\.stored_row\\(def\\)\\?;\\s*if let Ok\\(written\\) = i64::try_from\\(self\\.at\\) \\{\\s*row\\.columns\\.insert\\(crate::model::WRITTEN_COLUMN\\.to_owned\\(\\), Value::Int64\\(written\\)\\);.*?let targets = index_targets\\(&self\\.def, self\\.generation, stamp\\.1\\)\\.collect::<Vec<_>>\\(\\);\\s*let image = event\\.image\\(&self\\.def\\);\\s*derive_event\\(.*?let missing = index_targets\\(&table\\.def, table\\.generation, time\\).*?event\\.image\\(&table\\.def\\)\\)\\.flatten\\(\\);\\s*derive_event\\("
       }
     }
   ]

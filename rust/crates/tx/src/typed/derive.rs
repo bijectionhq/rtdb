@@ -1064,6 +1064,35 @@ mod tests {
     }
 
     #[test]
+    fn a_staged_ordered_section_backfills_the_version_from_the_written_basis() {
+        use rtdb_format::SystemColumn;
+        use rtdb_typed::model::{StagedIndex, WRITTEN_COLUMN};
+        use rtdb_value::coord::Cut as Basis;
+
+        let mut staged = parts();
+        let index = IndexDef { name: "by_written".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } };
+        staged.staged.push(StagedIndex {
+            index: index.clone(), added_columns: vec![], target_expires: false,
+            owner: b"builder".to_vec(), expires_at_micros: 50,
+        });
+        let identity = projection(&staged.def, &index, &[]).unwrap().identity();
+        let key = SectionKey { table: staged.def.table.table_ref(), identity, generation: 0 };
+        let mut retained = put(1, 4, &row(b"old", b"part"));
+        let StoredOperation::Put(stored) = &mut retained.operation else { unreachable!() };
+        stored.insert(SystemColumn::WrittenBasis.name().into(), Stored::Binary(Basis::new([1; 16], 3).to_bytes().to_vec()));
+
+        let repaired = TypedDerivation { cut_time: Timestamp(45), definitions: [(staged.def.table.clone(), staged)].into() };
+        let history = BTreeMap::from([(retained.iid, vec![retained.clone()])]);
+        let sections = [repaired.derive(&key, std::slice::from_ref(&retained), &history).unwrap()];
+        let mask = EraseMask::default();
+        let read = IndexRead::new(&sections, 4, &mask);
+        let written = ordered_prefix(b"home", &[Value::Int64(3)]).unwrap();
+        let versions: Vec<_> = read.scan(&written).into_iter().map(|entry| entry.version).collect();
+        assert_eq!(versions, [version_of(&retained)]);
+        assert!(read.scan(&ordered_prefix(b"home", &[Value::Int64(4)]).unwrap()).is_empty());
+    }
+
+    #[test]
     fn a_staged_vector_keeps_its_identity_and_backfilled_entries_at_activation() {
         use rtdb_typed::model::{F32, StagedIndex};
 

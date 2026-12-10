@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "adapter activation uses guarded section coverage": "let coverage = view\\.reads\\.coverage\\(&table\\.table_ref\\(\\), identity, generation\\)\\?;\\s*Ok\\(\\(\\(table, identity\\), coverage\\.complete\\(\\)\\)\\)",
+        "adapter activation uses guarded section coverage": "let coverage = view\\.reads\\.coverage\\(&table\\.table_ref\\(\\), identity, generation\\)\\?;\\s*Ok\\(\\(\\(table\\.clone\\(\\), identity\\), SectionCoverage \\{\\s*held: coverage\\.held, missing: coverage\\.missing, owners: coverage\\.owners,\\s*\\}\\)\\)",
         "unrecorded index building has a retryable decision kind": "Evidence::Unrecorded\\(cause\\) if matches!\\(cause\\.site_and_cause\\(\\)\\.1, Refusal::IndexBuilding \\{ \\.\\. \\}\\) =>\\s*Outcome::Refused \\{ error: index_building\\(\\) \\}"
       }
     },

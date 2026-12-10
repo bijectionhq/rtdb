@@ -32,7 +32,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)": "touches\\.sort_by_key\\(\\|touch\\|\\s+touch\\.at\\);\\s+let\\s+mut\\s+unique",
+        "the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)": "touches\\.sort_by_key\\(\\|touch\\|\\s+\\(touch\\.at, touch\\.event_key\\)\\);\\s+let\\s+mut\\s+unique",
         "a stream's touch is kept only where that stream owned its key's place at the touch's version (SHARD-v2 typed reads)": "if\\s+owns\\(owner\\.shard,\\s+\\&touch\\)\\?\\s+\\{\\s+touches\\.push\\(touch\\);\\s+\\}",
         "each version's touch is emitted once, whichever streams hold it (SHARD-v2 typed reads)": "\\.any\\(\\|held\\|\\s+\\*held\\s+==\\s+touch\\)",
         "the window's ends and every touch's time are the version line's, not a stream's (SHARD-v2 typed reads, R36)": "let\\s+through_time\\s+=\\s+line_time\\(\\&source,\\s+owners,\\s+line,\\s+through\\)\\.await\\?;",

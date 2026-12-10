@@ -4674,8 +4674,18 @@ class ShellTests(unittest.TestCase):
              "if answered != *owners {", ("if answered == 0 {",)),
             ("every owner is counted before the round is used by a decision",
              "require_every_owner(&round, &owed)?;\n        // SHARD-v2 R57 §4:", ("// SHARD-v2 R57 §4:",)),
-            ("an index's activation reads the owners' section coverage and takes the conjunction (SHARD-v2 ix-guard)",
-             "Ok(((table, identity), coverage.complete()))", ("Ok(((table, identity), true))", "Ok(((table, identity), coverage.held > 0))")),
+            ("an index's activation carries the owners' section coverage into the decision (SHARD-v2 ix-guard)",
+             "held: coverage.held, missing: coverage.missing, owners: coverage.owners,",
+             ("held: coverage.held, missing: 0, owners: 1,", "held: coverage.held, missing: 0, owners: coverage.owners,")),
+            ("the adapter predecessor returns the guarded coverage for the requested projection (SHARD-v2 ix-guard)",
+             "self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)",
+             ("Ok(SectionCoverage { held: 1, missing: 0, owners: 1 })",)),
+            ("an index's activation requires a live stage and complete coverage from the decision basis (SHARD-v2 ix-guard)",
+             "if !live || !coverage.complete() {",
+             ("if !live {", "if !live || coverage.held == 0 {", "if !coverage.complete() {")),
+            ("typed coverage is complete only with an owner answer and no missing section (SHARD-v2 ix-guard)",
+             "pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }",
+             ("pub fn complete(self) -> bool { self.missing == 0 }", "pub fn complete(self) -> bool { self.held > 0 }")),
             ("SQL activation checks complete coverage of every projected section at the decision basis",
              "Ok((key, coverage.complete()))", ("Ok((key, true))",)),
             ("SQL activation checks complete coverage of every projected section at the decision basis",
@@ -4703,8 +4713,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_forbidden_replacements(
             shell, "no activation judges one head's files alone",
-            "    let time = view.cut.system_time;\n    let reads = submit.defined_tables()",
-            ("    let time = view.cut.system_time;\n    let _ = rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &SectionKey { table: TableRef::new(\"a\", \"b\"), identity: [0; 32], generation: 0 });\n    let reads = submit.defined_tables()",))
+            "let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;",
+            ("let _ = rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &SectionKey { table: table.table_ref(), identity, generation });\n        let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;",))
         self.check_forbidden_replacements(
             shell, "coverage reads no row count",
             "    let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);",
@@ -5307,8 +5317,8 @@ class ShellTests(unittest.TestCase):
         shell = "index-prefetch"
         self.check_rejected_replacements(
             shell, "adapter activation uses guarded section coverage",
-            "Ok(((table, identity), coverage.complete()))",
-            ("Ok(((table, identity), true))", "Ok(((table, identity), coverage.held > 0))"))
+            "held: coverage.held, missing: coverage.missing, owners: coverage.owners,",
+            ("held: 1, missing: 0, owners: 1,", "held: coverage.held, missing: 0, owners: coverage.owners,"))
         for original, replacements in (
             ("ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),",
              ("ReadKey::Coverage { table, .. } if placed(table) => vec![own],",)),
@@ -8007,6 +8017,8 @@ class ShellTests(unittest.TestCase):
              "if visible && after.live_at(at) && selection.matches(after) {", "if visible && selection.matches(after) {"),
             ("the hosted change projection takes its batch time from the touch position",
              "change.clone().select(selection, touch.visible, time.0)", "change.clone().select(selection, touch.visible, 0)"),
+            ("the hosted change projection takes its batch time from the touch position",
+             "times.get(&touch.at).ok_or_else(incomplete)?", "times.get(&read.after).ok_or_else(incomplete)?"),
             ("a before image must also be live at the batch's time",
              "self.before.retain(|row| row.live_at(at) && selection.matches(row));",
              "self.before.retain(|row| selection.matches(row));"),
@@ -8810,9 +8822,10 @@ class ShellTests(unittest.TestCase):
             ("a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)",
              "self.places.iter().copied().find(|place| !place.is_home())", ("self.places.iter().copied().next()", "self.places.iter().copied().last()")),
             ("a definition, a drop and an erase by unit are the global records (V6') of a typed submission (SHARD-v2 §5)",
-             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));",
-             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. }));",
-              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Erase(_)));")),
+             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));",
+             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));",
+              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::Erase(_)));",
+              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));")),
             ("a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)",
              "|| (self.open && placement.shards()", ("|| (false && placement.shards()",)),
             ("a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
@@ -8899,8 +8912,10 @@ class ShellTests(unittest.TestCase):
              ('let total = partials[0].clone();\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, *overflow)?;',
               'let total = rtdb_index::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, Overflow::Clamp)?;')),
             ("the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)",
-             '    touches.sort_by_key(|touch| touch.at);\n    let mut unique',
-             ('    let mut unique', '    touches.sort_by_key(|touch| std::cmp::Reverse(touch.at));\n    let mut unique')),
+             '    touches.sort_by_key(|touch| (touch.at, touch.event_key));\n    let mut unique',
+             ('    let mut unique',
+              '    touches.sort_by_key(|touch| (std::cmp::Reverse(touch.at), touch.event_key));\n    let mut unique',
+              '    touches.sort_by_key(|touch| touch.at);\n    let mut unique')),
             ("a stream's touch is kept only where that stream owned its key's place at the touch's version (SHARD-v2 typed reads)",
              'if owns(owner.shard, &touch)? { touches.push(touch); }',
              ('touches.push(touch);', 'if !owns(owner.shard, &touch)? { touches.push(touch); }')),
@@ -9026,16 +9041,30 @@ class ShellTests(unittest.TestCase):
              "name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()", ("def.column(name).is_none()", "true")),
             ("the version filled at commit reads as an Int64 only where an index of the table orders by it (SHARD-v2 R60)",
              "None if name == WRITTEN_COLUMN && self.reads_written() => Some(&WRITTEN_TYPE),", ("None if name == WRITTEN_COLUMN => Some(&WRITTEN_TYPE),", "None => None,")),
-            ("a table reads its version when an index it has or stages orders by it (SHARD-v2 R60)",
-             "self.def.reads_written() || self.staged.iter().any(|stage| stage.index.reads_written())", ("self.def.reads_written()",)),
+            ("a table reads its version when an active index orders by it (SHARD-v2 R60)",
+             "self.indexes.iter().any(IndexDef::reads_written)", ("false", "true")),
+            ("index images are projected for active and live staged indexes (SHARD-v2 R60)",
+             "active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))",
+             ("active.filter(move |(.., key)| seen.insert(key.identity))",)),
             ("an order or a filter may name the version filled at commit where the table reads it (SHARD-v2 R60)",
              "Self::Field(name) => def.readable_type(name).map(Some)", ("Self::Field(name) => def.column(name).map(|column| Some(&column.ty))",)),
             ("a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)",
-             "if defined.reads_written() && let Some(written)", ("if false && let Some(written)", "if let Some(written)")),
+             "if def.reads_written() && let Some(written)", ("if false && let Some(written)", "if let Some(written)")),
+            ("hosted index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
+             "if let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {",
+             ("if defined.def.reads_written() && let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {",
+              "if let Ok(written) = i64::try_from(event.commit_position) {")),
             ("the version filled at commit is never stored as a column (SHARD-v2 R60)",
              "if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {", ("if !value.is_null() {",)),
             ("the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)",
-             "if def.reads_written() && let Ok(written) = i64::try_from(self.at) {", ("if false && let Ok(written) = i64::try_from(self.at) {",)),
+             "if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {", ("if false && let Ok(written) = i64::try_from(self.at) {",)),
+            ("memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
+             "let mut row = self.stored_row(def)?;\n        if let Ok(written) = i64::try_from(self.at) {",
+             ("let mut row = self.stored_row(def)?;\n        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {",)),
+            ("memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
+             "let image = event.image(&self.def);", ("let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });",)),
+            ("memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)",
+             "event.image(&table.def)).flatten();", ("event.stored_row(&table.def).map(|row| Image { row, version: event.version })).flatten();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -10745,10 +10774,10 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", snap_law,
-            "        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))\n        .filter(|(event, _)| event.system_from <= at)",
+            "        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))\n        .filter(|(event, _)| event.system_from <= at && in_cut(event))",
             (
-                "        .filter(|(event, _)| event.system_from <= at)",
-                "        .filter(|(event, _)| event.system_from <= at)\n        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))",
+                "        .filter(|(event, _)| event.system_from <= at && in_cut(event))",
+                "        .filter(|(event, _)| event.system_from <= at && in_cut(event))\n        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))",
             ),
         )
         self.check_rejected_replacements(
