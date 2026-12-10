@@ -11,11 +11,13 @@ use tonic::Status;
 
 use super::{self as typed_wire, SealedSectionCursor, invalid, proto, rows as typed_rows};
 
-/// One answer with the exact transport-sealed continuations and R26 witness bytes it carries.
+/// One answer with its sealed continuations, witness and recorded answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedAnswer {
     pub answer: Answer<AdapterRow, SealedSectionCursor, Bytes>,
     pub section_footprint: Option<ReadFootprint<Bytes>>,
+    /// Opaque evidence for `Guard::Answer`, issued by the database that answered the read.
+    pub recorded_answer: Option<Bytes>,
 }
 
 /// Encode an answer with its already sealed continuations and dependencies.
@@ -24,6 +26,7 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         def,
         &answer.answer,
         answer.section_footprint.as_ref(),
+        answer.recorded_answer.clone().unwrap_or_default(),
         |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
         |cursor| Ok(cursor.to_wire()),
     )
@@ -43,6 +46,7 @@ pub fn sealed_answer_to_wire(
         &answer.def,
         &answer.answer,
         answer.section_footprint.as_ref(),
+        Bytes::new(),
         |footprint| typed_wire::footprint_to_wire(footprint, witness),
         |cursor| {
             sealed
@@ -58,6 +62,7 @@ fn encode_answer<C, D>(
     def: &TableDef,
     answer: &Answer<AdapterRow, C, D>,
     section_footprint: Option<&ReadFootprint<D>>,
+    recorded_answer: Bytes,
     footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
 ) -> Result<proto::Answer, Status> {
@@ -149,7 +154,7 @@ fn encode_answer<C, D>(
     };
     Ok(proto::Answer {
         answer: Some(wire),
-        recorded_answer: Default::default(),
+        recorded_answer,
         summary_footprint: match answer {
             Answer::Count(_)
             | Answer::Groups(_)
@@ -341,6 +346,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
     Ok(DecodedAnswer {
         answer,
         section_footprint,
+        recorded_answer: (!wire.recorded_answer.is_empty()).then(|| wire.recorded_answer.clone()),
     })
 }
 

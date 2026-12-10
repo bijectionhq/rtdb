@@ -301,11 +301,27 @@ fn decimal_totals_round_trip_their_declaration_rows_and_wire_coefficients() {
     assert_eq!(rows::decode(&def, &ipc).unwrap(), [row.clone()]);
     assert_eq!(rows::decode_untyped(&ipc).unwrap(), [row]);
 
-    let reply = DecodedAnswer { answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None };
+    let reply = DecodedAnswer {
+        answer: Answer::Total { count: 2, sums: vec![i128::MIN] }, section_footprint: None, recorded_answer: None,
+    };
     let wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     let Some(proto::answer::Answer::Total(total)) = &wire.answer else { panic!("expected a total") };
     assert_eq!(total.sums[0].as_ref(), i128::MIN.to_be_bytes().as_slice());
     assert_eq!(answer(&def, &wire).unwrap(), reply);
+}
+
+#[test]
+fn a_decoded_answer_preserves_its_seal_on_the_wire() {
+    let def = schema();
+    let sealed = bytes::Bytes::from_static(b"opaque recorded answer");
+    let wire = proto::Answer {
+        answer: Some(proto::answer::Answer::Count(7)),
+        recorded_answer: sealed.clone(),
+        summary_footprint: None,
+    };
+    let decoded = answer(&def, &protobuf(wire.clone())).unwrap();
+    assert_eq!(decoded.recorded_answer.as_ref(), Some(&sealed));
+    assert_eq!(protobuf(answer_to_wire(&def, &decoded).unwrap()), wire);
 }
 
 #[test]
@@ -406,6 +422,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         let reply = DecodedAnswer {
             answer: body,
             section_footprint,
+            recorded_answer: None,
         };
         assert_eq!(
             answer(&def, &protobuf(answer_to_wire(&def, &reply).unwrap())).unwrap(),

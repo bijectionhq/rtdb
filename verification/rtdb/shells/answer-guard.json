@@ -34,6 +34,12 @@
         "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(\\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
         "staged additions obey the time and the reader's visibility": "query\\.staged\\.additions\\(time\\.0\\)\\.filter\\(move \\|row\\| access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\)\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/typed/answer.rs"],
+      "require": {
+        "the typed answer codec round trips the opaque recorded answer": "(?s)pub fn answer_to_wire.*?answer\\.recorded_answer\\.clone\\(\\)\\.unwrap_or_default\\(\\),.*?Ok\\(proto::Answer \\{\\s*answer: Some\\(wire\\),\\s*recorded_answer,.*?recorded_answer: \\(!wire\\.recorded_answer\\.is_empty\\(\\)\\)\\.then\\(\\|\\| wire\\.recorded_answer\\.clone\\(\\)\\),"
+      }
     }
   ]
 }

@@ -106,6 +106,7 @@ On an indexed place-set read, writes at other family members stay outside the da
 The current evaluator serves this operand on a single owner and refuses when the membership and data evidence would need independent shard routes.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
+The typed adapter codec preserves `Answer.recorded_answer` as opaque bytes that callers can pass into `Guard.answer`.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.
