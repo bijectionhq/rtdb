@@ -4,7 +4,7 @@
 //! apply, and the section written beside each segment (file) visible at `v`. There is one read path for them,
 //! [`rtdb_fold_persisted::index::repaired_sections_at`], the one an ordinary read reaches through
 //! `OrderedRanges::index_sections`; a [`SectionSource`] hands a pinned shard's state to it with the storage the files are
-//! read through, the memory a repair is charged to and the typed store's derivation at the pinned head. The owned
+//! read through, the memory a repair is charged to and the typed store's derivation from the definitions at the pinned cut (not the head's). The owned
 //! [`IndexSections`] it returns holds the sections and the erase mask, so a statistics phase and a scoring phase read
 //! them through [`IndexSections::read`] from the one pinned snapshot. The pin ([`super::ReadPin`]) keeps every segment
 //! the sections name from being compacted away or retired while the cut lives.
@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::index::{Projections, Repair, repaired_sections_at};
+use rtdb_fold_persisted::index::{Maintained, Repair, repaired_sections_at};
+use rtdb_value::coord::{Cut as Basis, TimedCut};
 use rtdb_typed::index::section::SectionKey;
 pub use rtdb_fold_persisted::index::IndexSections;
 use rtdb_value::index_key::KeyRange;
@@ -40,11 +41,26 @@ pub struct SectionSource {
 impl SectionSource {
     pub fn new(storage: Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self { Self { storage, memory } }
 
+    /// The definitions of `head` as they stood at `cut` (SHARD-v2 ix-cut): the typed registry, each table's generation
+    /// and the committed routers read at the cut and its system time, not at the head's own cut. A definition a later
+    /// version changed never reaches the derivation.
+    pub async fn maintained_at(&self, head: &HeadState, cut: Version) -> Result<Maintained> {
+        let current = head.cut();
+        let at = if current.basis.position() == cut.0 {
+            current
+        } else {
+            let system_time = rtdb_fold_persisted::persisted::recorded_time(head, &self.storage, cut.0).await?
+                .unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
+            TimedCut { basis: Basis::new(current.basis.database_id(), cut.0), system_time }
+        };
+        TypedProjections.maintained_at(head, &self.storage, at).await
+    }
+
     /// The sections of `key` within `range` that `head` reads at `cut`: its head sections and the section beside each
-    /// live file of the table, each missing or damaged one derived again. Refused `rtdb.index/section-missing` where the
-    /// head's definitions maintain no such index.
+    /// live file of the table, each missing or damaged one derived again from the definitions at `cut`. Refused
+    /// `rtdb.index/section-missing` where those definitions maintain no such index.
     pub async fn sections(&self, head: &HeadState, key: &SectionKey, range: &KeyRange, cut: Version) -> Result<IndexSections> {
-        let maintained = TypedProjections.maintained(head, &self.storage).await?;
+        let maintained = self.maintained_at(head, cut).await?;
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         repaired_sections_at(head.snapshot(), &self.storage, key, range, cut.0, repair).await
     }

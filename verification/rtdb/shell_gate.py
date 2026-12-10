@@ -3899,6 +3899,25 @@ class ShellTests(unittest.TestCase):
             ("repaired_sections_at(head.snapshot(), &self.storage, key, range, u64::MAX, repair).await",
              "repaired_sections_at(head.snapshot(), &self.storage, key, &(Vec::new(), Vec::new()), cut.0, repair).await"))
 
+    def test_a_pinned_cut_repairs_sections_with_the_definitions_at_the_cut(self):
+        shell = "pin-floor"
+        ruled = "a pinned cut repairs sections with the definitions at the cut, not the head's (SHARD-v2 ix-cut)"
+        self.check_rejected_replacements(
+            shell, ruled, "let maintained = self.maintained_at(head, cut).await?;",
+            ("let maintained = TypedProjections.maintained(head, &self.storage).await?;",
+             "let maintained = self.maintained_at(head, Version(head.cut().basis.position())).await?;"))
+        self.check_rejected_replacements(
+            shell, "the definitions at the cut are the typed registry read at the cut's own position and system time",
+            "TypedProjections.maintained_at(head, &self.storage, at).await",
+            ("TypedProjections.maintained_at(head, &self.storage, current).await",))
+        self.check_rejected_replacements(
+            shell, "the typed registry is read at the cut asked for, not at the head's cut (SHARD-v2 ix-cut)",
+            "read_with_limit(head, storage, &keys, cut, REGISTRY_READ_BYTES)",
+            ("read_with_limit(head, storage, &keys, head.cut(), REGISTRY_READ_BYTES)",))
+        self.check_rejected_replacements(
+            shell, "each table's generation is resolved at the cut's system time", "let time = cut.system_time;",
+            ("let time = head.cut().system_time;",))
+
     def test_a_decided_write_applies_only_after_its_index_reads_are_prefetched(self):
         shell = "index-prefetch"
         original = "state.apply_prefetched(buffers, frame.version.0, transaction).await?;"

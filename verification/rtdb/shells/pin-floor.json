@@ -50,6 +50,30 @@
       "forbid": {
         "no empty fallback stands for a missing section": "Beside::Missing\\s*=>\\s*(?:return\\s+)?Ok\\(None\\)|sections\\.section\\(key\\)[^;]*(?:unwrap_or_default|unwrap_or_else|unwrap_or\\()"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/index_read.rs"
+      ],
+      "require": {
+        "a pinned cut repairs sections with the definitions at the cut, not the head's (SHARD-v2 ix-cut)": "let maintained = self\\.maintained_at\\(head,\\s*cut\\)\\.await\\?;",
+        "the definitions at the cut are the typed registry read at the cut's own position and system time": "TypedProjections\\.maintained_at\\(head,\\s*&self\\.storage,\\s*at\\)\\.await"
+      },
+      "forbid": {
+        "no pinned cut derives with the head's definitions": "TypedProjections\\.maintained\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "the typed registry is read at the cut asked for, not at the head's cut (SHARD-v2 ix-cut)": "read_with_limit\\(head,\\s*storage,\\s*&keys,\\s*cut,\\s*REGISTRY_READ_BYTES\\)",
+        "each table's generation is resolved at the cut's system time": "let time = cut\\.system_time;"
+      },
+      "forbid": {
+        "no definition read at the head's cut inside maintained_at": "read_with_limit\\(head,\\s*storage,\\s*&keys,\\s*head\\.cut\\(\\),"
+      }
     }
   ]
 }

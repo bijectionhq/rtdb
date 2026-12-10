@@ -3522,6 +3522,43 @@ async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
     drop(pin);
 }
 
+/// SHARD-v2 ix-cut: one retained cut across places on two shards holds every owning shard's retention and published head
+/// through a flush (which compacts to its horizon) and a raise attempt, and releases it when the cut drops.
+#[tokio::test]
+async fn a_retained_cut_across_places_on_two_shards_holds_through_a_flush_and_a_compaction() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let mid = writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
+    let at = rtdb_value::coord::Version(mid.basis.position());
+    let places = std::collections::BTreeSet::from([Place::At([0x50, 0, 0, 0]), Place::Home]);
+    let cut = writer.sharded().unwrap().reads().pin_cut_for(&places, at).await.unwrap();
+    assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "the cut pins every owning shard");
+    let heads: Vec<_> = cut.parts().map(|part| (part.shard(), part.head().cut().basis.position())).collect();
+
+    let high = writer.shard_transact(&placed_put(3, 3, "high", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let raised = writer.raise_floor(high.basis.position()).await.unwrap();
+    assert!(raised.raised_to <= at.0, "the raise stops at the lowest pinned version: {raised:?}");
+    writer.shard_flush().await.unwrap();
+
+    let held: Vec<_> = cut.parts().map(|part| (part.shard(), part.head().cut().basis.position())).collect();
+    assert_eq!(held, heads, "each shard's published head is kept as it was across the flush");
+    let reads = writer.sharded().unwrap().reads();
+    assert!(reads.readers.get(&ShardId(1)).unwrap().pinned(), "retention is held through the history floor while the cut lives");
+    assert!(low.basis.position() <= at.0);
+    drop(cut);
+    assert!(!reads.readers.get(&ShardId(1)).unwrap().pinned(), "the pins release when the cut drops");
+}
+
 /// SHARD-v2 R1 at every read path of a shard: after a raise folded on the idle shard 1, a read below the floor is refused
 /// CutRetired through the shard's reader, the reads of every shard, and a pinned cut, and a read at the floor or above it
 /// is answered, a fresh read included.

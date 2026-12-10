@@ -115,7 +115,7 @@ A subsequent file repair uses the same retained history and derives the same con
   Repair handles a missing section descriptor, a lost object and damaged stored bytes through the captured read view.
   Lease, custody and other storage refusals propagate through that view.
   A file whose rows all predate the key's generation holds none of its entries and is passed over; a file whose section is missing, does not match its digest or does not decode has it derived again through the `Repair` it is given, so the answer is the same and there is no decline.
-  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through `repaired_sections_at`; a pinned shard cut's `SectionSource` reads through it too, handing it the memory it is charged to and the typed store's derivation at the pinned head, so a missing or damaged section of a shard's file is derived again in memory (nothing is enqueued; each shard's own maintenance writes it back); an index no definition maintains refuses `rtdb.index/section-missing`.
+  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through `repaired_sections_at`; a pinned shard cut's `SectionSource` reads through it too, handing it the memory it is charged to and the typed store's derivation from the definitions at the pinned cut (never the head's), so a missing or damaged section of a shard's file is derived again in memory (nothing is enqueued; each shard's own maintenance writes it back); an index no definition maintains refuses `rtdb.index/section-missing`.
 
 ## Status
 

@@ -255,3 +255,46 @@ async fn a_ranked_read_routes_each_place_to_its_owner_at_the_cut_and_keeps_that_
     drop((cut, again));
     assert!(!one.reader().pinned(), "the pins release once the read has delivered");
 }
+
+/// SHARD-v2 ix-cut: the derivation a pinned cut repairs sections with is the one the definitions at the cut give. A
+/// table defined after the cut is not maintained at it, and the head, which holds the definition, is not the cut's source.
+#[tokio::test]
+async fn a_definition_changed_after_the_cut_does_not_reach_section_repair_at_the_cut() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let other = TableDef { table: TableName::new("app", "other").unwrap(), indexes: Vec::new(), ..parts_definition() };
+    let mut before = Version(0);
+    for (retry, request) in [(1, adapter::Mutation::Define(other)), (2, adapter::Mutation::Define(parts_definition()))] {
+        let request = typed(&home, retry, vec![request]);
+        let reply = home.run(std::slice::from_ref(&request)).await;
+        if retry == 1 { before = Version(version(&reply[0])); }
+    }
+    let after = home.head().cut().basis.position();
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let generation = generation_of(home.head());
+    let key = section_key(&parts_definition(), "by_part", generation).unwrap();
+
+    let at_head = source.maintained_at(home.head(), Version(after)).await.unwrap();
+    assert!(at_head.keys.contains(&key), "at the version that defined the table, its index is maintained");
+    at_head.derivation.derive(&key, &[], &Default::default()).unwrap();
+
+    let at_cut = source.maintained_at(home.head(), before).await.unwrap();
+    assert!(!at_cut.keys.contains(&key), "the head's definition does not leak into the cut before it");
+    let refused = at_cut.derivation.derive(&key, &[], &Default::default()).unwrap_err();
+    assert_eq!(refused.code.name, rtdb_typed::errors::SECTION_MISSING.name, "repair at the cut has no definition to derive from");
+}
+
+/// At N = 1 the same handle is a single-database cut: one part, home's, whose index reads through the same source.
+#[tokio::test]
+async fn at_one_shard_the_retained_cut_is_home_s_single_part() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let reads = reads_of(&database, [home.reader()]);
+    let places = BTreeSet::from([b"home".to_vec()]);
+    let key = section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap();
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let cut = reads.ranked_cut(&places, ranked_places, at, &source, &key, &(Vec::new(), Vec::new())).await.unwrap();
+    assert_eq!(cut.pinned().shards().collect::<Vec<_>>(), [ShardId::HOME]);
+    assert_eq!(cut.pinned().part(ShardId::HOME).unwrap().version(), at);
+}

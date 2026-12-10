@@ -500,17 +500,26 @@ pub struct TypedProjections;
 #[async_trait::async_trait]
 impl Projections for TypedProjections {
     async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
+        self.maintained_at(head, storage, head.cut()).await
+    }
+}
+
+impl TypedProjections {
+    /// The indexes `head` maintains as the definitions stood at `cut` (SHARD-v2 ix-cut): the registry, the committed
+    /// routers and each table's generation are read at `cut` and its system time, never at the head's, so a definition
+    /// changed after the cut cannot reach a section's derivation. `maintained` is this at the head's own cut.
+    pub async fn maintained_at(&self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut) -> Result<Maintained> {
         use crate::transact::db_writer::whole_table;
         let router_tables = [router_generations_table(), router_models_table()];
         let mut keys = std::collections::BTreeSet::from([whole_table(&cells::definitions())]);
         let routed = head.snapshot().contains_table(&router_tables[0]);
         if routed { keys.extend(router_tables.iter().map(whole_table)); }
-        let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, head.cut(), REGISTRY_READ_BYTES).await?;
+        let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, cut, REGISTRY_READ_BYTES).await?;
         let definitions = registry_definitions(reads.catalog_rows(&cells::definitions())?.into_iter().flatten().collect())?;
         let routers = if routed {
             committed_routers(&reads.catalog_rows(&router_tables[0])?, &reads.catalog_rows(&router_tables[1])?, head.snapshot())?
         } else { Vec::new() };
-        let time = head.cut().system_time;
+        let time = cut.system_time;
         let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at(&table, time).map_or(0, |definition| definition.generation);

@@ -45,6 +45,11 @@ impl RankedCut {
     /// The version every part is read at.
     pub fn version(&self) -> Version { self.cut.version() }
 
+    /// The one pinned cut the read holds, for the part each owning shard published at it: row hydration and delivery read
+    /// the same heads the sections came from (SHARD-v2 ix-cut), and the cut's definitions derive any repair
+    /// ([`SectionSource::maintained_at`]), never the head's.
+    pub fn pinned(&self) -> &PinnedCut { &self.cut }
+
     /// The shards the read routed to, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.parts.keys().copied() }
 
