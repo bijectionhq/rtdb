@@ -17062,6 +17062,8 @@ class ShellTests(unittest.TestCase):
              "count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_sub(0);"),
             ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
              "count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;", "count = count.saturating_add(0);"),
+            ("a unique verdict subtracts ended holders and adds matching rows of the final overlay",
+             "if count > 1 { return Err(Refusal::Duplicate", "if count > 2 { return Err(Refusal::Duplicate"),
             ("a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant",
              "ordered_keys(&sections.read(), &range, ScanDirection::Forward, temporal)",
              "ordered_keys(&sections.read(), &range, ScanDirection::Forward, None)"),

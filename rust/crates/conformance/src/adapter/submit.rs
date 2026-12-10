@@ -1,7 +1,7 @@
 use rtdb_adapter_api::{data::v1 as wire, typed};
 use rtdb_typed::{
     model::Defined,
-    submit::{Capacity, Mutation, Refusal, Submit, SubmitSite, WindowSide},
+    submit::{BoundContributors, Capacity, CapacityDisclosure, Mutation, Refusal, Submit, SubmitSite, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -214,12 +214,28 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::ProtectedRowUnreadable(_) => Refusal::ProtectedRowUnreadable,
         Reason::InvalidReadWitness(_) => Refusal::InvalidReadWitness,
         Reason::ErasedAggregateField(_) => Refusal::ErasedAggregateField,
-        Reason::CapacityExceeded(reason) => Refusal::CapacityExceeded(Box::new(Capacity {
+        Reason::Duplicate(reason) => Refusal::Duplicate {
             table: typed::table(reason.table.as_ref())?,
             index: reason.index,
-            scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
-            full: reason.full,
-        })),
+        },
+        Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
+        Reason::CapacityExceeded(reason) => {
+            let disclosure = match reason.full {
+                Some(full) => Some(CapacityDisclosure {
+                    table: typed::table(reason.table.as_ref())?,
+                    index: reason.index,
+                    scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
+                    full,
+                    contributors: BoundContributors {
+                        mutations: reason.contributing_mutation_indices.into_iter().collect(),
+                        condition_adds: reason.contributing_condition_add_indices.into_iter().collect(),
+                    },
+                }),
+                None if reason == wire::refusal::CapacityExceeded::default() => None,
+                None => return Err("invalid capacity disclosure".into()),
+            };
+            Refusal::CapacityExceeded(Box::new(Capacity { disclosure }))
+        }
         other => return Err(format!("unexpected submit refusal {other:?}").into()),
     })
 }

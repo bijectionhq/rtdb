@@ -174,7 +174,8 @@ rule CommitTransaction {
 -- The count is admitted only alongside complete signed section coverage, tiled by all owners at the same predecessor for placed tables.
 -- A tuple in a split logical place reads every current cell owner of that place, including the owner that receives the former holder at a handoff.
 -- A writer takeover still judges against the signed predecessor of the current placement.
--- More than one final holder produces CapacityExceeded with the full bit, and an uncleared tuple domain produces ConstraintAboveWriter before reading holders.
+-- More than one final holder produces Duplicate with the table and index supplied by the submission and no holder details.
+-- An uncleared tuple domain produces ConstraintAboveWriter before reading holders.
 -- A declared total's bound (SHARD-v2 R59, R45) is judged at the commit over the batch's net change of the bounded quantity, by scope group and by the owner of each changed row.
 -- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
 -- The batch is refused CapacityExceeded only after that reclaim, so the refusal holds exactly when the bounded quantity plus the change exceeds the maximum; refunds and credits are never refused.

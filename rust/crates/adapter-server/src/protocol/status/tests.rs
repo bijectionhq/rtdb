@@ -187,6 +187,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
         Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
+        Reason::Duplicate(refusal::Duplicate::default()),
         Reason::CapacityExceeded(refusal::CapacityExceeded::default()),
         Reason::ConstraintAboveWriter(Empty {}),
         Reason::PoolNotEmpty(Empty {}),

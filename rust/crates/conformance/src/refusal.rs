@@ -37,6 +37,8 @@ pub enum RefusalKind {
     InvalidReadWitness,
     ErasedAggregateField,
     CapacityExceeded,
+    Duplicate,
+    ConstraintAboveWriter,
     At,
 }
 
@@ -66,8 +68,10 @@ impl From<&Refusal> for RefusalKind {
             Refusal::InvalidKey => Self::InvalidKey,
             Refusal::Erased { .. } => Self::Erased,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
-            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } => Self::EvidenceUnavailable,
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) => Self::EvidenceUnavailable,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
+            Refusal::Duplicate { .. } => Self::Duplicate,
+            Refusal::ConstraintAboveWriter => Self::ConstraintAboveWriter,
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
             Refusal::InvalidReadWitness => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
@@ -177,6 +181,8 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
             },
         ),
         (Kind::EvidenceUnavailable, Refusal::EvidenceUnavailable),
+        (Kind::Duplicate, Refusal::Duplicate { table: table.clone(), index: "by_value".into() }),
+        (Kind::ConstraintAboveWriter, Refusal::ConstraintAboveWriter),
         (
             Kind::ProtectedRowUnreadable,
             Refusal::ProtectedRowUnreadable,

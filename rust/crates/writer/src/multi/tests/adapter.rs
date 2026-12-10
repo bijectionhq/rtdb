@@ -1052,7 +1052,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
     cell.at(2_000);
     let duplicate = submission(&cell, &writer, 2, vec![], vec![condition.clone(), put_value(b"second", b"same")]);
-    assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_)))));
+    assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::Duplicate { .. }))));
     assert_eq!(adapter_rows(&writer).await, [(b"first".to_vec(), b"same".to_vec())]);
     cell.at(3_000);
     let remove = adapter::Mutation::Delete { table: definition.table, place: ADAPTER_PLACE.to_vec(), id: b"first".to_vec() };

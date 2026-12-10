@@ -21,7 +21,7 @@
       "require": {
         "unique conditions run on the selected arm after materializing its overlay": "(?s)append\\(&mut overlay, &mut writes, write\\)\\?;\\s*\\}\\s*\\}\\s*let mut unread_unique.*?Mutation::RequireUnique\\(condition\\).*?check_unique\\(&overlay, condition, mutation\\)",
         "unique conditions clear the whole tuple domain before reading its signed count": "(?s)overlay\\.view\\.visibility\\.require\\(label_column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ConstraintAboveWriter\\)\\?;.*?overlay\\.view\\.view\\.unique_holders",
-        "a unique verdict subtracts ended holders and adds matching rows of the final overlay": "(?s)if !fresh_table && matches\\(overlay\\.view\\.view\\.versions\\(table, key\\)\\?\\) \\{\\s*count = count\\.checked_sub\\(1\\).*?if matches\\(after\\) \\{\\s*count = count\\.checked_add\\(1\\).*?if count > 1 \\{ return Err\\(Capacity::refused\\(table\\.clone\\(\\), index\\.name\\.clone\\(\\), Vec::new\\(\\), true, true\\)\\);"
+        "a unique verdict subtracts ended holders and adds matching rows of the final overlay": "(?s)if !fresh_table && matches\\(overlay\\.view\\.view\\.versions\\(table, key\\)\\?\\) \\{\\s*count = count\\.checked_sub\\(1\\).*?if matches\\(after\\) \\{\\s*count = count\\.checked_add\\(1\\).*?if count > 1 \\{ return Err\\(Refusal::Duplicate \\{ table: table\\.clone\\(\\), index: index\\.name\\.clone\\(\\) \\}\\);"
       }
     },
     {

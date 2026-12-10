@@ -8,7 +8,7 @@ use rtdb_value::error::{
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        CapacityExceeded, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale,
     },
@@ -96,6 +96,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
         Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
         // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
+        Kind::Conflict(ConflictKind::Duplicate) => Reason::Duplicate(Duplicate::default()),
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
         Kind::Busy(BusyKind::StagingExhausted) => Reason::StagingExhausted(Empty {}),

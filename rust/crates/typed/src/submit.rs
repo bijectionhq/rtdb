@@ -737,6 +737,8 @@ pub enum Refusal {
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
     BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
+    /// More than one holder of the submitted unique index tuple would survive ordering.
+    Duplicate { table: TableName, index: String },
     /// The writer cannot observe the domain of an ordered uniqueness condition.
     #[serde(skip)]
     ConstraintAboveWriter,

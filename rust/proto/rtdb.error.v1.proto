@@ -163,6 +163,7 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_PUBLICATION_MOVED = 133;
   ERROR_KIND_BUSY_STAGING_EXHAUSTED = 134;
   ERROR_KIND_INTERRUPTED_WITHDRAWN = 135;
+  ERROR_KIND_CONFLICT_DUPLICATE = 136;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

@@ -69,16 +69,13 @@ async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
             DecisionVisibility::unrestricted()).await.unwrap().0.adapter.unwrap()
     }
 
-    fn assert_full(evidence: adapter::Evidence) {
+    fn assert_duplicate(evidence: adapter::Evidence) {
         let refusal = match evidence {
             adapter::Evidence::Unrecorded(refusal) | adapter::Evidence::Refused(refusal) => refusal,
-            other => panic!("expected a capacity refusal, got {other:?}"),
+            other => panic!("expected a duplicate refusal, got {other:?}"),
         };
         let (_, cause) = refusal.site_and_cause();
-        let adapter::Refusal::CapacityExceeded(capacity) = cause else { panic!("expected a capacity refusal, got {cause:?}"); };
-        let disclosure = capacity.disclosure.as_ref().unwrap();
-        assert!(disclosure.full);
-        assert!(disclosure.scope.is_empty());
+        assert_eq!(cause, &adapter::Refusal::Duplicate { table: table(), index: "by_value".into() });
     }
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -119,7 +116,7 @@ async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
     assert_eq!(reads.placement.owner(moved_cell).shard, ShardId(1));
     assert_eq!(reads.placement.owner(home_cell).shard, ShardId::HOME);
     clock.store(130, Ordering::SeqCst);
-    assert_full(submit(&writer, 3, vec![require.clone(), put(&home, place, UNIT)]).await);
+    assert_duplicate(submit(&writer, 3, vec![require.clone(), put(&home, place, UNIT)]).await);
     writer.flush().await.unwrap();
     writer.shutdown().await.unwrap();
 
@@ -127,14 +124,14 @@ async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
     let writer = cell.writer(DATABASE, 2).await;
     let reads = writer.shard_reads().await.unwrap().unwrap();
     assert_eq!(reads.placement.owner(moved_cell).shard, ShardId(1));
-    assert_full(submit(&writer, 4, vec![require.clone(), put(&home, place, UNIT)]).await);
+    assert_duplicate(submit(&writer, 4, vec![require.clone(), put(&home, place, UNIT)]).await);
 
     clock.store(150, Ordering::SeqCst);
     let remove = adapter::Mutation::Delete { table: table(), place: place.to_vec(), id: moved.to_vec() };
     let replace = submit(&writer, 5, vec![require.clone(), put(&home, place, UNIT), remove]).await;
     assert!(matches!(replace, adapter::Evidence::Applied { .. }), "{replace:?}");
     clock.store(160, Ordering::SeqCst);
-    assert_full(submit(&writer, 6, vec![require, put(moved, place, UNIT)]).await);
+    assert_duplicate(submit(&writer, 6, vec![require, put(moved, place, UNIT)]).await);
 }
 
 /// SHARD-v2 R5c: rows carrying a unit sit in both shards' databases; the erase by that unit names the shard's database

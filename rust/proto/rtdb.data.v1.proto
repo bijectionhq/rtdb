@@ -2709,6 +2709,10 @@ message Refusal {
   message RetryUnverifiable { uint64 position = 1; }
   message InvalidMutation { uint32 mutation_index = 1; }
   // SHARD-v2 R59, R45: the bound a capacity refusal names. Wire-compatible with the Empty it replaces: every field is new.
+  message Duplicate {
+    Table table = 1;
+    string index = 2;
+  }
   message CapacityExceeded {
     // The bound's identity, as the refused write itself supplied it: the table it writes, the bounded total's index, and the
     // values of the bound's scope columns in their declared order. Absent for an ordered capacity condition of the SQL path.
@@ -3148,6 +3152,8 @@ message Refusal {
     Empty staging_exhausted = 88;
     // DEFINITE (NOT_APPLIED): the writer discarded the speculative decision and its append cannot land.
     Empty withdrawn = 89;
+    // DEFINITE (NOT_APPLIED): the ordered unique index tuple has multiple holders.
+    Duplicate duplicate = 90;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

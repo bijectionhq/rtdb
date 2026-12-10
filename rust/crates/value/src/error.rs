@@ -240,6 +240,8 @@ pub enum ConflictKind {
     /// The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired): no deadline
     /// outlives its row, so none is armed without one.
     RowAbsent,
+    /// An ordered unique index tuple has more than one live holder.
+    Duplicate,
     /// An ordered capacity condition has no room for this batch.
     CapacityExceeded,
     GenerationEnded,
@@ -471,6 +473,7 @@ impl Kind {
                 | ConflictKind::Erased { .. }
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
+                | ConflictKind::Duplicate
                 | ConflictKind::CapacityExceeded
                 | ConflictKind::GenerationEnded
                 | ConflictKind::PoolNotEmpty
@@ -621,6 +624,7 @@ impl Kind {
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
             Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",
+            Self::Conflict(ConflictKind::Duplicate) => "rtdb.error/conflict-duplicate",
             Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
             Self::Conflict(ConflictKind::PublicationMoved) => "rtdb.error/conflict-publication-moved",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",

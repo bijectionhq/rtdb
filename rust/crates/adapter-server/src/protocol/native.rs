@@ -219,6 +219,9 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
+        tx::Refusal::Duplicate { ref table, ref index } => Reason::Duplicate(refusal::Duplicate {
+            table: Some(typed_wire::table_to_wire(table)), index: index.clone(),
+        }),
         // The bound the refused write named, and the fit/full bit only where the judge gave it: to a writer cleared for the bound.
         tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(
             capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {

@@ -113,7 +113,7 @@ The count and the coverage proof share that predecessor, including the owner's c
 A split place's unique condition reaches every owner of its cells even when all mutations target one cell.
 After a writer takeover the current map and replayed owner sections establish the same prerequisite at the new ordered predecessor.
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the condition in that arm.
-A duplicate returns the capacity bit with no holder identities and no row effects.
+A duplicate returns `Refusal.duplicate` with the submitted table and index and no tuple values, holder identities or row effects.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.

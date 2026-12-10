@@ -256,6 +256,9 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
+        Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
+            table: Some(table(name)), index: Some(index.clone()),
+        }),
         Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(
             capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {
                 table: Some(table(&disclosure.table)),
@@ -332,6 +335,10 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
+        Kind::Duplicate(duplicate) => Refusal::Duplicate {
+            table: table_name_of(duplicate.table)?,
+            index: required(duplicate.index, "a duplicate index's name")?,
+        },
         Kind::CapacityExceeded(capacity) => {
             use rtdb_typed::submit::{BoundContributors, Capacity, CapacityDisclosure};
             let disclosure = match capacity.full {

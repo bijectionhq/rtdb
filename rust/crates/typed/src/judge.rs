@@ -6,7 +6,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
-use crate::submit::{Capacity, ExpiredEvent, UniqueCondition, UniqueRead};
+use crate::submit::{ExpiredEvent, UniqueCondition, UniqueRead};
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -977,7 +977,7 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
             count = count.checked_add(1).ok_or(Refusal::EvidenceUnavailable)?;
         }
     }
-    if count > 1 { return Err(Capacity::refused(table.clone(), index.name.clone(), Vec::new(), true, true)); }
+    if count > 1 { return Err(Refusal::Duplicate { table: table.clone(), index: index.name.clone() }); }
     Ok(())
 }
 
