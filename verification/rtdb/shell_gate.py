@@ -3720,17 +3720,50 @@ class ShellTests(unittest.TestCase):
             "        cut.require_held()?;\n        Ok(RankedCut { cut, time, parts })", ("        Ok(RankedCut { cut, time, parts })",))
         self.check_rejected_replacements(
             shell, "a witness is judged only on a cut whose lease is held",
-            "        cut.require_held()?;\n        let version: Version = cut.version();", ("        let version: Version = cut.version();",))
+            "        cut.require_held()?;\n        // Row expiry", ("        // Row expiry",))
         self.check_rejected_replacements(
             shell, "only a shard's own writer asks its read floor",
             "    role.owns(q.shard)?;\n    let floor = endpoint.read_floor(ShardId(q.shard)).await?;", ("    let floor = endpoint.read_floor(ShardId(q.shard)).await?;",))
         self.check_forbidden_replacements(
             shell, "a follower may not ask a seat's read floor (SHARD-v2 ix-interface 2)",
-            "[FORWARDED, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE];",
-            ("[FORWARDED, READ_FLOOR, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE];",))
+            "FORWARDED, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE,",
+            ("FORWARDED, READ_FLOOR, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE,",))
         self.check_rejected_replacements(
             shell, "a follower or a feed may take, renew and release a read lease",
-            "TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE];", ("RENEW_READ_LEASE, RELEASE_READ_LEASE];",))
+            "TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE,", ("RENEW_READ_LEASE, RELEASE_READ_LEASE,",))
+
+    def test_every_pinned_read_at_a_cut_takes_the_one_time_home_granted_the_version_line(self):
+        shell = "cut-time"
+        for law, original, replacements in (
+            ("the time at a cut is that of the last timed grant at or below it on the one version line (SHARD-v2 ix-interface 2, R36)",
+             "self.times.range(..=cut).next_back().map(|(_, time)| *time)",
+             ("self.times.range(cut..).next().map(|(_, time)| *time)", "self.times.iter().next().map(|(_, time)| *time)")),
+            ("home records the time of each timed grant on the version line it grants",
+             "if timed {\n            for grant in &grants {\n                if let Some(time) = grant.time.ok() {\n                    state.times.grant(grant.version, time);",
+             ("if timed {\n            for grant in &grants {\n                if let Some(time) = grant.time.ok() {\n                    let _ = (time, grant.version);",)),
+            ("home answers the time of a cut from its one ledger",
+             "self.lock().times.at(cut)", ("self.lock().previous",)),
+            ("a cut takes home's time where home holds it",
+             "if let Some(time) = self.time {\n            return Ok(time);\n        }", ("",)),
+            ("a cut asks home's time once every owner is complete through it",
+             "Some(reader) => reader.cut_time(at).await?,", ("Some(_) => None,",)),
+            ("the owner-derived fallback is the greatest batch time any owner of the cut records",
+             "time = time.max(source.cut_time(part.head(), self.version).await?);", ("time = source.cut_time(part.head(), self.version).await?;",)),
+            ("a ranked read takes the cut's one time",
+             "let time = cut.time(source).await?;", ("let time = Timestamp::MIN;",)),
+            ("a witness is judged at the cut's one time",
+             "let now = cut.time(source).await?;", ("let now = Timestamp(1);",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_forbidden_replacements(
+            shell, "no pinned read derives a time of its own from an owner's head",
+            "    pub fn time(&self) -> Timestamp { self.time }",
+            ("    pub fn time(&self) -> Timestamp { self.time }\n    async fn own(&self, source: &SectionSource, part: &PinnedShard) { let _ = source.cut_time(part.head(), self.cut.version()).await; }",
+             "    pub fn time(&self) -> Timestamp { self.time }\n    pub fn head_time(&self) -> i64 { self.cut.parts().next().unwrap().head().cut().system_time.0 }"))
+        self.check_forbidden_replacements(
+            shell, "no witness read takes a time of its own",
+            "        cut.require_held()?;\n        // Row expiry",
+            ("        cut.require_held()?;\n        let _ = cut.parts().next().unwrap().head().cut().system_time;\n        // Row expiry",))
 
     def test_a_database_of_one_shard_runs_no_shard_endpoint_and_nothing_listens(self):
         shell = "remote-port"
@@ -4608,7 +4641,7 @@ class ShellTests(unittest.TestCase):
             ("q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {\n",))
         self.check_forbidden_replacements(
             shell, "a follower may not publish a shard root (SHARD-v2 R4)",
-            "RELEASE_READ_LEASE];", ("RELEASE_READ_LEASE, PUBLISH_SHARD_ROOT];",))
+            "    CUT_TIME,\n];", ("    CUT_TIME, PUBLISH_SHARD_ROOT,\n];",))
         seated = "a seated node's flush publishes the flushed root to home through PublishShardRoot at the shard's seat epoch and returns only once home lists it, so the receiver's files are reachable through its own listed root and it is a member of the erase plan (SHARD-v2 R4, R5c; reachability: ObjectRef life edges 252085a0ab; erasure: 0896b8cc5f)"
         self.check_rejected_replacements(
             shell, seated, "if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {",
@@ -6716,8 +6749,8 @@ class ShellTests(unittest.TestCase):
             (f"each place charges the epochs it admitted to the read's budget ({r36})",
              "budget.spend(&local.epochs);", ("",)),
             (f"a pinned read judges expiry and visibility at the cut's system time, never an owner head's ({r36})",
-             "time = time.max(source.cut_time(part.head(), at).await?);",
-             ("time = part.head().cut().system_time;", "")),
+             "let time = cut.time(source).await?;",
+             ("let time = cut.parts().next().map_or(Timestamp::MIN, |part| part.head().cut().system_time);", "let time = Timestamp::MIN;")),
             (f"a sealed witness records each owner part's label-epoch observation (SHARD-v2 ix-guard, R26; R36)",
              "published.iter().map(OwnerStatistics::observation).collect()",
              ("published.iter().take(1).map(OwnerStatistics::observation).collect()",)),
@@ -6795,8 +6828,8 @@ class ShellTests(unittest.TestCase):
              ("partials.iter().map(|(_, partial)| total::finish(partial.clone(), overflow)).next().unwrap()",
               "total::finish(partials.into_iter().next().unwrap().1, overflow)")),
             ("an owner's partial is its wide summary at the cut (SHARD-v2 ix-stats, R35)",
-             "(*shard, total::partial(&read, ranges, valid, now, sums))",
-             ("(*shard, total::partial(&read, &ranges[..1], valid, now, sums))", "(*shard, WideSummary::zero(sums))")),
+             "(*shard, total::partial(&read, ranges, valid, self.time.0, sums))",
+             ("(*shard, total::partial(&read, &ranges[..1], valid, self.time.0, sums))", "(*shard, WideSummary::zero(sums))")),
             ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
              "finish(partial(read, ranges, valid, now, sums), overflow)",
              ("finish(partial(read, ranges, valid, now, sums), Overflow::Clamp)",)),
@@ -6808,7 +6841,7 @@ class ShellTests(unittest.TestCase):
              ("std::collections::BinaryHeap::<u8>::new();\n        self.parts.iter().flat_map(|(shard, part)| {",
               "Vec::<u8>::new().sort();\n        self.parts.iter().flat_map(|(shard, part)| {")),
             ("the shard layer never applies an overflow policy to an owner's partial (SHARD-v2 ix-stats, R35)",
-             "(*shard, total::partial(&read, ranges, valid, now, sums))",
+             "(*shard, total::partial(&read, ranges, valid, self.time.0, sums))",
              ("(*shard, total::finish(total::partial(&read, ranges, valid, now, sums), Overflow::Clamp).map(|_| WideSummary::zero(sums)).unwrap())",)),
             ("a wide partial applies no overflow policy; only the final boundary does (SHARD-v2 ix-stats, R35)",
              "    let window = valid.section_window();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",

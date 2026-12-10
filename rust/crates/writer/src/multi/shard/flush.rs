@@ -133,6 +133,8 @@ impl ShardPort for UnpublishedGate {
 
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.port.release_read_lease(id).await }
 
+    async fn cut_time(&self, cut: Version) -> Result<Option<rtdb_value::timestamp::Timestamp>> { self.port.cut_time(cut).await }
+
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }

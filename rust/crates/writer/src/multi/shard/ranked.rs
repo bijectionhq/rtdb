@@ -64,7 +64,8 @@ pub fn observed_epochs(published: &[OwnerStatistics]) -> TextEpochs {
 /// A ranked read's snapshot: the pinned cut over the shards that owned its places at the cut, and each one's sections.
 pub struct RankedCut {
     cut: PinnedCut,
-    /// The cut's system time, the greatest any owner records at the version: expiry and visibility are judged at it, never at an owner head's later time.
+    /// The cut's system time ([`PinnedCut::time`]), home's time of the version line at the cut: expiry and visibility are judged at
+    /// it, never at an owner head's later time, and the same for every read at the cut whatever owners it touches.
     time: Timestamp,
     parts: BTreeMap<ShardId, RankedPart>,
 }
@@ -82,6 +83,9 @@ impl RankedCut {
     /// ([`PinnedCut::require_held`]): each phase of the read, the statistics, the scoring and the hydration, calls it before it
     /// reads, so a read never goes on through a cut whose data a seated trim may have dropped.
     pub fn require_held(&self) -> Result<()> { self.cut.require_held() }
+
+    /// The cut's system time, [`PinnedCut::time`]: what the read judges expiry and visibility at, a total included.
+    pub fn time(&self) -> Timestamp { self.time }
 
     /// The shards the read routed to, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.parts.keys().copied() }
@@ -153,22 +157,22 @@ impl RankedCut {
     /// Each owner's wide partial of a total over `ranges` at the cut, in shard order. No overflow policy has acted on
     /// any of them: a partial may pass the signed i128 boundary and still be exact (SHARD-v2 R35).
     pub fn total_partials(
-        &self, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
+        &self, ranges: &[KeyRange], valid: ValidSelect, sums: usize, admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
     ) -> Vec<(ShardId, WideSummary)> {
         self.parts.iter().map(|(shard, part)| {
             let admitted = admitted.get(shard);
             let read = part.sections.read().with_admitted_versions(admitted);
-            (*shard, total::partial(&read, ranges, valid, now, sums))
+            (*shard, total::partial(&read, ranges, valid, self.time.0, sums))
         }).collect()
     }
 
     /// The total over `ranges` at the cut, across every owner: the partials combine exactly, and `overflow` (Refuse or
     /// Clamp) is applied once, to the combined total, never to an owner's partial (SHARD-v2 R35).
     pub fn total<R>(
-        &self, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, overflow: Overflow,
+        &self, ranges: &[KeyRange], valid: ValidSelect, sums: usize, overflow: Overflow,
         admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
     ) -> Result<Answer<R>> {
-        let partials = self.total_partials(ranges, valid, now, sums, admitted);
+        let partials = self.total_partials(ranges, valid, sums, admitted);
         total::finish(total::combine(partials.iter().map(|(_, partial)| partial), sums), overflow)
     }
 }
@@ -191,10 +195,10 @@ impl ShardReads {
         }
         let cut = self.pin_cut(&routed.keys().copied().collect(), at).await?;
         let mut parts = BTreeMap::new();
-        let mut time = Timestamp::MIN;
+        // The cut's one time, the function every pinned read takes (home's time of the version line at the cut).
+        let time = cut.time(source).await?;
         for (shard, places) in routed {
             let part = cut.part(shard).ok_or_else(|| super::read::not_running(shard))?;
-            time = time.max(source.cut_time(part.head(), at).await?);
             parts.insert(shard, RankedPart { sections: part.index(source, key, range).await?, places });
         }
         cut.require_held()?;

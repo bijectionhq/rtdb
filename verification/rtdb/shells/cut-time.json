@@ -1,0 +1,53 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/times.rs"
+      ],
+      "require": {
+        "the time at a cut is that of the last timed grant at or below it on the one version line (SHARD-v2 ix-interface 2, R36)": "self\\.times\\.range\\(\\.\\.=cut\\)\\.next_back\\(\\)\\.map\\(\\|\\(_, time\\)\\| \\*time\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home records the time of each timed grant on the version line it grants": "if timed \\{\\s*for grant in &grants \\{\\s*if let Some\\(time\\) = grant\\.time\\.ok\\(\\) \\{\\s*state\\.times\\.grant\\(grant\\.version, time\\);",
+        "home answers the time of a cut from its one ledger": "pub fn cut_time\\(&self, cut: Version\\) -> Option<Timestamp> \\{ self\\.lock\\(\\)\\.times\\.at\\(cut\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/pinned.rs"
+      ],
+      "require": {
+        "a cut takes home's time where home holds it": "if let Some\\(time\\) = self\\.time \\{\\s*return Ok\\(time\\);\\s*\\}",
+        "a cut asks home's time once every owner is complete through it": "try_join_all\\(readers\\.iter\\(\\)\\.map\\(\\|reader\\| reader\\.await_complete\\(at\\)\\)\\)\\.await\\?;[\\s\\S]*?Some\\(reader\\) => reader\\.cut_time\\(at\\)\\.await\\?,",
+        "the owner-derived fallback is the greatest batch time any owner of the cut records": "time = time\\.max\\(source\\.cut_time\\(part\\.head\\(\\), self\\.version\\)\\.await\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/ranked.rs"
+      ],
+      "require": {
+        "a ranked read takes the cut's one time": "let time = cut\\.time\\(source\\)\\.await\\?;"
+      },
+      "forbid": {
+        "no pinned read derives a time of its own from an owner's head": "source\\.cut_time\\(|\\.system_time\\b|\\bnow:\\s*i64"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/witness.rs"
+      ],
+      "require": {
+        "a witness is judged at the cut's one time": "let now = cut\\.time\\(source\\)\\.await\\?;"
+      },
+      "forbid": {
+        "no witness read takes a time of its own": "source\\.cut_time\\(|\\.system_time\\b|\\bnow:\\s*Timestamp"
+      }
+    }
+  ]
+}

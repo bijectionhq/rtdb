@@ -8,7 +8,7 @@
       },
       "require": {
         "owners' wide partials combine exactly and the overflow policy is applied once, to the combined total (SHARD-v2 ix-stats, R35)": "total::finish\\(total::combine\\(partials\\.iter\\(\\)\\.map\\(\\|\\(_, partial\\)\\| partial\\), sums\\), overflow\\)",
-        "an owner's partial is its wide summary at the cut (SHARD-v2 ix-stats, R35)": "\\(\\*shard, total::partial\\(&read, ranges, valid, now, sums\\)\\)"
+        "an owner's partial is its wide summary at the cut (SHARD-v2 ix-stats, R35)": "\\(\\*shard, total::partial\\(&read, ranges, valid, self\\.time\\.0, sums\\)\\)"
       }
     },
     {

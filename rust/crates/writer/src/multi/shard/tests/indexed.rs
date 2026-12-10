@@ -343,7 +343,7 @@ async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_ow
     let judge = |at: Version, locate: fn(&[u8]) -> Place| async move {
         let pinned = reads.pin_cut_for(places, at).await.unwrap();
         assert_eq!(pinned.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "both owners are parts of the one cut");
-        reads.live_witness(&pinned, source, witness, &ReaderScope::Unrestricted, Timestamp(1), locate).await.unwrap()
+        reads.live_witness(&pinned, source, witness, &ReaderScope::Unrestricted, locate).await.unwrap()
     };
     assert!(matches!(judge(minted, ranked_places).await, LiveWitness::Stable { expiry: None }), "nothing changed on either owner");
 
@@ -573,7 +573,7 @@ async fn a_witness_is_invalidated_by_an_admitted_label_epoch_change_on_either_ow
         let source = SectionSource::new(buffers_of(&owners.database), MemoryBudget::new(1 << 24));
         let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
         let pinned = reads.pin_cut_for(&places, later).await.unwrap();
-        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, Timestamp(1), ranked_places).await.unwrap()
+        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, ranked_places).await.unwrap()
     }
 
     assert!(matches!(judged(&[]).await, LiveWitness::Stable { .. }), "no label epoch changed on either owner");
@@ -616,4 +616,27 @@ async fn a_pinned_read_judges_expiry_at_the_cut_whatever_time_an_owner_head_has_
     assert_eq!(home_first, Some((ShardId::HOME, 40)), "the document is live at the cut, though home's head is past its expiry");
     assert_eq!(alpha_first, Some((ShardId(1), 30)));
     assert_eq!((alpha_first, home_second), (alpha_second, home_first), "the answer does not depend on which owner is read first");
+}
+
+/// SHARD-v2 ix-interface 2, R36: the cut's system time is home's time of the version line at the cut, so two reads at one cut over
+/// different owner subsets get the same time (the fixture is a guess, written unrun: every batch is home's, so shard 1's own head
+/// records none at the cut and used to answer a lower time than home's).
+#[tokio::test]
+async fn two_reads_at_one_cut_over_different_owners_get_the_same_time() {
+    let owners = Owners::open().await;
+    let source = SectionSource::new(buffers_of(&owners.database), MemoryBudget::new(1 << 24));
+    let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
+    let time_of = |places: &[&[u8]]| {
+        let (reads, source, key) = (&reads, &source, &owners.key);
+        let places: BTreeSet<Vec<u8>> = places.iter().map(|place| place.to_vec()).collect();
+        async move {
+            reads.ranked_cut(&places, ranked_places, owners.at, source, key, &(Vec::new(), Vec::new())).await.unwrap().time()
+        }
+    };
+    let (home_only, alpha_only, both) = (time_of(&[b"home"]).await, time_of(&[b"alpha"]).await, time_of(&[b"alpha", b"home"]).await);
+    assert_eq!(home_only, alpha_only, "the time of the cut does not depend on the owners the read touches");
+    assert_eq!(alpha_only, both);
+    assert_eq!(Some(both), owners.database.home.cut_time(owners.at), "it is the time home granted the version line there");
+    let pinned = reads.pin_cut(&BTreeSet::from([ShardId(1)]), owners.at).await.unwrap();
+    assert_eq!(pinned.time(&source).await.unwrap(), both, "a pinned cut over shard 1 alone takes the same time");
 }

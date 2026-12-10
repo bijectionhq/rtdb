@@ -31,7 +31,7 @@
         "an owner's partitions are admitted and summed by the one function a single database's read uses (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\), self\\.time, limit,\\s*\\)\\?",
         "one partition budget spans every owner of the read (SHARD-v2 ix-stats, R36)": "let mut budget = PartitionBudget::new\\(access, places\\.len\\(\\)\\)\\?;(?s:.*?)self\\.text_statistics\\(key, place, terms, access, budget\\.remaining\\(\\)\\)\\?",
         "each place charges the epochs it admitted to the read's budget (SHARD-v2 ix-stats, R36)": "budget\\.spend\\(&local\\.epochs\\);",
-        "a pinned read judges expiry and visibility at the cut's system time, never an owner head's (SHARD-v2 ix-stats, R36)": "time = time\\.max\\(source\\.cut_time\\(part\\.head\\(\\), at\\)\\.await\\?\\);",
+        "a pinned read judges expiry and visibility at the cut's system time, never an owner head's (SHARD-v2 ix-stats, R36)": "let time = cut\\.time\\(source\\)\\.await\\?;",
         "a sealed witness records each owner part's label-epoch observation (SHARD-v2 ix-guard, R26; R36)": "published\\.iter\\(\\)\\.map\\(OwnerStatistics::observation\\)\\.collect\\(\\)"
       },
       "forbid": {

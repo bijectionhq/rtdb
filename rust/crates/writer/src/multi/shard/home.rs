@@ -65,6 +65,7 @@ mod failover;
 mod mark;
 mod own;
 mod read_leases;
+mod times;
 
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
@@ -136,6 +137,8 @@ struct HomeState {
     marks: mark::MarkLedger,
     /// The retention leases of pinned cuts over owners their reader cannot pin in memory (SHARD-v2 ix-interface 2, A21).
     read_leases: read_leases::ReadLeases,
+    /// The system time of each timed grant on the one version line: the time of a pinned cut (SHARD-v2 ix-interface 2, R36).
+    times: times::VersionTimes,
     /// The shards that have not registered this home's epoch (SHARD-v2 §7): home grants nothing while one has not.
     registry: failover::Registry,
     /// What a resumed home knows of the old home's grants, which decides the frames it granted before the failover
@@ -635,6 +638,7 @@ impl Home {
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
                 read_leases: read_leases::ReadLeases::default(),
+                times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),
                 takeover,
             }),
@@ -1187,6 +1191,11 @@ impl Home {
     /// is open. `None` where it coordinates none.
     pub fn xact_floor(&self, shard: ShardId) -> Option<Version> { self.lock().xacts.open_floor(shard) }
 
+    /// The system time of the version line at `cut` (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at
+    /// or below it, the one time every pinned read at `cut` takes whatever owners it touches. `None` where home's ledger does not
+    /// reach back to `cut` (a cut below the oldest grant it keeps, or home resumed after it).
+    pub fn cut_time(&self, cut: Version) -> Option<Timestamp> { self.lock().times.at(cut) }
+
     /// The lowest version a live read lease holds on `shard` (SHARD-v2 ix-interface 2, A21): a pinned cut whose reader cannot pin
     /// the shard in memory holds its retention here. The shard's seat keeps its own log (`trim_due`) while one is held, and a
     /// history floor raise is clamped to it ([`Home::read_floors`]). A lease that lapsed holds nothing. `None` where none is live.
@@ -1320,6 +1329,14 @@ impl Home {
         }
         if let Some(time) = grants.iter().rev().find_map(|grant| grant.time.ok()).filter(|_| timed) {
             state.previous = Some(time);
+        }
+        // The one version line's time at each timed grant: what a pinned cut reads at, whichever owners it touches.
+        if timed {
+            for grant in &grants {
+                if let Some(time) = grant.time.ok() {
+                    state.times.grant(grant.version, time);
+                }
+            }
         }
         let outstanding = state.outstanding.entry(seat.shard).or_default();
         for grant in &grants {
@@ -2050,6 +2067,8 @@ impl ShardPort for Home {
         self.lock().read_leases.release(id);
         Ok(())
     }
+
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(Home::cut_time(self, cut)) }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         let state = self.lock();

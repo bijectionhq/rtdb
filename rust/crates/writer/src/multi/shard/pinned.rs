@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{coord::Version, error::Result, id::Place};
+use rtdb_value::{coord::Version, error::Result, id::Place, timestamp::Timestamp};
 
 use rtdb_value::index_key::KeyRange;
 
@@ -76,9 +76,27 @@ pub struct PinnedCut {
     /// The lease at home that holds the retention of the parts this process cannot pin in memory, `None` when every owner is
     /// pinned here.
     lease: Option<Arc<ReadLease>>,
+    /// The system time of the version line at the cut, as home answered it once the cut was complete: the one time every read at
+    /// this version takes, whichever owners it touches. `None` for a cut of one shard, and where home holds none for the cut.
+    time: Option<Timestamp>,
 }
 
 impl PinnedCut {
+    /// The cut's system time, the one function every pinned read judges expiry and visibility at (ranked, witness, total): home's
+    /// time of the version line at the cut (SHARD-v2 ix-interface 2, R36), so two reads at one cut over different owner subsets get
+    /// the same time. Where home holds none for the cut, and for a database of one shard, the greatest batch time any owner this
+    /// cut holds records at the version ([`SectionSource::cut_time`]): at N = 1 the one stream's, as today.
+    pub async fn time(&self, source: &SectionSource) -> Result<Timestamp> {
+        if let Some(time) = self.time {
+            return Ok(time);
+        }
+        let mut time = Timestamp::MIN;
+        for part in self.parts.values() {
+            time = time.max(source.cut_time(part.head(), self.version).await?);
+        }
+        Ok(time)
+    }
+
     /// Refuses [`crate::errors::CUT_RETIRED`] once the cut's lease at home lapsed (SHARD-v2 ix-interface 2): the lease expiring is
     /// a liveness trigger only, and what the cut read may have been trimmed since, so no phase of the read goes on through it.
     /// Every read of a part ([`PinnedShard::index`]) and every phase of a ranked read calls this first.
@@ -94,7 +112,7 @@ impl PinnedCut {
     /// the writer's retention through `pin` ([`ReadPin`]). It never waits: at N = 1 a version the writer applied is complete.
     pub fn single(at: Version, head: HeadState, pin: ReadPin) -> Self {
         let part = PinnedShard { shard: ShardId::HOME, version: at, head, reader: None, _pin: pin, lease: None };
-        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None }
+        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None, time: None }
     }
 
     /// The part of `shard`, `None` for a shard the cut does not hold.
@@ -128,6 +146,11 @@ impl ShardReads {
         if let Some(lease) = &lease {
             lease.require_held()?;
         }
+        // Asked once every owner is complete through `at`, when no later grant can fall at or below it: home's time of the line at `at`.
+        let time = match readers.first() {
+            Some(reader) => reader.cut_time(at).await?,
+            None => None,
+        };
         let mut parts = BTreeMap::new();
         for (reader, pin) in readers.into_iter().zip(pins) {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
@@ -135,7 +158,7 @@ impl ShardReads {
             let held = if remote.contains(&shard) { lease.clone() } else { None };
             parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin, lease: held });
         }
-        Ok(PinnedCut { version: at, parts, lease })
+        Ok(PinnedCut { version: at, parts, lease, time })
     }
 
     /// The pinned cut over the shards that own `places` at `at` ([`ShardReads::owner_at`]): the shards a read of those

@@ -232,6 +232,8 @@ pub trait HomeSide: Send + Sync {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant>;
     /// Releases the read lease `id` ([`ShardPort::release_read_lease`]).
     async fn release_read_lease(&self, id: u64) -> Result<()>;
+    /// The system time of the version line at `cut` ([`ShardPort::cut_time`]).
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>>;
     async fn owed(&self, shard: ShardId) -> Result<Owing>;
     /// The frames home owes `shard`, in order: every one not yet settled by a report below.
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>>;
@@ -297,6 +299,7 @@ impl HomeSide for LocalHome {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { ShardPort::renew_read_lease(&*self.0, id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { ShardPort::release_read_lease(&*self.0, id).await }
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(self.0.cut_time(cut)) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         Ok(Owing { owes: self.0.owes(shard), lost_floor: self.0.lost_floor(shard) })
     }
@@ -473,6 +476,7 @@ impl HomeSide for HomeEndpoint {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.local.renew_read_lease(id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.local.release_read_lease(id).await }
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.local.cut_time(cut).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         let mut owing = self.local.owed(shard).await?;
         owing.owes |= self.ledger().mail.get(&shard).is_some_and(|pending| !pending.is_empty());
@@ -626,6 +630,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { resending(self.attempts, || self.inner.renew_read_lease(id)).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { resending(self.attempts, || self.inner.release_read_lease(id)).await }
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { resending(self.attempts, || self.inner.cut_time(cut)).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { resending(self.attempts, || self.inner.owed(shard)).await }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { resending(self.attempts, || self.inner.mail(shard)).await }
     async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
@@ -696,6 +701,7 @@ impl ShardPort for RemoteShardPort {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.home.renew_read_lease(id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.home.release_read_lease(id).await }
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home.cut_time(cut).await }
     async fn xact_ready(&self, v: Version) -> Result<()> { self.home.xact_ready(v).await }
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.home.xact_end(v).await }
 }
@@ -802,6 +808,7 @@ impl HomeSide for LossyHome {
     }
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { lossy!(self, "renew_read_lease", self.inner.renew_read_lease(id)) }
     async fn release_read_lease(&self, id: u64) -> Result<()> { lossy!(self, "release_read_lease", self.inner.release_read_lease(id)) }
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { lossy!(self, "cut_time", self.inner.cut_time(cut)) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { lossy!(self, "owed", self.inner.owed(shard)) }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { lossy!(self, "mail", self.inner.mail(shard)) }
     async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { lossy!(self, "admit", self.inner.admit(batch, on_behalf)) }

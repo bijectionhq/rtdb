@@ -473,6 +473,8 @@ impl ShardPort for OwnLogPort {
 
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.home().release_read_lease(id).await }
 
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home().cut_time(cut).await }
+
     /// Takes the shard's own database over, so nothing appended through the old seat lands after this, reads its
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.
     /// The shard's epoch stays: the takeover is the fence (V9). A frame home owed whose append was lost is reported

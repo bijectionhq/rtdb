@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use rtdb_tx::transact::{LiveWitness, judge_witness_parts, witness_part};
 use rtdb_typed::witness::WitnessEvidence;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, labels::ReaderScope};
 
 use super::index_read::SectionSource;
 use super::pinned::PinnedCut;
@@ -32,11 +32,12 @@ impl ShardReads {
     /// otherwise; a witness this cut cannot judge (minted above it, or no longer retained) is refused as an invalid read
     /// witness, as the unsharded evaluator refuses it.
     pub async fn live_witness(
-        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence, scope: &ReaderScope, now: Timestamp,
-        locate: fn(&[u8]) -> Place,
+        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence, scope: &ReaderScope, locate: fn(&[u8]) -> Place,
     ) -> Result<LiveWitness> {
         // A cut whose lease at home lapsed is never read: what its parts held may have been trimmed.
         cut.require_held()?;
+        // Row expiry is judged at the cut's one time, as a ranked read judges it (SHARD-v2 R36), not at a caller's instant.
+        let now = cut.time(source).await?;
         let version: Version = cut.version();
         let refused: Mutex<Option<Anomaly>> = Mutex::new(None);
         let mut parts = Vec::new();

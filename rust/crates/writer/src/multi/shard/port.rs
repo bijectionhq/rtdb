@@ -380,6 +380,15 @@ pub trait ShardPort: Send + Sync {
         Ok(())
     }
 
+    /// The system time of the one version line at `cut` (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at
+    /// or below it. Every pinned read at `cut` takes this one time, whichever owners it touches, so two reads of one cut judge a row's
+    /// expiry at one instant. Asked once the cut is complete, when no later grant can fall at or below it. `None` from a port,
+    /// or a home, that does not hold it: the reader then takes the greatest batch time its owners record.
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> {
+        let _ = cut;
+        Ok(None)
+    }
+
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
     /// with a `Place`, so nothing of the old epoch lands after it (home's own stream needs no fence, home being the one

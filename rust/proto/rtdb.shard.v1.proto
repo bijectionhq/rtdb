@@ -261,6 +261,18 @@ message ReadFloorReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// The system time of the version line at a cut (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at or below
+// it. known is false where home holds none for the cut.
+message CutTimeRequest {
+  uint64 at = 1;
+}
+
+message CutTimeReply {
+  bool known = 1;
+  int64 time = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
 message OwedReply {
   bool owes = 1;
   optional uint64 lost_floor = 2;
@@ -461,4 +473,5 @@ service ShardPort {
   rpc RenewReadLease(ReadLeaseIdRequest) returns (ReadLeaseReply);
   rpc ReleaseReadLease(ReadLeaseIdRequest) returns (Done);
   rpc ReadFloor(ShardRequest) returns (ReadFloorReply);
+  rpc CutTime(CutTimeRequest) returns (CutTimeReply);
 }

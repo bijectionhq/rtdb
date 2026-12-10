@@ -74,7 +74,7 @@
         "rust/crates/writer/src/multi/shard/witness.rs"
       ],
       "require": {
-        "a witness is judged only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*let version: Version = cut\\.version\\(\\);"
+        "a witness is judged only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*// Row expiry"
       }
     },
     {
@@ -85,7 +85,7 @@
         "a follower may not ask a seat's read floor (SHARD-v2 ix-interface 2)": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*READ_FLOOR"
       },
       "require": {
-        "a follower or a feed may take, renew and release a read lease": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE\\]"
+        "a follower or a feed may take, renew and release a read lease": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE,"
       }
     },
     {
