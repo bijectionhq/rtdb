@@ -20,6 +20,7 @@ enum Right {
     read_footprint
     admin_lifecycle
     retire_pool
+    assert_reader_scope
     admin_erasure
     source_bind
 }

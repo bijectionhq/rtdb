@@ -8766,6 +8766,7 @@
    "RetiredObject::root_object",
    "RetryKey::Client",
    "RetryKey::Session",
+   "Right::assert-reader-scope",
    "Right::handoff-writer",
    "Right::read",
    "Right::read-footprint",

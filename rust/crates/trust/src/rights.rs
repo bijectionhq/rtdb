@@ -10,16 +10,18 @@ pub enum Right {
     ReadFootprint = 3,
     ReadProtected = 4,
     RetirePool = 6,
+    AssertReaderScope = 7,
 }
 
 impl Right {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
         Self::ReadFootprint,
         Self::ReadProtected,
         Self::RetirePool,
+        Self::AssertReaderScope,
     ];
 }
 
@@ -28,7 +30,7 @@ pub struct RightSet(u8);
 
 impl RightSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(((1 << 5) - 1) | (1 << Right::RetirePool as u8));
+    pub const ALL: Self = Self(((1 << 5) - 1) | (1 << Right::RetirePool as u8) | (1 << Right::AssertReaderScope as u8));
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)
@@ -123,8 +125,19 @@ mod tests {
 
     #[test]
     fn reading_the_public_root_set_is_no_right() {
-        assert_eq!(RightSet::ALL.iter().count(), 6);
+        assert_eq!(RightSet::ALL.iter().count(), 7);
         assert_eq!(RightSet::from_bits(1 << 5), None, "the bit the public-root read right held decodes as no right set");
         assert!(serde_json::from_str::<RightSet>(r#"["read-public-roots"]"#).is_err());
+    }
+
+    #[test]
+    fn reader_scope_assertion_requires_an_explicit_right() {
+        let right = Right::AssertReaderScope;
+        let rights = RightSet::only(right);
+        assert!(!RightSet::DATABASE_ALL.contains(right));
+        assert!(!rights.contains(Right::ReadProtected));
+        assert!(!rights.contains(Right::Write));
+        assert_eq!(RightSet::from_bits(0x80), Some(rights));
+        assert_eq!(serde_json::to_string(&rights).unwrap(), r#"["assert-reader-scope"]"#);
     }
 }

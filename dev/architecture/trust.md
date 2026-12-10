@@ -13,6 +13,8 @@ The signed function URL has a separate HTTPS origin and trust bundle, and the ce
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
 `rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
 `read_footprint` grants metering only.
+`assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.
+Assigned Write access preserves the right only when the underlying capability grants it.
 `rtdb-identity`, `rtdb-identity-aws`, and `rtdb-tls` own node certificate identity, AWS Private CA issuance, and verified rustls path validation.
 `rtdb-tls` owns PEM key-material loading and the certificate path validation used by RTDB's node identity and outbound HTTPS client.
 A Java keystore is converted to PEM once, offline, by `rtdb-source-import keystore`, which holds the Java keystore decoder (`rtdb_source_import::java_keystore`); the host refuses a `server.ssl.keyStore` setting `rtdb.server/java-keystore`.

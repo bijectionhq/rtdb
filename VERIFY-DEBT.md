@@ -55,6 +55,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- wr-clearance R64 explicit grant (unrun from the RTDB root): `cargo test --locked -p rtdb-trust --lib reader_scope_assertion_requires_an_explicit_right`; `cargo test --locked -p rtdb-trust --lib access_narrows_database_and_feed_rights`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`.
 - rt-movedues R46 hosted owner resolver port (unrun from the RTDB root): `cargo test --locked -p rtdb-cell --lib owner_pool_resolver_is_available_to_local_and_remote_owner_construction`; `cargo check --locked -p rtdb-host --features hosted`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`.
 - rt-movedues R46 owner locations (unrun from the RTDB root): `cargo test --locked -p rtdb-cell --lib owner_pools_survive_two_moves_and_retire_only_on_settlement`; `cargo test --locked -p rtdb-cell --test lifecycle a_pool_move`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`.
 

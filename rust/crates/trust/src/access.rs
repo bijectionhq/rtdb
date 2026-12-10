@@ -136,7 +136,7 @@ impl Access {
     }
 
     /// The data rights this access leaves of `rights` on a database: Read keeps the read rights, Write keeps the
-    /// write and handoff rights, and Shape and Recover keep none.
+    /// write, handoff and reader-scope assertion rights, and Shape and Recover keep none.
     pub fn database_rights(self, rights: RightSet) -> RightSet {
         let mut kept = RightSet::NONE;
         if self.contains(Self::READ) {
@@ -146,7 +146,7 @@ impl Access {
                 .with(Right::ReadProtected);
         }
         if self.contains(Self::WRITE) {
-            kept = kept.with(Right::Write).with(Right::HandoffWriter);
+            kept = kept.with(Right::Write).with(Right::HandoffWriter).with(Right::AssertReaderScope);
         }
         rights.iter().filter(|right| kept.contains(*right)).collect()
     }
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn access_narrows_database_and_feed_rights() {
-        let all = RightSet::DATABASE_ALL.with(Right::HandoffWriter);
+        let all = RightSet::DATABASE_ALL.with(Right::HandoffWriter).with(Right::AssertReaderScope);
         assert!(!Access::READ.database_rights(all).contains(Right::Write));
         assert!(Access::READ.database_rights(all).contains(Right::Read));
         assert!(Access::WRITE.database_rights(all).contains(Right::Write));
@@ -208,5 +208,8 @@ mod tests {
         assert!(Access::SHAPE.database_rights(all).is_empty());
         assert!(Access::SHAPE.feed_rights(all).contains(Right::Read));
         assert!(Access::RECOVER.feed_rights(all).is_empty());
+        assert!(Access::WRITE.database_rights(all).contains(Right::AssertReaderScope));
+        assert!(!Access::WRITE.database_rights(RightSet::DATABASE_ALL).contains(Right::AssertReaderScope));
+        assert!(!Access::READ.database_rights(all).contains(Right::AssertReaderScope));
     }
 }
