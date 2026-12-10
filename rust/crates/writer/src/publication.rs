@@ -2,12 +2,19 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_typed::submit::HistoryWindow;
+use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitGrant};
 use rtdb_tx::{publication::{self, Change, Edit, Part, PartError, PartKey, PublicationId}, transact::GuardedWrite};
 use rtdb_value::{coord::LogId, hash::Digest, labels::DecisionVisibility};
 
 mod directory;
 pub use directory::{Directory, StagedPart};
+
+/// Writer binding and scoped grant established by the adapter before enqueueing an operation.
+#[derive(Clone, Copy, Debug)]
+pub struct PublicationAdmission {
+    pub writer: AdapterWriter,
+    pub grant: Option<SubmitGrant>,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublicationError {

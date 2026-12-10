@@ -12,6 +12,8 @@ use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HeldPin};
+use rtdb_tx::publication::{Part, PartKey, PublicationId};
+use rtdb_typed::submit::{HistoryWindow, SubmitSeal};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
@@ -26,6 +28,7 @@ use crate::{
     ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, ReadTo, RecordedRestore, Restored,
     Roll, SeatGrant, SegmentReading,
 };
+use crate::publication::StagedPart;
 
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
@@ -112,6 +115,31 @@ pub(super) enum WriterControl {
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
 pub(super) enum AfterCutControl {
+    StagePart {
+        admission: PublicationAdmission,
+        id: PublicationId,
+        key: PartKey,
+        expected: Option<[u8; 32]>,
+        part: Part,
+        staging_limit: u64,
+        reply: Reply<StagedPart>,
+    },
+    PublishParts {
+        admission: PublicationAdmission,
+        id: PublicationId,
+        manifest: [u8; 32],
+        tail: Option<Part>,
+        within: Option<HistoryWindow>,
+        visibility: DecisionVisibility,
+        seal: SubmitSeal,
+        reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
+    },
+    AbandonParts {
+        admission: PublicationAdmission,
+        id: PublicationId,
+        manifest: [u8; 32],
+        reply: Reply<u64>,
+    },
     AdapterHandoff { from_epoch: Option<u64>, reply: Reply<AdapterHandoff> },
     Withdraw(Reply<Option<Withdrawn>>),
     ParkCold(Reply<ColdParked>),
@@ -492,6 +520,21 @@ impl WriterControl {
 impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
+            Self::StagePart { admission, id, key, expected, part, staging_limit, reply } => {
+                let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
+                finish(db, status, reply, result);
+            }
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, reply } => {
+                let result = async {
+                    let receipt = db.publish_publication(admission, &id, manifest, tail.as_ref(), within, visibility).await?;
+                    db.write_view().submit_seal(receipt, seal).await
+                }.await;
+                finish(db, status, reply, result);
+            }
+            Self::AbandonParts { admission, id, manifest, reply } => {
+                let result = db.abandon_publication(admission, &id, manifest).await;
+                finish(db, status, reply, result);
+            }
             Self::AdapterHandoff { from_epoch, reply } => {
                 let result = db.seat_lifecycle().adapter_handoff(from_epoch).await;
                 finish(db, status, reply, result);
@@ -545,6 +588,29 @@ impl AfterCutControl {
 }
 
 impl WriterHandle {
+    /// Stage an admitted part between append groups under the adapter's writer binding.
+    pub async fn stage_publication_part(
+        &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
+        part: Part, staging_limit: u64,
+    ) -> Result<StagedPart> {
+        self.call_after_cut(|reply| AfterCutControl::StagePart { admission, id, key, expected, part, staging_limit, reply }).await
+    }
+
+    /// Decide a manifest as one ordered submission and return its requested evidence.
+    pub async fn publish_publication(
+        &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal,
+    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        self.call_after_cut(|reply| AfterCutControl::PublishParts { admission, id, manifest, tail, within, visibility, seal, reply }).await
+    }
+
+    /// Release a manifest under the same queue and writer binding used for Stage.
+    pub async fn abandon_publication(
+        &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32],
+    ) -> Result<u64> {
+        self.call_after_cut(|reply| AfterCutControl::AbandonParts { admission, id, manifest, reply }).await
+    }
+
     /// Starts shard ownership under the same ordering as cursor-pin admission.
     pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
         self.call_control(|reply| WriterControl::StartShards { shards, reply }).await?;

@@ -86,7 +86,9 @@ A terminal decision requires the exact manifest and orders the parts by their pl
 `rtdb_tx::publication::PartKey.cell` holds a `PartCell` covering the rows of either arm and of condition adds.
 The R57 placement map resolves those cells to their current owners for handoff and Xact.
 The home cell is explicit and unsplit.
-`WriterCore::stage_publication_part` and `WriterCore::abandon_publication` order the edits produced by the passive `Directory`.
+`WriterHandle` queues Stage, Publish and Abandon between append groups and after any in-flight flush cut.
+The actor's `WriterCore` checks the database, writer epoch and grant before opening the directory or consulting a terminal receipt.
+It orders the edits produced by the passive `Directory`.
 The directory stores small part references in its keyed copy-on-write tree and keeps bodies in separate bounded pages through an allocated-page store.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.

@@ -47,6 +47,7 @@ use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, Sour
 use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
+use crate::publication::PublicationAdmission;
 
 use super::flush::UploadedCut;
 use super::ingest::BindSourceRequest;
@@ -227,15 +228,12 @@ impl<'a> TransactionOrder<'a> {
 
 impl WriterCore {
     /// Stage one cell-keyed body against the caller's admitted staging stock.
-    pub async fn stage_publication_part(
-        &mut self, id: &rtdb_tx::publication::PublicationId,
+    async fn stage_publication_part(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
         staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
-        self.refresh_for_write().await?;
-        self.require_admitted(RequestKind::Write)?;
-        self.authority()?;
-        self.require_publication_database(id)?;
+        self.begin_publication(admission, id).await?;
         part.validate_cell(self.head().snapshot(), key.cell).map_err(|_| Anomaly::from_code(
             rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range",
         ))?;
@@ -256,13 +254,10 @@ impl WriterCore {
     }
 
     /// Abandon exactly the named publication manifest and answer the bytes released by its acknowledged edit.
-    pub async fn abandon_publication(
-        &mut self, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
+    async fn abandon_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
-        self.refresh_for_write().await?;
-        self.require_admitted(RequestKind::Write)?;
-        self.authority()?;
-        self.require_publication_database(id)?;
+        self.begin_publication(admission, id).await?;
         let pages = self.publication_pages()?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
@@ -279,18 +274,14 @@ impl WriterCore {
     }
 
     /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
-    pub async fn publish_publication(
-        &mut self, id: &rtdb_tx::publication::PublicationId,
+    async fn publish_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
-        self.refresh_for_write().await?;
-        self.require_admitted(RequestKind::Write)?;
-        self.authority()?;
-        self.require_publication_database(id)?;
-        self.require_locally_clear()?;
+        let order = self.begin_publication(admission, id).await?;
         let key = receipt_key(&id.principal, &id.key);
         let intent = publish_intent(manifest, tail, within);
         let read = TransactState::receipt_read_key(&key, None);
@@ -307,20 +298,35 @@ impl WriterCore {
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
         pages.finish().await?;
-        self.apply_serial_transaction(&request, TransactionOrder::Local).await
+        self.apply_serial_transaction(&request, order).await
     }
 
-    fn require_publication_database(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
+    async fn begin_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+    ) -> Result<TransactionOrder<'static>> {
+        self.refresh_for_write().await?;
         if self.is_sharded() || self.options.shards.get() != 1 {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its participant plane"));
         }
         if !(16..=64).contains(&id.key.len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
-        if id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
+        if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
             return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
         }
-        Ok(())
+        self.require_admitted(RequestKind::Write)?;
+        let epoch = admission.writer.epoch;
+        match admission.grant {
+            Some(rtdb_typed::submit::SubmitGrant { expiry, erases }) => {
+                self.require_scope_admitting(epoch, None, RequestKind::Write).await?;
+                self.require_grant_unexpired(expiry)?;
+                Ok(TransactionOrder::Granted { epoch, expiry, erases })
+            }
+            None => {
+                self.write_view().require_adapter_epoch(admission.writer.epoch)?;
+                Ok(TransactionOrder::Bound { epoch })
+            }
+        }
     }
 
     /// Commits the directory built by one Stage or Abandon over the current staging stock.
@@ -381,13 +387,18 @@ impl WriterCore {
     async fn require_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             self.require_granted_scope(request, epoch, erases).await?;
-            if Timestamp(self.options.wall.now().as_micros()) >= expiry {
-                return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
-                    "The workload grant expired before the writer decision"));
-            }
+            self.require_grant_unexpired(expiry)?;
         }
         if let TransactionOrder::Bound { epoch } = order {
             self.write_view().require_adapter_epoch(epoch)?;
+        }
+        Ok(())
+    }
+
+    fn require_grant_unexpired(&self, expiry: Timestamp) -> Result<()> {
+        if Timestamp(self.options.wall.now().as_micros()) >= expiry {
+            return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
+                "The workload grant expired before the writer decision"));
         }
         Ok(())
     }
@@ -3617,12 +3628,13 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let before = writer.head().cut();
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let part_key = PartKey { cell: PartCell::HOME, name: vec![1] };
-        let staged = writer.stage_publication_part(&id, part_key.clone(), None, part.clone(), 2).await.unwrap();
-        let receipt = writer.publish_publication(&id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        let staged = writer.stage_publication_part(admission, &id, part_key.clone(), None, part.clone(), 2).await.unwrap();
+        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         let Some(Evidence::Applied { head, .. }) = receipt.adapter else { panic!("applied receipt") };
         assert_eq!(head.cut.through, receipt.basis.version());
         assert!(receipt.basis.version() > before.basis.version());
@@ -3630,11 +3642,12 @@ mod waiting_tests {
         let key = publication::receipt_key(&id.principal, &id.key);
         drop(writer);
         let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let reopened = writer.writes().tx_status(&key).await.unwrap();
         assert_eq!(reopened.basis, receipt.basis);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
 
-        let replayed = writer.publish_publication(&id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        let replayed = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(replayed.replayed);
         assert_eq!(replayed, reopened);
         for (manifest, tail, within) in [
@@ -3642,10 +3655,10 @@ mod waiting_tests {
             (staged.manifest, Some(&part), None),
             (staged.manifest, None, Some(HistoryWindow::NotBefore(Timestamp(3)))),
         ] {
-            let changed = writer.publish_publication(&id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
+            let changed = writer.publish_publication(admission, &id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
             assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
         }
-        let error = writer.stage_publication_part(&id, part_key, None, part, 2).await.unwrap_err();
+        let error = writer.stage_publication_part(admission, &id, part_key, None, part, 2).await.unwrap_err();
         assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
         assert_eq!(writer.head().cut().basis, receipt.basis);
     }
@@ -3659,31 +3672,63 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let before = writer.head().cut();
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [2; 32], key: vec![3; 16] };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let staged = writer.stage_publication_part(&id, key.clone(), None, part.clone(), 2).await.unwrap();
+        let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 2).await.unwrap();
         drop(writer);
         let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let pages = rtdb_fold_persisted::history::StagingPageReader::new(&writer.store);
         let protected = writer.head().meta.staging_root().reachable_objects(&pages).await.unwrap();
         let claims = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(&writer.store).log_tail_claims(DATABASE).await.unwrap();
         let tail = claims.into_iter().map(|claim| claim.object).collect::<BTreeSet<_>>();
         assert!(!protected.is_empty());
         assert!(protected.is_subset(&tail));
-        assert_eq!(writer.stage_publication_part(&id, key.clone(), None, part.clone(), 2).await.unwrap(), staged);
+        assert_eq!(writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 2).await.unwrap(), staged);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 2);
-        assert_eq!(writer.abandon_publication(&id, staged.manifest).await.unwrap(), 2);
+        assert_eq!(writer.abandon_publication(admission, &id, staged.manifest).await.unwrap(), 2);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
         assert_eq!(writer.head().cut(), before);
         drop(writer);
         let mut writer = cell.writer(DATABASE, 3).await;
-        assert_eq!(writer.abandon_publication(&id, staged.manifest).await.unwrap(), 2);
-        assert!(writer.abandon_publication(&id, [0; 32]).await.is_err());
-        assert!(writer.stage_publication_part(&id, key, None, part, 2).await.is_err());
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        assert_eq!(writer.abandon_publication(admission, &id, staged.manifest).await.unwrap(), 2);
+        assert!(writer.abandon_publication(admission, &id, [0; 32]).await.is_err());
+        assert!(writer.stage_publication_part(admission, &id, key, None, part, 2).await.is_err());
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
         assert_eq!(writer.head().cut(), before);
+    }
+
+    #[tokio::test]
+    async fn publication_commands_require_the_seated_writer_binding() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::{AdapterWriter, Evidence, SubmitGrant, SubmitSeal};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let writer = handle.adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer, grant: None };
+        let stale = PublicationAdmission { writer: AdapterWriter { epoch: writer.epoch + 1, ..writer }, grant: None };
+        let expired = PublicationAdmission { writer, grant: Some(SubmitGrant { expiry: Timestamp::MIN, erases: false }) };
+        let id = PublicationId { database: writer.db_log, principal: [2; 32], key: vec![3; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: vec![4] };
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), 2);
+
+        assert_eq!(stage(stale).await.unwrap_err().code, crate::errors::FENCED);
+        assert_eq!(stage(expired).await.unwrap_err().code, crate::errors::WORKLOAD_GRANT);
+        let staged = stage(admission).await.unwrap();
+        let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
+            None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);
+        assert_eq!(handle.abandon_publication(stale, id.clone(), staged.manifest).await.unwrap_err().code, crate::errors::FENCED);
+        assert_eq!(publish(stale).await.unwrap_err().code, crate::errors::FENCED);
+        assert!(matches!(publish(admission).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
+        assert_eq!(publish(stale).await.unwrap_err().code, crate::errors::FENCED);
     }
 
     #[tokio::test]

@@ -55,6 +55,9 @@ rule ReleaseAbandonedPublication {
 -- Home is an explicit unsplit cell, and a placed row is checked against its full cell coordinate.
 -- Both mutation arms and the condition's adds contribute row addresses to the check.
 -- The charge includes the canonical cell address, part name and body.
+-- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
+-- It checks the admitted database and seated writer epoch before opening the directory or consulting a terminal receipt.
+-- A scoped grant must still be live when a queued operation reaches the writer.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
 -- Replacing one part changes only its own body and the path to its directory slot.
 -- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.
