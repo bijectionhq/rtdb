@@ -2,14 +2,30 @@
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak}};
 
-use rtdb_history::history_pin::{DEFAULT_PIN_LIMIT, FeedHoldRequest, HeldPin, PIN_EXPIRY, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedHoldRequest, HeldPin, PIN_EXPIRY, check_window, feed_pin_name, feed_renewal, fold_pin};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind},
     timestamp::Timestamp,
 };
 
+use crate::{changes::{ChangeCursor, ChangeLimits, CursorPinLapsing, PinnedChanges}, interest::Selection};
+use rtdb_value::labels::ReaderScope;
+
 use super::{MemoryDatabase, Result};
+
+/// One embedded cursor enrollment under its authenticated principal and caller-chosen id.
+pub struct CursorPin {
+    database: DatabaseId,
+    name: String,
+    opened_at: u64,
+    cursor: ChangeCursor,
+    window: CursorPinWindow,
+}
+
+impl CursorPin {
+    pub fn warning_at(&self) -> Timestamp { self.window.warn_at }
+}
 
 #[derive(Default)]
 pub(super) struct Retention {
@@ -55,6 +71,87 @@ impl MemoryDatabase {
     pub fn witness_time(&mut self, witnessed_lo: Timestamp) {
         self.retention.witnessed_lo = self.retention.witnessed_lo.max(Some(witnessed_lo));
         self.retention.expire();
+    }
+
+    /// Acquires a bounded pin in the same register and under the same quota as ordinary feed holds.
+    pub fn enroll_cursor(
+        &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp,
+    ) -> Result<CursorPin> {
+        let name = format!("cursor:{}", feed_pin_name(principal, client_id));
+        if self.retention.holds.contains_key(&name) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::HoldConflict).code(),
+                "The cursor pin identity is already enrolled"));
+        }
+        let cut_time = self.cursor_pin_cut(cursor)?;
+        let window = CursorPinWindow::starting(time.max(self.retention.witnessed_time()), cut_time)?;
+        let opened_at = self.next_cut(time)?;
+        let held = HeldPin { time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at), after: Some(cursor.version().0) };
+        let held = fold_pin(&name, held, None, self.retention.holds.len(), DEFAULT_PIN_LIMIT)?;
+        self.retention.holds.insert(name.clone(), held);
+        self.publish_control(opened_at, time);
+        Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
+    }
+
+    /// Move the retained floor forward only when the consumer acknowledges progress.
+    pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor, time: Timestamp) -> Result<()> {
+        let held = self.require_cursor_pin(pin)?;
+        if !cursor.covers(pin.cursor) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "A cursor acknowledgement must cover the enrolled cursor"));
+        }
+        if cursor == pin.cursor { return Ok(()); }
+        let cut_time = self.cursor_pin_cut(cursor)?.unwrap_or(Timestamp::MIN);
+        let next = HeldPin { time: cut_time, after: Some(cursor.version().0), ..held };
+        check_window(next)?;
+        let at = self.next_cut(time)?;
+        self.retention.holds.insert(pin.name.clone(), next);
+        pin.cursor = cursor;
+        self.publish_control(at, time);
+        Ok(())
+    }
+
+    pub fn changes_held(
+        &self, pin: &CursorPin, after: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
+        selection: &Selection, scope: &ReaderScope,
+    ) -> Result<PinnedChanges> {
+        self.require_cursor_pin(pin)?;
+        if !after.covers(pin.cursor) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "The read cursor precedes this feed's pin"));
+        }
+        let changes = self.changes(after, through, limits, selection, scope)?;
+        let pin_lapsing = (self.retention.witnessed_time() >= pin.window.warn_at)
+            .then_some(CursorPinLapsing { cursor: pin.cursor, expires: pin.window.expires });
+        Ok(PinnedChanges { changes, pin_lapsing })
+    }
+
+    fn cursor_pin_cut(&self, cursor: ChangeCursor) -> Result<Option<Timestamp>> {
+        let version = cursor.version().0;
+        let cut_time = self.retained(version)?.time;
+        if cursor.ordinal().is_some_and(|ordinal| ordinal.get() > self.history[&version].feed.len() as u64) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "The cursor names no event in its commit"));
+        }
+        Ok(cut_time)
+    }
+
+    fn require_cursor_pin(&self, pin: &CursorPin) -> Result<HeldPin> {
+        self.require_live()?;
+        if pin.database != DatabaseId(self.id) {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The cursor pin names another database"));
+        }
+        self.retention.holds.get(&pin.name).copied()
+            .filter(|held| held.at == Some(pin.opened_at) && held.holds(self.retention.witnessed_lo))
+            .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The cursor pin has lapsed"))
+    }
+
+    /// Releases the live pin if the consumer closes the feed before expiry.
+    pub fn release_cursor_pin(&mut self, pin: CursorPin, time: Timestamp) -> Result<()> {
+        self.require_cursor_pin(&pin)?;
+        let at = self.next_cut(time)?;
+        self.retention.holds.remove(&pin.name);
+        self.publish_control(at, time);
+        Ok(())
     }
 
     /// Records a named hold under the caller's stable principal identity.

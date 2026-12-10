@@ -9,6 +9,8 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectK
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 pub const DEFAULT_PIN_LIMIT: usize = 64;
+pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
+pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 
 const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::HoldConflict));
 const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
@@ -30,6 +32,26 @@ pub struct HeldPin {
 impl HeldPin {
     pub fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
         witnessed_lo.is_none_or(|lo| lo < self.expires)
+    }
+}
+
+/// One enrollment's keeper-time deadline. Advancing its cursor does not renew this window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CursorPinWindow {
+    pub warn_at: Timestamp,
+    pub expires: Timestamp,
+}
+
+impl CursorPinWindow {
+    pub fn starting(now: Timestamp, cut_time: Option<Timestamp>) -> Result<Self> {
+        let micros = |duration: Duration| i64::try_from(duration.as_micros()).expect("pin durations fit");
+        let maximum = now.0.saturating_add(micros(CURSOR_PIN_MAX_LIFETIME));
+        let expires = cut_time.map_or(maximum, |time| maximum.min(time.0.saturating_add(micros(MAX_HISTORY_WINDOW))));
+        let warn_at = expires.saturating_sub(micros(CURSOR_PIN_NOTICE));
+        if warn_at <= now.0 {
+            return Err(Anomaly::from_code(OUT_OF_WINDOW, "The retained cut cannot be held long enough to warn before expiry"));
+        }
+        Ok(Self { warn_at: Timestamp(warn_at), expires: Timestamp(expires) })
     }
 }
 

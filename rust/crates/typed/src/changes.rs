@@ -35,6 +35,19 @@ impl ChangeCursor {
             Self::Event { ordinal, .. } => Some(ordinal),
         }
     }
+
+    /// Includes every event consumed by `earlier`.
+    pub fn covers(self, earlier: Self) -> bool {
+        match self.version().cmp(&earlier.version()) {
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Equal => match (self.ordinal(), earlier.ordinal()) {
+                (Some(ordinal), Some(before)) => ordinal >= before,
+                (Some(_), None) => false,
+                (None, _) => true,
+            },
+        }
+    }
 }
 
 /// The committing writer's database and version, and this event's position in that commit.
@@ -78,6 +91,19 @@ pub enum Changes {
 pub struct ReceiptedChange {
     pub receipt: ChangeReceipt,
     pub change: RowChange,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CursorPinLapsing {
+    pub cursor: ChangeCursor,
+    pub expires: Timestamp,
+}
+
+/// A feed read under a retained cursor. The warning can accompany an empty page.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PinnedChanges {
+    pub changes: Changes,
+    pub pin_lapsing: Option<CursorPinLapsing>,
 }
 
 pub enum FeedWindow<T> {

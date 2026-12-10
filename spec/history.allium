@@ -238,6 +238,19 @@ entity FeedHold {
     }
 }
 
+entity EmbeddedCursorPin {
+    -- R62. An enrollment uses the same quota and collection floor as other history pins.
+    -- A partial cursor holds its whole commit at the floor so the remaining event positions stay readable.
+    -- Delivery leaves the pin in place; only a monotone consumer acknowledgement advances it.
+    -- Expiry is fixed at enrollment, within ten minutes of enrollment and within the history window of the starting cut.
+    -- When witnessed time reaches one minute before expiry, the feed reports the typed lapse warning even on an empty page.
+    -- Release or witnessed expiry removes the pin from the floor calculation.
+    version: Integer
+    ordinal: Integer?
+    warning_at_micros: Integer
+    expires_micros: Integer
+}
+
 ---- Rules
 
 rule SelectRecoveryBase {

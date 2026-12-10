@@ -44,6 +44,8 @@ mod purge;
 mod retention;
 mod source;
 
+pub use retention::CursorPin;
+
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
 type RowKey = (TableName, Vec<u8>);
@@ -1521,6 +1523,39 @@ mod tests {
         assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
         let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22))).err().unwrap();
         assert_eq!(retired.kind, Kind::NotFound(NotFoundKind::CutRetired));
+    }
+
+    #[test]
+    fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first", b"one"), put(2, "second", b"two")]);
+        let after = ChangeCursor::Commit(Version(1));
+        let mut pin = db.enroll_cursor(after, 7, b"reader", Timestamp(3)).unwrap();
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+        let limits = ChangeLimits { events: 1, ..ChangeLimits::default() };
+        let scope = ReaderScope::Unrestricted;
+        let page = db.changes_held(&pin, after, Some(2), limits, &selection, &scope).unwrap();
+        assert_eq!(page.pin_lapsing, None);
+        let Changes::Page { cursor, .. } = page.changes else { panic!("first event page") };
+        assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(1));
+
+        db.advance_cursor_pin(&mut pin, cursor, Timestamp(4)).unwrap();
+        assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().basis.version(), Version(2));
+        assert!(db.advance_cursor_pin(&mut pin, after, Timestamp(5)).is_err());
+        db.witness_time(pin.warning_at());
+        let page = db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope).unwrap();
+        let warning = page.pin_lapsing.expect("warning on the feed");
+        assert_eq!(warning.cursor, cursor);
+        assert!(warning.expires > pin.warning_at());
+        db.advance_cursor_pin(&mut pin, ChangeCursor::Commit(Version(2)), Timestamp(5)).unwrap();
+        assert_eq!(db.changes_held(&pin, ChangeCursor::Commit(Version(2)), Some(2), limits, &selection, &scope)
+            .unwrap().pin_lapsing.unwrap().expires, warning.expires);
+
+        db.witness_time(warning.expires);
+        let head = db.cut().basis.version();
+        assert_eq!(db.reclaim(head).unwrap().basis.version(), head);
+        assert!(db.changes_held(&pin, cursor, None, limits, &selection, &scope).is_err());
     }
 
     #[test]

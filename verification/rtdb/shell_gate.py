@@ -9739,6 +9739,18 @@ class ShellTests(unittest.TestCase):
             "StoredChange::mask(&mut feed.change, units);", ("entry.feed.clear();",),
         )
 
+    def test_embedded_cursor_acknowledgement_keeps_its_deadline(self):
+        law = "embedded cursor acknowledgements move the existing pin without renewing it"
+        for original, replacement in (
+            ("if !cursor.covers(pin.cursor)", "if false"),
+            ("after: Some(cursor.version().0), ..held", "after: Some(cursor.version().0), expires: time, ..held"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "change-feed", "the embedded held feed warns from witnessed time",
+            "self.retention.witnessed_time() >= pin.window.warn_at", ("self.cut().system_time >= pin.window.warn_at",),
+        )
+
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
