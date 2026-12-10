@@ -64,7 +64,7 @@ pub fn pool_ports(
         )),
         census_fence_reader: Some(Arc::new(registers.control_records())),
         row_deadline_store: Some(registers.shared().objects().clone()),
-        shard_node: Some(node.as_str().to_owned()),
+        plane: Some(Arc::new(rtdb_writer::shard::ShardPlane { node: Some(node.as_str().to_owned()), ..Default::default() })),
     }
 }
 

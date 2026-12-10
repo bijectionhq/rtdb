@@ -92,17 +92,10 @@ pub struct PoolPorts {
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     /// Where the writers stage Amendment 7 row-deadline index pages.
     pub row_deadline_store: Option<RegisterStore>,
-    /// The node the opener's writers run on, which `MultiOptions::node` names (SHARD-v2 R4).
-    pub shard_node: Option<String>,
-    /// The node's shard peer front, which the opener's writers open for a database that has a shard seated on another node
-    /// (SHARD-v2 R4); `None` where the node serves no remote shard.
-    pub shard_serving: Option<Arc<dyn crate::shard::ShardServing>>,
-    /// The node's private seat journal, which the opener's writers record a remote seat's intent in before they commit its
-    /// `Place` (SHARD-v2 R4); `None` where the node serves no remote shard.
-    pub seat_intents: Option<Arc<dyn crate::shard::SeatIntents>>,
-    /// The pool's live data-plane nodes, which a database's failover timer re-seats a failed shard on (SHARD-v2 §7); `None`
-    /// where the node serves no remote shard.
-    pub seat_candidates: Option<Arc<dyn crate::shard::SeatCandidates>>,
+    /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
+    /// carries its name, its peer front, its seat journal and the pool's live nodes. A test opener may leave it out, and its
+    /// databases run one shard.
+    pub plane: Option<Arc<dyn crate::multi::plane::Plane>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -264,10 +257,7 @@ impl DatabaseOpener {
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
-            node: self.ports.shard_node.clone(),
-            serving: self.ports.shard_serving.clone(),
-            seat_intents: self.ports.seat_intents.clone(),
-            seat_candidates: self.ports.seat_candidates.clone(),
+            plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)
@@ -285,25 +275,17 @@ impl DatabaseOpener {
         Ok(database)
     }
 
-    /// What a writer of a shard of `db_id` that runs on another node than the database's home is built from (SHARD-v2 R4):
-    /// the database's claim keys, buffers and erase ledgers, over a reader core that holds no seat.
-    pub async fn seated_factory(&self, db_id: Uuid) -> Result<crate::shard::SeatedFactory> {
-        self.open(db_id).await.map(|core| core.seated_factory())
+    /// The record protection `db_id`'s frames are sealed under, which the databases of its shards are sealed under as well.
+    pub async fn record_protection(&self, db_id: Uuid) -> Result<Arc<dyn rtdb_log::segment_log::commitment::RecordProtection>> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        Ok(Arc::new(self.record_keys().protection(db_id, founder)))
     }
 
-    /// The own databases of `db_id`'s shards on Logkeeper, siblings of `home`, the database's log, for a node that runs a shard
-    /// whose home is elsewhere (SHARD-v2 R4): each frame is sealed under the database's record protection, as home's.
-    pub async fn shard_databases(&self, db_id: Uuid, home: rtdb_log::DatabaseLog) -> Result<Arc<crate::shard::LogShardDatabases>> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
-        let protection = Arc::new(self.record_keys().protection(db_id, founder));
-        let monotonic = Arc::clone(&self.settings.monotonic);
-        let deadlines = self.ports.row_deadline_store.clone().map(|objects| crate::shard::DeadlineSink::new(
-            objects, Arc::clone(&self.settings.memory), self.ports.due_reporter.clone(), Db(db_id),
-        ));
-        Ok(Arc::new(crate::shard::LogShardDatabases::new(
-            home, Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
-        ).with_deadlines(deadlines)))
-    }
+    /// Where the writers stage row-deadline index pages.
+    pub fn row_deadline_store(&self) -> Option<&RegisterStore> { self.ports.row_deadline_store.as_ref() }
+
+    /// The writer's upward call to report its due set.
+    pub fn due_reporter(&self) -> Option<&Arc<dyn crate::due::DueReporter>> { self.ports.due_reporter.as_ref() }
 
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
@@ -311,7 +293,7 @@ impl DatabaseOpener {
         self.reader_state(db_id).await.map(WriterHandle::new)
     }
 
-    pub(crate) async fn reader_state(&self, db_id: Uuid) -> Result<WriterCore> {
+    pub async fn reader_state(&self, db_id: Uuid) -> Result<WriterCore> {
         self.open(db_id).await
     }
 

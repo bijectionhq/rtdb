@@ -28,7 +28,15 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "each turn of run resumes the lanes while a runtime runs": "let\\s*flush_due\\s*=\\s*database\\.sharded\\.as_deref_mut\\(\\)\\.map\\(\\|sharded\\|\\s*\\{\\s*sharded\\.resume\\(\\);"
+        "each turn of run resumes the lanes while a runtime runs": "let\\s*flush_due\\s*=\\s*if\\s+database\\.is_sharded\\(\\)\\s*\\{\\s*let\\s+plane\\s*=\\s*database\\.plane\\(\\);\\s*Some\\(plane\\.tick\\(&mut\\s+database\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "the shard plane's tick resumes the runtime's lanes and answers its flush signal": "fn\\s+tick\\(&self,\\s*core:\\s*&mut\\s+WriterCore\\)\\s*->\\s*Arc<Notify>\\s*\\{\\s*match\\s+core\\.plane_state_mut\\(\\)\\.and_then\\(\\|state\\|\\s*state\\.downcast_mut::<Sharded>\\(\\)\\)\\s*\\{\\s*Some\\(sharded\\)\\s*=>\\s*\\{\\s*sharded\\.resume\\(\\);"
       }
     }
   ]

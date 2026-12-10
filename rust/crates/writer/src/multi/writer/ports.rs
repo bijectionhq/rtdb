@@ -30,7 +30,7 @@ use crate::{
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
-    ShardReads(Reply<Option<super::super::shard::ShardReads>>),
+    Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<super::super::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
@@ -39,13 +39,9 @@ pub(super) enum WriterControl {
     SettleShardErase { receipt: Receipt, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
-    PinRead { at: Version, reply: Reply<(super::super::shard::ReadPin, HeadState)> },
+    PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
     ReplayedHead(Reply<HeadState>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
-    FollowerShardHeads {
-        owner: Arc<()>,
-        reply: Reply<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, crate::multi::shard::Marks)>,
-    },
     EraseInflight {
         positions: Vec<u64>,
         reply: Reply<(EraseInflight, BTreeMap<u64, EraseInflight>, Option<rtdb_log::KeeperTime>)>,
@@ -110,15 +106,6 @@ pub(super) enum WriterControl {
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
     RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
     ErasuresOnlySince { after: u64, reply: Reply<Option<u64>> },
-    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },
-    SplitShard {
-        giver: rtdb_format::log_record::shard::ShardId,
-        receiver: rtdb_format::log_record::shard::ShardId,
-        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
-        node: Option<String>,
-        reply: Reply<super::super::shard::Handoff>,
-    },
-    MergeShard { shard: rtdb_format::log_record::shard::ShardId, reply: Reply<rtdb_value::coord::Version> },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -155,8 +142,9 @@ impl WriterControl {
                 let result = Ok(db.flush_read().job_root());
                 finish(db, status, reply, result);
             }
-            Self::ShardReads(reply) => {
-                let result = Ok(db.shard_reads());
+            Self::Plane { request, reply } => {
+                let plane = db.plane();
+                let result = plane.call(db, request).await;
                 finish(db, status, reply, result);
             }
             Self::ConfirmRead { cut, reply } => {
@@ -170,7 +158,7 @@ impl WriterControl {
             Self::PlannedHead { cut, reply } => {
                 let database = db;
                 let result = async {
-                    if let Some(home) = database.sharded().and_then(|sharded| sharded.home_head()) {
+                    if let Some(home) = database.is_sharded().then(|| database.plane().home_head(database)).flatten() {
                         return Ok((home, database.erasure_reader.mark()));
                     }
                     if !matches!(database.role(), Role::Writer(_)) {
@@ -191,7 +179,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::SettleShardErase { receipt, reply } => {
-                let result = db.ledger_sharded_erase(receipt).await;
+                let result = db.plane().ledger_erase(db, receipt).await;
                 finish(db, status, reply, result);
             }
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
@@ -220,10 +208,6 @@ impl WriterControl {
             }
             Self::AssignFollower { owner, reply } => {
                 let result = db.open_replica_follower(&owner).await;
-                finish(db, status, reply, result);
-            }
-            Self::FollowerShardHeads { owner, reply } => {
-                let result = db.follower_shard_heads(&owner).await;
                 finish(db, status, reply, result);
             }
             Self::EraseInflight { positions, reply } => {
@@ -488,18 +472,6 @@ impl WriterControl {
                 let result = db.write_view().erasures_only_since(after).await;
                 finish(db, status, reply, result);
             }
-            Self::StartShardsWith { shards, reply } => {
-                let result = db.start_shards_with(shards).await;
-                finish(db, status, reply, result);
-            }
-            Self::SplitShard { giver, receiver, places, node, reply } => {
-                let result = db.split_shard(giver, receiver, places, node).await;
-                finish(db, status, reply, result);
-            }
-            Self::MergeShard { shard, reply } => {
-                let result = db.merge_shard_back(shard).await;
-                finish(db, status, reply, result);
-            }
         }
     }
 }
@@ -591,7 +563,7 @@ impl WriterHandle {
 
     /// Pins the retention of a database of one shard at `at` and returns the state it reads there
     /// ([`WriterCore::pin_read`](super::super::WriterCore::pin_read)).
-    pub async fn pin_read(&self, at: Version) -> Result<(super::super::shard::ReadPin, HeadState)> {
+    pub async fn pin_read(&self, at: Version) -> Result<(super::super::read_pins::ReadPin, HeadState)> {
         self.call_control(|reply| WriterControl::PinRead { at, reply }).await
     }
 
@@ -606,12 +578,6 @@ impl WriterHandle {
     pub async fn assign_follower(&self, owner: &Arc<()>) -> Result<super::super::FollowerSeed> {
         let owner = Arc::clone(owner);
         self.call_control(|reply| WriterControl::AssignFollower { owner, reply }).await
-    }
-
-    /// [`WriterCore::follower_shard_heads`](crate::multi::WriterCore::follower_shard_heads).
-    pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, crate::multi::shard::Marks)> {
-        let owner = Arc::clone(owner);
-        self.call_control(|reply| WriterControl::FollowerShardHeads { owner, reply }).await
     }
 
     pub async fn erase_inflight(
@@ -915,42 +881,5 @@ impl WriterHandle {
 
     pub async fn erasures_only_since(&self, after: u64) -> Result<Option<u64>> {
         self.call_control(|reply| WriterControl::ErasuresOnlySince { after, reply }).await
-    }
-
-    pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
-        self.call_control(|reply| WriterControl::StartShardsWith { shards, reply }).await?;
-        self.sharded.store(shards.get() > 1, std::sync::atomic::Ordering::Release);
-        Ok(())
-    }
-
-    /// Whether the shard runtime runs (the database has more than one shard).
-    pub fn is_sharded(&self) -> bool { self.sharded.load(std::sync::atomic::Ordering::Acquire) }
-
-    /// Splits `places` off `giver` to the new shard `receiver`, whose writer runs in this process.
-    pub async fn split_shard(
-        &self,
-        giver: rtdb_format::log_record::shard::ShardId,
-        receiver: rtdb_format::log_record::shard::ShardId,
-        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
-    ) -> Result<super::super::shard::Handoff> {
-        self.split_shard_to(giver, receiver, places, None).await
-    }
-
-    /// Splits `places` off `giver` to the new shard `receiver`: its writer runs on `node` (another node, which the `Place`
-    /// seats it on) or, with `None` or this node's own, in this process. The receiver's database is new with each `Prepare`
-    /// (SHARD-v2 §2). Idempotent: asked again, it answers the handoff of the `Place` it made.
-    pub async fn split_shard_to(
-        &self,
-        giver: rtdb_format::log_record::shard::ShardId,
-        receiver: rtdb_format::log_record::shard::ShardId,
-        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
-        node: Option<String>,
-    ) -> Result<super::super::shard::Handoff> {
-        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, node, reply }).await
-    }
-
-    /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
-    pub async fn merge_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<rtdb_value::coord::Version> {
-        self.call_control(|reply| WriterControl::MergeShard { shard, reply }).await
     }
 }

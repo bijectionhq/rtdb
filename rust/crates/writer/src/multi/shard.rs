@@ -51,9 +51,9 @@ mod index_read;
 mod ranked;
 mod witness;
 mod read_lease;
-mod read_pins;
 mod remote_peers;
 mod remote_topology;
+mod plane;
 mod port;
 mod read;
 mod runtime;
@@ -79,13 +79,13 @@ pub use own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
 };
-pub use own_db::LogShardDatabases;
+pub use own_db::{LogShardDatabases, OwnDbCore};
 pub use remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
 #[cfg(test)]
 pub(crate) use remote_topology::repeated_split_for_tests;
 pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
 pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
-pub use seated::{Assigned, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
+pub use seated::{SeatedCore, Assigned, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
 pub use seat_candidates::SeatCandidates;
 pub use seat_intents::{SeatIntents, Seating};
 pub use serving::ShardServing;
@@ -99,7 +99,7 @@ pub(crate) use port::late;
 pub use xacts::XactEnd;
 pub use marks::{MarkVector, Marks};
 pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
-pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams, merge_streams_over};
+pub use stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
 pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
@@ -114,13 +114,13 @@ pub use read::{
 pub use pinned::{PinnedCut, PinnedShard};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use read_lease::ReadLease;
-pub use read_pins::{ReadPin, ReadPins};
 pub use index_read::{IndexSections, SectionSource};
 pub use rtdb_fold_persisted::history::PlacementChange;
-pub use runtime::ShardRuntime;
+pub use plane::{ShardPlane, WriterShards, seated_factory, shard_databases};
+pub use runtime::{RuntimeCore, ShardRuntime};
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
-pub use sharded::{PlacementPolicy, ProposedSplit, Sharded};
+pub use sharded::{PlacementPolicy, ProposedSplit, Sharded, ShardedCore};
 pub use park::parks_as_one;
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,

@@ -422,9 +422,16 @@ pub struct SeatedFactory {
     erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
 }
 
-impl WriterCore {
+/// What a writer of a shard that runs on another node is built from.
+#[async_trait::async_trait]
+pub trait SeatedCore: Send + Sync {
     /// What a writer of a shard of this database that runs on another node than its home is built from.
-    pub(crate) fn seated_factory(&self) -> SeatedFactory {
+    fn seated_factory(&self) -> SeatedFactory;
+}
+
+#[async_trait::async_trait]
+impl SeatedCore for WriterCore {
+    fn seated_factory(&self) -> SeatedFactory {
         let (units, store, database) = (self.options.units.clone(), Arc::clone(&self.store), self.options.database);
         SeatedFactory {
             database: self.options.database,

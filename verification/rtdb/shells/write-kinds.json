@@ -64,20 +64,17 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 §4)": "let\\s+submission\\s*=\\s*if\\s+database\\.sharded\\.is_some\\(\\)\\s*\\{\\s*match\\s+submission\\s*\\{\\s*Submission::Write\\(Work\\s*\\{\\s*request,\\s*origin,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*Box::pin\\(shard_write\\(&mut\\s+database,\\s*&seal_jobs,\\s*request,\\s*origin\\)\\)\\.await;\\s*continue;\\s*\\}[\\s\\S]*?async\\s+fn\\s+shard_write\\(database:\\s*&mut\\s+WriterCore,\\s*seal_jobs:\\s*&mpsc::UnboundedSender<ShardSeal>,\\s*request:\\s*GuardedWrite,\\s*origin:\\s*Origin\\)\\s*\\{\\s*match\\s+origin\\s*\\{\\s*Origin::Scoped\\(_,\\s*reply\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,[^;]*;\\s*\\}\\s*Origin::Local\\(reply\\)\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::Plain\\(request\\),\\s*reply\\)\\.await,\\s*Origin::Admitted\\s*\\{\\s*visibility,\\s*reply\\s*\\}\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::admitted\\(request,\\s*visibility\\),\\s*reply\\)\\.await,\\s*Origin::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*request,\\s*expiry\\s*\\},",
-        "an Exact typed submit's task follows its answer and hands the receipt to the actor to seal": "SubmitSeal::Exact\\s*=>\\s*\\{(?:\\s*//[^\\n]*)*\\s*let\\s+seal_jobs\\s*=\\s*seal_jobs\\.clone\\(\\);\\s*drop\\(tokio::spawn\\(async\\s+move\\s*\\{\\s*match\\s+answer\\.await\\s*\\{\\s*Ok\\(receipt\\)\\s*=>\\s*\\{\\s*if\\s+let\\s+Err\\(closed\\)\\s*=\\s*seal_jobs\\.send\\(\\(receipt,\\s*reply\\)\\)",
-        "the actor seals a durable receipt between submissions": "Some\\(\\(receipt,\\s*reply\\)\\)\\s*=\\s*seals\\.recv\\(\\)\\s*=>\\s*\\{\\s*let\\s+result\\s*=\\s*Box::pin\\(shard_seal\\(&mut\\s+database,\\s*receipt\\)\\)\\.await;\\s*let\\s+_\\s*=\\s*reply\\.send\\(result\\);\\s*continue;\\s*\\}"
+        "the actor seals a durable receipt between submissions": "Some\\(\\(receipt,\\s*reply\\)\\)\\s*=\\s*seals\\.recv\\(\\)\\s*=>\\s*\\{\\s*let\\s+result\\s*=\\s*Box::pin\\(database\\.plane\\(\\)\\.seal\\(&mut\\s+database,\\s*receipt\\)\\)\\.await;\\s*let\\s+_\\s*=\\s*reply\\.send\\(result\\);\\s*continue;\\s*\\}",
+        "at N > 1 the actor routes every write to the plane's shard writers, which refuse a scoped one (SHARD-v2 \u00a74)": "let\\s+submission\\s*=\\s*if\\s+database\\.is_sharded\\(\\)\\s*\\{\\s*match\\s+submission\\s*\\{\\s*Submission::Write\\(Work\\s*\\{\\s*request,\\s*origin,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*Box::pin\\(database\\.plane\\(\\)\\.write\\(&mut\\s+database,\\s*&seal_jobs,\\s*request,\\s*origin\\)\\)\\.await;\\s*continue;\\s*\\}"
       },
-      "forbid": {
-        "the actor never awaits a typed submit's answer or its seal inside shard_write (SHARD-v2 GroupCommitQueuedWrites)": "SubmitSeal::Exact\\s*=>\\s*\\{(?:(?!tokio::spawn)[\\s\\S])*?(?:answer\\.await|applied_through|adapter_exact_seal)"
-      }
+      "forbid": {}
     },
     {
       "paths": [
         "rust/crates/writer/src/multi/shard/sharded.rs"
       ],
       "require": {
-        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "pub\\(crate\\)\\s+async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
+        "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
         "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(super::super::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\);"
       }
     },
@@ -104,7 +101,7 @@
         "rust/crates/writer/src/errors.rs"
       ],
       "require": {
-        "SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported": "pub\\s+const\\s+SHARD_UNSUPPORTED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::multi::shard::SHARD_UNSUPPORTED,\\s*Kind::Unsupported\\(UnsupportedKind::Unsupported\\),?\\s*\\);"
+        "SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported": "pub\\s+const\\s+SHARD_UNSUPPORTED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/unsupported\",\\s*Kind::Unsupported\\(UnsupportedKind::Unsupported\\),?\\s*\\);"
       }
     },
     {
@@ -112,7 +109,7 @@
         "rust/crates/writer/src/multi/shard/writer/entry.rs"
       ],
       "require": {
-        "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 §4)": "if\\s+visibility\\.is_unrestricted\\(\\)\\s*\\{\\s*Self::Plain\\(transact\\)\\s*\\}\\s*else\\s*\\{\\s*Self::Restricted\\s*\\{\\s*transact,\\s*visibility\\s*\\}\\s*\\}[\\s\\S]*?Self::Restricted\\s*\\{\\s*visibility,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(visibility\\)",
+        "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 \u00a74)": "if\\s+visibility\\.is_unrestricted\\(\\)\\s*\\{\\s*Self::Plain\\(transact\\)\\s*\\}\\s*else\\s*\\{\\s*Self::Restricted\\s*\\{\\s*transact,\\s*visibility\\s*\\}\\s*\\}[\\s\\S]*?Self::Restricted\\s*\\{\\s*visibility,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(visibility\\)",
         "a request ready to decide carries its restricted visibility": "let\\s+visibility\\s*=\\s*request\\.visibility\\(\\);[\\s\\S]*?ShardRequest::Plain\\(transact\\)\\s*\\|\\s*ShardRequest::Restricted\\s*\\{\\s*transact,\\s*\\.\\.\\s*\\}\\s*=>\\s*Ready\\s*\\{\\s*transact:\\s*Cow::Borrowed\\(transact\\),\\s*kind:\\s*Kind::Plain,\\s*visibility\\s*\\}"
       }
     },
@@ -121,7 +118,7 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "a shard writer's batch decision reads under the caller's visibility (SHARD-v2 §4)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\.with_visibility\\(ready\\.visibility\\)"
+        "a shard writer's batch decision reads under the caller's visibility (SHARD-v2 \u00a74)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\.with_visibility\\(ready\\.visibility\\)"
       }
     },
     {
@@ -129,7 +126,7 @@
         "rust/crates/writer/src/multi/shard/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\.with_visibility\\(ready\\.visibility\\)"
+        "a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 \u00a74)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\.with_visibility\\(ready\\.visibility\\)"
       }
     },
     {
@@ -140,7 +137,20 @@
         "rust/proto/rtdb.shard.v1.proto"
       ],
       "forbid": {
-        "the shard port carries no visibility: a caller's visibility never crosses a machine on a shard call, so a remote shard cannot widen it (SHARD-v2 §4)": "DecisionVisibility|ReaderScope|[Vv]isibility"
+        "the shard port carries no visibility: a caller's visibility never crosses a machine on a shard call, so a remote shard cannot widen it (SHARD-v2 \u00a74)": "DecisionVisibility|ReaderScope|[Vv]isibility"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 \u00a74)": "pub\\(crate\\)\\s+async\\s+fn\\s+shard_write\\(database:\\s*&mut\\s+WriterCore,\\s*seal_jobs:\\s*&mpsc::UnboundedSender<SealJob>,\\s*request:\\s*GuardedWrite,\\s*origin:\\s*Origin\\)\\s*\\{\\s*match\\s+origin\\s*\\{\\s*Origin::Scoped\\(_,\\s*reply\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,[^;]*;\\s*\\}\\s*Origin::Local\\(reply\\)\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::Plain\\(request\\),\\s*reply\\)\\.await,\\s*Origin::Admitted\\s*\\{\\s*visibility,\\s*reply\\s*\\}\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::admitted\\(request,\\s*visibility\\),\\s*reply\\)\\.await,\\s*Origin::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*crate::multi::writer::granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*request,\\s*expiry\\s*\\},",
+        "an Exact typed submit's task follows its answer and hands the receipt to the actor to seal": "SubmitSeal::Exact\\s*=>\\s*\\{(?:\\s*//[^\\n]*)*\\s*let\\s+seal_jobs\\s*=\\s*seal_jobs\\.clone\\(\\);\\s*drop\\(tokio::spawn\\(async\\s+move\\s*\\{\\s*match\\s+answer\\.await\\s*\\{\\s*Ok\\(receipt\\)\\s*=>\\s*\\{\\s*if\\s+let\\s+Err\\(closed\\)\\s*=\\s*seal_jobs\\.send\\(\\(receipt,\\s*reply\\)\\)",
+        "the shard plane seals a durable receipt through shard_seal": "async\\s+fn\\s+seal\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*receipt:\\s*Receipt\\)\\s*->\\s*Result<\\(Receipt,\\s*Option<rtdb_log::sealed_frame::SealedFrame>\\)>\\s*\\{\\s*shard_seal\\(core,\\s*receipt\\)\\.await\\s*\\}"
+      },
+      "forbid": {
+        "the actor never awaits a typed submit's answer or its seal inside shard_write (SHARD-v2 GroupCommitQueuedWrites)": "SubmitSeal::Exact\\s*=>\\s*\\{(?:(?!tokio::spawn)[\\s\\S])*?(?:answer\\.await|applied_through|adapter_exact_seal)"
       }
     }
   ]

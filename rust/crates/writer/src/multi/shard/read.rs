@@ -21,7 +21,8 @@ use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use tokio::sync::watch;
 
-use super::{port::ShardPort, read_lease::ReadLease, read_pins::{ReadPin, ReadPins}};
+use super::{port::ShardPort, read_lease::ReadLease};
+use crate::multi::read_pins::{ReadPin, ReadPins};
 
 /// The code of the refusal of a fresh read whose shard was not complete through the read's version within the read's
 /// patience: a shard whose writer died stays incomplete until home fences its epoch (V9).

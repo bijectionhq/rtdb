@@ -24,6 +24,7 @@ pub use multi::seat::SeatStatus;
 pub use multi::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};
 pub use multi::shard;
+pub use multi::{plane, read_pins};
 #[cfg(test)]
 use multi::test_support;
 #[cfg(test)]

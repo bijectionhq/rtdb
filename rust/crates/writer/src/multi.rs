@@ -53,6 +53,8 @@ pub(crate) mod test_support;
 pub(crate) mod writer;
 mod sequencer;
 pub mod shard;
+pub mod plane;
+pub mod read_pins;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
 pub mod suspension;
 mod quarantine;
@@ -139,22 +141,12 @@ pub struct MultiOptions {
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
     /// The number of shards the database runs, home included (SHARD-v1 §0). At 1, the default, its writer is today's and
-    /// no shard runtime is built; above 1, [`WriterCore::shard_runtime`] hands the seated log to home, which appends
+    /// no shard runtime is built; above 1, [`plane::Plane::start`] hands the seated log to home, which appends
     /// every shard's frames (stage 1).
     pub shards: std::num::NonZeroU32,
-    /// The node this database's writer runs on (SHARD-v2 R4), which a shard's seat names. A node that names itself runs in
-    /// this process the shards whose seat is it or that have none, and leaves the shards seated on other nodes to those
-    /// nodes. `None`, which tests and a process of no pool use, runs every shard in this process.
-    pub node: Option<String>,
-    /// The node's shard peer front (SHARD-v2 R4): the writer opens it for this database as it wakes with a shard seated on
-    /// another node and closes it when it parks or drops. `None` where the node serves no remote shard, and always at N = 1.
-    pub serving: Option<Arc<dyn shard::ShardServing>>,
-    /// The node's private seat journal (SHARD-v2 R4): a split that seats a shard on another node appends its intent here
-    /// before the `Place`. `None` where the process has no pool, and always at N = 1.
-    pub seat_intents: Option<Arc<dyn shard::SeatIntents>>,
-    /// The pool's live data-plane nodes (SHARD-v2 §7): the nodes a failed shard may be re-seated on, which home's failover
-    /// timer chooses a successor from. `None` where the process has no pool, and always at N = 1; then no timer runs.
-    pub seat_candidates: Option<Arc<dyn shard::SeatCandidates>>,
+    /// The shard runtime this database's writer starts when it runs more than one shard (SHARD-v2 §2): the one the node
+    /// seats every database with, N = 1 included, where it starts nothing.
+    pub plane: Arc<dyn plane::Plane>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -313,10 +305,10 @@ pub(crate) struct WriterCore {
     /// R6): every floor raise of an awake database is this writer's.
     restorable_floor: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
-    /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
-    sharded: Option<Box<shard::Sharded>>,
+    /// The shard runtime's state ([`plane::Plane`]), while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
+    plane_state: Option<Box<dyn std::any::Any + Send + Sync>>,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
-    read_pins: Arc<shard::ReadPins>,
+    read_pins: Arc<read_pins::ReadPins>,
 }
 
 impl WriterCore {
@@ -368,7 +360,7 @@ impl WriterCore {
             applied: tokio::sync::watch::channel(0).0,
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
-            sharded: None,
+            plane_state: None,
             read_pins: Arc::default(),
         })
     }
@@ -412,8 +404,8 @@ impl WriterCore {
 
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
-        if self.sharded.is_some() {
-            return self.edit_sharded_census(declaration).await;
+        if self.is_sharded() {
+            return self.plane().edit_census(self, declaration).await;
         }
         self.refresh().await?;
         let epoch = self.authority()?;
@@ -587,48 +579,94 @@ impl WriterCore {
         })
     }
 
+    /// Names the shards the runtime about to start runs (SHARD-v1 §0, SHARD-v2 R4).
+    pub fn set_shards(&mut self, shards: std::num::NonZeroU32) { self.options.shards = shards; }
+
     /// Sets the shards this database runs (SHARD-v1 §0): read when its seat wakes, and by
-    /// [`start_shards`](Self::start_shards), which refuses one shard. A database a node places runs one today.
+    /// [`plane::Plane::start`], which refuses one shard. A database a node places runs one today.
     pub fn with_shards(mut self, shards: std::num::NonZeroU32) -> Self {
         self.options.shards = shards;
         self
     }
 
-    /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
-    /// across shards, beside home's, each shard home's placement gives places, folded from its root and its own
-    /// database's frames through the follower's prefix ([`WriterCore::shard_head_through`]).
-    ///
-    /// Beside each head, the version through which the follower reached that shard's stream (V5', SHARD-v2 §3): the last
-    /// version of its own stream the follower read through its prefix, its root's frontier for a stream it holds no frame
-    /// of above it, or the version of its newest fence. Home's is its last frame that is no Mark: a Mark that lists home
-    /// at `v` does not stand in for the copy it waits for. Beside the heads, the newest Mark the follower folded, whose
-    /// vector of last grants says through which version each shard's reach proves it complete.
-    pub async fn follower_shard_heads(
-        &mut self, owner: &Arc<()>,
-    ) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, shard::Marks)> {
-        use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-        let state = self.follower_state(owner)?;
-        let (end, home) = (state.head, state.transactions.head().clone());
-        let through = state.stream.version(end)?;
-        // Home's replay reads every frame of home's log, so it knows its stream's last version that is no Mark.
-        let home_streamed = state.records.iter().enumerate().rev()
-            .filter(|(_, record)| !matches!(record, Record::Shard(ShardRecord::Mark { .. })))
-            .find_map(|(index, _)| state.home.version(logkeeper_contract::Lsn(state.floor.0 + index as u64)))
-            .unwrap_or(Version(0));
-        let placement = home.meta.shard_placement().clone();
-        let marks = shard::Marks::newest(shard::MarkVector::of_placement(&placement));
-        let shards: Vec<ShardId> = placement.shards()
-            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
-        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home), home_streamed)];
-        for shard in shards {
-            let (head, streamed) = self.shard_head_through(&home, end, shard, through).await?;
-            let reached = streamed.max(Version(placement.fenced_through(shard)));
-            heads.push((shard, self.erasure().masked(&head), reached));
-        }
-        Ok((heads, marks))
+    pub async fn recorded_census(
+        &self, time: Option<Timestamp>,
+    ) -> Result<rtdb_fold_persisted::census::Aggregate> {
+        self.recorded_census_at(time).await.map(|(aggregate, _)| aggregate)
     }
 
-    fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
+    pub async fn recorded_census_at(
+        &self, time: Option<Timestamp>,
+    ) -> Result<(rtdb_fold_persisted::census::Aggregate, Timestamp)> {
+        use rtdb_fold_persisted::census::Aggregate;
+
+        let state = self.state();
+        let home = state.transactions.head();
+        let through = state.stream.version(state.head)?;
+        let mut shard_heads = vec![home.clone()];
+        shard_heads.extend(self.plane().shard_heads_through(self, home, state.head, through).await?);
+        let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
+        let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
+        let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
+        let masks = self.erasure_reader.current();
+        for head in shard_heads {
+            let mut fold = head.meta.census_fold().clone();
+            fold.advance_at(time, moment_time)?;
+            let catalog = head.snapshot().table_catalog();
+            let totals = fold.aggregate_with_erases(head.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
+            aggregate.merge(&totals)?;
+        }
+        Ok((aggregate, moment_time))
+    }
+
+    /// The number of shards this database runs, from the configuration or, above it, from the placement home's log folded:
+    /// one past the highest shard it names. `None` at N = 1 (no placement, one configured shard): nothing starts.
+    pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
+        let named = self.state().transactions.head().meta.shard_placement().shards().map(|shard| shard.0 + 1).max().unwrap_or(1);
+        let count = self.options.shards.get().max(named);
+        std::num::NonZeroU32::new(count).filter(|count| count.get() > 1)
+    }
+
+    /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one
+    /// constructor of it, which tests, the host's start from placement and an operator's first split all call
+    /// (SHARD-v2 R4). Asked again for as many shards as it runs, it is done; for more, it is refused.
+    pub async fn start_shards_with(&mut self, shards: std::num::NonZeroU32) -> Result<()> {
+        self.plane().start(self, shards).await
+    }
+
+    /// The lowest system time a pinned reader holds on this database's own retention: the bound its history floor and
+    /// compaction horizon stay at or below. A database of shards holds home's pins here; each other shard's own
+    /// database drops nothing a pin names (its roots publish the lowest floor).
+    pub fn pinned_floor_time(&self) -> Option<Timestamp> {
+        let sharded = if self.is_sharded() { self.plane().pinned_floor_time(self) } else { None };
+        [self.read_pins.floor_time(), sharded].into_iter().flatten().min()
+    }
+
+    /// Pins this database's retention at `at` and returns the state it reads there: a database of one shard's
+    /// [`ShardReads::pin_cut`] (SHARD-v2 ix-interface 2). Refused Busy `rtdb.shard/incomplete` while the writer has not
+    /// applied `at`. The pin holds the system time of the head when it is the head `at` names, and every time otherwise.
+    pub fn pin_read(&self, at: Version) -> Result<(read_pins::ReadPin, HeadState)> {
+        let head = self.head();
+        let cut = head.meta.head();
+        if cut.basis.position() < at.0 {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The writer has not applied the version a pin names")
+                .with_context("version", at.0.into()));
+        }
+        let time = if cut.basis.position() == at.0 { cut.system_time } else { Timestamp::MIN };
+        Ok((self.read_pins.pin(at, time), head))
+    }
+
+    /// Brings the database's merged view of home's log through the frame at `position`, which home has appended: a
+    /// read of that frame's evidence (an adapter submission's Exact seal) finds it at the position its stream map
+    /// gives. A view that maps it already reads nothing.
+    pub async fn applied_through(&mut self, position: u64) -> Result<()> {
+        if self.state().home.lsn(Version(position)).is_some() || !self.state().sharded() {
+            return Ok(());
+        }
+        self.refresh().await
+    }
+
+    pub fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
         self.require_locally_clear()?;
         if !self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.write_state.writer.is_some() {
             return Err(follower_unavailable());

@@ -12,6 +12,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use super::super::{Role, WriterCore};
+use super::own_db::OwnDbCore as _;
 use super::{ClaimOpener, FamilyClosure, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
 
 /// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
@@ -79,7 +80,9 @@ impl ShardFactory {
     }
 }
 
-impl WriterCore {
+/// Hands a seated writer's log to the shard runtime.
+#[async_trait::async_trait]
+pub trait RuntimeCore: Send + Sync {
     /// Hands this seated writer's log to the shard runtime (SHARD-v1 §0, SHARD-v2 §2): home appends its own stream to it
     /// from its acknowledged head on, its own shard writer takes over its state, and this database's own pipeline
     /// appends nothing more. Called while no group is in flight. A database configured with one shard is refused
@@ -88,7 +91,12 @@ impl WriterCore {
     /// A log replayed with home's versions already (the wake of a database that ran shards) resumes home's stream after
     /// the last version replay found on it. A log that holds the frame of a stream other than home's is refused: no
     /// shard other than home appends to home's log.
-    pub fn shard_runtime(&mut self) -> Result<ShardRuntime> {
+    fn shard_runtime(&mut self) -> Result<ShardRuntime>;
+}
+
+#[async_trait::async_trait]
+impl RuntimeCore for WriterCore {
+    fn shard_runtime(&mut self) -> Result<ShardRuntime> {
         let shards = self.options.shards;
         if shards.get() == 1 {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));

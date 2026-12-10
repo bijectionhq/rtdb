@@ -458,24 +458,24 @@ impl MemoryDeadlines {
         ended
     }
 
-    /// The slots of the rows `moved` holds, as a handoff of those places carries them (SHARD-v2 R12).
-    pub(in crate::multi) fn moved(&self, moved: &super::super::shard::MovedPlaces) -> super::super::shard::DeadlineSlots {
+    /// The slots of the rows `holds` names, as a handoff of those places carries them (SHARD-v2 R12).
+    pub fn moved(&self, holds: &dyn Fn(&RowAddress) -> bool) -> BTreeMap<RowAddress, rtdb_value::row_deadline::Slots> {
         let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
-        let mut carried = super::super::shard::DeadlineSlots::new();
+        let mut carried = BTreeMap::new();
         for ((table, row_key, role), armed) in slots.iter() {
             let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
-            if !moved.holds(&row) { continue; }
+            if !holds(&row) { continue; }
             // A slot armed before holds a valid role and time, so its edit is never refused.
             let _ = carried.entry(row).or_default().edit(role, rtdb_value::row_deadline::Edit::Set { at_micros: armed.at_micros }, || armed.event_id);
         }
         carried
     }
 
-    /// Makes the slots of the rows `moved` holds exactly `incoming`: the receiver's state for the moved places equals the
+    /// Makes the slots of the rows `holds` names exactly `incoming`: the receiver's state for the moved places equals the
     /// giver's (SHARD-v1 V8), and asked again it changes nothing.
-    pub(in crate::multi) fn adopt(&self, moved: &super::super::shard::MovedPlaces, incoming: super::super::shard::DeadlineSlots) {
+    pub fn adopt(&self, holds: &dyn Fn(&RowAddress) -> bool, incoming: BTreeMap<RowAddress, rtdb_value::row_deadline::Slots>) {
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
-        slots.retain(|(table, row_key, _), _| !moved.holds(&RowAddress { table: table.clone(), row_key: row_key.clone() }));
+        slots.retain(|(table, row_key, _), _| !holds(&RowAddress { table: table.clone(), row_key: row_key.clone() }));
         for (row, held) in incoming {
             for (role, armed) in held.armed() {
                 slots.insert((row.table.clone(), row.row_key.clone(), role.to_owned()), Armed { at_micros: armed.at_micros, event_id: armed.event_id });

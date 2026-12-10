@@ -52,7 +52,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a router change on a database of shards is ordered by the shard that owns the place (SHARD-v2 ix-routers I3)": "return self\\.database\\.sharded_or_refuse\\(\\)\\?\\.commit_router\\(planned\\.clone\\(\\),\\s*request\\)\\.await;",
+        "a router change on a database of shards is ordered by the shard that owns the place (SHARD-v2 ix-routers I3)": "let\\s+plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*return\\s+plane\\.commit_router\\(self\\.database,\\s*planned\\.clone\\(\\),\\s*request\\)\\.await;",
         "a database of shards retires its routers through its shards (SHARD-v2 ix-routers I3)": "return self\\.retire_sharded_routers\\(erased_at,\\s*&members,\\s*&models\\)\\.await;",
         "a model is retired only once the erase purged its stored copy (SHARD-v2 ix-routers I3)": "self\\.require_router_purge\\(erased_at,\\s*\\*model\\)\\.await\\?;",
         "a shard database retires its models only once its punctures are logged (SHARD-v2 ix-routers I3)": "if unlogged\\.contains\\(&erased_at\\.0\\) \\{\\s*return Err"
@@ -100,6 +100,14 @@
         "a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)": "self\\.pin_cut\\(&routed\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s*at\\)",
         "the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)": "Ok\\(RankedCut \\{ cut,\\s*time,\\s*parts \\}\\)",
         "both phases count the row versions the reader admitted (SHARD-v2 ix-routers I4)": "\\.with_admitted_versions\\(admitted\\.get\\(shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "the shard plane orders a router change through the shard that owns the place (SHARD-v2 ix-routers I3)": "async\\s+fn\\s+commit_router\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*planned:\\s*LedgerMark,\\s*request:\\s*RouterCommit\\)\\s*->\\s*Result<Receipt>\\s*\\{\\s*core\\.sharded_or_refuse\\(\\)\\?\\.commit_router\\(planned,\\s*request\\)\\.await\\s*\\}"
       }
     }
   ]

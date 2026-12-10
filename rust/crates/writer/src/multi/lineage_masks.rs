@@ -73,8 +73,8 @@ impl WriterCore {
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
             let masks = self.erasure_reader.current();
-            if self.sharded.is_some() {
-                self.apply_sharded_lineage_mask(erases, &masks).await?;
+            if self.is_sharded() {
+                self.plane().lineage_mask(self, erases, &masks).await?;
                 return Ok(true);
             }
             use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus};

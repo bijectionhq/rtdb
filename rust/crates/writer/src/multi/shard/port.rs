@@ -13,15 +13,15 @@ use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, Unsu
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
 /// was appended, so the shard re-admits the work.
-pub const SHARD_STALE: &str = "rtdb.shard/stale";
+pub const SHARD_STALE: &str = crate::errors::SHARD_STALE.name;
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
 /// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a scoped write.
-pub const SHARD_UNSUPPORTED: &str = "rtdb.shard/unsupported";
+pub const SHARD_UNSUPPORTED: &str = crate::errors::SHARD_UNSUPPORTED.name;
 /// The code of the definite refusal home gives a submission whose admission deadline the keepers' witnessed lower bound
 /// has already reached.
-pub const SHARD_LATE: &str = "rtdb.shard/late";
+pub const SHARD_LATE: &str = crate::errors::SHARD_LATE.name;
 /// The code of the definite refusal a shard writer gives a request whose anchor place it owns and one of whose rows
 /// lies at a place another shard owns: routed by its anchor alone it would come back to the same writer, so it is not
 /// routed again. Its context names the placement map's version and the shard that owns the row's place.
@@ -57,7 +57,7 @@ pub(super) fn home_only_anchor_elsewhere(placement: u64, owner: ShardId) -> Anom
 }
 
 pub(crate) fn late() -> Anomaly {
-    Anomaly::from_code(crate::multi::shard::errors::SHARD_LATE, "The batch missed its admission deadline")
+    Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")
 }
 
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.

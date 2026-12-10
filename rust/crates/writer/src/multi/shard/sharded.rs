@@ -39,7 +39,8 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 use super::super::{Parked, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes};
 use super::own_log::stage_adoption;
-use super::runtime::ShardFactory;
+use super::runtime::{RuntimeCore as _, ShardFactory};
+use super::own_db::OwnDbCore as _;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, child_catalog,
@@ -1021,8 +1022,157 @@ impl Sharded {
     }
 }
 
-impl WriterCore {
-    pub(in crate::multi) async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+/// What a seated writer that runs shards does through the shard runtime ([`Sharded`]), as the writer's [`Plane`](crate::multi::plane::Plane) calls it.
+#[async_trait::async_trait]
+pub trait ShardedCore: Send + Sync {
+    /// The runtime, while the database runs more than one shard.
+    fn sharded(&self) -> Option<&Sharded>;
+    async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()>;
+    /// Resolves the family erase `resolution` names on home's writer (SHARD-v2 R5c): a global record of home's stream at
+    /// a version of its own, decided over every shard's rows, which every shard then folds. Answers its receipt.
+    ///
+    /// Every writer is brought to rest around it ([`Sharded::resolve_family`]), and the database's merged view of home's
+    /// log reads through the record, so the member's owed ledger entry derives from it.
+    async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt>;
+    async fn apply_sharded_lineage_mask(
+        &mut self, erases: Vec<([u8; 16], u64)>, masks: &rtdb_fold_core::erasure::LineageErasures,
+    ) -> Result<()>;
+    /// `shard`'s state at the cut `through` of home's log, which ends at `end`, `home` being home's head there
+    /// (SHARD-v2 §2): its newest root listed at or below `through`, plus the frames of its own database through `through`,
+    /// read through a reader seat on it ([`ShardDatabases::reader`]), with home's global records over the same versions
+    /// ([`fold_exact`](super::fold_exact)). Also the last version of its own stream the cut holds, its root's frontier
+    /// where it holds none above it: by V5 the shard is complete through it.
+    async fn shard_head_through(
+        &self, home: &rtdb_fold_persisted::head::HeadState, end: logkeeper_contract::Lsn, shard: ShardId, through: Version,
+    ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)>;
+    /// Builds the shard runtime of this seated writer (SHARD-v1 §0, SHARD-v2 §2): [`WriterCore::shard_runtime`] hands the
+    /// log to home, which is the one stream of its own database's log, and every shard other than home opens from the
+    /// database named in its `Stream` ([`WriterCore::wake_own_shards`]): from the root home's root of roots lists for it
+    /// plus its stream's suffix. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
+    async fn start_shards(&mut self, config: &super::plane::ShardPlane) -> Result<()>;
+    /// The wake of a database of shards (SHARD-v1 §8, §9, V5, V7, SHARD-v2 §2): every placed shard whose stream home's
+    /// log names in a `Stream` opens from its own Logkeeper database ([`WriterCore::shard_databases`]).
+    ///
+    /// - The database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
+    ///   after this, so what the log holds is final.
+    /// - The shard replays from the root home's root of roots lists for it, or from an empty catalog under its own id,
+    ///   plus its stream's frames above that root's frontier, read from its own database by version ([`own_tail`]),
+    ///   interleaved with home's global records over the same versions ([`ShardWriter::replay_stream`]). A root names a
+    ///   position of the log its last frame lies in, so the replay goes by versions alone.
+    /// - Home learns the stream's head ([`Home::resumed_own`]) and the shard's last time. Home resumed above both bounds
+    ///   of the newest version lease its log holds and takes no such shard as complete through the old lease
+    ///   ([`Home::resuming`]); it writes a lease of its own and owes each such shard a beacon ([`Home::beacon`]), which
+    ///   its port appends to its own log before anything else, so every version of the old lease its stream does not
+    ///   hold is a hole (V7). A shard that never appends it is failed over (V9).
+    /// - A root that covers frames of the shard's own log is recorded in the shard's `U` account, and that log is trimmed
+    ///   below it once home's next root of roots lists it; a root at or below its `Stream` is home's log's. A database home prepared and never named
+    ///   in a `Stream` is disposed of.
+    async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState) -> Result<()>;
+    fn sharded_or_refuse(&mut self) -> Result<&mut Sharded>;
+    /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
+    async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt>;
+    /// Routes `request` to the queue of the shard writer that owns its anchor place ([`Sharded::dispatch`]), which
+    /// answers on `reply`; at N = 1 it is refused, as no shard runtime runs.
+    fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply);
+    /// Home's writer epoch, under which home appends for every shard: the epoch a grant names at N > 1.
+    fn home_writer_epoch(&self) -> Result<u64>;
+    /// A granted serving write's grant at N > 1: it names home's writer epoch, the suspension register admits it, and
+    /// it has not expired. No shard decision reads a wall clock. The expiry is judged conservatively on the keepers'
+    /// witnessed time, so the grant is refused once the witnessed upper bound reaches it. A grant is never honoured past
+    /// its expiry, even where the witnessed interval only straddles it.
+    async fn shard_granted(
+        &self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
+    ) -> Result<()>;
+    /// An adapter submission at N > 1: one over tables no `place_by` places is home's, a granted one is checked as
+    /// [`Self::shard_granted`], and any other must name home's writer epoch, or it is refused
+    /// [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer refuses an epoch it no longer holds. One over
+    /// placed tables is anchored at the place of its single owner ([`Self::anchor_typed`]) and so routed to that owner.
+    async fn shard_adapter(
+        &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
+    ) -> Result<ShardRequest>;
+    /// A typed submission over placed tables (SHARD-v2), anchored at the place `Reach::anchor` names, so it routes to the
+    /// owner that coordinates it: its receipt lies at the anchor, a placement move that takes the anchor's place away
+    /// answers it `Moved`, and a submission that writes places other shards own is a cross-shard transaction its
+    /// coordinator runs (SHARD-v2 §4). The anchor is the least place it writes that is not `Home`, the same for a retry.
+    /// A submission over no placed table keeps its `Home` anchor, and a definition, a drop and an erase are global
+    /// records (V6') that stay at `Home`: one that also writes another shard's place is refused
+    /// [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED) (§5).
+    fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite>;
+    /// Writes the ledger entry the erase by unit `receipt` acknowledges, arms its family-resolution due from the entry
+    /// and raises the issuer's masking mark (SHARD-v2 R5c), as the unsharded writer does before it answers an erase, so
+    /// every family member's resolution is driven by the due and not only by its next batch or flush. Home folds the
+    /// record first, so the owed notice the entry derives from is in the merged view.
+    async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt>;
+    /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
+    /// landed in home's log.
+    async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>>;
+    /// Resolves every fork family erase the database owes before a flush freezes any shard's rows, as the unsharded cut
+    /// does (`resolve_flush_erasures`): the member's owed erase entry is finished, home resolves each unresolved family
+    /// erase as a gating global over every shard (SHARD-v2 R5c, [`Sharded::resolve_family`]), every shard folds it, and
+    /// the flush is refused retryably if one stays unresolved. A resolution is a record of home's stream, so the frozen
+    /// rows of every shard are the rows after it: none a family erase closes reaches a shard's file. A database whose
+    /// chain issued no erase by unit owes nothing, and nothing runs at N = 1.
+    async fn resolve_family_before_flush(&mut self) -> Result<()>;
+    /// The flush a shard over `U` asks (SHARD-v2 §2), as [`Self::shard_flush`] runs one: it re-reads the lineage chain's
+    /// ledgers first, as today's cut does, so no version an entry written before it erases reaches a shard's file, and
+    /// runs what a root runs once home's root of roots is appended. Nothing is read while no shard is over `U`.
+    async fn shard_enforce_flush(&mut self) -> Result<()>;
+    /// Trims home's own log below its newest root, as every shard's own log is trimmed below its root and as N = 1's
+    /// flush drops the segments its root covers (SHARD-v2 §2): home's log holds no other stream, so nothing holds the
+    /// drop back. A trim that fails drops nothing and fails nothing: the next flush round tries again.
+    async fn trim_home(&mut self);
+    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its root group's committed batch
+    /// end, the `RootPublish`'s own position ([`FlushRead::put_root_object_at`]), unless a root object's checkpoint
+    /// already covers it. Home's shard-path flush appends its root group whole, so the checkpoint is taken once the
+    /// group is durable; a drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and
+    /// without it drops nothing.
+    async fn publish_home_checkpoint(&mut self, epoch: super::super::AppendAuthority) -> Result<()>;
+    /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where
+    /// an erase entry landed meanwhile that a shard's catalog must drop sketches for, every shard is flushed again,
+    /// dropping them, and home publishes a newer root of roots, up to today's attempts. Returns home's newest entry.
+    async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot>;
+    /// What today's publish runs once its root is appended, run once home's root of roots is: every erase newer than
+    /// what the shards' files were masked under is run for the new root, and the chain's punctures not yet in home's
+    /// log are appended on home's stream. Neither fails the flush: a failure is retried at the next root.
+    async fn shards_rooted(&mut self);
+    /// Today's `log_punctures` on home's stream: a masking `Punctured` for each erase of the lineage chain whose job's
+    /// keyring swap punctured and which home's log does not yet carry, appended through home's writer.
+    async fn shard_punctures(&mut self) -> Result<()>;
+    /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own. A receiver whose writer
+    /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`]);
+    /// any other runs here ([`Sharded::split`]). Asked again after it ran, it answers its handoff.
+    async fn split_shard(
+        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,
+    ) -> Result<Handoff>;
+    /// Merges `shard` into home ([`Sharded::merge`]).
+    async fn merge_shard(&mut self, shard: ShardId) -> Result<Merged>;
+    /// The version of the `Place` that gave `shard`'s places back to home, merging it first if it still holds some. A shard
+    /// merged already answers that `Place` (an act is repeated after a lost reply).
+    async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version>;
+    /// Merges `shard`, whose writer is seated on another node, into home ([`merge_remote`], SHARD-v2 §2): home gives the
+    /// places back, waits for the giver to be complete through the `Place`, fences it by taking its database over, adopts
+    /// its tail and disposes of it. Answers the `Place`'s version. Each step is skipped once done, so a repeat after a lost
+    /// reply or a restart finishes what is left and answers the same `Place`.
+    async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version>;
+    /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).
+    async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver>;
+    /// The roots a fork at `c` lists ([`Sharded::fork_roots`]).
+    async fn shard_fork_roots(&mut self, c: Version) -> Result<Vec<ShardRoot>>;
+    /// Restores every shard by home's Pass B `Restored` entry ([`Sharded::restore`]).
+    async fn restore_shards(&mut self, sections: rtdb_history::Entry) -> Result<Bound>;
+    /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
+    async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>>;
+    /// Parks a database of more than one shard (SHARD-v1 §8 "Park"): every shard merges into home and home publishes
+    /// its root listing none, the runtime is dropped and the database's own writer takes the log back over the merged
+    /// head, at N = 1, and parks today's way. Its next wake is at N = 1 too, with the stream offset its last frame names.
+    async fn park_shards(&mut self) -> Result<Parked>;
+}
+
+#[async_trait::async_trait]
+impl ShardedCore for WriterCore {
+    fn sharded(&self) -> Option<&Sharded> { self.plane_state().and_then(|state| state.downcast_ref::<Sharded>()) }
+
+    async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         let epoch = self.authority()?;
         let buffers = Arc::clone(&self.buffers);
         let memory = Arc::clone(&self.options.memory);
@@ -1053,18 +1203,13 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Resolves the family erase `resolution` names on home's writer (SHARD-v2 R5c): a global record of home's stream at
-    /// a version of its own, decided over every shard's rows, which every shard then folds. Answers its receipt.
-    ///
-    /// Every writer is brought to rest around it ([`Sharded::resolve_family`]), and the database's merged view of home's
-    /// log reads through the record, so the member's owed ledger entry derives from it.
-    pub(in crate::multi) async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
+    async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
         let receipt = self.sharded_or_refuse()?.resolve_family(resolution).await?;
         self.applied_through(receipt.basis.position()).await?;
         Ok(receipt)
     }
 
-    pub(in crate::multi) async fn apply_sharded_lineage_mask(
+    async fn apply_sharded_lineage_mask(
         &mut self, erases: Vec<([u8; 16], u64)>, masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<()> {
         let epoch = self.authority()?;
@@ -1092,45 +1237,9 @@ impl WriterCore {
         Ok(())
     }
 
-    pub async fn recorded_census(
-        &self, time: Option<rtdb_value::timestamp::Timestamp>,
-    ) -> Result<rtdb_fold_persisted::census::Aggregate> {
-        self.recorded_census_at(time).await.map(|(aggregate, _)| aggregate)
-    }
 
-    pub async fn recorded_census_at(
-        &self, time: Option<rtdb_value::timestamp::Timestamp>,
-    ) -> Result<(rtdb_fold_persisted::census::Aggregate, rtdb_value::timestamp::Timestamp)> {
-        use rtdb_fold_persisted::census::Aggregate;
 
-        let state = self.state();
-        let home = state.transactions.head();
-        let placement = home.meta.shard_placement();
-        let mut shard_heads = vec![home.clone()];
-        let through = state.stream.version(state.head)?;
-        for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
-            shard_heads.push(self.shard_head_through(home, state.head, shard, through).await?.0);
-        }
-        let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
-        let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
-        let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
-        let masks = self.erasure_reader.current();
-        for head in shard_heads {
-            let mut fold = head.meta.census_fold().clone();
-            fold.advance_at(time, moment_time)?;
-            let catalog = head.snapshot().table_catalog();
-            let totals = fold.aggregate_with_erases(head.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
-            aggregate.merge(&totals)?;
-        }
-        Ok((aggregate, moment_time))
-    }
-
-    /// `shard`'s state at the cut `through` of home's log, which ends at `end`, `home` being home's head there
-    /// (SHARD-v2 §2): its newest root listed at or below `through`, plus the frames of its own database through `through`,
-    /// read through a reader seat on it ([`ShardDatabases::reader`]), with home's global records over the same versions
-    /// ([`fold_exact`](super::fold_exact)). Also the last version of its own stream the cut holds, its root's frontier
-    /// where it holds none above it: by V5 the shard is complete through it.
-    pub(crate) async fn shard_head_through(
+    async fn shard_head_through(
         &self, home: &rtdb_fold_persisted::head::HeadState, end: logkeeper_contract::Lsn, shard: ShardId, through: Version,
     ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)> {
         let stream = home.meta.shard_placement().stream_of(shard)
@@ -1150,12 +1259,8 @@ impl WriterCore {
         Ok((state.head().clone(), last))
     }
 
-    /// Builds the shard runtime of this seated writer (SHARD-v1 §0, SHARD-v2 §2): [`WriterCore::shard_runtime`] hands the
-    /// log to home, which is the one stream of its own database's log, and every shard other than home opens from the
-    /// database named in its `Stream` ([`WriterCore::wake_own_shards`]): from the root home's root of roots lists for it
-    /// plus its stream's suffix. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
-    pub async fn start_shards(&mut self) -> Result<()> {
-        if self.sharded.is_some() {
+    async fn start_shards(&mut self, config: &super::plane::ShardPlane) -> Result<()> {
+        if self.is_sharded() {
             return Err(Anomaly::from_code(crate::multi::shard::errors::RUNTIME_RUNNING, "The shard runtime is running already"));
         }
         let home_head = self.state().transactions.head().clone();
@@ -1175,8 +1280,8 @@ impl WriterCore {
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
-            node: self.options.node.clone(), serving: self.options.serving.clone(), front: None,
-            seat_intents: self.options.seat_intents.clone(), seat_candidates: self.options.seat_candidates.clone(), _failover: None,
+            node: config.node.clone(), serving: config.serving.clone(), front: None,
+            seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
@@ -1194,27 +1299,10 @@ impl WriterCore {
         });
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
-        self.sharded = Some(Box::new(sharded));
+        self.install_plane(Box::new(sharded));
         Ok(())
     }
 
-    /// The wake of a database of shards (SHARD-v1 §8, §9, V5, V7, SHARD-v2 §2): every placed shard whose stream home's
-    /// log names in a `Stream` opens from its own Logkeeper database ([`WriterCore::shard_databases`]).
-    ///
-    /// - The database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
-    ///   after this, so what the log holds is final.
-    /// - The shard replays from the root home's root of roots lists for it, or from an empty catalog under its own id,
-    ///   plus its stream's frames above that root's frontier, read from its own database by version ([`own_tail`]),
-    ///   interleaved with home's global records over the same versions ([`ShardWriter::replay_stream`]). A root names a
-    ///   position of the log its last frame lies in, so the replay goes by versions alone.
-    /// - Home learns the stream's head ([`Home::resumed_own`]) and the shard's last time. Home resumed above both bounds
-    ///   of the newest version lease its log holds and takes no such shard as complete through the old lease
-    ///   ([`Home::resuming`]); it writes a lease of its own and owes each such shard a beacon ([`Home::beacon`]), which
-    ///   its port appends to its own log before anything else, so every version of the old lease its stream does not
-    ///   hold is a hole (V7). A shard that never appends it is failed over (V9).
-    /// - A root that covers frames of the shard's own log is recorded in the shard's `U` account, and that log is trimmed
-    ///   below it once home's next root of roots lists it; a root at or below its `Stream` is home's log's. A database home prepared and never named
-    ///   in a `Stream` is disposed of.
     async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState) -> Result<()> {
         let databases = Arc::clone(&sharded.own);
         let home = Arc::clone(&sharded.home);
@@ -1277,65 +1365,33 @@ impl WriterCore {
         home.beacon().await
     }
 
-    /// The stage-1 shard runtime, while the database runs more than one shard.
-    pub fn sharded(&self) -> Option<&Sharded> { self.sharded.as_deref() }
 
-    /// What the serving layer reads a database of shards through ([`Sharded::reads`]); `None` while it runs one shard.
-    pub fn shard_reads(&self) -> Option<ShardReads> { self.sharded().map(Sharded::reads) }
 
-    /// The lowest system time a pinned reader holds on this database's own retention: the bound its history floor and
-    /// compaction horizon stay at or below. A database of shards holds home's pins here; each other shard's own
-    /// database drops nothing a pin names (its roots publish the lowest floor).
-    pub fn pinned_floor_time(&self) -> Option<rtdb_value::timestamp::Timestamp> {
-        [self.read_pins.floor_time(), self.sharded().and_then(|sharded| sharded.pinned_floor_time(ShardId::HOME))]
-            .into_iter().flatten().min()
-    }
 
-    /// Pins this database's retention at `at` and returns the state it reads there: a database of one shard's
-    /// [`ShardReads::pin_cut`] (SHARD-v2 ix-interface 2). Refused Busy `rtdb.shard/incomplete` while the writer has not
-    /// applied `at`. The pin holds the system time of the head when it is the head `at` names, and every time otherwise.
-    pub fn pin_read(&self, at: Version) -> Result<(super::ReadPin, rtdb_fold_persisted::head::HeadState)> {
-        let head = self.head();
-        let cut = head.meta.head();
-        if cut.basis.position() < at.0 {
-            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The writer has not applied the version a pin names")
-                .with_context("version", at.0.into()));
-        }
-        let time = if cut.basis.position() == at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };
-        Ok((self.read_pins.pin(at, time), head))
-    }
 
-    pub(crate) fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
-        self.sharded.as_deref_mut()
+    fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
+        self.plane_state_mut().and_then(|state| state.downcast_mut::<Sharded>())
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
     }
 
-    /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
-    pub async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
+    async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.sharded_or_refuse()?.transact(request).await
     }
 
-    /// Routes `request` to the queue of the shard writer that owns its anchor place ([`Sharded::dispatch`]), which
-    /// answers on `reply`; at N = 1 it is refused, as no shard runtime runs.
-    pub(crate) fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {
-        match self.sharded.as_deref_mut() {
+    fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {
+        match self.plane_state_mut().and_then(|state| state.downcast_mut::<Sharded>()) {
             Some(sharded) => sharded.dispatch(request, reply),
             None => reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "The database runs one shard: no shard runtime is running"))),
         }
     }
 
-    /// Home's writer epoch, under which home appends for every shard: the epoch a grant names at N > 1.
     fn home_writer_epoch(&self) -> Result<u64> {
-        self.sharded.as_deref().map(|sharded| sharded.home().home_epoch().0)
+        self.sharded().map(|sharded| sharded.home().home_epoch().0)
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
     }
 
-    /// A granted serving write's grant at N > 1: it names home's writer epoch, the suspension register admits it, and
-    /// it has not expired. No shard decision reads a wall clock. The expiry is judged conservatively on the keepers'
-    /// witnessed time, so the grant is refused once the witnessed upper bound reaches it. A grant is never honoured past
-    /// its expiry, even where the witnessed interval only straddles it.
-    pub(crate) async fn shard_granted(
+    async fn shard_granted(
         &self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()> {
         self.home_writer_epoch()?;
@@ -1347,11 +1403,7 @@ impl WriterCore {
         Ok(())
     }
 
-    /// An adapter submission at N > 1: one over tables no `place_by` places is home's, a granted one is checked as
-    /// [`Self::shard_granted`], and any other must name home's writer epoch, or it is refused
-    /// [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer refuses an epoch it no longer holds. One over
-    /// placed tables is anchored at the place of its single owner ([`Self::anchor_typed`]) and so routed to that owner.
-    pub(crate) async fn shard_adapter(
+    async fn shard_adapter(
         &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> Result<ShardRequest> {
         let transact = self.erasure().admit_erase_ancestry(&self.anchor_typed(transact)?).await?;
@@ -1371,13 +1423,6 @@ impl WriterCore {
         }
     }
 
-    /// A typed submission over placed tables (SHARD-v2), anchored at the place `Reach::anchor` names, so it routes to the
-    /// owner that coordinates it: its receipt lies at the anchor, a placement move that takes the anchor's place away
-    /// answers it `Moved`, and a submission that writes places other shards own is a cross-shard transaction its
-    /// coordinator runs (SHARD-v2 §4). The anchor is the least place it writes that is not `Home`, the same for a retry.
-    /// A submission over no placed table keeps its `Home` anchor, and a definition, a drop and an erase are global
-    /// records (V6') that stay at `Home`: one that also writes another shard's place is refused
-    /// [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED) (§5).
     fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite> {
         let Some((_, submit)) = transact.adapter_submit() else { return Ok(transact) };
         if submit.sweep_entries().is_some() {
@@ -1392,30 +1437,15 @@ impl WriterCore {
         Ok(transact)
     }
 
-    /// Brings the database's merged view of home's log through the frame at `position`, which home has appended: a
-    /// read of that frame's evidence (an adapter submission's Exact seal) finds it at the position its stream map
-    /// gives. A view that maps it already reads nothing.
-    pub(crate) async fn applied_through(&mut self, position: u64) -> Result<()> {
-        if self.state().home.lsn(Version(position)).is_some() || !self.state().sharded() {
-            return Ok(());
-        }
-        self.refresh().await
-    }
 
-    /// Writes the ledger entry the erase by unit `receipt` acknowledges, arms its family-resolution due from the entry
-    /// and raises the issuer's masking mark (SHARD-v2 R5c), as the unsharded writer does before it answers an erase, so
-    /// every family member's resolution is driven by the due and not only by its next batch or flush. Home folds the
-    /// record first, so the owed notice the entry derives from is in the merged view.
-    pub(in crate::multi) async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
+    async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
         self.applied_through(receipt.basis.position()).await?;
         self.erasure_work().finish_owed_erasure().await?;
         self.erasure().report_due().await;
         Ok(receipt)
     }
 
-    /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
-    /// landed in home's log.
-    pub async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {
+    async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {
         self.sharded_or_refuse()?;
         // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it
         // erases reaches the shards' files; the refresh hands them to the flush.
@@ -1428,23 +1458,14 @@ impl WriterCore {
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
     }
 
-    /// Resolves every fork family erase the database owes before a flush freezes any shard's rows, as the unsharded cut
-    /// does (`resolve_flush_erasures`): the member's owed erase entry is finished, home resolves each unresolved family
-    /// erase as a gating global over every shard (SHARD-v2 R5c, [`Sharded::resolve_family`]), every shard folds it, and
-    /// the flush is refused retryably if one stays unresolved. A resolution is a record of home's stream, so the frozen
-    /// rows of every shard are the rows after it: none a family erase closes reaches a shard's file. A database whose
-    /// chain issued no erase by unit owes nothing, and nothing runs at N = 1.
-    pub(crate) async fn resolve_family_before_flush(&mut self) -> Result<()> {
+    async fn resolve_family_before_flush(&mut self) -> Result<()> {
         let mut erasure = self.erasure_work();
         erasure.finish_owed_erasure().await?;
         erasure.resolve_family_erasures().await?;
         erasure.require_family_resolved()
     }
 
-    /// The flush a shard over `U` asks (SHARD-v2 §2), as [`Self::shard_flush`] runs one: it re-reads the lineage chain's
-    /// ledgers first, as today's cut does, so no version an entry written before it erases reaches a shard's file, and
-    /// runs what a root runs once home's root of roots is appended. Nothing is read while no shard is over `U`.
-    pub(crate) async fn shard_enforce_flush(&mut self) -> Result<()> {
+    async fn shard_enforce_flush(&mut self) -> Result<()> {
         if !self.sharded_or_refuse()?.flush_pending() {
             return Ok(());
         }
@@ -1458,9 +1479,6 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Trims home's own log below its newest root, as every shard's own log is trimmed below its root and as N = 1's
-    /// flush drops the segments its root covers (SHARD-v2 §2): home's log holds no other stream, so nothing holds the
-    /// drop back. A trim that fails drops nothing and fails nothing: the next flush round tries again.
     async fn trim_home(&mut self) {
         // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.
         if self.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME)) {
@@ -1484,11 +1502,6 @@ impl WriterCore {
         }
     }
 
-    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its root group's committed batch
-    /// end, the `RootPublish`'s own position ([`FlushRead::put_root_object_at`]), unless a root object's checkpoint
-    /// already covers it. Home's shard-path flush appends its root group whole, so the checkpoint is taken once the
-    /// group is durable; a drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and
-    /// without it drops nothing.
     async fn publish_home_checkpoint(&mut self, epoch: super::super::AppendAuthority) -> Result<()> {
         self.refresh().await?;
         let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
@@ -1501,9 +1514,6 @@ impl WriterCore {
         self.flush_read().put_root_object_at(epoch, newest.root_publish.clone(), depth, newest.at).await
     }
 
-    /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where
-    /// an erase entry landed meanwhile that a shard's catalog must drop sketches for, every shard is flushed again,
-    /// dropping them, and home publishes a newer root of roots, up to today's attempts. Returns home's newest entry.
     async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot> {
         let mut root = root;
         for _ in 0..super::super::flush::DROP_ATTEMPTS {
@@ -1517,11 +1527,8 @@ impl WriterCore {
             "Erase ledger entries kept landing while the shards' roots were written; the roots are cut again later"))
     }
 
-    /// What today's publish runs once its root is appended, run once home's root of roots is: every erase newer than
-    /// what the shards' files were masked under is run for the new root, and the chain's punctures not yet in home's
-    /// log are appended on home's stream. Neither fails the flush: a failure is retried at the next root.
     async fn shards_rooted(&mut self) {
-        if let Some(mark) = self.sharded.as_deref().and_then(Sharded::take_unrooted) {
+        if let Some(mark) = self.sharded().and_then(Sharded::take_unrooted) {
             self.erasure_work().masked_under(&mark);
         }
         if let Err(error) = self.erasure_work().cover_unrooted().await {
@@ -1534,8 +1541,6 @@ impl WriterCore {
         }
     }
 
-    /// Today's `log_punctures` on home's stream: a masking `Punctured` for each erase of the lineage chain whose job's
-    /// keyring swap punctured and which home's log does not yet carry, appended through home's writer.
     async fn shard_punctures(&mut self) -> Result<()> {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
@@ -1555,51 +1560,24 @@ impl WriterCore {
         Ok(())
     }
 
-    /// The number of shards this database runs, from the configuration or, above it, from the placement home's log folded:
-    /// one past the highest shard it names. `None` at N = 1 (no placement, one configured shard): nothing starts.
-    pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
-        let named = self.state().transactions.head().meta.shard_placement().shards().map(|shard| shard.0 + 1).max().unwrap_or(1);
-        let count = self.options.shards.get().max(named);
-        std::num::NonZeroU32::new(count).filter(|count| count.get() > 1)
-    }
 
-    /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one
-    /// constructor of it, which tests, the host's start from placement and an operator's first split all call
-    /// (SHARD-v2 R4). Asked again for as many shards as it runs, it is done; for more, it is refused.
-    pub async fn start_shards_with(&mut self, shards: std::num::NonZeroU32) -> Result<()> {
-        if let Some(running) = self.sharded() {
-            return if running.shard_count() >= shards {
-                Ok(())
-            } else {
-                Err(Anomaly::from_code(crate::multi::shard::errors::RUNTIME_RUNNING, "The shard runtime runs fewer shards than asked"))
-            };
-        }
-        self.options.shards = shards;
-        self.start_shards().await
-    }
 
-    /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own. A receiver whose writer
-    /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`]);
-    /// any other runs here ([`Sharded::split`]). Asked again after it ran, it answers its handoff.
-    pub async fn split_shard(
+    async fn split_shard(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,
     ) -> Result<Handoff> {
-        let elsewhere = node.filter(|node| self.options.node.as_deref() != Some(node.as_str()));
         let sharded = self.sharded_or_refuse()?;
+        let elsewhere = node.filter(|node| sharded.node.as_deref() != Some(node.as_str()));
         match elsewhere {
             Some(node) => sharded.split_to_node(giver, receiver, places, &node).await,
             None => sharded.split(giver, receiver, places).await,
         }
     }
 
-    /// Merges `shard` into home ([`Sharded::merge`]).
-    pub async fn merge_shard(&mut self, shard: ShardId) -> Result<Merged> {
+    async fn merge_shard(&mut self, shard: ShardId) -> Result<Merged> {
         self.sharded_or_refuse()?.merge(shard).await
     }
 
-    /// The version of the `Place` that gave `shard`'s places back to home, merging it first if it still holds some. A shard
-    /// merged already answers that `Place` (an act is repeated after a lost reply).
-    pub async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version> {
+    async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version> {
         if let Some(done) = merged_at(&self.sharded_or_refuse()?.placement(), shard) {
             return Ok(done);
         }
@@ -1609,10 +1587,6 @@ impl WriterCore {
         self.merge_shard(shard).await.map(|merged| merged.handoff.place)
     }
 
-    /// Merges `shard`, whose writer is seated on another node, into home ([`merge_remote`], SHARD-v2 §2): home gives the
-    /// places back, waits for the giver to be complete through the `Place`, fences it by taking its database over, adopts
-    /// its tail and disposes of it. Answers the `Place`'s version. Each step is skipped once done, so a repeat after a lost
-    /// reply or a restart finishes what is left and answers the same `Place`.
     async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version> {
         let memory = Arc::clone(&self.options.memory);
         let buffers = Arc::clone(&self.buffers);
@@ -1638,38 +1612,31 @@ impl WriterCore {
         Ok(merged.handoff.place)
     }
 
-    /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).
-    pub async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver> {
+    async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver> {
         self.sharded_or_refuse()?.fail_over(shard, nodes, failed).await
     }
 
-    /// The roots a fork at `c` lists ([`Sharded::fork_roots`]).
-    pub async fn shard_fork_roots(&mut self, c: Version) -> Result<Vec<ShardRoot>> {
+    async fn shard_fork_roots(&mut self, c: Version) -> Result<Vec<ShardRoot>> {
         self.sharded_or_refuse()?.fork_roots(c).await
     }
 
-    /// Restores every shard by home's Pass B `Restored` entry ([`Sharded::restore`]).
-    pub async fn restore_shards(&mut self, sections: rtdb_history::Entry) -> Result<Bound> {
+    async fn restore_shards(&mut self, sections: rtdb_history::Entry) -> Result<Bound> {
         self.sharded_or_refuse()?.restore(sections).await
     }
 
-    /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
-    pub async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>> {
+    async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>> {
         self.sharded_or_refuse()?.apply_placement_policy().await
     }
 
-    /// Parks a database of more than one shard (SHARD-v1 §8 "Park"): every shard merges into home and home publishes
-    /// its root listing none, the runtime is dropped and the database's own writer takes the log back over the merged
-    /// head, at N = 1, and parks today's way. Its next wake is at N = 1 too, with the stream offset its last frame names.
-    pub async fn park_shards(&mut self) -> Result<Parked> {
+    async fn park_shards(&mut self) -> Result<Parked> {
         let writer_epoch = self.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
         // Resolved while the shard runtime runs: once it is dropped, the merged head parks at one stream, which resolves
         // nothing while the database is configured for shards, and refuses a park that owes a resolution.
-        if self.sharded.is_some() {
+        if self.is_sharded() {
             self.erasure_work().refresh_ledgers_now().await?;
             self.resolve_family_before_flush().await?;
         }
-        let mut sharded = self.sharded.take()
+        let mut sharded = self.take_plane().and_then(|state| state.downcast::<Sharded>().ok())
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))?;
         sharded.merge_for_park().await?;
         drop(sharded);

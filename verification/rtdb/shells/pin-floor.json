@@ -23,11 +23,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "a database's pinned floor is the lowest of its own pins and home's": "\\[self\\.read_pins\\.floor_time\\(\\),\\s*self\\.sharded\\(\\)\\.and_then\\(\\|sharded\\|\\s*sharded\\.pinned_floor_time\\(ShardId::HOME\\)\\)\\]\\s*\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)",
-        "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ rtdb_value::timestamp::Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
+        "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
       }
     },
     {
@@ -73,6 +72,22 @@
       },
       "forbid": {
         "no definition read at the head's cut inside maintained_at": "read_with_limit\\(head,\\s*storage,\\s*&keys,\\s*head\\.cut\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "a database's pinned floor is the lowest of its own pins and home's": "let\\s+sharded\\s*=\\s*if\\s+self\\.is_sharded\\(\\)\\s*\\{\\s*self\\.plane\\(\\)\\.pinned_floor_time\\(self\\)\\s*\\}\\s*else\\s*\\{\\s*None\\s*\\};\\s*\\[self\\.read_pins\\.floor_time\\(\\),\\s*sharded\\]\\s*\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "the shard plane's pinned floor is home's pins": "fn\\s+pinned_floor_time\\(&self,\\s*core:\\s*&WriterCore\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*core\\.sharded\\(\\)\\.and_then\\(\\|sharded\\|\\s*sharded\\.pinned_floor_time\\(ShardId::HOME\\)\\)\\s*\\}"
       }
     }
   ]

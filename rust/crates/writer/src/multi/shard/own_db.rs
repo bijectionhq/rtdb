@@ -312,11 +312,21 @@ impl RootFetch for Covering {
     }
 }
 
-impl super::super::WriterCore {
+/// The shards' own databases of a seated writer's database.
+#[async_trait::async_trait]
+pub trait OwnDbCore: Send + Sync {
     /// The shards' own databases of this seated writer's database on Logkeeper (SHARD-v1 §9 stage 2): siblings of its
     /// database, sealed under its record protection. What a database that opts into stage 2 moves its shards into
     /// ([`super::Sharded`]); nothing builds it at N = 1.
-    pub fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
+    fn shard_databases(&self) -> Result<Arc<LogShardDatabases>>;
+    /// Where the row deadlines a shard's frames edit settle: the pool's deadline-index store, the writer's memory and the
+    /// pool's timer sink (SHARD-v2 R12). `None` where the pool has no row-deadline store.
+    fn shard_deadlines(&self) -> Option<super::DeadlineSink>;
+}
+
+#[async_trait::async_trait]
+impl OwnDbCore for super::super::WriterCore {
+    fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let protection = self.db_log.protection().ok_or_else(rtdb_log::no_writer)?;
         let monotonic = self.monotonic();
@@ -325,9 +335,7 @@ impl super::super::WriterCore {
         ).with_deadlines(self.shard_deadlines())))
     }
 
-    /// Where the row deadlines a shard's frames edit settle: the pool's deadline-index store, the writer's memory and the
-    /// pool's timer sink (SHARD-v2 R12). `None` where the pool has no row-deadline store.
-    pub(crate) fn shard_deadlines(&self) -> Option<super::DeadlineSink> {
+    fn shard_deadlines(&self) -> Option<super::DeadlineSink> {
         let objects = self.options.row_deadline_store.clone()?;
         // Home's database is the one the pool knows the deadlines of every shard under (SHARD-v2 R4).
         Some(super::DeadlineSink::new(

@@ -63,11 +63,19 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "start_shards_with sets the count and calls the one start_shards": "core\\.set_shards\\(shards\\);\\s*core\\.start_shards\\(self\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
       ],
       "require": {
         "N = 1 starts nothing: no count above one, no runtime": "std::num::NonZeroU32::new\\(count\\)\\.filter\\(\\|count\\|\\s*count\\.get\\(\\)\\s*>\\s*1\\)",
-        "start_shards_with sets the count and calls the one start_shards": "self\\.options\\.shards\\s*=\\s*shards;\\s*self\\.start_shards\\(\\)\\.await"
+        "start_shards_with asks the writer's plane to start": "pub\\s+async\\s+fn\\s+start_shards_with\\(&mut\\s+self,\\s*shards:\\s*std::num::NonZeroU32\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.plane\\(\\)\\.start\\(self,\\s*shards\\)\\.await\\s*\\}"
       }
     }
   ]

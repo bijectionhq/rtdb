@@ -510,10 +510,10 @@ impl HomeLog for MemoryHomeLog {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
     }
 
-    async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> { Ok(self.deadlines.moved(moved)) }
+    async fn moved_slots(&self, moved: &MovedPlaces) -> Result<DeadlineSlots> { Ok(self.deadlines.moved(&|row| moved.holds(row))) }
 
     async fn adopt_slots(&self, moved: &MovedPlaces, slots: DeadlineSlots) -> Result<()> {
-        self.deadlines.adopt(moved, slots);
+        self.deadlines.adopt(&|row| moved.holds(row), slots);
         Ok(())
     }
 

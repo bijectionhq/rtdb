@@ -122,7 +122,7 @@ pub(in crate::multi) fn expiry_indexes(head: &HeadState) -> impl Iterator<Item =
 impl WriterCore {
     /// The serving timer, or the invitation that a park hands to the cell.
     pub(super) fn row_expiry_due(&self) -> Option<i64> {
-        if self.options.shards.get() != 1 || self.sharded.is_some() {
+        if self.options.shards.get() != 1 || self.is_sharded() {
             return None;
         }
         let head = self.head();

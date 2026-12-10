@@ -1,8 +1,6 @@
 mod ports;
 pub(in crate::multi) mod row_deadlines;
 
-use super::shard::{ShardReply, ShardRequest};
-
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
 use std::{
@@ -62,7 +60,7 @@ const CAPACITY: usize = 64;
 pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
-type Reply<T> = oneshot::Sender<Result<T>>;
+pub type Reply<T> = oneshot::Sender<Result<T>>;
 
 enum Submission {
     Write(Work),
@@ -120,7 +118,7 @@ impl Scope {
 
 /// Who ordered a queued write and how it is answered: the authority it is decided under travels with the reply it
 /// owes, so a typed submit always carries its epoch and the seal it asked for, and every other write a receipt reply.
-enum Origin {
+pub enum Origin {
     Local(Reply<Receipt>),
     Admitted { visibility: DecisionVisibility, reply: Reply<Receipt> },
     Scoped(Scope, Reply<Receipt>),
@@ -137,6 +135,14 @@ enum Origin {
 }
 
 impl Origin {
+    /// Answers the write this origin owes a reply with `error`.
+    pub fn refuse(self, error: Anomaly) {
+        match self {
+            Self::Local(reply) | Self::Admitted { reply, .. } | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
+            Self::Typed { reply, .. } => drop(reply.send(Err(error))),
+        }
+    }
+
     fn scope(&self) -> Option<&Scope> {
         match self {
             Self::Scoped(scope, _) => Some(scope),
@@ -417,8 +423,8 @@ impl Observations {
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         self.status.send_replace(WriterStatus::of(database));
-        let snapshot = match (&database.write_state.writer, &database.sharded) {
-            (Some(writer), None) if !writer.recovering => writer.pipeline.decision_snapshot().ok().map(Arc::new),
+        let snapshot = match (&database.write_state.writer, database.is_sharded()) {
+            (Some(writer), false) if !writer.recovering => writer.pipeline.decision_snapshot().ok().map(Arc::new),
             _ => None,
         };
         self.snapshot.send_replace(snapshot);
@@ -548,13 +554,17 @@ impl WriterHandle {
         }
     }
 
-    /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
-    /// database of one shard, without a hop through the pipeline, and while no runtime runs.
-    pub async fn shard_reads(&self) -> Result<Option<super::shard::ShardReads>> {
-        if !self.sharded.load(std::sync::atomic::Ordering::Acquire) {
-            return Ok(None);
-        }
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ShardReads(reply)))).await
+    /// Whether the database runs a shard runtime: the flag the shard runtime's handle sets once it started, which keeps a
+    /// read of a database of one shard from a hop through the pipeline.
+    pub fn plane_running(&self) -> bool { self.sharded.load(std::sync::atomic::Ordering::Acquire) }
+
+    /// Records whether the shard runtime runs.
+    pub fn set_plane_running(&self, running: bool) { self.sharded.store(running, std::sync::atomic::Ordering::Release); }
+
+    /// Carries a request of the shard runtime's handle to the actor task, which hands it to `Plane::call`
+    /// between two of the writer's own requests, and brings the answer back. The writer interprets neither.
+    pub async fn plane_call(&self, request: super::plane::PlaneRequest) -> Result<super::plane::PlaneAnswer> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::Plane { request, reply }))).await
     }
 
     pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
@@ -960,7 +970,7 @@ impl Authority {
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
         if cutoff.is_some_and(|cutoff| lower >= cutoff) {
-            return Err(AttemptError::Local(super::shard::late()));
+            return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if writes.iter().any(|write| {
@@ -1148,7 +1158,7 @@ impl Writer {
         let mut pending = None;
         // The Exact seals of a database of shards: a typed submit's task sends its receipt here once its answer, which
         // follows durability, arrived, and the actor seals it between submissions (SHARD-v2 GroupCommitQueuedWrites).
-        let (seal_jobs, mut seals) = mpsc::unbounded_channel::<ShardSeal>();
+        let (seal_jobs, mut seals) = mpsc::unbounded_channel::<SealJob>();
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
         let mut waiting = Waiting::default();
@@ -1159,10 +1169,12 @@ impl Writer {
         loop {
             // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
             // lane ask a flush; at N = 1 no runtime is running.
-            let flush_due = database.sharded.as_deref_mut().map(|sharded| {
-                sharded.resume();
-                sharded.flush_due()
-            });
+            let flush_due = if database.is_sharded() {
+                let plane = database.plane();
+                Some(plane.tick(&mut database))
+            } else {
+                None
+            };
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
             let submission = if let Some(control) = pending.take() {
@@ -1184,7 +1196,7 @@ impl Writer {
                         continue;
                     }
                     Some((receipt, reply)) = seals.recv() => {
-                        let result = Box::pin(shard_seal(&mut database, receipt)).await;
+                        let result = Box::pin(database.plane().seal(&mut database, receipt)).await;
                         let _ = reply.send(result);
                         continue;
                     }
@@ -1194,7 +1206,7 @@ impl Writer {
                         continue;
                     }
                     () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {
-                        if let Err(error) = Box::pin(database.shard_enforce_flush()).await {
+                        if let Err(error) = Box::pin(database.plane().enforce_flush(&mut database)).await {
                             tracing::warn!(code = %error.code.name, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
                         }
                         status.publish(&database);
@@ -1234,20 +1246,20 @@ impl Writer {
             // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
             // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
             // is running and every submission takes today's path.
-            let submission = if database.sharded.is_some() {
+            let submission = if database.is_sharded() {
                 match submission {
                     Submission::Write(Work { request, origin, .. }) => {
-                        Box::pin(shard_write(&mut database, &seal_jobs, request, origin)).await;
+                        Box::pin(database.plane().write(&mut database, &seal_jobs, request, origin)).await;
                         continue;
                     }
                     Submission::Flush(reply) => {
-                        let result = Box::pin(database.shard_flush()).await;
+                        let result = Box::pin(database.plane().flush(&mut database)).await;
                         status.publish(&database);
                         let _ = reply.send(result);
                         continue;
                     }
                     Submission::Park(reply) => {
-                        let result = Box::pin(database.park_shards()).await;
+                        let result = Box::pin(database.plane().park(&mut database)).await;
                         status.publish(&database);
                         let _ = reply.send(result);
                         continue;
@@ -1381,85 +1393,8 @@ impl Writer {
     }
 }
 
-/// An ordinary or admitted transaction on a database of shards: the authenticated caller's visibility travels in
-/// `request` to the shard writer, whose decision, and a cross-shard coordinator's reads of every other shard, refuse a row
-/// it hides (SHARD-v2 §4). An erase by unit is acknowledged only once its ledger entry is written and its family-resolution
-/// due is armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
-async fn shard_ordinary(database: &mut WriterCore, request: ShardRequest, reply: Reply<Receipt>) {
-    if !request.transact().uses_erasure() {
-        return database.shard_dispatch(request, ShardReply::Receipt(reply));
-    }
-    let (receipt, answer) = oneshot::channel();
-    database.shard_dispatch(request, ShardReply::Receipt(receipt));
-    let answered = answer.await.unwrap_or_else(|_| Err(pipeline_closed()));
-    let result = match answered {
-        Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
-        other => other,
-    };
-    drop(reply.send(result));
-}
-
-/// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
-/// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
-/// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
-async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<ShardSeal>, request: GuardedWrite, origin: Origin) {
-    match origin {
-        Origin::Scoped(_, reply) => {
-            let _ = reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "A database of shards runs no scoped transaction in stage 1")));
-        }
-        Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,
-        Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,
-        Origin::Serving { epoch, expiry, reply } => {
-            match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {
-                Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),
-                Err(error) => drop(reply.send(Err(error))),
-            }
-        }
-        Origin::Typed { epoch, grant, seal, reply } => {
-            let request = match database.shard_adapter(epoch, request, grant).await {
-                Ok(request) => request,
-                Err(error) => return drop(reply.send(Err(error))),
-            };
-            let (receipt, answer) = oneshot::channel();
-            database.shard_dispatch(request, ShardReply::Receipt(receipt));
-            let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
-            match seal {
-                rtdb_typed::submit::SubmitSeal::ReceiptOnly => {
-                    drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
-                }
-                rtdb_typed::submit::SubmitSeal::Exact => {
-                    // The actor does not wait for the answer: the submit is queued at its lane and the actor returns, so
-                    // concurrent Exact submits group at the lane. The task follows durability, then hands the receipt
-                    // back to the actor, which seals it (`shard_seal`) and answers.
-                    let seal_jobs = seal_jobs.clone();
-                    drop(tokio::spawn(async move {
-                        match answer.await {
-                            Ok(receipt) => {
-                                if let Err(closed) = seal_jobs.send((receipt, reply)) {
-                                    let (_, reply) = closed.0;
-                                    drop(reply.send(Err(no_writer())));
-                                }
-                            }
-                            Err(error) => drop(reply.send(Err(error))),
-                        }
-                    }));
-                }
-            }
-        }
-    }
-}
-
 /// A typed submit's durable receipt, waiting for the actor to seal it, and the reply it owes.
-type ShardSeal = (Receipt, Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>);
-
-/// The Exact seal of a durable shard typed submit: the actor brings home's merged view through the receipt's frame, then
-/// reads the original seal of the batch holding it, as the main writer's `submit_seal` does.
-async fn shard_seal(database: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-    database.applied_through(receipt.basis.position()).await?;
-    let seal = database.write_view().adapter_exact_seal(&receipt).await?;
-    Ok((receipt, seal))
-}
+pub type SealJob = (Receipt, Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>);
 
 /// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
 async fn start_cut(database: &mut WriterCore) -> Option<AbortOnDropHandle<Result<UploadedCut>>> {
@@ -2223,15 +2158,16 @@ impl Writes<'_> {
     /// to run in a database of one shard. The measurement is bounded by the calibration sample, so the pass holds this writer's
     /// task for a bounded time.
     async fn calibrate_shard_routers(&mut self) -> Result<usize> {
-        if self.database.sharded().is_none() { return Ok(0); }
+        if !self.database.is_sharded() { return Ok(0); }
         self.database.require_admitted(RequestKind::Write)?;
-        self.database.sharded_or_refuse()?.calibrate_routers(&|| false).await
+        let plane = self.database.plane();
+        plane.calibrate_routers(self.database).await
     }
 
     async fn retire_erased_routers(
         &mut self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        if self.database.sharded().is_some() { return self.retire_sharded_routers(erased_at, &members, &models).await; }
+        if self.database.is_sharded() { return self.retire_sharded_routers(erased_at, &members, &models).await; }
         self.database.refresh_for_write().await?;
         let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };
         let authority = self.database.authority()?;
@@ -2281,11 +2217,12 @@ impl Writes<'_> {
         &mut self, erased_at: Version, members: BTreeSet<Uuid>,
         carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
     ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
-        if self.database.sharded().is_none() { return Ok(BTreeSet::new()); }
+        if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
         self.database.refresh_for_write().await?;
         let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
         let issuer = self.database.options.database;
-        self.database.sharded_or_refuse()?.confirm_kept_totals(erased_at, issuer, &members, &carried).await
+        let plane = self.database.plane();
+        plane.confirm_kept_totals(self.database, erased_at, issuer, &members, &carried).await
     }
 
     /// [`Self::retire_erased_routers`] on a database of shards: every shard that holds a copy of a model retires it in its
@@ -2311,7 +2248,8 @@ impl Writes<'_> {
                     "The erase has not settled a shard database's stored router model"));
             }
         }
-        self.database.sharded_or_refuse()?.retire_routers(erased_at, issuer, members, models).await
+        let plane = self.database.plane();
+        plane.retire_routers(self.database, erased_at, issuer, members, models).await
     }
 
     async fn apply_router(
@@ -2347,11 +2285,12 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh_for_write().await?;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
-        if self.database.sharded().is_some() {
+        if self.database.is_sharded() {
             // The owner orders lifecycle writes behind its own epoch, seat and planned ledgers.
             self.database.require_admitted(RequestKind::Write)?;
             if let Request::Router(request) = kernel {
-                return self.database.sharded_or_refuse()?.commit_router(planned.clone(), request).await;
+                let plane = self.database.plane();
+                return plane.commit_router(self.database, planned.clone(), request).await;
             }
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "Router calibration requires the shard owner's retained activation cut"));
@@ -3035,24 +2974,16 @@ impl Writes<'_> {
         if anchor.is_home() {
             return self.tx_status(key).await;
         }
-        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
-        let owner = self.database.shard_reads()
-            .map(|reads| (reads.placement.owner(anchor).shard, reads))
-            .filter(|(shard, _)| *shard != ShardId::HOME);
-        let receipt = match owner {
-            Some((shard, reads)) => {
-                let not_serving = || Anomaly::from_code(crate::errors::INCOMPLETE,
-                    "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
-                let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
-                reader.fresh(None).await?;
-                let head = reader.head().ok_or_else(not_serving)?;
-                let memory = Arc::clone(&self.database.options.memory);
-                let mut admission = Admission::read(&memory)?;
-                let state = TransactState::new(head, memory);
-                read_until(state.head(), &self.database.buffers, &mut admission, first,
-                    |set| state.anchored_tx_status(set, key, None, anchor)).await?.0
-            }
+        let owned = if self.database.is_sharded() {
+            let plane = self.database.plane();
+            plane.tx_status_at(self.database, key, anchor).await?
+        } else {
+            None
+        };
+        let receipt = match owned {
+            Some(receipt) => receipt,
             None => {
+                let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
                 self.database.refresh().await?;
                 self.database.write_view()
                     .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor)).await?.0
@@ -3348,7 +3279,7 @@ pub(super) fn order_error(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
-fn pipeline_closed() -> Anomaly {
+pub(crate) fn pipeline_closed() -> Anomaly {
     Anomaly::from_code(
         crate::errors::WRITE_PIPELINE_CLOSED,
         "The database write pipeline is closed",
@@ -3427,7 +3358,7 @@ pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
 /// The request kind a granted transaction's scope is checked as: the erasure kind only for a transaction that is
 /// erasure by its own operations ([`transact_kind`]) under a grant that carries erase rights; every other granted
 /// transaction is [`RequestKind::Write`], refused while the database is suspended. The epoch is checked either way.
-pub(super) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind {
+pub(crate) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind {
     match transact_kind(request) {
         RequestKind::Erasure if erases => RequestKind::Erasure,
         _ => RequestKind::Write,

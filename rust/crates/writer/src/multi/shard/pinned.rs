@@ -27,7 +27,7 @@ use rtdb_typed::index::section::SectionKey;
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_lease::ReadLease;
-use super::read_pins::ReadPin;
+use crate::multi::read_pins::ReadPin;
 
 /// One shard's part of a [`PinnedCut`]: its reader, pinned at the cut's version, and the state the shard published once
 /// it was complete through it. The state holds every frame of the shard's stream at or below the version, and may hold

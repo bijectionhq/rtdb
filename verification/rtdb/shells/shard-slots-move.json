@@ -56,7 +56,7 @@
         "rust/crates/writer/src/multi/writer/row_deadlines.rs"
       ],
       "require": {
-        "a memory log makes the slots of the moved places exactly the giver's (SHARD-v2 R12, V8)": "slots\\.retain\\(\\|\\(table,\\s*row_key,\\s*_\\),\\s*_\\|\\s*!moved\\.holds\\("
+        "a memory log makes the slots of the moved places exactly the giver's (SHARD-v2 R12, V8)": "slots\\.retain\\(\\|\\(table,\\s*row_key,\\s*_\\),\\s*_\\|\\s*!holds\\("
       }
     },
     {

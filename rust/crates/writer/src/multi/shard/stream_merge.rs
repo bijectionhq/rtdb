@@ -16,6 +16,7 @@ use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::marks::{MarkVector, Marks};
+use super::own_db::OwnDbCore as _;
 use super::port::CommittedFrame;
 
 /// One stream as a follower read it, in version order, and the highest fence of its epochs that home's stream holds.
@@ -114,7 +115,9 @@ pub fn fences(home: &[CommittedFrame]) -> BTreeMap<ShardId, Version> {
     fenced
 }
 
-impl super::super::WriterCore {
+/// The assigned follower's merge of this database's streams across the logs they live in.
+#[async_trait::async_trait]
+pub trait MergeCore: Send + Sync {
     /// The assigned follower's merge of this database's streams across the logs they live in (SHARD-v1 §4, V5, §9
     /// "Moving a shard to stage 2"), from above `after`: home's stream and every stream still in home's log read from
     /// home's log, and each stream that moved to its own database read across home's log through its `Stream` and its
@@ -122,23 +125,35 @@ impl super::super::WriterCore {
     /// stream is proven complete by its own frames or by a `Place` that bumped its epoch ([`fences`]); a version lease's
     /// void counts as such a fence through the new home's beacon, a frame of every moved stream above the old lease, so
     /// it needs no record of its own. In stage 1 every stream is read from home's log, and at N = 1 home's alone.
-    pub async fn follower_merge(&self, owner: &std::sync::Arc<()>, after: Version) -> Result<FollowerMerge> {
+    async fn follower_merge(&self, owner: &std::sync::Arc<()>, after: Version) -> Result<FollowerMerge>;
+    /// [`Self::follower_merge`] with the shards' own databases read through `databases`.
+    async fn follower_merge_with(
+        &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
+    ) -> Result<FollowerMerge>;
+    /// [`Self::follower_merge_with`] over the streams of `scope` alone (SHARD-v2 R58): only those shards' own databases are
+    /// read, and the frontier is bounded by their complete-through, so a feed over the places of some owners never waits on, or
+    /// reads, the log of a shard that owns none of them. Home's log is always read, since it holds the Marks and the fences.
+    /// `None` is every stream.
+    async fn follower_merge_over(
+        &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
+        scope: Option<&std::collections::BTreeSet<ShardId>>,
+    ) -> Result<FollowerMerge>;
+}
+
+#[async_trait::async_trait]
+impl MergeCore for super::super::WriterCore {
+    async fn follower_merge(&self, owner: &std::sync::Arc<()>, after: Version) -> Result<FollowerMerge> {
         let databases = self.shard_databases()?;
         self.follower_merge_with(owner, databases.as_ref(), after).await
     }
 
-    /// [`Self::follower_merge`] with the shards' own databases read through `databases`.
-    pub async fn follower_merge_with(
+    async fn follower_merge_with(
         &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
     ) -> Result<FollowerMerge> {
         self.follower_merge_over(owner, databases, after, None).await
     }
 
-    /// [`Self::follower_merge_with`] over the streams of `scope` alone (SHARD-v2 R58): only those shards' own databases are
-    /// read, and the frontier is bounded by their complete-through, so a feed over the places of some owners never waits on, or
-    /// reads, the log of a shard that owns none of them. Home's log is always read, since it holds the Marks and the fences.
-    /// `None` is every stream.
-    pub async fn follower_merge_over(
+    async fn follower_merge_over(
         &self, owner: &std::sync::Arc<()>, databases: &dyn super::ShardDatabases, after: Version,
         scope: Option<&std::collections::BTreeSet<ShardId>>,
     ) -> Result<FollowerMerge> {

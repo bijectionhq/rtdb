@@ -282,7 +282,7 @@ impl FlushWriter<'_> {
 
     /// Publishes a replayed floor raise that a previous writer did not finish.
     pub(super) async fn finish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
-        if self.database.sharded.is_some() || !self.database.floor_raise_pending().await? {
+        if self.database.is_sharded() || !self.database.floor_raise_pending().await? {
             return Ok(None);
         }
         self.database.flush_read().advance_history_floor(writer_epoch).await?;
@@ -872,9 +872,8 @@ impl FlushRead<'_> {
         let reclaim = &self.database.options.reclaim;
         // N > 1: each shard's own database is collected first, then every shard's collected prefix on home's line joins
         // home's own bound (SHARD-v2 R1, A21). N = 1 passes no evidence, and collects as before.
-        if let Some(sharded) = self.database.sharded() {
-            sharded.collect_own_databases(reclaim.as_ref()).await;
-            let evidence = sharded.collection_evidence().await;
+        if self.database.is_sharded() {
+            let evidence = self.database.plane().collection_evidence(self.database, reclaim.as_ref()).await;
             return reclaim.collect_with_shard_evidence(&seat.log, &head, &evidence).await;
         }
         reclaim.collect(&seat.log, &head).await

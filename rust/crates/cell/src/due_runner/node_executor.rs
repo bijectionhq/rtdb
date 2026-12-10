@@ -20,7 +20,7 @@ use super::{
 };
 use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
-use rtdb_writer::reclaim::DomainReclaim as _;
+use rtdb_writer::{reclaim::DomainReclaim as _, shard::WriterShards as _};
 use crate::decide::{Outcome, Place};
 use crate::due::{AppDue, DuePurpose, DueTarget, PendingRelease, RowDeadlineDue};
 use crate::due_queue::SegmentSubject;

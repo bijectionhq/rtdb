@@ -58,8 +58,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)": "if\\s+let\\s+Some\\(sharded\\)\\s+=\\s+self\\.database\\.sharded\\(\\)\\s+\\{[\\s\\S]*?sharded\\.collection_evidence\\(\\)\\.await;\\s+return\\s+reclaim\\.collect_with_shard_evidence\\(&seat\\.log,\\s+&head,\\s+&evidence\\)\\.await;\\s+\\}\\s+reclaim\\.collect\\(&seat\\.log,\\s+&head\\)\\.await",
-        "each shard's own database is collected before its evidence is read (SHARD-v2 R1)": "sharded\\.collect_own_databases\\(reclaim\\.as_ref\\(\\)\\)\\.await;\\s+let\\s+evidence\\s+=\\s+sharded\\.collection_evidence\\(\\)\\.await;"
+        "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{[\\s\\S]*?self\\.database\\.plane\\(\\)\\.collection_evidence\\(self\\.database,\\s+reclaim\\.as_ref\\(\\)\\)\\.await;\\s+return\\s+reclaim\\.collect_with_shard_evidence\\(&seat\\.log,\\s+&head,\\s+&evidence\\)\\.await;\\s+\\}\\s+reclaim\\.collect\\(&seat\\.log,\\s+&head\\)\\.await"
       }
     },
     {
@@ -85,6 +84,14 @@
       "require": {
         "the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail": "fn tiled_log_deadline\\([\\s\\S]*?if\\s+!first\\.begins_log\\s*\\{\\s*return\\s+None;\\s*\\}[\\s\\S]*?if\\s+record\\.extent\\.base\\s*!=\\s*through\\.checked_add\\(1\\)\\?\\s*\\|\\|\\s*record\\.extent\\.end\\s*>\\s*end\\s*\\{\\s*return\\s+None;\\s*\\}\\s*let\\s+SegmentRetirementState::Settled\\(until\\)\\s*=\\s*record\\.state\\s*else\\s*\\{\\s*return\\s+None\\s*\\};\\s*through\\s*=\\s*record\\.extent\\.end;\\s*lease_deadline\\s*=\\s*lease_deadline\\.max\\(until\\);\\s*\\}\\s*\\(through\\s*==\\s*end\\)\\.then_some\\(lease_deadline\\)",
         "the marker publication requires prepared evidence and absence of tombstones, final retirement and roots": "let\\s+Some\\(record\\)\\s*=\\s*self\\.read_disposal_completion\\(CollectionKey::DisposalReady\\s*\\{\\s*database\\s*\\}\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\};\\s*if\\s+self\\.is_disposed\\(database\\)\\.await\\?\\s*\\|\\|\\s*self\\.has_final_retirement\\(database\\)\\.await\\?\\s*\\|\\|\\s*self\\.read_root_register\\(database\\)\\.await\\?\\.is_some\\(\\)\\s*\\|\\|\\s*!self\\.store\\.list\\(Some\\(&ObjectKey::new\\(format!\\(\"db/\\{database\\}/roots\"\\)\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.write_disposal_completion\\(CollectionKey::DisposalSettled\\s*\\{\\s*database\\s*\\},\\s*record\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "each shard's own database is collected before its evidence is read (SHARD-v2 R1)": "sharded\\.collect_own_databases\\(reclaim\\)\\.await;\\s+sharded\\.collection_evidence\\(\\)\\.await"
       }
     }
   ]

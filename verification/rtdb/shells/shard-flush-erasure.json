@@ -14,7 +14,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*self\\.database\\.sharded\\.as_deref\\(\\)\\s*\\{\\s*sharded\\.erasures\\(Arc::clone\\(&erasures\\),\\s*self\\.database\\.erasure_reader\\.read_mark\\(\\)\\);\\s*\\}",
+        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*self\\.database\\.plane\\(\\)\\.erasures\\(self\\.database,\\s*Arc::clone\\(&erasures\\),\\s*self\\.database\\.erasure_reader\\.read_mark\\(\\)\\);\\s*\\}",
         "masked_under merges a mark into the database's unrooted mark by its earliest": "pub\\(crate\\)\\s+fn\\s+masked_under\\(&mut\\s+self,\\s*mark:\\s*&rtdb_fold_core::erasure::LedgerMark\\)\\s*\\{\\s*self\\.database\\.flush_cut\\.unrooted\\s*=\\s*Some\\(match\\s+self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*\\{\\s*Some\\(unrooted\\)\\s*=>\\s*unrooted\\.earliest\\(mark\\),\\s*None\\s*=>\\s*mark\\.clone\\(\\),\\s*\\}\\);\\s*\\}",
         "cover_unrooted takes the unrooted mark and runs every issuer whose newest entry needs masking past it": "let\\s+Some\\(mark\\)\\s*=\\s*self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?for\\s+issuer\\s+in\\s+chain\\s*\\{[\\s\\S]*?if\\s+rtdb_reclaim::needs_masking\\(newest,\\s*mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s*\\{[\\s\\S]*?run_erasures\\(&time,\\s*issuer\\)\\.await\\?;"
       }
@@ -25,9 +25,9 @@
       ],
       "require": {
         "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "self\\.sharded_or_refuse\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*let\\s+mut\\s+root\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;",
-        "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow": "async\\s+fn\\s+shards_rooted\\(&mut\\s+self\\)\\s*\\{\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*self\\.sharded\\.as_deref\\(\\)\\.and_then\\(Sharded::take_unrooted\\)\\s*\\{\\s*self\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await\\s*\\{[^}]*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.shard_punctures\\(\\)\\.await",
-        "a database of shards resolves its family erases through home before any flush freezes a shard's rows": "pub\\(crate\\)\\s+async\\s+fn\\s+resolve_family_before_flush\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+mut\\s+erasure\\s*=\\s*self\\.erasure_work\\(\\);\\s*erasure\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\s*\\}",
-        "a park resolves its family erases while the shard runtime runs, before it merges the shards": "if\\s+self\\.sharded\\.is_some\\(\\)\\s*\\{\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*\\}\\s*let\\s+mut\\s+sharded\\s*=\\s*self\\.sharded\\.take\\(\\)",
+        "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow": "async\\s+fn\\s+shards_rooted\\(&mut\\s+self\\)\\s*\\{\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*self\\.sharded\\(\\)\\.and_then\\(Sharded::take_unrooted\\)\\s*\\{\\s*self\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await\\s*\\{[^}]*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.shard_punctures\\(\\)\\.await",
+        "a database of shards resolves its family erases through home before any flush freezes a shard's rows": "async\\s+fn\\s+resolve_family_before_flush\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+mut\\s+erasure\\s*=\\s*self\\.erasure_work\\(\\);\\s*erasure\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\s*\\}",
+        "a park resolves its family erases while the shard runtime runs, before it merges the shards": "if\\s+self\\.is_sharded\\(\\)\\s*\\{\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*\\}\\s*let\\s+mut\\s+sharded\\s*=\\s*self\\.take_plane\\(\\)",
         "a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold": "pub\\(crate\\)\\s+async\\s+fn\\s+enforce_flush\\(&mut\\s+self\\)[^\\{]*\\{[\\s\\S]*?self\\.rest\\(\\)\\.await\\?;\\s*for\\s+shard\\s+in\\s+due[\\s\\S]*?pub\\s+async\\s+fn\\s+flush_all\\(&mut\\s+self\\)[^\\{]*\\{\\s*self\\.rest\\(\\)\\.await\\?;",
         "each puncture is appended on home's stream before it is recorded as logged": "for\\s+erase\\s+in\\s+rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures\\([^;]*?\\.await\\?\\s*\\{\\s*let\\s+section\\s*=\\s*Framed::encode\\(&Punctured\\s*\\{[^}]*\\}\\)\\?\\.into_untyped\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;\\s*let\\s+publication\\s*=[^;]*;\\s*rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture\\("
       }
@@ -54,6 +54,14 @@
       ],
       "require": {
         "at N = 1 today's cut masks its upload under the ledgers it read and holds their mark": "async\\s+fn\\s+cut_upload\\(&mut\\s+self\\)[^\\{]*\\{\\s*self\\.resolve_flush_erasures\\(\\)\\.await\\?;\\s*let\\s+erased\\s*=\\s*self\\.database\\.erasure_reader\\.current\\(\\);\\s*let\\s+mark\\s*=\\s*self\\.database\\.erasure_reader\\.mark\\(\\);\\s*self\\.database\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);[\\s\\S]*?head\\.live\\(\\)\\.freeze\\(cut\\.hi\\)\\?\\.masking_erased\\(&erased,[\\s\\S]*?async\\s+fn\\s+resolve_flush_erasures\\(&mut\\s+self\\)[^\\{]*\\{\\s*let\\s+mut\\s+erasure\\s*=\\s*self\\.database\\.erasure_work\\(\\);\\s*erasure\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*erasure\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "the shard plane hands the runtime's flushes the erasures and mark, and only where the runtime runs": "fn\\s+erasures\\(&self,\\s*core:\\s*&WriterCore,\\s*erased:\\s*Arc<LineageErasures>,\\s*mark:\\s*Option<LedgerMark>\\)\\s*\\{\\s*if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*core\\.sharded\\(\\)\\s*\\{\\s*sharded\\.erasures\\(erased,\\s*mark\\);\\s*\\}\\s*\\}"
       }
     }
   ]

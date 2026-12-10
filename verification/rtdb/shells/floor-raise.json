@@ -49,9 +49,7 @@
         "rust/crates/writer/src/multi/floor_raise.rs"
       ],
       "require": {
-        "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)": "return\\s+self\\.raise_floor_sharded\\(requested\\)\\.await;[\\s\\S]*?self\\.sharded_or_refuse\\(\\)\\?\\.raise_floor_global\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;",
-        "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)": "for\\s+\\(shard,\\s+at\\)\\s+in\\s+self\\.sharded\\(\\)\\.map\\(shard::Sharded::shard_pins\\)\\.unwrap_or_default\\(\\)\\s+\\{\\s+if\\s+clamp\\.is_none_or\\(\\|held\\|\\s+at\\.0\\s+<\\s+held\\.at\\)\\s+\\{\\s+clamp\\s+=\\s+Some\\(FloorClamp\\s+\\{\\s+holder:\\s+FloorHolder::PinnedCut,\\s+at:\\s+at\\.0,\\s+shard:\\s+Some\\(shard\\.0\\)\\s+\\}\\);",
-        "home's and each shard database's restorable floor are raised and their roots published after a raise (SHARD-v2 R1, A21)": "raise_restorable_floor_to\\(writer_epoch,\\s+floor\\)\\.await\\?;\\s+let\\s+shards_rose\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.raise_shard_floors\\(Version\\(raised\\.position\\)\\)\\.await\\?;\\s+if\\s+home_rose\\s+\\|\\|\\s+shards_rose\\s+\\{[\\s\\S]*?\\.flush_all\\(\\)\\.await\\?;"
+        "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)": "if\\s+self\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+self\\.plane\\(\\)\\.raise_floor\\(self,\\s+requested\\)\\.await;\\s+\\}"
       },
       "forbid": {
         "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
@@ -79,6 +77,20 @@
       ],
       "require": {
         "an unacknowledged raise is Busy and a repeat finishes it": "FLOOR_UNACKED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/floor-unacked\",\\s+Kind::Busy\\(BusyKind::Busy\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/plane.rs"
+      ],
+      "require": {
+        "the plane's sharded raise goes through the global gating raise, never a bare append (SHARD-v2 A13, A21)": "async\\s+fn\\s+raise_floor\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*requested:\\s*u64\\)\\s*->\\s*Result<FloorRaise>\\s*\\{\\s*raise_floor_sharded\\(core,\\s*requested\\)\\.await\\s*\\}",
+        "a database of shards raises by one global gating record, never a bare append (SHARD-v2 A13, A21)": "core\\.sharded_or_refuse\\(\\)\\?\\.raise_floor_global\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;",
+        "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)": "for\\s+\\(shard,\\s+at\\)\\s+in\\s+core\\.sharded\\(\\)\\.map\\(Sharded::shard_pins\\)\\.unwrap_or_default\\(\\)\\s+\\{\\s+if\\s+clamp\\.is_none_or\\(\\|held\\|\\s+at\\.0\\s+<\\s+held\\.at\\)\\s+\\{\\s+clamp\\s+=\\s+Some\\(FloorClamp\\s+\\{\\s+holder:\\s+FloorHolder::PinnedCut,\\s+at:\\s+at\\.0,\\s+shard:\\s+Some\\(shard\\.0\\)\\s+\\}\\);",
+        "home's and each shard database's restorable floor are raised and their roots published after a raise (SHARD-v2 R1, A21)": "raise_restorable_floor_to\\(writer_epoch,\\s+floor\\)\\.await\\?;\\s+let\\s+shards_rose\\s+=\\s+core\\.sharded_or_refuse\\(\\)\\?\\.raise_shard_floors\\(Version\\(raised\\.position\\)\\)\\.await\\?;\\s+if\\s+home_rose\\s+\\|\\|\\s+shards_rose\\s+\\{[\\s\\S]*?\\.flush_all\\(\\)\\.await\\?;"
+      },
+      "forbid": {
+        "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
       }
     }
   ]

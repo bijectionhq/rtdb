@@ -8,6 +8,7 @@ use rtdb_value::{error::{Anomaly, Kind, RouteRefusal, Result}, id::TableRef, coo
 use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, CapturePins, HeldOwner, NonEmpty};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
+use rtdb_writer::shard::WriterShards as _;
 
 pub use rtdb_writer::shard::{
     FreshRead, Marks, PinnedCut, PinnedShard, PlacementChange, ReadLease, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads,

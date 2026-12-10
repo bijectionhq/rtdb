@@ -5,9 +5,10 @@
         "rust/crates/writer/src/multi/shard/sharded.rs"
       ],
       "require": {
-        "a wake with a shard seated on another node opens the front before the runtime serves": "sharded\\.serve_seated_elsewhere\\(\\);\\s*self\\.sharded\\s*=",
+        "a wake with a shard seated on another node opens the front before the runtime serves": "sharded\\.serve_seated_elsewhere\\(\\);\\s*self\\.install_plane\\(Box::new\\(sharded\\)\\)",
         "a split that seats a shard on another node opens the front": "self\\.publish\\(\\)\\.await\\?;\\s*self\\.serve_seated_elsewhere\\(\\);",
-        "the front opens only while placement seats a shard on another node, and once": "self\\.front\\.is_none\\(\\)\\s*&&\\s*self\\.any_seated_elsewhere\\(\\)"
+        "the front opens only while placement seats a shard on another node, and once": "self\\.front\\.is_none\\(\\)\\s*&&\\s*self\\.any_seated_elsewhere\\(\\)",
+        "the runtime takes the node's front and seat journal from the plane its writer started it with": "serving:\\s*config\\.serving\\.clone\\(\\),\\s*front:\\s*None,\\s*seat_intents:\\s*config\\.seat_intents\\.clone\\(\\)"
       }
     },
     {
@@ -35,7 +36,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the opener's writers open and close the node's shard front": "ports\\.shard_serving\\s*=\\s*Some\\(Arc::clone\\(front\\)",
+        "the opener's writers open and close the node's shard front": "ports\\.plane\\s*=\\s*Some\\(Arc::new\\(rtdb_writer::shard::ShardPlane\\s*\\{[^}]*?serving:\\s*Some\\(Arc::clone\\(front\\)",
         "the front's wake path is the node's agent": "front\\.attach_wake\\(Arc::new\\(crate::shard_front::AgentWake\\(Arc::downgrade\\(&agent\\)\\)\\)\\)"
       }
     },
@@ -44,7 +45,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "a writer opened by the node carries the node's front": "serving:\\s*self\\.ports\\.shard_serving\\.clone\\(\\)"
+        "a writer opened by the node carries the node's front": "plane:\\s*self\\.ports\\.plane\\.clone\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*Arc::new\\(crate::multi::plane::NoPlane\\)\\)"
       }
     },
     {
@@ -139,7 +140,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "a writer opened by the node carries the node's seat journal": "seat_intents:\\s*self\\.ports\\.seat_intents\\.clone\\(\\)"
+        "a writer opened by the node carries the node's seat journal": "plane:\\s*self\\.ports\\.plane\\.clone\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*Arc::new\\(crate::multi::plane::NoPlane\\)\\)"
       }
     },
     {
@@ -147,7 +148,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the node's writers record remote seat intents in the pool's private journal": "ports\\.seat_intents\\s*=\\s*Some\\(rtdb_cell::shard_node::PoolSeatIntents::new\\("
+        "the node's writers record remote seat intents in the pool's private journal": "seat_intents:\\s*Some\\(rtdb_cell::shard_node::PoolSeatIntents::new\\("
       }
     },
     {

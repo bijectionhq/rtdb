@@ -112,7 +112,7 @@ impl ErasureWork<'_> {
         // A database of shards resolves through home's writer, over every shard's rows, as a global record of home's
         // stream (SHARD-v2 R5c). Until its shard runtime runs, its one stream's pipeline holds home's rows alone, so
         // nothing resolves yet: the first pass after the shards start does, and a read is refused until it has.
-        let sharded = self.database.sharded.is_some();
+        let sharded = self.database.is_sharded();
         if !sharded && self.database.options.shards.get() > 1 {
             return Ok(());
         }
@@ -121,7 +121,7 @@ impl ErasureWork<'_> {
             for erase in self.database.erasure_reader.current().unresolved() {
                 let resolution = rtdb_tx::request::FamilyResolution { erase };
                 let receipt = if sharded {
-                    self.database.resolve_sharded_family(&resolution).await?
+                    self.database.plane().resolve_family(self.database, &resolution).await?
                 } else {
                     Box::pin(self.database.writes().apply_resolution(&resolution)).await?
                 };
@@ -152,8 +152,8 @@ impl ErasureWork<'_> {
             &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
         ).await?;
         // The shards' flushes mask their files under what was read here (SHARD-v1 §8); nothing runs at N = 1.
-        if let Some(sharded) = self.database.sharded.as_deref() {
-            sharded.erasures(Arc::clone(&erasures), self.database.erasure_reader.read_mark());
+        if self.database.is_sharded() {
+            self.database.plane().erasures(self.database, Arc::clone(&erasures), self.database.erasure_reader.read_mark());
         }
         if let Some(writer) = self.database.write_state.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);

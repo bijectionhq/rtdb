@@ -90,8 +90,9 @@ pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame"
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SEAL_UNAVAILABLE: Code =
     Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const SHARD_STALE: Code = Code::new(crate::multi::shard::SHARD_STALE, Kind::Conflict(ConflictKind::ShardStale));
-pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const SHARD_LATE: Code = Code::new("rtdb.shard/late", Kind::Conflict(ConflictKind::ShardLate));
+pub const SHARD_STALE: Code = Code::new("rtdb.shard/stale", Kind::Conflict(ConflictKind::ShardStale));
+pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
     Code::new("rtdb/speculative-write-withdrawn", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));

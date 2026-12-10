@@ -11,7 +11,9 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/unit_digest.rs"],
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
       "require": {
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
       }
@@ -79,7 +81,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
+        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, \u00a75 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
       }
     },
     {
@@ -170,7 +172,7 @@
       "require": {
         "the owed ledger entry carries the units the erase closed (R5b)": "versions:\\s*owed\\.versions\\(\\),\\s*units:\\s*owed\\.units\\(\\),",
         "a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)": "pub\\(crate\\)\\s+async\\s+fn\\s+hold_family_closure\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?self\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_erasures\\(\\)\\.await\\s*\\}",
-        "a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)": "pub\\(crate\\)\\s+async\\s+fn\\s+resolve_family_erasures\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.database\\.write_state\\.writer\\.is_none\\(\\)\\s*\\|\\|\\s*self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*let\\s+sharded\\s*=\\s*self\\.database\\.sharded\\.is_some\\(\\);\\s*if\\s+!sharded\\s*&&\\s*self\\.database\\.options\\.shards\\.get\\(\\)\\s*>\\s*1\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.finish_owed_erasure\\(\\)\\.await\\?;[\\s\\S]*?for\\s+erase\\s+in\\s+self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\s*\\{\\s*let\\s+resolution\\s*=\\s*rtdb_tx::request::FamilyResolution\\s*\\{\\s*erase\\s*\\};\\s*let\\s+receipt\\s*=\\s*if\\s+sharded\\s*\\{\\s*self\\.database\\.resolve_sharded_family\\(&resolution\\)\\.await\\?\\s*\\}\\s*else\\s*\\{\\s*Box::pin\\(self\\.database\\.writes\\(\\)\\.apply_resolution\\(&resolution\\)\\)\\.await\\?\\s*\\};\\s*self\\.database\\.erasure\\(\\)\\.ensure_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.refresh_ledgers_now\\(\\)\\.await\\?;"
+        "a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)": "pub\\(crate\\)\\s+async\\s+fn\\s+resolve_family_erasures\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.database\\.write_state\\.writer\\.is_none\\(\\)\\s*\\|\\|\\s*self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*let\\s+sharded\\s*=\\s*self\\.database\\.is_sharded\\(\\);\\s*if\\s+!sharded\\s*&&\\s*self\\.database\\.options\\.shards\\.get\\(\\)\\s*>\\s*1\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.finish_owed_erasure\\(\\)\\.await\\?;[\\s\\S]*?for\\s+erase\\s+in\\s+self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\s*\\{\\s*let\\s+resolution\\s*=\\s*rtdb_tx::request::FamilyResolution\\s*\\{\\s*erase\\s*\\};\\s*let\\s+receipt\\s*=\\s*if\\s+sharded\\s*\\{\\s*self\\.database\\.plane\\(\\)\\.resolve_family\\(self\\.database,\\s*&resolution\\)\\.await\\?\\s*\\}\\s*else\\s*\\{\\s*Box::pin\\(self\\.database\\.writes\\(\\)\\.apply_resolution\\(&resolution\\)\\)\\.await\\?\\s*\\};\\s*self\\.database\\.erasure\\(\\)\\.ensure_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.refresh_ledgers_now\\(\\)\\.await\\?;"
       }
     },
     {

@@ -89,7 +89,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "planned head control confirms the same settled writer head it returns": "(?s)Self::PlannedHead \\{ cut, reply \\} => \\{.*?if let Some\\(home\\) = database\\.sharded\\(\\)\\.and_then\\(\\|sharded\\| sharded\\.home_head\\(\\)\\) \\{\\s*return Ok\\(\\(home, database\\.erasure_reader\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.erasure_reader\\.mark\\(\\)\\)\\)"
+        "planned head control confirms the same settled writer head it returns": "(?s)Self::PlannedHead \\{ cut, reply \\} => \\{.*?if let Some\\(home\\) = database\\.is_sharded\\(\\)\\.then\\(\\|\\| database\\.plane\\(\\)\\.home_head\\(database\\)\\)\\.flatten\\(\\) \\{\\s*return Ok\\(\\(home, database\\.erasure_reader\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.erasure_reader\\.mark\\(\\)\\)\\)"
       }
     },
     {

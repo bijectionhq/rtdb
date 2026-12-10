@@ -1,0 +1,171 @@
+//! The port a database's writer reaches the shard runtime through (SHARD-v2 §2, N3 of the crate-graph review).
+//!
+//! The single-log writer answers "how does one seat sequence, apply and flush one log". How N such writers over N logs
+//! behave as one database is the shard runtime, which sits above the writer and implements [`Plane`]. The writer holds
+//! the implementation its opener was given (`MultiOptions::plane`) and, once the seated writer starts shards
+//! ([`Plane::start`]), the runtime's state as an opaque box only the same implementation downcasts
+//! ([`WriterCore::plane_state`]). Every place the pipeline branches on "the database runs shards" is one method here;
+//! each is answered by the runtime at N > 1 and is never called at N = 1, where no state runs and today's pipeline runs.
+//!
+//! [`Plane::call`] carries the typed requests of the runtime's own handle (a split, a merge, a pin, a read side): the
+//! writer transports an opaque request to the actor task and an opaque answer back, and interprets neither, so it is not
+//! a way into the core.
+
+use std::{any::Any, collections::BTreeSet, num::NonZeroU32, sync::Arc};
+
+use async_trait::async_trait;
+use logkeeper_contract::Lsn;
+use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_tx::{floor::FloorRaise, request::FamilyResolution, transact::{GuardedWrite, Receipt}, typed::routers::RouterCommit};
+use rtdb_typed::index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use tokio::sync::{Notify, mpsc};
+use uuid::Uuid;
+
+use super::{Parked, WriterCore, writer::{Origin, SealJob}};
+use crate::reclaim::{ShardEvidence, WriterReclaim};
+
+/// A request of the shard runtime's own handle, carried to the writer's actor task and interpreted by [`Plane::call`].
+pub type PlaneRequest = Box<dyn Any + Send>;
+
+/// The answer to a [`PlaneRequest`].
+pub type PlaneAnswer = Box<dyn Any + Send>;
+
+/// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
+/// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],
+/// [`Plane::shard_heads_through`] and [`Plane::follower_shard_heads`] is called only while it runs.
+#[async_trait]
+pub trait Plane: Send + Sync + 'static {
+    /// Builds the runtime of this seated writer for a database of `shards` shards, home included, hands home the writer's
+    /// log and installs the state ([`WriterCore::install_plane`]). Asked again for as many shards as it runs, it is done.
+    async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()>;
+
+    /// Home's head, `None` while the runtime has no home writer.
+    fn home_head(&self, core: &WriterCore) -> Option<HeadState>;
+
+    /// Home's writer epoch, under which home appends for every shard.
+    fn home_epoch(&self, core: &WriterCore) -> Option<u64>;
+
+    /// The lowest system time a reader pinned on a shard holds (home's pins; each other shard's own database keeps its own).
+    fn pinned_floor_time(&self, core: &WriterCore) -> Option<Timestamp>;
+
+    /// Hands the shards' flushes the lineage chain's erase ledgers as last read.
+    fn erasures(&self, core: &WriterCore, erased: Arc<LineageErasures>, mark: Option<LedgerMark>);
+
+    /// Starts every writer an operation left at rest again, and answers the signal a lane asks a flush with.
+    fn tick(&self, core: &mut WriterCore) -> Arc<Notify>;
+
+    /// Routes a queued write to the queue of the shard writer that owns its anchor place.
+    async fn write(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin);
+
+    /// The Exact seal of a durable typed submit.
+    async fn seal(&self, core: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>;
+
+    /// Flushes every shard and publishes the root of roots.
+    async fn flush(&self, core: &mut WriterCore) -> Result<Option<Lsn>>;
+
+    /// The flush a shard over its `U` asks.
+    async fn enforce_flush(&self, core: &mut WriterCore) -> Result<()>;
+
+    /// Parks the database: every shard merges into home and the runtime is dropped.
+    async fn park(&self, core: &mut WriterCore) -> Result<Parked>;
+
+    async fn edit_census(&self, core: &mut WriterCore, declaration: rtdb_format::census::CensusRegister) -> Result<()>;
+
+    async fn resolve_family(&self, core: &mut WriterCore, resolution: &FamilyResolution) -> Result<Receipt>;
+
+    async fn lineage_mask(&self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures) -> Result<()>;
+
+    async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise>;
+
+    /// Collects each shard's own database and answers every shard's collected prefix on home's line.
+    async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence>;
+
+    /// The erase by unit `receipt` acknowledges, ledgered and its family-resolution due armed.
+    async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt>;
+
+    /// One calibration pass of every shard writer that runs here.
+    async fn calibrate_routers(&self, core: &mut WriterCore) -> Result<usize>;
+
+    async fn retire_routers(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<RouterRetirement>>;
+
+    async fn confirm_kept_totals(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>, carried: &BTreeSet<KeptTotalIdentity>,
+    ) -> Result<BTreeSet<KeptTotalIdentity>>;
+
+    async fn commit_router(&self, core: &mut WriterCore, planned: LedgerMark, request: RouterCommit) -> Result<Receipt>;
+
+    /// The status of a receipt anchored at `anchor` read where the shard that owns the anchor serves it, `None` where the
+    /// owner is home or runs elsewhere (home's state answers).
+    async fn tx_status_at(&self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Option<Receipt>>;
+
+    /// The heads of the shards other than home at the cut `through` of home's log, which ends at `end`, `home` being home's
+    /// head there; the census of the database sums them. Callable on a follower, with no runtime started.
+    async fn shard_heads_through(&self, core: &WriterCore, home: &HeadState, end: Lsn, through: Version) -> Result<Vec<HeadState>>;
+
+    /// A request of the runtime's handle, run between two of the writer's own requests.
+    async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
+}
+
+/// The plane of a writer no shard runtime is configured for: nothing starts, so no method runs but [`Plane::start`], which
+/// refuses, and the requests of a runtime's handle, which it refuses the same way.
+pub struct NoPlane;
+
+fn unsupported() -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running")
+}
+
+#[async_trait]
+impl Plane for NoPlane {
+    async fn start(&self, _: &mut WriterCore, _: NonZeroU32) -> Result<()> { Err(unsupported()) }
+    fn home_head(&self, _: &WriterCore) -> Option<HeadState> { None }
+    fn home_epoch(&self, _: &WriterCore) -> Option<u64> { None }
+    fn pinned_floor_time(&self, _: &WriterCore) -> Option<Timestamp> { None }
+    fn erasures(&self, _: &WriterCore, _: Arc<LineageErasures>, _: Option<LedgerMark>) {}
+    fn tick(&self, _: &mut WriterCore) -> Arc<Notify> { Arc::new(Notify::new()) }
+    async fn write(&self, _: &mut WriterCore, _: &mpsc::UnboundedSender<SealJob>, _: GuardedWrite, origin: Origin) { origin.refuse(unsupported()); }
+    async fn seal(&self, _: &mut WriterCore, _: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> { Err(unsupported()) }
+    async fn flush(&self, _: &mut WriterCore) -> Result<Option<Lsn>> { Err(unsupported()) }
+    async fn enforce_flush(&self, _: &mut WriterCore) -> Result<()> { Err(unsupported()) }
+    async fn park(&self, _: &mut WriterCore) -> Result<Parked> { Err(unsupported()) }
+    async fn edit_census(&self, _: &mut WriterCore, _: rtdb_format::census::CensusRegister) -> Result<()> { Err(unsupported()) }
+    async fn resolve_family(&self, _: &mut WriterCore, _: &FamilyResolution) -> Result<Receipt> { Err(unsupported()) }
+    async fn lineage_mask(&self, _: &mut WriterCore, _: Vec<([u8; 16], u64)>, _: &LineageErasures) -> Result<()> { Err(unsupported()) }
+    async fn raise_floor(&self, _: &mut WriterCore, _: u64) -> Result<FloorRaise> { Err(unsupported()) }
+    async fn collection_evidence(&self, _: &WriterCore, _: &dyn WriterReclaim) -> Vec<ShardEvidence> { Vec::new() }
+    async fn ledger_erase(&self, _: &mut WriterCore, _: Receipt) -> Result<Receipt> { Err(unsupported()) }
+    async fn calibrate_routers(&self, _: &mut WriterCore) -> Result<usize> { Ok(0) }
+    async fn retire_routers(
+        &self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<Uuid>, _: &BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<RouterRetirement>> { Err(unsupported()) }
+    async fn confirm_kept_totals(
+        &self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<Uuid>, _: &BTreeSet<KeptTotalIdentity>,
+    ) -> Result<BTreeSet<KeptTotalIdentity>> { Ok(BTreeSet::new()) }
+    async fn commit_router(&self, _: &mut WriterCore, _: LedgerMark, _: RouterCommit) -> Result<Receipt> { Err(unsupported()) }
+    async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
+    async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
+    async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
+}
+
+impl WriterCore {
+    /// The shard runtime port this writer was opened with.
+    pub fn plane(&self) -> Arc<dyn Plane> { Arc::clone(&self.options.plane) }
+
+    /// Whether the shard runtime runs in this writer.
+    pub fn is_sharded(&self) -> bool { self.plane_state.is_some() }
+
+    /// The runtime's state, while it runs: only the [`Plane`] that installed it downcasts it.
+    pub fn plane_state(&self) -> Option<&(dyn Any + Send + Sync)> { self.plane_state.as_deref() }
+
+    /// The runtime's state, mutably.
+    pub fn plane_state_mut(&mut self) -> Option<&mut (dyn Any + Send + Sync)> { self.plane_state.as_deref_mut() }
+
+    /// Installs the runtime's state: from here the database runs shards.
+    pub fn install_plane(&mut self, state: Box<dyn Any + Send + Sync>) { self.plane_state = Some(state); }
+
+    /// Takes the runtime's state out, as a park does once every shard merged into home.
+    pub fn take_plane(&mut self) -> Option<Box<dyn Any + Send + Sync>> { self.plane_state.take() }
+}

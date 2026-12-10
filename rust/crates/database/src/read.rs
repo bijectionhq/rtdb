@@ -208,6 +208,7 @@ impl DatabaseHandle {
     }
 
     pub async fn follower_shard_heads(&self) -> Result<Vec<super::sharded_read::FollowerPart>> {
+        use rtdb_writer::shard::WriterShards as _;
         let followed = self.followed_handle()?;
         let (heads, marks) = self.writes.follower_shard_heads(&followed.owner).await?;
         let marks = Arc::new(marks);

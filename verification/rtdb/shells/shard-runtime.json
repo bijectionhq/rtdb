@@ -48,7 +48,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "run routes to the shard writers only while a runtime runs": "let\\s*submission\\s*=\\s*if\\s*database\\.sharded\\.is_some\\(\\)\\s*\\{"
+        "run routes to the shard writers only while a runtime runs": "let\\s*submission\\s*=\\s*if\\s*database\\.is_sharded\\(\\)\\s*\\{"
       }
     }
   ]

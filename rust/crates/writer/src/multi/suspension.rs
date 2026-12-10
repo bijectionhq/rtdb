@@ -53,8 +53,8 @@ impl WriterCore {
         let admission = self.seat.admission.suspension;
         // A database of shards (SHARD-v1 §3): the scope names home's writer epoch, under which home appends for every
         // shard and the keepers fence its appends; this database holds no writer of its own.
-        if let Some(sharded) = self.sharded.as_deref() {
-            return admission.require_scope_for(&log.db, sharded.home().home_epoch().0, writer_epoch, kind);
+        if let Some(home_epoch) = self.is_sharded().then(|| self.plane().home_epoch(self)).flatten() {
+            return admission.require_scope_for(&log.db, home_epoch, writer_epoch, kind);
         }
         if seat.has_head_lease().is_some() && self.authority().is_ok() {
             return admission.require_scope_for(&log.db, seat.epoch.0, writer_epoch, kind);
