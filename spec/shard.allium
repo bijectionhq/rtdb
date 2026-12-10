@@ -313,3 +313,31 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
     for bound in EscrowedBoundAtCut:
         bound.over_admitted <= bound.largest_block
 }
+
+-- SHARD-v2 R59, a bound held in committed rows: the parent row (sys.bounds) holds max, free, debt and every owner's outstanding block; each owner's block row (sys.bound_blocks) holds spent, headroom and a lease.
+-- spent is committed data that changes only through committed spends and refunds and never expires; headroom is leased, and lease expiry returns headroom only.
+-- Conservation at every cut: the sum of every block's spent plus headroom, plus free, equals max plus debt.
+-- A spend within live headroom moves headroom into spent at its owner alone; a refund or credit moves spent into headroom and is never refused.
+-- A borrow, refill or reclaim writes the parent row and the block rows in the same commit as the spend: an Xact between the block's owner and the parent's, local where they are one shard.
+-- A refusal comes only after every other owner's headroom is folded back at one cut, so it holds exactly when the bounded quantity plus the spend exceeds max.
+-- Lowering max sets debt, which folds pay back first; a block lent under a higher max is not spendable until re-lent; spent above max is never refused retroactively.
+-- Lease time is the commit's history time, so a lease decision is a pure function of the rows and the commit, judged alike by every replay.
+-- Implemented in rtdb-budget escrow::bound and the typed commit judge; the shell is escrow-bounds.
+invariant ABoundHeldInRowsConservesAndRefusesExactly {
+    for bound in BoundRowsAtCut:
+        bound.spent_total + bound.headroom_total + bound.free = bound.max + bound.debt
+        bound.refused implies bound.headroom_outside_asker = 0
+        bound.refused implies bound.spent_total + bound.delta > bound.max
+}
+
+entity BoundRowsAtCut {
+    cut: history/Cut
+    max: Integer
+    free: Integer
+    debt: Integer
+    spent_total: Integer
+    headroom_total: Integer
+    headroom_outside_asker: Integer
+    delta: Integer
+    refused: Boolean
+}

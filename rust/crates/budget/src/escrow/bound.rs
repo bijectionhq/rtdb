@@ -1,0 +1,455 @@
+//! An escrowed bound as committed rows (SHARD-v2 R59): the parent row and each owner's block row, and the movements between
+//! them, as pure values the commit judge reads at one cut and writes in the same commit as the spend that moved them.
+//!
+//! One concept with R45: a bound is the commit-judged capacity condition over a declared total, held in escrow so that a spend
+//! asks nobody while its owner's block has room.
+//!
+//! - **Block.** Each owner holds a [`BlockRow`] `{spent, headroom, lease}`. `spent` is committed data: it changes only through
+//!   committed spends and refunds, and it never expires. `headroom` is leased: past its lease, the owner cannot spend it, and
+//!   the next movement that reads the block folds it back ([`BoundRow::fold`]). Lease expiry returns headroom only.
+//! - **Parent.** The [`BoundRow`] holds `max`, `free`, `debt` and every owner's outstanding block (its `spent + headroom`, as the
+//!   last movement left it). Conservation, at every cut: `Σ(spent + headroom) + free = max + debt` ([`Accounts::conserved`]).
+//! - **Spend.** A positive delta within the live headroom moves headroom into spent, at the owner, alone ([`BlockRow::spend`]).
+//!   A negative delta (a refund or a credit) is never refused: it moves spent back into headroom.
+//! - **Borrow and refill.** Only when the headroom runs out does the owner borrow from the parent ([`BoundRow::lend`]), which
+//!   lends half of what is free and never less than the spend needs, so blocks shrink as the bound nears.
+//! - **Refusal.** The parent refuses only after a reclaim at one cut: every other owner's headroom folded back
+//!   ([`BoundRow::reclaim`]), and the spend still does not fit. Every block is then spent, so a refusal is exact:
+//!   `Σ spent + delta > max`.
+//! - **Lowering.** Lowering `max` ([`BoundRow::set_max`]) takes what it can from `free` and records the rest as `debt`, which the
+//!   next folds pay back first. Spent above the new maximum is never refused retroactively: new spends refuse until the total is
+//!   back under it. A block lent under a higher maximum is not spendable until it is re-lent ([`BlockRow::lent_under`]), so a
+//!   lowering binds the next spend of every owner.
+//!
+//! Time is the commit's history time in microseconds, which every replay of the commit judges at again: a lease decision is a
+//! pure function of the rows and the commit.
+
+use std::collections::BTreeMap;
+
+/// How long a lent headroom may be spent past the commit that lent it, in history-time microseconds.
+pub const LEASE_MICROS: i64 = 30_000_000;
+
+/// An owner's block of a bound, as its row holds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BlockRow {
+    /// What the owner's committed rows hold of the bounded quantity. Committed data: it never expires.
+    pub spent: u64,
+    /// What the owner may still spend without asking the parent, while its lease lives.
+    pub headroom: u64,
+    /// The history time the headroom may be spent until, exclusive.
+    pub lease_until: i64,
+    /// The bound's maximum when the headroom was lent: a lowering below it makes the headroom unspendable until it is re-lent.
+    pub lent_under: u64,
+}
+
+/// What a spend lacks: the amount above the block's live headroom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Short {
+    pub missing: u64,
+}
+
+impl BlockRow {
+    /// What the block holds in all, spent or not: the parent's account of it.
+    pub const fn granted(&self) -> u64 { self.spent.saturating_add(self.headroom) }
+
+    /// The headroom spendable at `now` under the bound's current `max`: nothing past the lease, nothing lent under a higher maximum.
+    pub const fn live_headroom(&self, max: u64, now: i64) -> u64 {
+        if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }
+    }
+
+    /// A signed spend of `delta` at `now` under `max`. A positive delta is the block's own bounded add: headroom into spent, asking
+    /// nobody; [`Short`] says what the parent must lend first. A negative delta is a refund or a credit and is never refused: it
+    /// moves spent back into headroom (no more than was spent), lapsed lease or not.
+    pub fn spend(&self, delta: i64, max: u64, now: i64) -> Result<Self, Short> {
+        if delta <= 0 {
+            let back = self.spent.min(delta.unsigned_abs());
+            return Ok(Self { spent: self.spent - back, headroom: self.headroom.saturating_add(back), ..*self });
+        }
+        let add = delta.unsigned_abs();
+        let live = self.live_headroom(max, now);
+        if add <= live {
+            return Ok(Self { spent: self.spent.saturating_add(add), headroom: self.headroom - add, ..*self });
+        }
+        Err(Short { missing: add - live })
+    }
+}
+
+/// The parent of a bound, as its row holds it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoundRow {
+    pub max: u64,
+    /// What the parent can lend now.
+    pub free: u64,
+    /// What the blocks hold above a lowered maximum, until folds pay it back.
+    pub debt: u64,
+    /// Each owner's outstanding block, `spent + headroom` as the last movement left it.
+    pub blocks: BTreeMap<u64, u64>,
+}
+
+/// What a parent holds at one cut. The identity is the conservation law of an escrowed bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Accounts {
+    pub max: u64,
+    /// Every owner's block, spent or not.
+    pub blocks: u64,
+    pub free: u64,
+    pub debt: u64,
+}
+
+impl Accounts {
+    /// `Σ(spent + headroom) + free == max + debt`: nothing is orphaned and nothing is counted twice, at every cut.
+    pub const fn conserved(&self) -> bool { self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt) }
+}
+
+/// The proof of a refusal: every block was folded back at one cut, and the spend does not fit what is free.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub max: u64,
+    /// What every owner has spent, after the reclaim: all of what the blocks hold.
+    pub spent: u64,
+    /// What the refused spend asked for.
+    pub delta: u64,
+}
+
+impl BoundRow {
+    /// The parent of a bound never lent: all of `max` is free.
+    pub fn new(max: u64) -> Self { Self { max, free: max, debt: 0, blocks: BTreeMap::new() } }
+
+    /// The parent's account at this cut.
+    pub fn accounts(&self) -> Accounts {
+        let blocks = self.blocks.values().fold(0u64, |sum, granted| sum.saturating_add(*granted));
+        Accounts { max: self.max, blocks, free: self.free, debt: self.debt }
+    }
+
+    /// What `owner`'s block holds in the parent's account.
+    pub fn granted(&self, owner: u64) -> u64 { self.blocks.get(&owner).copied().unwrap_or(0) }
+
+    /// The owners holding a block, every one of which a reclaim reads.
+    pub fn owners(&self) -> impl Iterator<Item = u64> + '_ { self.blocks.keys().copied() }
+
+    /// Sets the bound to `max` (a redefine). Raising it pays the debt first and frees the rest. Lowering it takes what it can from
+    /// `free` and records the remainder as debt, which every later fold pays back before it frees anything.
+    pub fn set_max(&mut self, max: u64) {
+        if max >= self.max {
+            self.returned(max - self.max);
+        } else {
+            let cut = self.max - max;
+            let taken = cut.min(self.free);
+            self.free -= taken;
+            self.debt = self.debt.saturating_add(cut - taken);
+        }
+        self.max = max;
+    }
+
+    /// An amount back in the parent: it pays the debt first, then is free.
+    fn returned(&mut self, amount: u64) {
+        let paid = amount.min(self.debt);
+        self.debt -= paid;
+        self.free = self.free.saturating_add(amount - paid);
+    }
+
+    /// Folds `owner`'s headroom back (a fold-back at lease end, a reclaim, a handoff): the block keeps what it spent, which never
+    /// expires, and the parent takes the rest. Returns what went back.
+    pub fn fold(&mut self, owner: u64, block: &mut BlockRow) -> u64 {
+        let back = block.headroom;
+        block.headroom = 0;
+        self.debit(owner, back);
+        self.returned(back);
+        back
+    }
+
+    fn debit(&mut self, owner: u64, amount: u64) {
+        if let Some(granted) = self.blocks.get_mut(&owner) {
+            *granted = granted.saturating_sub(amount);
+            if *granted == 0 {
+                self.blocks.remove(&owner);
+            }
+        }
+    }
+
+    fn credit(&mut self, owner: u64, amount: u64) {
+        if amount > 0 {
+            *self.blocks.entry(owner).or_insert(0) += amount;
+        }
+    }
+
+    /// Lends `owner` at least `need` at `now`: half of what is free, never less than `need`. Its own headroom is folded back first,
+    /// so what it holds after is one fresh lease under the current maximum. `None` when what is free after that fold cannot cover
+    /// `need`, and then nothing moves.
+    pub fn lend(&mut self, owner: u64, block: &mut BlockRow, need: u64, now: i64) -> Option<u64> {
+        let (mut parent, mut held) = (self.clone(), *block);
+        parent.fold(owner, &mut held);
+        if parent.free < need {
+            return None;
+        }
+        let amount = need.max(parent.free / 2).min(parent.free);
+        parent.free -= amount;
+        parent.credit(owner, amount);
+        held.headroom = amount;
+        held.lease_until = now.saturating_add(LEASE_MICROS);
+        held.lent_under = parent.max;
+        *self = parent;
+        *block = held;
+        Some(amount)
+    }
+
+    /// The reclaim at one cut: every other owner's headroom folded back, expired or not. `others` must be every owner the parent
+    /// lists but `owner`; an owner missing from it leaves the reclaim incomplete ([`Missing`]), and nothing is refused on it.
+    pub fn reclaim<'b>(
+        &mut self, owner: u64, others: impl IntoIterator<Item = (u64, &'b mut BlockRow)>,
+    ) -> Result<u64, Missing> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut back = 0u64;
+        for (other, block) in others {
+            if other == owner { continue; }
+            seen.insert(other);
+            back = back.saturating_add(self.fold(other, block));
+        }
+        let missing: Vec<u64> = self.owners().filter(|other| *other != owner && !seen.contains(other)).collect();
+        if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }
+    }
+
+    /// A merge, a retirement or a restore that ends `from`'s ownership in favour of `to`: `from`'s headroom goes back to the parent
+    /// and what it spent moves to `to`'s block, in the one commit, so no block is orphaned and no spent amount is dropped or counted
+    /// twice. `from` holds nothing after.
+    pub fn fold_into(&mut self, from: u64, ended: &mut BlockRow, to: u64, receiver: &mut BlockRow) -> u64 {
+        let returned = self.fold(from, ended);
+        if from == to {
+            return returned;
+        }
+        let moved = ended.spent;
+        self.debit(from, moved);
+        self.credit(to, moved);
+        receiver.spent = receiver.spent.saturating_add(moved);
+        ended.spent = 0;
+        returned
+    }
+}
+
+/// A reclaim that did not read every block the parent lists: the owners still to read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missing {
+    pub owners: Vec<u64>,
+}
+
+/// One spend of `delta` by `owner` on a bound of `max`, at `now`, judged over the rows read at one cut: the block alone while it
+/// has room, the parent once it does not, every block the parent lists once the parent has no room either.
+#[derive(Debug)]
+pub enum Judged {
+    /// Within the block: only the block row changes.
+    Local(BlockRow),
+    /// The parent lent: the parent row and the block row change, in the same commit.
+    Borrowed { bound: BoundRow, block: BlockRow },
+    /// A reclaim at one cut made room: the parent and every block row change, in the same commit.
+    Reclaimed { bound: BoundRow, block: BlockRow, others: BTreeMap<u64, BlockRow> },
+    /// Every block was folded back at one cut and the spend does not fit.
+    Refused(Refused),
+    /// The judge needs the parent row, which it has not read.
+    NeedsParent,
+    /// The judge needs these owners' blocks to reclaim at one cut.
+    NeedsBlocks(Missing),
+}
+
+/// The pure decision of one spend. `bound` is the parent row read at the cut (`None` while unread; a parent never lent reads as
+/// [`BoundRow::new`]), `others` every other owner's block read at the cut (`None` while unread).
+pub fn judge(
+    owner: u64, block: BlockRow, delta: i64, max: u64, now: i64, bound: Option<&BoundRow>, others: Option<&BTreeMap<u64, BlockRow>>,
+) -> Judged {
+    if let Ok(spent) = block.spend(delta, max, now) {
+        return Judged::Local(spent);
+    }
+    let Some(bound) = bound else { return Judged::NeedsParent };
+    let add = delta.unsigned_abs();
+    let mut parent = bound.clone();
+    parent.set_max(max);
+    let mut block = block;
+    if parent.lend(owner, &mut block, add, now).is_some() {
+        let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
+        return Judged::Borrowed { bound: parent, block: spent };
+    }
+    let Some(others) = others else {
+        return match parent.owners().any(|other| other != owner) {
+            true => Judged::NeedsBlocks(Missing { owners: parent.owners().filter(|other| *other != owner).collect() }),
+            false => refused(&parent, &block, add),
+        };
+    };
+    let mut folded = others.clone();
+    if let Err(missing) = parent.reclaim(owner, folded.iter_mut().map(|(other, block)| (*other, block))) {
+        return Judged::NeedsBlocks(missing);
+    }
+    if parent.lend(owner, &mut block, add, now).is_some() {
+        let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
+        return Judged::Reclaimed { bound: parent, block: spent, others: folded };
+    }
+    refused(&parent, &block, add)
+}
+
+/// The refusal at one cut: every other block holds only what it spent, so all the blocks hold but the asker's own headroom is spent.
+fn refused(parent: &BoundRow, block: &BlockRow, delta: u64) -> Judged {
+    let spent = parent.accounts().blocks.saturating_sub(block.headroom);
+    Judged::Refused(Refused { max: parent.max, spent, delta })
+}
+
+/// The parent row's `blocks` column: a version byte, then each owner and its outstanding block, both little-endian `u64`.
+pub fn encode_blocks(blocks: &BTreeMap<u64, u64>) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(1 + blocks.len() * 16);
+    bytes.push(BLOCKS_VERSION);
+    for (owner, granted) in blocks {
+        bytes.extend_from_slice(&owner.to_le_bytes());
+        bytes.extend_from_slice(&granted.to_le_bytes());
+    }
+    bytes
+}
+
+/// The owners' blocks `bytes` hold, `None` for a version or length it does not know, or an owner named twice or out of order.
+pub fn decode_blocks(bytes: &[u8]) -> Option<BTreeMap<u64, u64>> {
+    let (&version, body) = bytes.split_first()?;
+    if version != BLOCKS_VERSION || body.len() % 16 != 0 {
+        return None;
+    }
+    let mut blocks = BTreeMap::new();
+    let mut last = None;
+    for entry in body.chunks_exact(16) {
+        let owner = u64::from_le_bytes(entry[..8].try_into().ok()?);
+        let granted = u64::from_le_bytes(entry[8..].try_into().ok()?);
+        if last.is_some_and(|last| last >= owner) || granted == 0 {
+            return None;
+        }
+        last = Some(owner);
+        blocks.insert(owner, granted);
+    }
+    Some(blocks)
+}
+
+/// The format version of the parent row's `blocks` column.
+pub const BLOCKS_VERSION: u8 = 1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_000_000;
+
+    fn lent(bound: &mut BoundRow, owner: u64, need: u64) -> BlockRow {
+        let mut block = BlockRow::default();
+        bound.lend(owner, &mut block, need, NOW).expect("room");
+        block
+    }
+
+    #[test]
+    fn a_spend_within_the_block_is_local_and_moves_headroom_into_spent() {
+        let mut bound = BoundRow::new(100);
+        let block = lent(&mut bound, 1, 10);
+        assert_eq!(block.headroom, 50, "half of what is free");
+        let Judged::Local(after) = judge(1, block, 7, 100, NOW, None, None) else { panic!("a local spend asks nobody") };
+        assert_eq!((after.spent, after.headroom), (7, 43));
+        assert_eq!(after.granted(), block.granted(), "a spend moves nothing between owner and parent");
+    }
+
+    #[test]
+    fn an_exhausted_block_borrows_from_the_parent_in_the_same_commit() {
+        let mut bound = BoundRow::new(100);
+        let block = lent(&mut bound, 1, 10).spend(50, 100, NOW).expect("within the block");
+        assert_eq!((block.spent, block.headroom, bound.free), (50, 0, 50));
+        assert!(matches!(judge(1, block, 5, 100, NOW, None, None), Judged::NeedsParent), "only a block out of room reads the parent");
+        let Judged::Borrowed { bound: after, block } = judge(1, block, 5, 100, NOW, Some(&bound), None) else { panic!("borrowed") };
+        assert_eq!((block.spent, block.headroom), (55, 20), "half of the 50 free, of which the spend took 5");
+        assert_eq!(after.free, 25);
+        assert!(after.accounts().conserved());
+    }
+
+    #[test]
+    fn a_refusal_comes_only_after_a_reclaim_of_every_other_block_at_one_cut() {
+        let mut bound = BoundRow::new(100);
+        let mut a = lent(&mut bound, 1, 10);
+        let mut b = lent(&mut bound, 2, 10);
+        // A spends its whole block; B spent 5 of its 25.
+        a = a.spend(i64::try_from(a.headroom).unwrap(), 100, NOW).unwrap();
+        b = b.spend(5, 100, NOW).unwrap();
+        let free = bound.free;
+        assert!(matches!(judge(1, a, 30, 100, NOW, Some(&bound), None), Judged::NeedsBlocks(Missing { ref owners }) if *owners == vec![2]),
+            "{free} free is short: B's headroom must come back before anyone is refused");
+        let others = BTreeMap::from([(2, b)]);
+        let Judged::Reclaimed { bound: after, block, others } = judge(1, a, 30, 100, NOW, Some(&bound), Some(&others)) else { panic!("room after the reclaim") };
+        assert_eq!(others[&2].headroom, 0);
+        assert_eq!(others[&2].spent, 5, "the reclaim never takes what B spent");
+        assert_eq!(block.spent, 80);
+        assert!(after.accounts().conserved());
+        let Judged::Refused(refused) = judge(1, block, 16, 100, NOW, Some(&after), Some(&others)) else { panic!("exactly full") };
+        assert_eq!(refused, Refused { max: 100, spent: 85, delta: 16 }, "refused only when Σ spent + delta exceeds max");
+        assert!(matches!(judge(1, block, 15, 100, NOW, Some(&after), Some(&others)), Judged::Borrowed { .. } | Judged::Reclaimed { .. }));
+    }
+
+    #[test]
+    fn spent_never_expires_and_a_lapsed_lease_returns_headroom_only() {
+        let mut bound = BoundRow::new(100);
+        let block = lent(&mut bound, 1, 10).spend(20, 100, NOW).unwrap();
+        let later = NOW + LEASE_MICROS;
+        assert_eq!(block.live_headroom(100, later), 0, "past its lease the owner cannot spend its headroom");
+        let mut lapsed = block;
+        assert_eq!(bound.fold(1, &mut lapsed), 30, "the fold returns the headroom");
+        assert_eq!(lapsed.spent, 20, "what was spent stays spent");
+        assert_eq!(bound.granted(1), 20);
+        assert!(bound.accounts().conserved());
+    }
+
+    #[test]
+    fn a_refund_is_never_refused_and_moves_spent_into_headroom() {
+        let mut bound = BoundRow::new(10);
+        let block = lent(&mut bound, 1, 10).spend(10, 10, NOW).unwrap();
+        let late = NOW + 10 * LEASE_MICROS;
+        let refunded = block.spend(-4, 1, late).expect("a refund is never refused, lapsed or lowered");
+        assert_eq!((refunded.spent, refunded.headroom), (6, 4));
+        assert_eq!(refunded.spend(-100, 1, late).unwrap().spent, 0, "a refund returns no more than was spent");
+        assert!(matches!(judge(1, block, -3, 10, late, None, None), Judged::Local(_)));
+    }
+
+    #[test]
+    fn lowering_the_maximum_sets_debt_that_folds_pay_back_and_spent_above_it_is_never_refused_retroactively() {
+        let mut bound = BoundRow::new(100);
+        let block = lent(&mut bound, 1, 10).spend(40, 100, NOW).unwrap();
+        bound.set_max(30);
+        assert_eq!((bound.free, bound.debt), (0, 0 + 20), "50 was free, 70 cut: 50 from free and 20 owed");
+        assert!(bound.accounts().conserved());
+        assert_eq!(block.live_headroom(30, NOW), 0, "headroom lent under 100 is not spendable under 30");
+        let Judged::Refused(refused) = judge(1, block, 1, 30, NOW, Some(&bound), Some(&BTreeMap::new())) else { panic!("over the new max") };
+        assert_eq!(refused.spent, 40, "the 40 spent stays: never refused retroactively");
+        let refunded = block.spend(-15, 30, NOW).unwrap();
+        let mut back = bound.clone();
+        let mut folded = refunded;
+        back.fold(1, &mut folded);
+        assert_eq!((back.debt, back.free, folded.spent), (0, 5, 25), "the fold paid the debt first");
+        assert!(back.accounts().conserved());
+    }
+
+    #[test]
+    fn one_owner_holds_the_parent_and_the_block_and_every_movement_is_local() {
+        let bound = BoundRow::new(8);
+        let Judged::Borrowed { bound, block } = judge(0, BlockRow::default(), 8, 8, NOW, Some(&bound), None) else { panic!("lent") };
+        assert_eq!(block.spent, 8);
+        assert!(matches!(judge(0, block, 1, 8, NOW, Some(&bound), None), Judged::Refused(_)), "no other owner: the parent alone decides");
+    }
+
+    #[test]
+    fn a_merge_folds_the_ended_block_into_the_receiver_and_orphans_nothing() {
+        let mut bound = BoundRow::new(100);
+        let mut ended = lent(&mut bound, 1, 10).spend(12, 100, NOW).unwrap();
+        let mut receiver = lent(&mut bound, 2, 10).spend(3, 100, NOW).unwrap();
+        let returned = bound.fold_into(1, &mut ended, 2, &mut receiver);
+        assert_eq!(returned, 38);
+        assert_eq!((ended.granted(), receiver.spent), (0, 15));
+        assert_eq!(bound.granted(1), 0);
+        assert_eq!(bound.granted(2), receiver.granted());
+        assert!(bound.accounts().conserved());
+    }
+
+    #[test]
+    fn the_blocks_column_round_trips_and_refuses_what_it_does_not_know() {
+        let blocks = BTreeMap::from([(1, 50), (7, 5)]);
+        assert_eq!(decode_blocks(&encode_blocks(&blocks)), Some(blocks));
+        let mut bytes = encode_blocks(&BTreeMap::new());
+        bytes[0] = BLOCKS_VERSION + 1;
+        assert_eq!(decode_blocks(&bytes), None);
+        assert_eq!(decode_blocks(&[BLOCKS_VERSION, 0]), None);
+    }
+}

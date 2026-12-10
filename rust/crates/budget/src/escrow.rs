@@ -21,6 +21,7 @@
 
 use std::{collections::BTreeMap, time::{Duration, Instant}};
 
+pub mod bound;
 pub mod record;
 
 /// How long a block lives past the last call its owner made on the parent.

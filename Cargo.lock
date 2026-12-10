@@ -4385,6 +4385,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-conformance"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "prost",
+ "rtdb-adapter-api",
+ "rtdb-adapter-server",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-typed",
+ "rtdb-value",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-crypto"
 version = "0.1.0"
 dependencies = [

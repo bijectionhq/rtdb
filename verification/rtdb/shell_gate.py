@@ -9221,6 +9221,35 @@ class ShellTests(unittest.TestCase):
             shell, "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)",
             slot_tail, (slot_tail + "use rtdb_budget::escrow::LEASE_TTL;\n", slot_tail + "const T: u64 = SPEND_TTL;\n"))
 
+    def test_an_escrowed_bound_held_in_rows_conserves_and_refuses_only_after_a_reclaim_at_one_cut(self):
+        shell = "escrow-bounds"
+        conserve = "a bound's rows conserve: the blocks' spent plus headroom, plus the parent's free amount, equal the maximum plus the debt of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)"
+        spent = "spent never expires: a fold, at lease end or in a reclaim, returns the headroom and keeps what the owner spent (SHARD-v2 R59)"
+        leased = "headroom is leased: past its lease, or lent under a higher maximum, it cannot be spent (SHARD-v2 R59)"
+        reclaim = "a spend refuses only after a reclaim of every other owner's headroom at one cut (SHARD-v2 R59)"
+        complete = "a reclaim that did not read every block the parent lists is incomplete and refuses nothing (SHARD-v2 R59)"
+        refund = "a refund or a credit is never refused: it moves spent back into headroom (SHARD-v2 R59)"
+        lower = "lowering the maximum takes what it can from free and owes the rest as debt (SHARD-v2 R59)"
+        debt = "what comes back to the parent pays the debt first (SHARD-v2 R59)"
+        half = "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)"
+        for law, original, mutants in (
+            (conserve, "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)",
+             ("self.blocks.saturating_add(self.free) <= self.max.saturating_add(self.debt)", "self.blocks.saturating_add(self.free) == self.max")),
+            (spent, "let back = block.headroom;\n        block.headroom = 0;",
+             ("let back = block.granted();\n        block.headroom = 0;\n        block.spent = 0;",)),
+            (leased, "if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }",
+             ("if self.lent_under <= max { self.headroom } else { 0 }", "if now < self.lease_until { self.headroom } else { 0 }")),
+            (reclaim, "return match parent.owners().any(|other| other != owner) {", ("return match false {",)),
+            (complete, "if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }", ("Ok(back)",)),
+            (refund, "if delta <= 0 {\n            let back = self.spent.min(delta.unsigned_abs());",
+             ("if delta < 0 {\n            let back = self.spent.min(delta.unsigned_abs());", "if false {\n            let back = self.spent.min(delta.unsigned_abs());")),
+            (lower, "self.debt = self.debt.saturating_add(cut - taken);", ("self.debt = self.debt;",)),
+            (debt, "let paid = amount.min(self.debt);", ("let paid = 0;",)),
+            (half, "let amount = need.max(parent.free / 2).min(parent.free);",
+             ("let amount = parent.free;", "let amount = need.max(parent.free).min(parent.free);")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_total_declares_an_optional_escrowed_bound_that_a_redefine_moves_but_never_re_keys(self):
         shell = "total-bound"
         valid = "a total's bound is validated against the total it is declared on: an Int64 sum or the count, a scope inside the group, a positive i64 maximum (SHARD-v2 R59, R45)"
