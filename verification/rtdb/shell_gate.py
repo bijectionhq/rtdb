@@ -16810,6 +16810,12 @@ class ShellTests(unittest.TestCase):
              "evidence.principal != principal", "false"),
             ("a reservation opens the deciding conflict only under its original authority and a retained predecessor",
              "!retained.contains(&evidence.position)", "false"),
+            ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
+             "self.reservation_redemptions.insert(conflict, receipt);", ""),
+            ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
+             "if let Some(granted) = self.reservation_redemptions.get(&conflict)", "if let Some(granted) = None::<&ReservationRedemption>"),
+            ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
+             "for entry in snapshot.reservation_redemptions", "for entry in Vec::<proto::ReservationRedemptionEntry>::new()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -190,7 +190,7 @@ pub(super) struct Adoption {
 pub(super) struct Reservation {
     #[prost(uint64, tag = "1")]
     sequence: u64,
-    #[prost(oneof = "WireReservation", tags = "2, 3, 4")]
+    #[prost(oneof = "WireReservation", tags = "2, 3, 4, 5")]
     event: Option<WireReservation>,
 }
 
@@ -202,6 +202,8 @@ enum WireReservation {
     Ended(Empty),
     #[prost(message, tag = "4")]
     Lapsed(Empty),
+    #[prost(message, tag = "5")]
+    Redeemed(WireRedeemed),
 }
 
 #[derive(Message)]
@@ -214,6 +216,18 @@ struct WireReserved {
     lapse: i64,
     #[prost(bytes = "vec", tag = "4")]
     footprint: Vec<u8>,
+}
+
+#[derive(Message)]
+struct WireRedeemed {
+    #[prost(message, optional, tag = "1")]
+    turn: Option<WireReserved>,
+    #[prost(uint64, tag = "2")]
+    predecessor: u64,
+    #[prost(bytes = "vec", tag = "3")]
+    attempt: Vec<u8>,
+    #[prost(uint64, tag = "4")]
+    lease_micros: u64,
 }
 
 #[derive(Message)]
@@ -316,6 +330,12 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 ReservationEvent::Reserved { principal, class, lapse, footprint } => WireReservation::Reserved(WireReserved {
                     principal: principal.to_vec(), class: class.to_vec(), lapse: *lapse, footprint: footprint.clone(),
                 }),
+                ReservationEvent::Redeemed { principal, class, lapse, footprint, predecessor, attempt, lease_micros } => {
+                    WireReservation::Redeemed(WireRedeemed {
+                        turn: Some(WireReserved { principal: principal.to_vec(), class: class.to_vec(), lapse: *lapse, footprint: footprint.clone() }),
+                        predecessor: *predecessor, attempt: attempt.to_vec(), lease_micros: *lease_micros,
+                    })
+                }
                 ReservationEvent::Ended => WireReservation::Ended(Empty {}),
                 ReservationEvent::Lapsed => WireReservation::Lapsed(Empty {}),
             }),
@@ -479,7 +499,7 @@ pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
     if reservation.sequence == 0 {
         return Err(invalid("A reservation turn has a sequence above 0"));
     }
-    let event = match reservation.event.ok_or_else(|| invalid("A reservation record is a reserve, an end or a lapse"))? {
+    let event = match reservation.event.ok_or_else(|| invalid("A reservation record must contain an event"))? {
         WireReservation::Reserved(reserved) => ReservationEvent::Reserved {
             principal: reserved.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
             class: reserved.class.try_into().map_err(|_| invalid("A reservation's class token has 32 bytes"))?,
@@ -488,6 +508,17 @@ pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
         },
         WireReservation::Ended(_) => ReservationEvent::Ended,
         WireReservation::Lapsed(_) => ReservationEvent::Lapsed,
+        WireReservation::Redeemed(redeemed) => {
+            let turn = redeemed.turn.ok_or_else(|| invalid("A redemption carries its granted turn"))?;
+            if redeemed.lease_micros == 0 { return Err(invalid("A redemption grants a positive lease")); }
+            ReservationEvent::Redeemed {
+                principal: turn.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
+                class: turn.class.try_into().map_err(|_| invalid("A reservation's class token has 32 bytes"))?,
+                lapse: turn.lapse, footprint: turn.footprint, predecessor: redeemed.predecessor,
+                attempt: redeemed.attempt.try_into().map_err(|_| invalid("A redemption's attempt has 32 bytes"))?,
+                lease_micros: redeemed.lease_micros,
+            }
+        }
     };
     Ok(ShardRecord::Reservation { sequence: reservation.sequence, event })
 }

@@ -72,6 +72,9 @@ An unrecorded hosted `AssertFailed` can include the deciding guard's footprint i
 The adapter seals the footprint to the original principal, effective read scope, database and attempt, and reuses an authenticated signed dependency for a witness or an answer guard.
 The serving token decoder admits that evidence only under the same authority and at a retained predecessor in the current incarnation.
 It identifies the redemption by the authenticated attempt and predecessor, independent of how many times the same conflict is sealed.
+The home journal has a single redemption event for a conflict identity and the turn it grants.
+The placement fold keeps the original sequence, lapse and lease charge in the checkpoint after a live turn ends.
+A duplicate redemption record cannot add a second turn or resurrect the first turn.
 The writer compares the set against the tokens of live turns at ordering.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.

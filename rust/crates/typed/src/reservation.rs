@@ -34,7 +34,7 @@ pub struct AfterConflict {
 
 /// An authenticated retry identity at the predecessor where it was refused.
 /// Different seals of the same refused attempt name the same redemption.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct ConflictId {
     pub predecessor: u64,
     pub attempt: Digest,

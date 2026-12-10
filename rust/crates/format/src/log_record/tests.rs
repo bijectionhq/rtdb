@@ -156,6 +156,10 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         } },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Ended },
         ShardRecord::Reservation { sequence: 8, event: ReservationEvent::Lapsed },
+        ShardRecord::Reservation { sequence: 9, event: ReservationEvent::Redeemed {
+            principal: [3; 32], class: [4; 32], lapse: 900, footprint: vec![1, 2, 3],
+            predecessor: 12, attempt: [5; 32], lease_micros: 300,
+        } },
     ]
 }
 
@@ -213,7 +217,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
-    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 59, 59, 59, 52, 56, 48, 52, 60, 60, 61, 61];
+    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60, 61, 61];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);

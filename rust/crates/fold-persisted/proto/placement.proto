@@ -86,6 +86,15 @@ message ReservationEntry {
   optional bytes footprint = 5;
 }
 
+// The receipt of a consumed conflict, retained independently of its live turn.
+message ReservationRedemptionEntry {
+  optional uint64 predecessor = 1;
+  optional bytes attempt = 2;
+  optional uint64 sequence = 3;
+  optional sint64 lapse = 4;
+  optional uint64 lease_micros = 5;
+}
+
 // SHARD-v2 §5.1, R56: one row of the anchor table, `a(unit)`, at the shard that owns its cell. Units are named only by digest
 // and places only by their 4-byte iid prefix (no bytes for home).
 message UnitAnchorEntry {
@@ -139,4 +148,5 @@ message ShardPlacementSnapshot {
   repeated UnitAnchorEntry anchors = 17;
   repeated UnitMarkerEntry markers = 18;
   repeated ScopedGrantEntry scoped_grants = 19;
+  repeated ReservationRedemptionEntry reservation_redemptions = 20;
 }

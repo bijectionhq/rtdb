@@ -111,6 +111,7 @@
       ],
       "require": {
         "the placement map folds home's reservation records, so every replay and every root holds the book (SHARD-v2 R40)": "ShardRecord::Reservation\\s*\\{\\s*sequence,\\s*event\\s*\\}\\s*=>\\s*next\\.reservation\\(\\*sequence,\\s*event\\)\\?,",
+        "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)if let Some\\(granted\\) = self\\.reservation_redemptions\\.get\\(&conflict\\) \\{\\s*return if \\*granted == receipt \\{ Ok\\(\\(\\)\\) \\} else \\{.*?self\\.reservation_redemptions\\.insert\\(conflict, receipt\\);\\s*self\\.reservations\\.insert\\(sequence, LiveReservation.*?reservation_redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.reservation_redemptions.*?reservation_redemptions,\\s*seats,",
         "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "self\\.reservations\\.entry\\(sequence\\)\\.or_insert_with\\(",
         "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => \\{\\s*self\\.reservations\\.remove\\(&sequence\\);",
         "a snapshot carries the live turns (SHARD-v2 R40)": "reservations: self\\.reservations\\.iter\\(\\)\\.map\\(\\|\\(&sequence, turn\\)\\| proto::ReservationEntry \\{",

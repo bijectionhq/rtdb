@@ -189,6 +189,11 @@ pub enum ReservationEvent {
     /// layer's canonical encoding, which this layer carries opaque. A turn whose lapse is at or before the frame's own is a
     /// refusal at reserve, so none is written.
     Reserved { principal: [u8; 32], class: [u8; 32], lapse: i64, footprint: Vec<u8> },
+    /// A hosted conflict is consumed in the same record that grants its turn and records its charged lease.
+    Redeemed {
+        principal: [u8; 32], class: [u8; 32], lapse: i64, footprint: Vec<u8>,
+        predecessor: u64, attempt: [u8; 32], lease_micros: u64,
+    },
     /// The turn ended because its attempt settled.
     Ended,
     /// The turn ended because it lapsed unsettled, judged on the witnessed or keeper time home's effects port gives.

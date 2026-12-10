@@ -196,6 +196,8 @@ rule CommitTransaction {
 -- A hosted Submit refused by a common guard at an admitted predecessor can return a sealed footprint for that deciding guard.
 -- The seal binds the database, caller, read scope, incarnation, predecessor and conflicting attempt, and hides the footprint from callers.
 -- The reservation decoder authenticates its original scope and principal against the current incarnation and retained predecessor before yielding a conflict identity.
+-- The reservation journal can consume that identity in the same record as the ordered grant and its charged lease.
+-- A grant receipt survives settlement and lapse, including checkpoint and replay, and replaying its redemption cannot reopen the turn.
 -- Token equality is the store's only comparison.
 -- A reserved attempt whose turn has lapsed ends with Expired and applies no effects.
 -- A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.

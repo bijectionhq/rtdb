@@ -94,8 +94,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
-            // The schema before cells (SHARD-v2 R57 §2): this file without the cell entry and the snapshot's field 13.
             let mut prefixes = canonical.clone();
+            let file = prefixes.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
+            file.message_type.retain(|ty| ty.name() != "ReservationRedemptionEntry");
+            let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
+            snapshot.field.retain(|field| field.number() != 20);
+            let id: [u8; 32] = Sha256::digest(prefixes.encode_to_vec()).into();
+            writeln!(schemas, "pub const PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+
+            // The schema before cells (SHARD-v2 R57 §2) has no cell entry or snapshot fields above 12.
             let file = prefixes.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
             file.message_type.retain(|ty| ty.name() != "PlacedCellEntry");
             let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
