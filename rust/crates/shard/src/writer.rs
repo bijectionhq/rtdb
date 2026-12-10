@@ -166,6 +166,9 @@ pub struct ShardWriter {
     system_nonce: [u8; 16],
     /// How many system `Xact`s this writer instance issued.
     system_sequence: u64,
+    /// The staging ground the writer supplied for the operation the runtime runs now (SHARD-v2 R37, R57 §7): what a handoff
+    /// carries or retires staged parts on, and a Stage or an Abandon allocates in. `None` outside such an operation.
+    staging: Option<rtdb_writer::publication::StagingGround>,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -215,7 +218,7 @@ impl ShardWriter {
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),
             expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
-            system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0,
+            system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None,
         })
     }
 
@@ -320,7 +323,10 @@ impl ShardWriter {
                 // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
                 self.invalidate_expiry();
             }
-            let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
+            let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
+                self.fold_own_staging(frame.version, &frame.sections)?;
+                continue;
+            };
             self.note_router_copy(&record);
             self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
         }
@@ -564,6 +570,41 @@ impl ShardWriter {
         Ok(())
     }
 
+    /// Supplies the staging ground of the operation the runtime runs now, or takes it back with `None` (SHARD-v2 R37).
+    pub(crate) fn supply_staging(&mut self, ground: Option<rtdb_writer::publication::StagingGround>) { self.staging = ground; }
+
+    /// The staging ground of the operation the runtime runs now, refused where none was supplied.
+    pub(crate) fn staging_ground(&self) -> Result<rtdb_writer::publication::StagingGround> {
+        self.staging.clone().ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+            "No staging ground was supplied to this shard writer for the operation it runs"))
+    }
+
+    /// Installs `edit`, an edit of this shard's own staging root built over the root it holds, as a control entry of its stream
+    /// folded at the version it landed at (SHARD-v2 R37): a Stage or an Abandon at an owner of the parts' cells. A root that
+    /// is `edit`'s result already answers at once; one that moved since `edit` was built is refused, and the edit is rebuilt.
+    pub(crate) async fn commit_staging_edit(&mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<()> {
+        let held = self.pipeline.durable().head().meta.staging_root().clone();
+        if held == edit.next {
+            return Ok(());
+        }
+        if held != edit.predecessor {
+            return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, "The shard's staged-publication directory moved"));
+        }
+        let section = rtdb_value::schema::Framed::encode(&edit)?.into_untyped();
+        let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false).await?;
+        self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;
+        Ok(())
+    }
+
+    /// Folds the staging-root edits a control frame of this shard's own stream at `version` carries (SHARD-v2 R37), as
+    /// [`Self::commit_staging_edit`] folded them when they landed: a replay, a catch-up and a reopen fold the same root.
+    pub(crate) fn fold_own_staging(&mut self, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
+        for section in crate::staging::staging_sections(sections) {
+            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+        }
+        Ok(())
+    }
+
     /// Appends `sections`, a Pass B control entry such as `Punctured`, as one frame of this writer's stream at a fresh
     /// grant, after catching up where an outcome is unknown.
     pub async fn append_control_sections(&mut self, sections: rtdb_history::Entry) -> Result<()> {
@@ -697,6 +738,8 @@ impl ShardWriter {
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.note_router_copy(&record);
                 self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
+            } else {
+                self.fold_own_staging(frame.version, &frame.sections)?;
             }
         }
         for global in globals {
@@ -739,6 +782,8 @@ impl ShardWriter {
             }
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
+            } else {
+                self.fold_own_staging(frame.version, &frame.sections)?;
             }
         }
         // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
@@ -1159,7 +1204,7 @@ fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Op
 /// ([`misplaced_row`] says which rows): the cells a cross-shard transaction takes its slots by (SHARD-v1 §6.1), each row's
 /// own, which one owner holds. A typed submission adds the cells of the rows it writes
 /// ([`rtdb_tx::typed::spread::reach`]), and its derived entries lie at those cells too.
-fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell> {
+pub(crate) fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell> {
     let keys = head.snapshot().lineage_keys();
     let rows_of = |table: &TableRef| rtdb_value::id::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
     let mut cells = Vec::new();

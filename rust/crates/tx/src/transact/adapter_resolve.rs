@@ -1621,7 +1621,9 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
+    // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
+    // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
+    if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() {
         return Err(invalid_record());
     }
     if stored.is_none()
@@ -1685,7 +1687,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
-        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() => {
+        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() => {
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
@@ -1966,7 +1968,10 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures } => {
-            if manifest.is_some() != tx.metadata.staging().is_some() { return Err(invalid_record()); }
+            // One owner's share of a publication settled across the owners of a database of shards settles that owner's edit,
+            // or none where the owner holds no part (SHARD-v2 R37); a record a log holds whole always settles one.
+            let share_settles_none = manifest.is_some() && tx.kept_owner.is_some();
+            if manifest.is_some() != tx.metadata.staging().is_some() && !share_settles_none { return Err(invalid_record()); }
             let page = submit.sweep_entries();
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),

@@ -6652,6 +6652,48 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_sharded_publication_settles_every_owner_at_one_grant_and_stages_at_the_cells_owner(self):
+        shell = "staged-sharded"
+        for law, original, mutants in (
+            ("a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7)",
+             "shards.extend(settlements.keys().copied());", ("let _ = settlements;",)),
+            ("every owner's settlement is judged at its own v - 1 before any share exists, and a refusal refuses the whole decision (SHARD-v2 R37, R56 K9)",
+             "if let Err(error) = self.judge_settlements(&settlements, owners.as_ref(), &buffers).await {",
+             ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
+            ("each owner's share installs that owner's own settlement and no other's (SHARD-v2 R37)",
+             "share.with_owner_staging(settlements.get(&shard).map(|settlement| settlement.edit.clone()))",
+             ("share.with_owner_staging(settlements.values().next().map(|settlement| settlement.edit.clone()))",)),
+            ("an owner that settles has a share though it writes no row (SHARD-v2 R37)",
+             "let writes = stage || settling.contains(&shard) ||", ("let writes = stage ||",)),
+            ("a settlement installs only over the staging root it was prepared over (SHARD-v2 R37)",
+             "if head.meta.staging_root() != &settlement.edit.predecessor {", ("if false {",)),
+            ("an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)",
+             "settlement.units.iter().find(|unit| closed.closes(&unit.0) || placement.is_unit_erased(&unit.0))",
+             ("settlement.units.iter().find(|unit| placement.is_unit_erased(&unit.0))", "settlement.units.iter().find(|_| false)")),
+            ("a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)",
+             "Some(span) => placement.owner(Cell::At(span.start)).shard,", ("Some(_) => placement.owner(Cell::Home).shard,",)),
+            ("a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)",
+             "if directory.retains_abandonment(meta.staging_root(), id, meta.witnessed_lo()).await? {", ("if false {",)),
+            ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
+             "if *shard != custodian && directory.held_part(meta.staging_root(), id, &key).await?.is_some() {", ("if false {",)),
+            ("a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)",
+             "        if let Some(edit) = edit {\n            ground.pages.finish().await?;\n            writer.commit_staging_edit(edit).await?;",
+             ("        if let Some(edit) = edit {\n            writer.commit_staging_edit(edit).await?;",)),
+            ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
+             "if held != edit.predecessor {", ("if false {",)),
+            ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
+             "self.fold_own_staging(frame.version, &frame.sections)?;", ("",)),
+            ("only a share of a publication across owners may settle no staging root (SHARD-v2 R37)",
+             "let share_settles_none = manifest.is_some() && tx.kept_owner.is_some();", ("let share_settles_none = manifest.is_some();",)),
+            ("an address two owners hold must be the same leaf on both (SHARD-v2 R37, R57 §7)",
+             "Some(held) if held != part => return Err(moved()),", ("Some(held) if held.digest == [0; 32] => return Err(moved()),",)),
+            ("a Publish across owners binds the whole manifest of every holding (SHARD-v2 R37)",
+             "if whole.is_empty() || manifest(&whole) != expected { return Err(moved()); }", ("if whole.is_empty() { return Err(moved()); }",)),
+            ("a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)",
+             "if !self.is_sharded() && self.options.shards.get() != 1 {", ("if self.options.shards.get() != 1 {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut(self):
         shell = "cell-tiling"
         names = "each owner's answer names exactly the cells it owns at the pinned cut (SHARD-v2 R57 §4)"
@@ -10967,7 +11009,8 @@ class ShellTests(unittest.TestCase):
             (f"a validated SQL stage-only record is the one refusal a cross decision still turns into shares ({v})",
              "if refused && !stage {", ("if refused {", "if false {")),
             (f"a stage is a share of every shard, though it writes no row ({v})",
-             "let writes = stage || share.effects()", ("let writes = share.effects()", "let writes = true || share.effects()")),
+             "let writes = stage || settling.contains(&shard) || share.effects()",
+             ("let writes = settling.contains(&shard) || share.effects()", "let writes = true || share.effects()")),
             (f"a stage record is public only as the validation that constrains it to hidden strictly additive declarations ({v})",
              "{ validate_stage(self, head) }", ("{ Ok(true) }", "{ Ok(false) }")),
             (f"a stage is staged across owners and a declaration already staged is not staged again ({v})",

@@ -70,6 +70,7 @@ mod seat_candidates;
 mod seat_intents;
 mod serving;
 mod sharded;
+mod staging;
 mod xacts;
 mod stream_merge;
 mod topology;
@@ -142,6 +143,7 @@ pub use runtime::{RuntimeCore, ShardRuntime};
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
 pub use sharded::{PlacementPolicy, ProposedSplit, Sharded, ShardedCore};
+pub use staging::{part_custodian, part_owners};
 pub use park::parks_as_one;
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,

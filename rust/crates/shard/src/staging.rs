@@ -1,0 +1,93 @@
+//! Staged publication in a database of shards (SHARD-v2 R37, R57 §7, R56 K9/K10): which owner a part lives at, and what each
+//! owner's settlement is judged by when the one `Xact` of a Publish installs it.
+//!
+//! - **Placement.** A part is keyed by its cell span ([`PartCell`]). It is staged at the owner of the span's first cell
+//!   ([`part_custodian`]), as a receipt lies at its anchor's first cell, and its rows land, at Publish, at the owners of their
+//!   own cells ([`part_owners`] names every owner the span reaches). A `Place` moves a part with its cells (a part across
+//!   the boundary is held whole by both sides, `rtdb_writer::publication::Reach`), so a Publish reads every owner's root.
+//! - **Settlement.** Each owner that holds parts releases them by an edit of its own staging root, prepared over the root it
+//!   held ([`rtdb_writer::publication::Directory::prepare_publish_across`]). The coordinator judges each edit at its owner's
+//!   state at the granted predecessor `v − 1` ([`judge_owner_settlement`]) and installs it in that owner's share of the `Xact`.
+
+use std::collections::BTreeSet;
+
+use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement, StagingRootEdit}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_tx::{publication::PartCell, transact::OwnerSettlement};
+use rtdb_value::{cell::Cell, error::{Anomaly, Result}, schema::Schema};
+
+/// The shard a part staged at `cell` is staged at (SHARD-v2 R37, R57 §7): the owner of its span's first cell, home for a part
+/// at the home cell. A Stage, a replacement and an Abandon of the part are ordered there.
+pub fn part_custodian(placement: &ShardPlacement, cell: PartCell) -> ShardId {
+    match cell.cells() {
+        None => placement.owner(Cell::Home).shard,
+        Some(span) => placement.owner(Cell::At(span.start)).shard,
+    }
+}
+
+/// Every shard that owns a cell of a part staged at `cell` (SHARD-v2 R57 §2): the owners its rows land at when it is published,
+/// and the owners a `Place` of any of its cells may hand it to. Home alone for a part at the home cell.
+pub fn part_owners(placement: &ShardPlacement, cell: PartCell) -> BTreeSet<ShardId> {
+    match cell.cells() {
+        None => BTreeSet::from([placement.owner(Cell::Home).shard]),
+        Some(span) => placement.range_owners(&PlacedRange::of_cells(span.start, span.end_wide())),
+    }
+}
+
+/// Judges one owner's settlement of a publication at `head`, that owner's state at the granted predecessor (SHARD-v2 R37, R56
+/// K9, K10): its staging root is still the one the edit was prepared over, so the edit installs exactly the release it was built
+/// as; and no unit its parts carry was closed by an erase folded since they were staged.
+///
+/// The fold-set check uses the evidence a part carries today: a Stage refuses a unit already closed, so a closure present at
+/// `v − 1` is one folded after the part's stage-time fold set, and the install is refused, retryably, as the unit's erasure.
+/// Once a staged part persists its stage-time fold set (wr-stage's seam), this check compares against it in place of the
+/// stage-time refusal.
+pub(crate) fn judge_owner_settlement(head: &HeadState, settlement: &OwnerSettlement) -> Result<()> {
+    if head.meta.staging_root() != &settlement.edit.predecessor {
+        return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED,
+            "An owner's staged-publication directory moved between the Publish's preparation and its grant"));
+    }
+    let closed = head.snapshot().lineage_erasures();
+    let placement = head.meta.shard_placement();
+    if let Some(unit) = settlement.units.iter().find(|unit| closed.closes(&unit.0) || placement.is_unit_erased(&unit.0)) {
+        return Err(Anomaly::erased(unit.0.to_vec()));
+    }
+    Ok(())
+}
+
+/// The staging-root edits among `sections`, a control frame of a shard's own stream (SHARD-v2 R37).
+pub(crate) fn staging_sections(sections: &rtdb_history::Entry) -> impl Iterator<Item = &rtdb_history::Section> {
+    sections.sections().iter().filter(|section| section.family() == <StagingRootEdit as Schema>::NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+    use super::*;
+
+    /// A map giving cells `[100, 200)` to shard 1 and `[200, 300)` to shard 2, home keeping the rest. Guessed fixture (unrun).
+    fn placement() -> ShardPlacement {
+        let place = |start: u64, end: u64, shard: u32| ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
+            shard: ShardId(shard), epoch: 1, seat: None,
+        };
+        ShardPlacement::default().fold_record(&place(100, 200, 1), 10).unwrap().fold_record(&place(200, 300, 2), 20).unwrap()
+    }
+
+    fn span(start: u64, last: u64) -> PartCell {
+        PartCell::range(rtdb_value::cell::CellRange::new(start, Some(last + 1)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_part_is_staged_at_the_owner_of_its_first_cell_and_reaches_every_owner_of_its_span() {
+        let placement = placement();
+        assert_eq!(part_custodian(&placement, PartCell::HOME), ShardId::HOME);
+        assert_eq!(part_custodian(&placement, PartCell::at(Cell::At(150))), ShardId(1));
+        assert_eq!(part_custodian(&placement, span(150, 250)), ShardId(1));
+        assert_eq!(part_custodian(&placement, span(50, 150)), ShardId::HOME);
+        assert_eq!(part_owners(&placement, span(150, 250)), BTreeSet::from([ShardId(1), ShardId(2)]));
+        assert_eq!(part_owners(&placement, span(50, 120)), BTreeSet::from([ShardId::HOME, ShardId(1)]));
+        assert_eq!(part_owners(&placement, PartCell::HOME), BTreeSet::from([ShardId::HOME]));
+    }
+}

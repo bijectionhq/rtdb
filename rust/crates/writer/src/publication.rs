@@ -8,7 +8,71 @@ use rtdb_tx::{publication::{self, Change, Edit, Part, PartError, PartKey, Public
 use rtdb_value::{coord::LogId, hash::Digest, labels::DecisionVisibility};
 
 mod directory;
-pub use directory::{Directory, PreparedStagePart, Reach, StagedPart, StagedUnitRemoval};
+pub use directory::{Directory, Holding, PreparedStagePart, Reach, StagedPart, StagedUnitRemoval, manifest_across};
+
+/// Where staged pages are allocated during one ordered staging edit, and how their keyring is published before any edit that
+/// references them is ordered: the writer's own allocated-page port at N = 1, and the one the writer supplies through
+/// [`crate::plane::Plane::publication`] to the shard runtime of a database of shards (SHARD-v2 R37).
+#[async_trait::async_trait]
+pub trait StagingPages: Send + Sync {
+    /// The store the directory, its custody tree and the part bodies are allocated in, and any shard's objects read from.
+    fn store(&self) -> &dyn rtdb_fold_persisted::cow_tree::AllocatedPageStore;
+
+    /// Publishes the keyring of every page allocated through [`Self::store`]: called before the edit that references them is
+    /// ordered, so a replay of the edit opens them.
+    async fn finish(&self) -> rtdb_value::error::Result<()>;
+}
+
+/// An in-memory page store, which publishes no keyring: the staging ground of tests.
+#[async_trait::async_trait]
+impl StagingPages for rtdb_fold_persisted::cow_tree::PackedPageStore {
+    fn store(&self) -> &dyn rtdb_fold_persisted::cow_tree::AllocatedPageStore { self }
+
+    async fn finish(&self) -> rtdb_value::error::Result<()> { Ok(()) }
+}
+
+/// Where a shard's staged publication parts are edited (SHARD-v2 R37, R57 §7): the pages a staging edit is allocated in, the
+/// memory its page work is admitted under, and the staging stock it may charge, in bytes. The writer supplies one to the shard
+/// runtime for each operation that stages, settles, abandons or hands off parts, and it serves that operation only.
+#[derive(Clone)]
+pub struct StagingGround {
+    pub pages: std::sync::Arc<dyn StagingPages>,
+    pub memory: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    pub limit: u64,
+}
+
+impl StagingGround {
+    /// The directory over this ground's pages.
+    pub fn directory(&self) -> Directory<'_> { Directory::new(self.pages.store(), &self.memory) }
+}
+
+/// A staged-publication verb of a database of shards, which its writer runs through the shard runtime
+/// ([`crate::plane::Plane::publication`]) once it has checked the caller's binding, the publication's database and key, and a
+/// Publish retry or a completed key at home's receipt: each part lives at the owner of its cells (SHARD-v2 R37, R57 §7).
+#[derive(Debug)]
+pub enum PublicationOp {
+    /// Stage `part` at `key`, replacing the part of digest `expected`.
+    Stage { id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part },
+    /// Abandon the publication at `manifest`, under a receipt retained until `expires_at`, judged at the keepers' witnessed
+    /// lower bound `witnessed_lo`.
+    Abandon { id: PublicationId, manifest: Digest, witnessed_lo: rtdb_value::timestamp::Timestamp, expires_at: rtdb_value::timestamp::Timestamp },
+    /// Publish the parts named by `manifest`, with `tail`, as one decision; `expiry` is the caller's grant's, if it holds one.
+    Publish {
+        id: PublicationId, manifest: Digest, tail: Option<Part>, within: Option<HistoryWindow>, visibility: DecisionVisibility,
+        expiry: Option<rtdb_value::timestamp::Timestamp>,
+    },
+}
+
+/// What a [`PublicationOp`] answers.
+#[derive(Debug)]
+pub enum PublicationAnswer {
+    /// The part's digest and the manifest of the whole publication across its owners.
+    Staged(StagedPart),
+    /// The bytes the abandonment released across the owners.
+    Abandoned(u64),
+    /// The publication's receipt.
+    Published(rtdb_tx::transact::Receipt),
+}
 
 /// Writer binding and scoped grant established by the adapter before enqueueing an operation.
 #[derive(Clone, Copy, Debug)]

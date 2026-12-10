@@ -165,7 +165,10 @@ impl ShardWriter {
                 }
                 continue;
             }
-            let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
+            let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
+                self.fold_own_staging(frame.version, &frame.sections)?;
+                continue;
+            };
             self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
         }
         for global in globals {
@@ -296,17 +299,16 @@ impl ShardWriter {
             return Ok(false);
         }
         self.require_placed()?;
-        let Some(ground) = self.port.staging_ground() else {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "This shard's database holds no staging pages, so the giver's staged parts cannot move into it"));
-        };
+        let ground = self.staging_ground()?;
         let moved: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
         let head = self.pipeline.durable().head().clone();
         let held = head.meta.staging_root().clone();
-        let directory = rtdb_writer::publication::Directory::new(ground.pages.as_ref(), &ground.memory);
+        let directory = ground.directory();
         let Some(edit) = directory.adopt_moved(&held, giving, &moved, head.snapshot(), ground.limit).await? else {
             return Ok(false);
         };
+        // The pages the edit allocated are opened by the root that names them: their keyring is published first.
+        ground.pages.finish().await?;
         let meta = head.meta.with_handed_staging(&edit.predecessor, edit.next)?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(true)
@@ -321,13 +323,12 @@ impl ShardWriter {
         if held == rtdb_fold_persisted::history::StagingRoot::EMPTY {
             return Ok(false);
         }
-        let Some(ground) = self.port.staging_ground() else {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "This shard's database holds no staging pages, so its staged parts cannot be retired"));
-        };
+        let ground = self.staging_ground()?;
         let moved: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
-        let directory = rtdb_writer::publication::Directory::new(ground.pages.as_ref(), &ground.memory);
+        let directory = ground.directory();
         let Some(edit) = directory.retire_moved(&held, &moved).await? else { return Ok(false) };
+        // The pages the edit allocated are opened by the root that names them: their keyring is published first.
+        ground.pages.finish().await?;
         let meta = head.meta.with_handed_staging(&edit.predecessor, edit.next)?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(true)

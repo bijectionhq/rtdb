@@ -2843,3 +2843,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) a write decided at an owner and a flush of its rows read the committed mask afresh and carry no closed unit, whether or not the erase was folded or resolved; (2) a purge claims the complete owner inventory durably before its first rewrite and attributes each work record to the owners its own claim named; (3) a kept event settles once, at the owner of its cell at the cut, from durable placement alone; (4) N = 1 unchanged.
 - maps-to: SHARD-v2 R52, R53, R44; `verification/rtdb/shells/owner-mask-fence.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites`.
+
+## SHARD-v2 R37 staged publication across owners at one Xact grant
+
+- status: todo
+- files: `rust/crates/shard/src/writer/cross.rs` (`cross_participants`, `decide_cross`, `judge_settlements`, `owner_shares`), `rust/crates/shard/src/staging.rs` (`judge_owner_settlement`, `part_custodian`), `rust/crates/shard/src/sharded/publication.rs`, `rust/crates/writer/src/publication/directory/across.rs`, `rust/crates/tx/src/transact/adapter_resolve.rs` (`check_record` share rule).
+- obligation: (1) a Publish commits every owner's parts at one version or none; (2) each owner's share installs exactly the staging edit prepared over the root it holds at `v - 1`, and only its own; (3) an owner whose root moved, or one of whose parts carries a unit closed since its stage, refuses the whole decision; (4) every settling owner is a participant; (5) N = 1 unchanged (no owner settlements).
+- maps-to: SHARD-v2 R37, R57 §7, R56 K9/K10, X1-X4; `verification/rtdb/shells/staged-sharded.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_sharded_publication_settles_every_owner_at_one_grant_and_stages_at_the_cells_owner`.
+

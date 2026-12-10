@@ -631,6 +631,10 @@ impl ShardWriter {
             .map(|cell| placement.owner(cell).shard).collect();
         // A guard over a split place reads every owner of it, and commits over them (SHARD-v2 R57 §5).
         shards.extend(claimed.iter().copied());
+        // A publication across owners settles every owner that holds a part of it, in its share (SHARD-v2 R37, R57 §7).
+        if let Some(settlements) = ready.transact.owner_settlements() {
+            shards.extend(settlements.keys().copied());
+        }
         if shards.iter().all(|shard| *shard == self.shard) {
             return None;
         }
@@ -1123,10 +1127,27 @@ impl ShardWriter {
         if refused && !stage {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
-        let shares = match self.owner_shares(&head, &tx, stage, participants)? {
+        // SHARD-v2 R37: a publication across owners installs each owner's staged parts at this one grant. Each owner's settlement
+        // is judged at its own state at `v - 1`: its staging root is the one the settlement was prepared over, and no unit its
+        // parts carry was closed since they were staged (R56 K9, K10). Any refusal refuses the whole decision.
+        let settlements = request.owner_settlements().cloned().unwrap_or_default();
+        if !settlements.is_empty() {
+            let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory()), participants.clone());
+            if let Err(error) = self.judge_settlements(&settlements, owners.as_ref(), &buffers).await {
+                return Ok(Decided::Answered(Err(error)));
+            }
+        }
+        let settling: BTreeSet<ShardId> = settlements.keys().copied().collect();
+        let shares = match self.owner_shares(&head, &tx, stage, participants, &settling)? {
             Ok(shares) => shares,
             Err(missed) => return Ok(missed),
         };
+        // Each owner's share settles its own staging root, or none where it holds no part (SHARD-v2 R37).
+        let shares = shares.into_iter()
+            .map(|(shard, share)| (shard, if settlements.is_empty() { share } else {
+                share.with_owner_staging(settlements.get(&shard).map(|settlement| settlement.edit.clone()))
+            }))
+            .collect();
         let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory()), participants.clone());
         let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
         Self::encoded(shares, &tx)
@@ -1161,15 +1182,17 @@ impl ShardWriter {
     fn shares_of(
         &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
-        match self.owner_shares(&head, tx, stage, participants)? {
+        match self.owner_shares(&head, tx, stage, participants, &BTreeSet::new())? {
             Ok(shares) => Self::encoded(shares, tx),
             Err(missed) => Ok(missed),
         }
     }
 
-    /// Each participant's share of `tx` as a record, or, as `Err`, the miss a write on a shard outside `participants` is.
+    /// Each participant's share of `tx` as a record, or, as `Err`, the miss a write on a shard outside `participants` is. A shard
+    /// in `settling` settles staged parts of the publication `tx` decides (SHARD-v2 R37), so it has a share whatever it writes.
     fn owner_shares(
         &self, head: &HeadState, tx: &rtdb_tx::transact::ResolvedTransact, stage: bool, participants: &BTreeSet<ShardId>,
+        settling: &BTreeSet<ShardId>,
     ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
@@ -1177,7 +1200,7 @@ impl ShardWriter {
         let mut missed = BTreeSet::new();
         for shard in every {
             let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
-            let writes = stage || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
+            let writes = stage || settling.contains(&shard) || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
             }
@@ -1191,6 +1214,23 @@ impl ShardWriter {
             return Ok(Err(Decided::Missed(missed)));
         }
         Ok(Ok(shares))
+    }
+
+    /// Judges each owner's settlement of a publication across owners at that owner's state at the granted predecessor
+    /// ([`crate::staging::judge_owner_settlement`]): this coordinator's own at its head, every other's through the peers.
+    async fn judge_settlements(
+        &self, settlements: &BTreeMap<ShardId, rtdb_tx::transact::OwnerSettlement>, peers: Option<&PeerContext<'_>>, buffers: &Arc<BufferPool>,
+    ) -> Result<()> {
+        for (shard, settlement) in settlements {
+            let state = if *shard == self.shard {
+                TransactState::new(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
+            } else {
+                let Some(peers) = peers else { return Err(not_running(*shard)) };
+                peers.state_at(*shard, buffers).await?.0
+            };
+            crate::staging::judge_owner_settlement(state.head(), settlement)?;
+        }
+        Ok(())
     }
 
     /// The decision `shares` encoded, each an `Xact` share (SHARD-v2 §4 X3).

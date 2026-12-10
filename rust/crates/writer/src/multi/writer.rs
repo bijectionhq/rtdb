@@ -280,6 +280,15 @@ impl WriterCore {
             None
         };
         let pages = self.publication_pages()?;
+        // A database of shards stages the part at the owner of its cells, through its shard runtime (SHARD-v2 R37, R57 §7).
+        if self.is_sharded() {
+            let ground = self.ground_of(pages, staging_limit);
+            let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part };
+            return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Staged(staged) => Ok(staged),
+                _ => Err(misanswered()),
+            };
+        }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let prepared = crate::publication::PreparedStagePart { body: part, unchanged_prefix };
@@ -303,6 +312,15 @@ impl WriterCore {
         let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
         let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
         let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
+        // A database of shards releases the parts at every owner that holds them (SHARD-v2 R37, R57 §7).
+        if self.is_sharded() {
+            let ground = self.ground_of(pages, 0);
+            let op = crate::publication::PublicationOp::Abandon { id: id.clone(), manifest, witnessed_lo: witnessed.lower(), expires_at };
+            return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Abandoned(released) => Ok(released),
+                _ => Err(misanswered()),
+            };
+        }
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
@@ -339,6 +357,20 @@ impl WriterCore {
             return Ok(receipt);
         }
         let pages = self.publication_pages()?;
+        // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
+        // owner in its share (SHARD-v2 R37, R57 §7).
+        if self.is_sharded() {
+            let ground = self.ground_of(pages, self.options.staging_stock_bytes);
+            let expiry = match order {
+                TransactionOrder::Granted { expiry, .. } => Some(expiry),
+                _ => None,
+            };
+            let op = crate::publication::PublicationOp::Publish { id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry };
+            return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Published(receipt) => Ok(receipt),
+                _ => Err(misanswered()),
+            };
+        }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head();
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
@@ -351,8 +383,10 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
     ) -> Result<TransactionOrder<'static>> {
         self.refresh_for_write().await?;
-        if self.is_sharded() || self.options.shards.get() != 1 {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its participant plane"));
+        // A database of shards stages and publishes through its running shard runtime (SHARD-v2 R37); one configured for shards
+        // whose runtime has not started has no owner to stage at yet.
+        if !self.is_sharded() && self.options.shards.get() != 1 {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its running shard runtime"));
         }
         if !(16..=64).contains(&id.key.len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
@@ -2109,6 +2143,11 @@ fn failed_behind(failed: AppendFailed) -> Anomaly {
         AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::segment_log_error(error)),
         AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error)) => interrupted(error),
     }
+}
+
+/// The shard runtime answered a staged-publication verb with another verb's answer.
+fn misanswered() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The shard runtime answered another publication verb")
 }
 
 /// A discarded speculative decision whose append definitely did not land.

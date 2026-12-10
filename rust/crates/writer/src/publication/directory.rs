@@ -13,7 +13,9 @@ use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, Public
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 
+mod across;
 mod handoff;
+pub use across::{Holding, manifest_across};
 pub use handoff::Reach;
 
 const ABANDON_PRUNE_PAGE: usize = 64;
@@ -52,6 +54,10 @@ impl<'a> Directory<'a> {
         Self { pages, memory }
     }
 
+    /// Stages one part of `id` in `root` (`expected` the digest it replaces), charged against `limit`; answers the part and
+    /// the manifest of what `root` holds of the publication, with the edit that installs it. A database of shards stages each
+    /// part at the owner of its cells' first cell, in that owner's root (SHARD-v2 R37, R57 §7).
+    #[allow(clippy::too_many_arguments)]
     pub async fn stage(
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
         part: impl Into<PreparedStagePart> + Send, limit: u64, witnessed_lo: Option<Timestamp>,

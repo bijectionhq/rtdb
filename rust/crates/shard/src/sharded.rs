@@ -48,6 +48,8 @@ use super::{
     roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
 
+mod publication;
+
 /// Whether a runtime on `node` starts the shard seated on `seat` (SHARD-v2 R4): a node starts exactly the shards seated on
 /// it. A shard no `Place` seated starts only in the in-process configuration, which names no node; a production node seats
 /// it on itself first ([`Sharded::seat_unseated`]), so no two nodes start it.
@@ -100,6 +102,9 @@ pub struct Sharded {
     flush: CatalogFlush,
     /// Every writer at rest, home's included: a writer is here or in `lanes`, never both.
     writers: BTreeMap<ShardId, ShardWriter>,
+    /// The staging ground the writer supplied for the operation running now, which its writers carry staged parts on (SHARD-v2
+    /// R37, R57 §7); replaced at each operation that edits staged parts.
+    staging: Option<rtdb_writer::publication::StagingGround>,
     /// The queue each writer at rest left, with the requests its lane did not take; a shard with a writer at rest and no
     /// queue here has never run as a task.
     queues: BTreeMap<ShardId, Queue>,
@@ -544,6 +549,8 @@ impl Sharded {
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?;
+        // The staged parts of the moved cells reach the receiver on the ground the writer supplied for this split (SHARD-v2 R57 §7).
+        writer.supply_staging(self.staging.clone());
         // The giver hands over its tail read from the log its stream lives in: its own database's, or home's where home gives.
         let giver_log: Arc<dyn HomeLog> = match self.own_ports.get(&giver) {
             Some(own) => own.log(),
@@ -572,6 +579,7 @@ impl Sharded {
         // The giver retires the staged parts that moved, now that the receiver durably holds them and has adopted the cells
         // (SHARD-v2 R57 §7 step 7); a part across the boundary stays with it until its publication settles.
         if let Some(giving) = self.writers.get_mut(&giver) {
+            giving.supply_staging(self.staging.clone());
             giving.retire_staged_parts(&handoff.places).await?;
         }
         if giver != ShardId::HOME {
@@ -1027,6 +1035,8 @@ impl Sharded {
         self.gates().remove(&shard);
         self.trimmed.remove(&shard);
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        // The giver's staged parts come back to home on the ground the writer supplied for this merge (SHARD-v2 R57 §7).
+        home_writer.supply_staging(self.staging.clone());
         // The giver's places fold into home's by `Place`, its tail copied, and its database is disposed of.
         let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;
         let unpublished = self.limits.unpublished_bytes;
@@ -1397,7 +1407,7 @@ impl ShardedCore for WriterCore {
         let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory), chain);
         let mut sharded = Sharded {
             database: self.options.database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
-            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), queues: BTreeMap::new(), lanes: BTreeMap::new(),
+            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, queues: BTreeMap::new(), lanes: BTreeMap::new(),
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
@@ -1695,7 +1705,10 @@ impl ShardedCore for WriterCore {
     async fn split_shard(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,
     ) -> Result<Handoff> {
+        // A split carries the staged parts of the cells it moves on a ground this writer supplies for it (SHARD-v2 R57 §7).
+        let ground = self.staging_ground().ok();
         let sharded = self.sharded_or_refuse()?;
+        sharded.staging = ground;
         let elsewhere = node.filter(|node| sharded.node.as_deref() != Some(node.as_str()));
         match elsewhere {
             Some(node) => sharded.split_to_node(giver, receiver, places, &node).await,
@@ -1711,6 +1724,9 @@ impl ShardedCore for WriterCore {
         if let Some(done) = merged_at(&self.sharded_or_refuse()?.placement(), shard) {
             return Ok(done);
         }
+        // A merge brings the giver's staged parts back to home on a ground this writer supplies for it (SHARD-v2 R57 §7).
+        let ground = self.staging_ground().ok();
+        self.sharded_or_refuse()?.staging = ground;
         if self.sharded_or_refuse()?.seated_elsewhere(shard) {
             return self.merge_shard_remote(shard).await;
         }
@@ -1733,6 +1749,7 @@ impl ShardedCore for WriterCore {
         let heads = DatabaseHeads::new(Arc::clone(&sharded.own), view, memory, buffers);
         let (home, log, own, unpublished) = (Arc::clone(&sharded.home), Arc::clone(&sharded.log), Arc::clone(&sharded.own), sharded.limits.unpublished_bytes);
         let home_writer = sharded.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home_writer.supply_staging(sharded.staging.clone());
         let merged = merge_remote(&home, log.as_ref(), home_writer, own.as_ref(), &heads, shard, database, unpublished, Some(&sharded.flush)).await?;
         sharded.roots.remove(&shard);
         sharded.born.remove(&shard);

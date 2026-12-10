@@ -13,7 +13,7 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard write's participants are the owners of every row cell it writes and the decider": "let\\s+mut\\s+shards:\\s*BTreeSet<ShardId>\\s*=\\s*row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s*(?://[^\\n]*\\n\\s*)*shards\\.extend\\(claimed\\.iter\\(\\)\\.copied\\(\\)\\);\\s*if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*self\\.shard\\)\\s*\\{\\s*return\\s+None;\\s*\\}\\s*shards\\.insert\\(self\\.shard\\);"
+        "a cross-shard write's participants are the owners of every row cell it writes and the decider": "let\\s+mut\\s+shards:\\s*BTreeSet<ShardId>\\s*=\\s*row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s*(?://[^\\n]*\\n\\s*)*shards\\.extend\\(claimed\\.iter\\(\\)\\.copied\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*if\\s+let\\s+Some\\(settlements\\)\\s*=\\s*ready\\.transact\\.owner_settlements\\(\\)\\s*\\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*self\\.shard\\)\\s*\\{\\s*return\\s+None;\\s*\\}\\s*shards\\.insert\\(self\\.shard\\);"
       }
     },
     {

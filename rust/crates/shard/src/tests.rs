@@ -46,6 +46,7 @@ mod seated_trim;
 mod slices;
 mod stage2;
 mod stage2b;
+mod staged;
 mod sweep;
 mod system;
 mod topology;

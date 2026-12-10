@@ -11,9 +11,9 @@
 //! writer transports an opaque request to the actor task and an opaque answer back, and interprets neither, so it is not
 //! a way into the core.
 //!
-//! Staged-publication participant seam: `PublicationId` and `PartKey.cell` identify the durable contribution's placement span,
-//! and [`crate::publication::Directory::prepare_publish`] assembles the manifest-bound write passed to [`Plane::write`].
-//! SHARD's Xact must supply the participant directory and retain the same joint receipt at its single granted version.
+//! Staged publication at N > 1 ([`Plane::publication`]): each part lives at the owner of its cells, and
+//! [`crate::publication::Directory::prepare_publish_across`] assembles the manifest-bound write of every owner's parts, with each
+//! owner's settlement, which the runtime routes as one `Xact` through the path [`Plane::write`] takes (SHARD-v2 R37, R57 §7).
 
 use std::{any::Any, collections::BTreeSet, num::NonZeroU32, sync::Arc};
 
@@ -174,6 +174,15 @@ pub trait Plane: Send + Sync + 'static {
     /// renewal blocks no writer request.
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>>;
 
+    /// Runs a staged-publication verb of a database of shards (SHARD-v2 R37, R57 §7) after the writer checked its binding, its
+    /// database and key, and home's receipt of it: a Stage at the owner of the part's cells, an Abandon at every owner that holds
+    /// a part, and a Publish as one `Xact` decision, anchored at home, that installs every owner's parts at one grant and settles
+    /// each owner's staging root in its share. `ground` is the staging ground this writer supplies for the verb, and serves it
+    /// only. Never called at N = 1, where the writer stages in its own root.
+    async fn publication(
+        &self, core: &mut WriterCore, ground: crate::publication::StagingGround, op: crate::publication::PublicationOp,
+    ) -> Result<crate::publication::PublicationAnswer>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -219,6 +228,9 @@ impl Plane for NoPlane {
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
     async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> { Ok(core.local_turns()) }
+    async fn publication(
+        &self, _: &mut WriterCore, _: crate::publication::StagingGround, _: crate::publication::PublicationOp,
+    ) -> Result<crate::publication::PublicationAnswer> { Err(unsupported()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

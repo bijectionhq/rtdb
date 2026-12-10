@@ -355,15 +355,9 @@ fn no_book() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reaches no reservation book")
 }
 
-/// Where a shard's database holds its staged publication parts (SHARD-v2 R37): the allocated-page store its staging directory
-/// and part bodies live in, which reads any shard's objects by name, the memory its page work is admitted under, and the
-/// staging stock it may charge, in bytes. A range-filtered handoff installs the parts it moves here ([`ShardPort::staging_ground`]).
-#[derive(Clone)]
-pub struct StagingGround {
-    pub pages: std::sync::Arc<dyn rtdb_fold_persisted::cow_tree::AllocatedPageStore>,
-    pub memory: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    pub limit: u64,
-}
+/// Where a shard's staged publication parts are edited (SHARD-v2 R37, R57 §7): supplied by the writer for each operation that
+/// edits them ([`rtdb_writer::plane::Plane::publication`]) and handed to the shard writers that run it.
+pub use rtdb_writer::publication::StagingGround;
 
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
@@ -412,11 +406,6 @@ pub trait ShardPort: Send + Sync {
         let _ = (moved, slots);
         Ok(())
     }
-
-    /// The ground this port's database stages publication parts on (SHARD-v2 R37, R57 §7): what a handoff of cells adopts the
-    /// giver's staged parts into, before the receiver's `Adopted`. A port that holds none answers `None`, and a handoff whose
-    /// giver holds staged parts is then refused rather than leaving them behind; a giver that holds none needs no ground.
-    fn staging_ground(&self) -> Option<StagingGround> { None }
 
     /// Registers a follower or a feed with home, or renews its registration `held` (SHARD-v2 §3): the expiring
     /// registration home's backstop Mark waits on. A reader that sees only logs on a node other than home's calls this

@@ -82,6 +82,12 @@ pub struct AdapterSubmission {
     pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
     /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
     pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
+    /// The settlement of each owner of a database of shards that holds parts of the publication (SHARD-v2 R37, R57 §7): its
+    /// staging-root edit, prepared at the root it held, and the units of the parts it releases. The shard runtime judges each
+    /// at its owner's state at the granted predecessor and installs each in that owner's share of the one `Xact`. Request-local,
+    /// excluded from canonical bytes; `None` at N = 1 and on a single owner's publication, which settles by
+    /// [`Self::publication_settlement`].
+    pub(crate) owner_settlements: Option<std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, OwnerSettlement>>,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
@@ -103,6 +109,15 @@ pub struct AdapterSubmission {
     pub(crate) unique_claims: Option<UniqueClaims>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
+}
+
+/// What one owner of a database of shards releases when a staged publication commits (SHARD-v2 R37, R57 §7): the edit of its own
+/// staging root, built at the root it held from the parts it holds of the publication, and the units those parts carry, which
+/// its install judges against the closures folded at the granted predecessor (R56 K9, K10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerSettlement {
+    pub edit: rtdb_fold_persisted::history::StagingRootEdit,
+    pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
 }
 
 /// What the owners of a placed database judged of one witnessed guard at the decision's ordered predecessor: the first
@@ -238,6 +253,43 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    /// This publication settled by each owner that holds parts of it, `settlements` naming every one (SHARD-v2 R37, R57 §7):
+    /// the one `Xact` of a database of shards installs each owner's edit in that owner's share. Each edit releases stock.
+    pub fn settle_publication_across(
+        mut self, settlements: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, OwnerSettlement>,
+    ) -> Result<Self> {
+        let submission = self.adapter.as_mut()
+            .filter(|submission| submission.publication_manifest.is_some() && submission.publication_settlement.is_none())
+            .ok_or_else(invalid_record)?;
+        if settlements.is_empty()
+            || settlements.values().any(|owner| owner.edit.next.charged_bytes() >= owner.edit.predecessor.charged_bytes())
+        {
+            return Err(invalid_record());
+        }
+        submission.owner_settlements = Some(settlements);
+        Ok(self)
+    }
+
+    /// This publication, prepared across owners, settled by `owner` alone: every part it publishes lives at `owner`, which also
+    /// decides it, so its one settlement is the deciding owner's own, judged at the decision's view as at N = 1 (SHARD-v2 R37).
+    pub fn settle_at_owner(mut self, owner: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
+        let submission = self.adapter.as_mut().ok_or_else(invalid_record)?;
+        let settlements = submission.owner_settlements.take().ok_or_else(invalid_record)?;
+        let mut owners = settlements.into_iter();
+        let (Some((held, settlement)), None) = (owners.next(), owners.next()) else { return Err(invalid_record()) };
+        if held != owner {
+            return Err(invalid_record());
+        }
+        submission.publication_settlement = Some(settlement.edit);
+        Ok(self)
+    }
+
+    /// Each owner's settlement of the publication this request publishes across the owners of a database of shards, `None`
+    /// where it settles at one owner or publishes nothing staged ([`Self::settle_publication_across`]).
+    pub fn owner_settlements(&self) -> Option<&std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, OwnerSettlement>> {
+        self.adapter.as_ref().and_then(|adapter| adapter.owner_settlements.as_ref())
+    }
+
     fn typed_request(
         principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionVisibility,
@@ -252,7 +304,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, publication_manifest, publication_intent, publication_settlement: None,
+                principal, submit, publication_manifest, publication_intent, publication_settlement: None, owner_settlements: None,
                 staged_unchanged: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,
@@ -1072,6 +1124,13 @@ impl ResolvedTransact {
             }
         }
         Ok(retained)
+    }
+
+    /// One owner's share of a publication settled across the owners of a database of shards (SHARD-v2 R37, R57 §7): its
+    /// metadata settles `edit`, that owner's own staging-root edit, or nothing where the owner holds no part of it.
+    pub fn with_owner_staging(mut self, edit: Option<rtdb_fold_persisted::history::StagingRootEdit>) -> Self {
+        self.metadata.set_staging(edit);
+        self
     }
 
     /// Marks whether this transaction's receipt row lies outside the applying shard:

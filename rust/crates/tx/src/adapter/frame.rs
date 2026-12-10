@@ -47,7 +47,9 @@ impl SubmitFrame {
         mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
         submission: &crate::transact::AdapterSubmission, branch: rtdb_typed::submit::Branch,
     ) -> Result<Self> {
-        if position <= predecessor.cut.through || submission.publication_settlement.is_none() {
+        if position <= predecessor.cut.through
+            || (submission.publication_settlement.is_none() && submission.owner_settlements.is_none())
+        {
             return Err(invalid_frame());
         }
         predecessor.cut.through = Version(position.0 - 1);

@@ -1,0 +1,76 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7)": "if let Some\\(settlements\\) = ready\\.transact\\.owner_settlements\\(\\) \\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}",
+        "every owner's settlement is judged at its own v - 1 before any share exists, and a refusal refuses the whole decision (SHARD-v2 R37, R56 K9)": "if let Err\\(error\\) = self\\.judge_settlements\\(&settlements, owners\\.as_ref\\(\\), &buffers\\)\\.await \\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);\\s*\\}\\s*\\}\\s*let settling",
+        "each owner's share installs that owner's own settlement and no other's (SHARD-v2 R37)": "share\\.with_owner_staging\\(settlements\\.get\\(&shard\\)\\.map\\(\\|settlement\\| settlement\\.edit\\.clone\\(\\)\\)\\)",
+        "an owner that settles has a share though it writes no row (SHARD-v2 R37)": "let writes = stage \\|\\| settling\\.contains\\(&shard\\) \\|\\|"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/staging.rs"
+      ],
+      "require": {
+        "a settlement installs only over the staging root it was prepared over (SHARD-v2 R37)": "if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err",
+        "an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)": "settlement\\.units\\.iter\\(\\)\\.find\\(\\|unit\\| closed\\.closes\\(&unit\\.0\\) \\|\\| placement\\.is_unit_erased\\(&unit\\.0\\)\\)",
+        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "Some\\(span\\) => placement\\.owner\\(Cell::At\\(span\\.start\\)\\)\\.shard,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)": "if directory\\.retains_abandonment\\(meta\\.staging_root\\(\\), id, meta\\.witnessed_lo\\(\\)\\)\\.await\\? \\{\\s*return Err",
+        "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
+        "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "if let Some\\(edit\\) = edit \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*writer\\.commit_staging_edit\\(edit\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)": "if held != edit\\.predecessor \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::STAGING_ROOT_MOVED"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)": "else \\{\\s*self\\.fold_own_staging\\(frame\\.version, &frame\\.sections\\)\\?;\\s*continue;\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "only a share of a publication across owners may settle no staging root (SHARD-v2 R37)": "let share_settles_none = manifest\\.is_some\\(\\) && tx\\.kept_owner\\.is_some\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "require": {
+        "an address two owners hold must be the same leaf on both (SHARD-v2 R37, R57 §7)": "Some\\(held\\) if held != part => return Err\\(moved\\(\\)\\),",
+        "a Publish across owners binds the whole manifest of every holding (SHARD-v2 R37)": "if whole\\.is_empty\\(\\) \\|\\| manifest\\(&whole\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)": "if !self\\.is_sharded\\(\\) && self\\.options\\.shards\\.get\\(\\) != 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED"
+      }
+    }
+  ]
+}

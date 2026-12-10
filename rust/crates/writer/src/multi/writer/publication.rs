@@ -65,3 +65,26 @@ impl AllocatedPageStore for PublicationPages {
         Ok(address)
     }
 }
+
+/// The writer's allocated-page port as the staging ground it supplies the shard runtime of a database of shards with
+/// ([`crate::plane::Plane::publication`], SHARD-v2 R37): the same tail claim and sealed upload as its own staging.
+#[async_trait::async_trait]
+impl crate::publication::StagingPages for PublicationPages {
+    fn store(&self) -> &dyn AllocatedPageStore { self }
+
+    async fn finish(&self) -> Result<()> { self.output.keys.publish().await }
+}
+
+impl WriterCore {
+    /// `pages` as the staging ground of one operation of the shard runtime, charged against `limit` (SHARD-v2 R37, R57 §7).
+    pub(super) fn ground_of(&self, pages: PublicationPages, limit: u64) -> crate::publication::StagingGround {
+        crate::publication::StagingGround { pages: Arc::new(pages), memory: Arc::clone(&self.options.memory), limit }
+    }
+
+    /// A staging ground over this writer's allocated-page port, for one operation of the shard runtime that edits a shard's
+    /// staging root (a handoff that carries staged parts with their cells, SHARD-v2 R57 §7): it serves that operation only.
+    pub fn staging_ground(&self) -> Result<crate::publication::StagingGround> {
+        let pages = self.publication_pages()?;
+        Ok(self.ground_of(pages, self.options.staging_stock_bytes))
+    }
+}

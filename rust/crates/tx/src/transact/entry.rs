@@ -58,6 +58,9 @@ impl Metadata {
 
     pub(super) fn settle_staging(&mut self, edit: StagingRootEdit) { self.staging = Some(edit); }
 
+    /// Sets the staging-root edit one owner's share of a publication settles, or none (SHARD-v2 R37, R57 §7).
+    pub(super) fn set_staging(&mut self, edit: Option<StagingRootEdit>) { self.staging = edit; }
+
     /// The table of the row its hold names, which folding the hold keys into an oid and an iid.
     pub(crate) fn addressed_table(&self) -> Option<&TableRef> {
         match &self.hold.as_ref()?.command {

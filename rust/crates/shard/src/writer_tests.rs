@@ -21,3 +21,4 @@ mod seated;
 mod floor_raise;
 mod adapter;
 mod misc;
+mod staged;
