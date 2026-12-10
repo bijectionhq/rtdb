@@ -41,11 +41,9 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
 
 /// Maintenance materializes the signed projections missing from files owned by the domain
 /// (wave 46 I1, I5).
-pub fn default_derived_kinds(
-    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
-) -> Result<rtdb_fold_persisted::derived::DerivedKinds> {
-    Ok(rtdb_fold_persisted::derived::DerivedKinds::default().with_repairs(repairs)
-        .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)))
+pub fn default_derived_kinds() -> rtdb_fold_persisted::derived::DerivedKinds {
+    rtdb_fold_persisted::derived::DerivedKinds::default()
+        .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections))
 }
 
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {

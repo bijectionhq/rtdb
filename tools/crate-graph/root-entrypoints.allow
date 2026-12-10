@@ -231,7 +231,7 @@ rtdb-host	rust/crates/host/src/metric_export/mod.rs	impl MetricsExporter > fn ru
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	struct MetricExportHandle	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/mod.rs	struct MetricsExporter	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/points.rs	impl Points > fn new	Connects a concrete metrics sink to the host exporter.
-rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_derived_kinds	Installs the side-index plug-ins' derived builder ports for placed domains.
+rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_derived_kinds	Installs the signed projection derivation port for placed domains.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_function_catalog	Assembles built-in and side-index plug-in row-local scalars into FunctionCatalog.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn default_side_indexes	Installs the immutable side-index plug-in registry.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn local_services	Installs the session, listeners, and derived artefact providers.

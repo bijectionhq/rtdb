@@ -209,7 +209,7 @@ impl FakeStorage {
                 Arc::clone(opener.page_cache()),
                 Arc::clone(&settings.lineage_secrets),
                 collection.clone(),
-                rtdb_fold_persisted::derived::DerivedKinds::new(Vec::new()).unwrap(),
+                rtdb_fold_persisted::derived::DerivedKinds::default(),
                 memory,
                 settings.erase_ledger_bytes,
             ));

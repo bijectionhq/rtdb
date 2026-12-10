@@ -83,7 +83,7 @@ pub struct BuiltDerived {
 
 /// Passive builder port implemented by each side-index plug-in and by the intrinsic entity-history kind.
 ///
-/// Builders hold no schedules, repair queues, clocks or base records: the database's `DerivedLane` plans
+/// Builders hold no schedules, clocks or base records: the database's `DerivedLane` plans
 /// jobs, reads the owner's events under one owner view, calls `build`, and publishes the resulting record.
 #[async_trait]
 pub trait DerivedBuilder: Send + Sync {

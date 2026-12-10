@@ -3,20 +3,16 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use rtdb_value::coord::SpaceId;
-use rtdb_blob::key::ObjectKey;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::{
     PartitionState, PartitionValue,
-    derived::{
-        BuiltDerived, Damage, DamageCause, DerivedBuilder, DerivedPublisher, DerivedRepairs, DerivedStager, KindDescriptor,
-        OwnerEvents, OwnerPolicy, RepairRequest,
-    },
+    derived::DerivedPublisher,
     catalog::{CatalogTrie, TrieCatalog, TrieState},
     history::DbHead,
     catalog::{BoundedCatalog, PageCache},
     catalog::{Decision, TableCatalog},
 };
-use rtdb_format::{derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, trie::TrieConfig};
+use rtdb_format::trie::TrieConfig;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_maintenance::{DerivedLane, SnapshotSource};
@@ -50,26 +46,8 @@ impl DerivedPublisher for RecordingPublisher {
     }
 }
 
-struct DummySearchBuilder;
-
-#[async_trait]
-impl DerivedBuilder for DummySearchBuilder {
-    fn descriptor(&self) -> KindDescriptor {
-        KindDescriptor {
-            id: KindId::literal("search"),
-            format: FormatGeneration::new(17).unwrap(),
-            owner: OwnerPolicy::Trie,
-        }
-    }
-
-    async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, stager: &dyn DerivedStager, _: &dyn rtdb_fold_persisted::derived::CancelCheck) -> Result<BuiltDerived> {
-        let object = stager.stage_bytes(b"derived")?;
-        Ok(BuiltDerived { object, read: ReadPattern::Whole, receipt: vec![1] })
-    }
-}
-
 #[tokio::test]
-async fn derived_lane_retires_uncovered_records_when_idle_and_leaves_a_repair_no_covering_record_names() {
+async fn derived_lane_retires_sql_pack_records_when_idle() {
     let live: TrieKey = "l02-rc-p0-b00".parse().unwrap();
     let stale = ArtefactRecord {
         kind: Some("search".into()),
@@ -87,31 +65,20 @@ async fn derived_lane_retires_uncovered_records_when_idle_and_leaves_a_repair_no
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let publisher = Arc::new(RecordingPublisher::default());
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let repairs = Arc::new(DerivedRepairs::default());
     let (lane, handle) = DerivedLane::new(
         "xtdb",
         state as Arc<dyn SnapshotSource>,
-        [Arc::new(DummySearchBuilder) as Arc<dyn DerivedBuilder>],
         publisher.clone(),
-        Arc::clone(&repairs),
         store,
         memory,
         1,
         4,
         false,
     ).unwrap();
-    let orphan = ObjectKey::new("tables/docs/artefacts/l02-rc-p0-b00/search/d5/b0.17").unwrap();
-    repairs.post(RepairRequest {
-        database: "xtdb".into(),
-        kind: KindId::literal("search"),
-        table: table(),
-        damage: Damage { artefact: orphan.clone(), cause: DamageCause::Corrupt },
-    });
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(lane.run(cancellation.clone()));
     let _ = handle.build_all().await;
     cancellation.cancel();
     running.await.unwrap().unwrap();
     assert!(!publisher.0.lock().unwrap().is_empty(), "idle pass retired the dropped search declaration record");
-    assert!(repairs.is_pending(&orphan), "a repair whose artefact no covering record names plans no rebuild");
 }

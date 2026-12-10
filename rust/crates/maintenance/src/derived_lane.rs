@@ -1,37 +1,32 @@
-//! One generic derived-artefact build lane per placed database (Pass K §2, K-20, K-21, X8''', X8'''').
+//! The database's intrinsic entity-history build lane.
 //!
-//! [`DerivedLane`] is an Active Object selecting over snapshot advances, per-database repair requests,
-//! explicit drain requests, and cancellation. It plans `declarations × coverage` across every registered
-//! plug-in kind plus the unconditional intrinsic entity-history kind under one concurrency budget with
-//! per-kind round-robin fairness, retires records whose `OwnerView`, format, or declaration has been
-//! superseded, mints a fresh [`BuildId`] per build attempt, calls the passive [`DerivedBuilder`] port,
-//! and publishes only while the database's resolved view of the owner still matches `over`.
+//! The active lane observes snapshot advances and explicit drain requests.
+//! It keeps one build per live trie and publishes only against the same owner view.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     io::Write as _,
     sync::Arc,
 };
 
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::table_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
 use rtdb_fold_persisted::{
     PartitionValue,
     derived::{
-        DerivedBuilder, DerivedPublisher, DerivedRepairs, DerivedStager, KindDescriptor, OwnerEvents, StagedDerived,
+        DerivedBuilder, DerivedPublisher, DerivedStager, OwnerEvents, StagedDerived,
         StagedObject,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
-    catalog::{CatalogTrie, TrieState},
+    catalog::TrieState,
     io::{TriePublication, publish_derived_file, read_page, retire_derived},
     catalog::Decision,
 };
 use rtdb_format::{
-    derived::{BuildId, DerivedOrigin, IndexDeclaration, KindId, OwnerView, ReadPattern},
+    derived::{BuildId, DerivedOrigin, KindId, OwnerView, ReadPattern},
     entity_history as history_format,
 };
 use rtdb_format::trie::proto::ArtefactRecord;
@@ -52,27 +47,17 @@ use crate::{
     merge::{PrimaryData, primary_data_budget},
 };
 
-/// One planned unit of derived-artefact work for a single owner under one resolved [`OwnerView`].
+/// One intrinsic entity-history build for a live trie under its admitted owner view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DerivedJob {
     pub table: TableRef,
-    pub kind: KindId,
-    pub origin: DerivedOrigin,
-    pub declaration: Option<IndexDeclaration>,
-    pub owner: ArtefactOwner,
+    pub trie: TrieKey,
     pub owner_view: OwnerView,
-    pub tries: Vec<TrieKey>,
-    /// The damaged artefact this job rebuilds, when the owner's covering record names one a reader reported (K-18).
-    pub repair: Option<ObjectKey>,
 }
 
 impl DerivedJob {
-    pub fn first_trie(&self) -> TrieKey {
-        self.tries.first().cloned().unwrap_or_else(|| self.owner.tries().into_iter().next().expect("non-empty owner"))
-    }
-
-    fn key(&self) -> (KindId, TableRef, DerivedOrigin, ArtefactOwner) {
-        (self.kind.clone(), self.table.clone(), self.origin, self.owner.clone())
+    fn key(&self) -> (TableRef, TrieKey) {
+        (self.table.clone(), self.trie.clone())
     }
 }
 
@@ -98,11 +83,10 @@ impl DerivedLaneHandle {
     }
 }
 
-/// One Active Object per placed database driving all derived builds (intrinsic entity history plus registered plug-ins).
+/// One Active Object per database driving intrinsic entity-history builds.
 pub struct DerivedLane {
     database: String,
     snapshots: Arc<dyn SnapshotSource>,
-    builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>>,
     publisher: Arc<dyn DerivedPublisher>,
     store: Arc<UnitStore>,
     memory: Arc<MemoryBudget>,
@@ -110,23 +94,17 @@ pub struct DerivedLane {
     parallelism: usize,
     automatic: bool,
     signals: mpsc::Receiver<()>,
-    /// The damaged artefacts readers posted; the lane plans a rebuild of each one this database covers (K-18, K-20).
-    repairs: Arc<DerivedRepairs>,
     requests: mpsc::Receiver<Completion>,
-    round_robin_cursor: usize,
 }
 
 impl DerivedLane {
-    /// Creates one database's [`DerivedLane`] with the unconditional intrinsic [`EntityHistoryBuilder`]
-    /// and any registered side-index plug-in builders.
+    /// Creates one database's intrinsic history build lane.
     #[expect(clippy::too_many_arguments, reason = "explicit dependency injection for one database's lane")]
     pub fn new(
         database: impl Into<String>,
         snapshots: Arc<dyn SnapshotSource>,
-        plugins: impl IntoIterator<Item = Arc<dyn DerivedBuilder>>,
         publisher: Arc<dyn DerivedPublisher>,
-        repairs: Arc<DerivedRepairs>,
-        store: Arc<UnitStore>,
+            store: Arc<UnitStore>,
         memory: Arc<MemoryBudget>,
         parallelism: usize,
         request_capacity: usize,
@@ -135,23 +113,11 @@ impl DerivedLane {
         if parallelism == 0 || request_capacity == 0 {
             return Err(crate::invalid("Derived lane concurrency and request capacity must be positive"));
         }
-        let mut builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>> = BTreeMap::new();
-        builders.insert(ENTITY_HISTORY_DESCRIPTOR.id, Arc::new(EntityHistoryBuilder));
-        for builder in plugins {
-            let id = builder.descriptor().id;
-            if id == ENTITY_HISTORY_DESCRIPTOR.id {
-                return Err(crate::invalid("Entity history is intrinsic and cannot be registered as a plug-in"));
-            }
-            if builders.insert(id.clone(), builder).is_some() {
-                return Err(crate::invalid(format!("Duplicate derived builder registered for kind {id}")));
-            }
-        }
         let (signals, signal_receiver) = mpsc::channel(1);
         let (requests, request_receiver) = mpsc::channel(request_capacity);
         let lane = Self {
             database: database.into(),
             snapshots,
-            builders,
             publisher,
             store,
             memory,
@@ -159,9 +125,7 @@ impl DerivedLane {
             parallelism,
             automatic,
             signals: signal_receiver,
-            repairs,
             requests: request_receiver,
-            round_robin_cursor: 0,
         };
         let handle = DerivedLaneHandle {
             signals,
@@ -180,12 +144,12 @@ impl DerivedLane {
         if error.category() == AnomalyCategory::Interrupted {
             return;
         }
-        self.observer.failed(&CompactionFailure::new(&job.table, &job.first_trie(), error));
+        self.observer.failed(&CompactionFailure::new(&job.table, &job.trie, error));
     }
 
     async fn retire_uncovered(&self, snapshot: &PartitionValue) -> Result<()> {
         let base = snapshot.head()?.catalog().at();
-        let retirements = uncovered_records(snapshot, &self.builders);
+        let retirements = uncovered_records(snapshot);
         for (table, list) in retirements {
             if list.is_empty() {
                 continue;
@@ -208,12 +172,10 @@ impl DerivedLane {
     pub async fn run(mut self, cancellation: CancellationToken) -> Result<()> {
         let workers = cancellation.child_token();
         let mut running: FuturesUnordered<BoxFuture<'static, (DerivedJob, Result<()>)>> = FuturesUnordered::new();
-        let mut active: BTreeSet<(KindId, TableRef, DerivedOrigin, ArtefactOwner)> = BTreeSet::new();
+        let mut active: BTreeSet<(TableRef, TrieKey)> = BTreeSet::new();
         let mut pending: Option<Completion> = None;
         let mut first_error: Option<Anomaly> = None;
         let mut plan_again = self.automatic;
-        let repairs = Arc::clone(&self.repairs);
-        let mut repairs_seen = repairs.generation();
 
         loop {
             if plan_again && running.len() < self.parallelism {
@@ -228,7 +190,7 @@ impl DerivedLane {
                         tracing::warn!(database = %self.database, error = %error, "Derived lane retirement failed");
                     }
                 }
-                let planned = plan_derived_jobs(&snapshot, &self.builders, &|artefact| repairs.is_pending(artefact), &mut self.round_robin_cursor);
+                let planned = plan_derived_jobs(&snapshot);
                 for job in planned {
                     if running.len() >= self.parallelism {
                         break;
@@ -237,21 +199,13 @@ impl DerivedLane {
                     if !active.insert(key) {
                         continue;
                     }
-                    // A planned rebuild settles the repair; if it fails, the next read reports the artefact again.
-                    if let Some(artefact) = &job.repair {
-                        repairs.settle(artefact);
-                    }
-                    let Some(builder) = self.builders.get(&job.kind).cloned() else {
-                        active.remove(&job.key());
-                        continue;
-                    };
                     let snapshots = Arc::clone(&self.snapshots);
                     let publisher = Arc::clone(&self.publisher);
                     let store = Arc::clone(&self.store);
                     let memory = Arc::clone(&self.memory);
                     let token = workers.clone();
                     running.push(async move {
-                        let outcome = build_derived_job(&job, builder.as_ref(), snapshots.as_ref(), publisher.as_ref(), store, memory, &token)
+                        let outcome = build_derived_job(&job, snapshots.as_ref(), publisher.as_ref(), store, memory, &token)
                             .await
                             .and_then(|decision| match decision {
                                 None
@@ -304,10 +258,6 @@ impl DerivedLane {
                         }
                     }
                 }
-                generation = repairs.posted_after(repairs_seen) => {
-                    repairs_seen = generation;
-                    plan_again = true;
-                }
                 Some(()) = self.signals.recv(), if self.automatic => {
                     plan_again = true;
                 }
@@ -321,124 +271,37 @@ impl DerivedLane {
     }
 }
 
-/// Plans `declarations × coverage` across every registered kind plus the unconditional intrinsic entity-history
-/// kind, interleaving jobs round-robin across kinds under one budget (K-20, K-23r, X8''').
-///
-/// An owner is planned when no record covers it, or when its covering record names an artefact `damaged` reports
-/// (a reader's repair, K-18); repairs go ahead of the kind's ordinary jobs.
-pub fn plan_derived_jobs(
-    snapshot: &PartitionValue,
-    builders: &BTreeMap<KindId, Arc<dyn DerivedBuilder>>,
-    damaged: &dyn Fn(&ObjectKey) -> bool,
-    round_robin_cursor: &mut usize,
-) -> Vec<DerivedJob> {
+/// Plans one intrinsic entity-history build for each live trie without a covering record.
+pub fn plan_derived_jobs(snapshot: &PartitionValue) -> Vec<DerivedJob> {
     let catalog = snapshot.trie_catalog();
-    let tables = snapshot.table_catalog();
-    let mut by_kind: BTreeMap<KindId, VecDeque<DerivedJob>> = BTreeMap::new();
-    let mut plan = |table: &TableRef, descriptor: &KindDescriptor, origin: DerivedOrigin, declaration: Option<&IndexDeclaration>| {
-        let Some(entry) = tables.entry(table) else { return };
-        let queue = by_kind.entry(descriptor.id.clone()).or_default();
-        let mut repairs = Vec::new();
-        let mut ordinary = Vec::new();
-        for trie in catalog.current_tries(table) {
-            if trie.state != TrieState::Live {
-                continue;
-            }
-            let repair = match trie.covering_derived(descriptor.id.clone(), origin, descriptor.format) {
-                None => None,
-                Some(record) => match trie.artefact_key(&entry.slug, record) {
-                    Ok(artefact) if damaged(&artefact) => Some(artefact),
-                    _ => continue,
-                },
-            };
-            let job = DerivedJob {
-                table: table.clone(),
-                kind: descriptor.id.clone(),
-                origin,
-                declaration: declaration.cloned(),
-                owner: ArtefactOwner::Trie(trie.key.clone()),
-                owner_view: trie.owner_view(),
-                tries: vec![trie.key.clone()],
-                repair,
-            };
-            if job.repair.is_some() { repairs.push(job); } else { ordinary.push(job); }
-        }
-        queue.extend(repairs);
-        queue.extend(ordinary);
-    };
-
-    // 1. Unconditional intrinsic entity history for every table in the snapshot (K-23r, X8''').
-    if let Some(history_builder) = builders.get(&ENTITY_HISTORY_DESCRIPTOR.id) {
-        let descriptor = history_builder.descriptor();
-        for entry in tables.entries() {
-            plan(&entry.table, &descriptor, DerivedOrigin::Intrinsic, None);
-        }
-    }
-
-    // 2. Declared side indexes (`declarations × coverage`) for every registered plug-in kind.
-    for declaration in tables.index_declarations() {
-        let Some(builder) = builders.get(&declaration.kind) else { continue };
-        let descriptor = builder.descriptor();
-        plan(&declaration.table, &descriptor, DerivedOrigin::Declared { generation: declaration.generation }, Some(declaration));
-    }
-
-    // 3. Round-robin interleave across kinds for fairness under one concurrency budget (K-20).
-    let kinds: Vec<KindId> = by_kind.iter().filter(|(_, q)| !q.is_empty()).map(|(k, _)| k.clone()).collect();
-    if kinds.is_empty() {
-        return Vec::new();
-    }
-    let start = *round_robin_cursor % kinds.len();
-    let mut result = Vec::new();
-    let mut progress = true;
-    while progress {
-        progress = false;
-        for offset in 0..kinds.len() {
-            let kind = &kinds[(start + offset) % kinds.len()];
-            if let Some(job) = by_kind.get_mut(kind).and_then(VecDeque::pop_front) {
-                result.push(job);
-                progress = true;
-            }
-        }
-    }
-    *round_robin_cursor = (*round_robin_cursor).wrapping_add(1);
-    result
+    snapshot.table_catalog().entries().flat_map(|entry| {
+        catalog.current_tries(&entry.table).into_iter()
+            .filter(|trie| trie.state == TrieState::Live
+                && !trie.covers_derived(ENTITY_HISTORY_DESCRIPTOR.id, DerivedOrigin::Intrinsic, ENTITY_HISTORY_DESCRIPTOR.format))
+            .map(|trie| DerivedJob { table: entry.table.clone(), trie: trie.key.clone(), owner_view: trie.owner_view() })
+    }).collect()
 }
 
-/// Collects retirements for records on live tries whose `OwnerView`, format generation, or declaration has
-/// been superseded in this database's catalog (K-06, K-28, X8''', X8'''').
-pub fn uncovered_records(
-    snapshot: &PartitionValue,
-    builders: &BTreeMap<KindId, Arc<dyn DerivedBuilder>>,
-) -> BTreeMap<TableRef, Vec<Retirement>> {
-    let catalog = snapshot.trie_catalog();
-    let tables = snapshot.table_catalog();
+/// Retires superseded intrinsic records and the retired SQL pack kinds.
+pub fn uncovered_records(snapshot: &PartitionValue) -> BTreeMap<TableRef, Vec<Retirement>> {
     let mut retirements: BTreeMap<TableRef, BTreeSet<Retirement>> = BTreeMap::new();
-
-    for entry in tables.entries() {
-        let active_declarations: BTreeSet<(KindId, u64)> = tables
-            .table_index_declarations(&entry.table)
-            .map(|declaration| (declaration.kind.clone(), declaration.generation))
-            .collect();
-        for trie in catalog.iter_tries(&entry.table).filter(|trie| trie.state == TrieState::Live) {
+    for entry in snapshot.table_catalog().entries() {
+        for trie in snapshot.trie_catalog().iter_tries(&entry.table).filter(|trie| trie.state == TrieState::Live) {
             let resolved_view = trie.owner_view();
             let published_by_record = trie.derived_files();
             for record in &trie.artefacts {
                 let Ok(kind) = record.kind().parse::<KindId>() else { continue };
-                let Some(builder) = builders.get(&kind) else { continue };
-                let descriptor = builder.descriptor();
-                let format_ok = record.typed_format_generation() == Some(descriptor.format);
-                let view_ok = record.typed_owner_view() == resolved_view;
-                let origin_ok = if kind == ENTITY_HISTORY_DESCRIPTOR.id {
-                    record.definition_ordinal() == BUILT_IN_ARTEFACT_ORDINAL
-                } else {
-                    u64::try_from(record.definition_version())
-                        .is_ok_and(|generation| active_declarations.contains(&(kind.clone(), generation)))
-                };
-                if format_ok && view_ok && origin_ok {
+                if kind == ENTITY_HISTORY_DESCRIPTOR.id {
+                    if record.typed_format_generation() == Some(ENTITY_HISTORY_DESCRIPTOR.format)
+                        && record.typed_owner_view() == resolved_view
+                        && record.definition_ordinal() == BUILT_IN_ARTEFACT_ORDINAL
+                    {
+                        continue;
+                    }
+                } else if !rtdb_fold_persisted::index::sql::maintained_kind(&kind) {
                     continue;
                 }
-                let retirement = published_by_record
-                    .iter()
+                let retirement = published_by_record.iter()
                     .find(|(held, _)| held == record)
                     .map(|(_, object)| Retirement::File(object.name))
                     .or_else(|| Retirement::of(record));
@@ -448,7 +311,6 @@ pub fn uncovered_records(
             }
         }
     }
-
     retirements.into_iter().map(|(table, set)| (table, set.into_iter().collect())).collect()
 }
 
@@ -482,65 +344,56 @@ async fn read_owner_events(
     cancellation: &CancellationToken,
 ) -> Result<OwnerEvents> {
     let entry = snapshot.table_catalog().require_entry(&job.table)?;
-    let first = job.first_trie();
-    let owner_digest = history_format::owner(&entry.slug, &first);
-    let mut pages = Vec::new();
-    for trie_key in &job.tries {
-        let catalogued = snapshot.trie_catalog().trie(&job.table, trie_key);
-        let key = match catalogued {
-            Some(catalogued) => catalogued.data_key(&entry.slug)?,
-            None => ObjectKey::new(entry.slug.data_key(trie_key))?,
-        };
-        let expected = catalogued.and_then(CatalogTrie::data_object);
-        if let Some(expected) = &expected {
-            store.prefetch_sealed(&key, expected).await?;
-        }
-        let size = match expected.and_then(|expected| expected.length) {
-            Some(length) => length,
-            None => store.head(&key).await?.size,
-        };
-        let temp = tempfile::tempdir().map_err(crate::invalid)?;
-        let spill = ScratchRegion::in_directory(temp.path(), u64::MAX).map_err(crate::invalid)?;
-        let input = PrimaryData::stored(
-            store.as_ref(), &key, expected.as_ref(), &spill, size,
-            memory, &primary_data_budget(memory), cancellation,
-        ).await?;
-        let mem = Arc::clone(memory);
-        let token = cancellation.clone();
-        let mut trie_pages = tokio::task::spawn_blocking(move || {
-            input.read(&mem, &token, |mut input| {
-                let mut batches = Vec::with_capacity(input.reader.page_count());
-                for page in 0..input.reader.page_count() {
-                    if token.is_cancelled() {
-                        return Err(crate::closed());
-                    }
-                    let batch = read_page(&mut input.reader, page, &mem)?;
-                    batches.push((u32::try_from(page).map_err(crate::invalid)?, batch));
-                }
-                Ok(batches)
-            })
-        }).await.map_err(crate::invalid)??;
-        pages.append(&mut trie_pages);
+    let trie_key = &job.trie;
+    let owner_digest = history_format::owner(&entry.slug, trie_key);
+    let catalog_entry = snapshot.trie_catalog().trie(&job.table, trie_key)
+        .ok_or_else(|| crate::invalid("The intrinsic history job's trie is absent from its capture"))?;
+    let key = catalog_entry.data_key(&entry.slug)?;
+    let expected = catalog_entry.data_object();
+    if let Some(expected) = &expected {
+        store.prefetch_sealed(&key, expected).await?;
     }
+    let size = match expected.and_then(|expected| expected.length) {
+        Some(length) => length,
+        None => store.head(&key).await?.size,
+    };
+    let temp = tempfile::tempdir().map_err(crate::invalid)?;
+    let spill = ScratchRegion::in_directory(temp.path(), u64::MAX).map_err(crate::invalid)?;
+    let input = PrimaryData::stored(
+        store.as_ref(), &key, expected.as_ref(), &spill, size,
+        memory, &primary_data_budget(memory), cancellation,
+    ).await?;
+    let mem = Arc::clone(memory);
+    let token = cancellation.clone();
+    let pages = tokio::task::spawn_blocking(move || {
+        input.read(&mem, &token, |mut input| {
+            let mut batches = Vec::with_capacity(input.reader.page_count());
+            for page in 0..input.reader.page_count() {
+                if token.is_cancelled() {
+                    return Err(crate::closed());
+                }
+                let batch = read_page(&mut input.reader, page, &mem)?;
+                batches.push((u32::try_from(page).map_err(crate::invalid)?, batch));
+            }
+            Ok(batches)
+        })
+    }).await.map_err(crate::invalid)??;
     Ok(OwnerEvents {
         table: job.table.clone(),
-        owner: job.owner.clone(),
+        owner: ArtefactOwner::Trie(job.trie.clone()),
         owner_digest,
         pages,
         memory: Arc::clone(memory),
     })
 }
 
-/// Builds one planned derived job through its passive builder port and publishes the record through `publisher`, the
-/// one build path of every derived kind: a database's [`DerivedLane`] runs it on its own task, and a domain worker runs
-/// it against the fixed root a job request names (K-20, K-21).
+/// Builds intrinsic history and publishes through the same pinned owner view.
 ///
 /// Publishes only while `over` still matches the database's resolved view of the owner (X8''', X8''''); a build whose
 /// view was superseded meanwhile publishes nothing and answers `None`. The catalog's decision on the publication is
 /// returned, so the caller decides which outcomes it accepts.
 pub async fn build_derived_job(
     job: &DerivedJob,
-    builder: &dyn DerivedBuilder,
     snapshots: &dyn SnapshotSource,
     publisher: &dyn DerivedPublisher,
     store: Arc<UnitStore>,
@@ -555,33 +408,27 @@ pub async fn build_derived_job(
     let store = Arc::new(store.with_read_context(&read_ctx));
     let owner_events = read_owner_events(job, &snapshot, &store, &memory, cancellation).await?;
     let stager = TempDirStager::new()?;
-    let built = builder.build(job.declaration.as_ref(), &owner_events, &stager, cancellation).await?;
+    let built = EntityHistoryBuilder.build(None, &owner_events, &stager, cancellation).await?;
 
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').
     let current = snapshots.snapshot();
-    let still_matches_view = job.tries.iter().all(|trie_key| {
-        current.trie_catalog().trie(&job.table, trie_key)
-            .is_some_and(|trie| trie.state == TrieState::Live && trie.owner_view() == job.owner_view)
-    });
+    let still_matches_view = current.trie_catalog().trie(&job.table, &job.trie)
+        .is_some_and(|trie| trie.state == TrieState::Live && trie.owner_view() == job.owner_view);
     if !still_matches_view {
         return Ok(None);
     }
 
-    let descriptor = builder.descriptor();
+    let descriptor = ENTITY_HISTORY_DESCRIPTOR;
     let build_id = BuildId::fresh();
-    let (definition_ordinal, definition_version) = match job.origin {
-        DerivedOrigin::Intrinsic => (BUILT_IN_ARTEFACT_ORDINAL, i64::from(descriptor.format.get())),
-        DerivedOrigin::Declared { generation } => (generation as u32, generation as i64),
-    };
     let read_pattern = match built.read {
         ReadPattern::Whole => 0u32,
         ReadPattern::Ranged => 1u32,
     };
     let record = ArtefactRecord {
         kind: Some(descriptor.id.to_string()),
-        definition_ordinal: Some(definition_ordinal),
+        definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
         encoding: Some(descriptor.format.to_string()),
-        definition_version: Some(definition_version),
+        definition_version: Some(i64::from(descriptor.format.get())),
         stats: Some(built.receipt),
         file_size: Some(i64::try_from(built.object.length).map_err(crate::invalid)?),
         build_id: Some(build_id.as_bytes().to_vec()),
@@ -596,7 +443,7 @@ pub async fn build_derived_job(
         &TriePublication(snapshot.trie_catalog().as_ref()),
         &entry,
         base,
-        &job.tries,
+        std::slice::from_ref(&job.trie),
         StagedDerived {
             file: &built.object.path,
             sha256: built.object.sha256,
@@ -609,129 +456,49 @@ pub async fn build_derived_job(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use async_trait::async_trait;
-    use rtdb_fold_persisted::{
-        derived::{BuiltDerived, KindDescriptor, OwnerPolicy},
-        catalog::TrieCatalog,
-        catalog::TableCatalog,
-    };
-    use rtdb_format::{derived::FormatGeneration, trie::TrieConfig};
+    use rtdb_fold_persisted::catalog::{CatalogTrie, TableCatalog, TrieCatalog};
+    use rtdb_format::{derived::IndexDeclaration, trie::TrieConfig};
     use rtdb_value::timestamp::Timestamp;
 
-    struct DummyBuilder(KindDescriptor);
-
-    #[async_trait]
-    impl DerivedBuilder for DummyBuilder {
-        fn descriptor(&self) -> KindDescriptor { self.0.clone() }
-        async fn build(&self, _: Option<&IndexDeclaration>, _: &OwnerEvents, stager: &dyn DerivedStager, _: &dyn rtdb_fold_persisted::derived::CancelCheck) -> Result<BuiltDerived> {
-            let object = stager.stage_bytes(b"ok")?;
-            Ok(BuiltDerived { object, read: ReadPattern::Whole, receipt: vec![1] })
-        }
-    }
-
-    fn docs() -> TableRef { TableRef::new("public", "docs") }
-
-    fn live_trie(key: &str) -> CatalogTrie {
-        let mut trie = CatalogTrie::notification(key.parse().unwrap(), 100, None).unwrap();
-        trie.state = TrieState::Live;
-        trie
-    }
-
     #[test]
-    fn planner_interleaves_kinds_round_robin_and_puts_repairs_of_damaged_artefacts_first() {
-        let search_kind = KindId::literal("search");
-        let declaration = IndexDeclaration {
-            table: docs(),
-            name: "body".into(),
-            kind: search_kind.clone(),
-            columns: vec!["body".into()],
-            partition_columns: Vec::new(),
-            generation: 5,
-            spec: Vec::new(),
-        };
+    fn maintenance_keeps_intrinsic_history_and_retires_pack_of_still_active_sql_index() {
+        let table = TableRef::new("public", "docs");
+        let kind = KindId::literal("search");
         let tables = TableCatalog::default()
-            .with_seeded_table(docs(), Vec::new()).unwrap()
-            .with_index_declaration(declaration).unwrap();
-        let covered: TrieKey = "l01-rc-b01".parse().unwrap();
-        let search_record = ArtefactRecord {
-            kind: Some(search_kind.to_string()),
-            definition_ordinal: Some(5),
-            encoding: Some("17".into()),
-            definition_version: Some(5),
-            format_generation: Some(17),
-            ..Default::default()
-        };
-        let catalog = TrieCatalog::new(100).unwrap()
-            .with_tries(docs(), [live_trie("l01-rc-b00"), live_trie("l01-rc-b01")], Timestamp(10)).unwrap()
-            .with_artefacts(&docs(), [(covered.clone(), search_record.clone())]);
-        let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-        let mut builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>> = BTreeMap::new();
-        builders.insert(ENTITY_HISTORY_DESCRIPTOR.id, Arc::new(EntityHistoryBuilder));
-        builders.insert(search_kind.clone(), Arc::new(DummyBuilder(KindDescriptor {
-            id: search_kind.clone(),
-            format: FormatGeneration::new(17).unwrap(),
-            owner: OwnerPolicy::Trie,
-        })));
-        let slug = &value.table_catalog().entry(&docs()).unwrap().slug;
-        let trie = value.trie_catalog().current_tries(&docs()).into_iter().find(|trie| trie.key == covered).unwrap();
-        let damaged = trie.artefact_key(slug, &search_record).unwrap();
-
-        let mut cursor = 0usize;
-        let healthy = plan_derived_jobs(&value, &builders, &|_| false, &mut cursor);
-        assert!(healthy.iter().all(|job| job.repair.is_none()));
-        assert!(!healthy.iter().any(|job| job.kind == search_kind && job.owner == ArtefactOwner::Trie(covered.clone())),
-            "a covered owner with an undamaged artefact is not rebuilt");
-
-        let mut cursor = 0usize;
-        let jobs = plan_derived_jobs(&value, &builders, &|artefact| *artefact == damaged, &mut cursor);
-        assert_eq!(jobs.len(), 4);
-        assert_eq!(jobs[0].kind, ENTITY_HISTORY_DESCRIPTOR.id);
-        assert_eq!(jobs[1].kind, search_kind);
-        assert_eq!(jobs[1].owner, ArtefactOwner::Trie(covered.clone()));
-        assert_eq!(jobs[1].repair.as_ref(), Some(&damaged));
-        assert_eq!(jobs[2].kind, ENTITY_HISTORY_DESCRIPTOR.id);
-        assert_eq!(jobs[3].kind, search_kind);
-        assert!(jobs[3].repair.is_none());
-        assert_eq!(cursor, 1);
-
-        let rotated = plan_derived_jobs(&value, &builders, &|_| false, &mut cursor);
-        assert_eq!(rotated[0].kind, search_kind, "round-robin cursor rotates starting kind");
-    }
-
-    #[test]
-    fn uncovered_records_retires_superseded_owner_view_format_and_dropped_declarations() {
-        let search_kind = KindId::literal("search");
-        let tables = TableCatalog::default().with_seeded_table(docs(), Vec::new()).unwrap();
-        let key: TrieKey = "l01-rc-b00".parse().unwrap();
-        let stale_view = ArtefactRecord {
+            .with_seeded_table(table.clone(), Vec::new()).unwrap()
+            .with_index_declaration(IndexDeclaration {
+                table: table.clone(), name: "body".into(), kind: kind.clone(),
+                columns: vec!["body".into()], partition_columns: Vec::new(), generation: 5, spec: Vec::new(),
+            }).unwrap();
+        let covered: TrieKey = "l01-rc-b00".parse().unwrap();
+        let uncovered: TrieKey = "l01-rc-b01".parse().unwrap();
+        let live = |key| CatalogTrie::notification(key, 100, None).unwrap();
+        let intrinsic = ArtefactRecord {
             kind: Some(ENTITY_HISTORY_DESCRIPTOR.id.to_string()),
             definition_ordinal: Some(BUILT_IN_ARTEFACT_ORDINAL),
-            encoding: Some("2".into()),
-            definition_version: Some(2),
+            encoding: Some(ENTITY_HISTORY_DESCRIPTOR.format.to_string()),
+            definition_version: Some(i64::from(ENTITY_HISTORY_DESCRIPTOR.format.get())),
             format_generation: Some(ENTITY_HISTORY_DESCRIPTOR.format.get()),
-            owner_view: Some("patched-other".into()),
             ..Default::default()
         };
-        let dropped_search = ArtefactRecord {
-            kind: Some(search_kind.to_string()),
-            definition_ordinal: Some(5),
-            encoding: Some("17".into()),
-            definition_version: Some(5),
-            format_generation: Some(17),
-            ..Default::default()
+        let pack = ArtefactRecord {
+            kind: Some(kind.to_string()), definition_ordinal: Some(5), encoding: Some("17".into()),
+            definition_version: Some(5), format_generation: Some(17), ..Default::default()
         };
+        let stale_intrinsic = ArtefactRecord { owner_view: Some("previous-view".into()), ..intrinsic.clone() };
+        let mut covered_trie = live(covered.clone());
+        covered_trie.state = TrieState::Live;
+        let mut uncovered_trie = live(uncovered.clone());
+        uncovered_trie.state = TrieState::Live;
         let catalog = TrieCatalog::new(100).unwrap()
-            .with_tries(docs(), [live_trie("l01-rc-b00")], Timestamp(10)).unwrap()
-            .with_artefacts(&docs(), [(key.clone(), stale_view), (key, dropped_search)]);
+            .with_tries(table.clone(), [covered_trie, uncovered_trie], Timestamp(10)).unwrap()
+            .with_artefacts(&table, [(covered, intrinsic), (uncovered.clone(), pack.clone()), (uncovered.clone(), stale_intrinsic.clone())]);
         let value = PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_keys::memory::lineage_keys());
-        let mut builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>> = BTreeMap::new();
-        builders.insert(ENTITY_HISTORY_DESCRIPTOR.id, Arc::new(EntityHistoryBuilder));
-        builders.insert(search_kind.clone(), Arc::new(DummyBuilder(KindDescriptor {
-            id: search_kind,
-            format: FormatGeneration::new(17).unwrap(),
-            owner: OwnerPolicy::Trie,
-        })));
-        let retired = uncovered_records(&value, &builders);
-        assert_eq!(retired.get(&docs()).map(Vec::len), Some(2));
+        let jobs = plan_derived_jobs(&value);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].trie, uncovered);
+        let retirements = uncovered_records(&value);
+        assert_eq!(retirements[&table].iter().cloned().collect::<BTreeSet<_>>(),
+            BTreeSet::from([Retirement::of(&pack).unwrap(), Retirement::of(&stale_intrinsic).unwrap()]));
     }
 }

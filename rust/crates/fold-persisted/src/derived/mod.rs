@@ -4,11 +4,9 @@ use rtdb_format::derived::{FormatGeneration, KindId};
 pub mod entity_history;
 mod kinds;
 mod port;
-mod repairs;
 mod staged;
 
 pub use kinds::DerivedKinds;
-pub use repairs::{Damage, DamageCause, DerivedRepairs, RepairRequest};
 pub use port::{BuiltDerived, CancelCheck, CancelFlag, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
 pub use staged::StagedDerived;
 mod publication;

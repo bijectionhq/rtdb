@@ -548,7 +548,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     };
     let roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
     let refused = rtdb_host::process::node_domain(
-        &configuration, media, &memory, None, &rtdb_effects::system::effects(), Default::default(), seat, roots,
+        &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);

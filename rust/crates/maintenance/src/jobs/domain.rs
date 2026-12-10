@@ -1,8 +1,7 @@
 //! A domain worker's side of the job protocol, and the planning a writer's job loop asks of it.
 //!
 //! A worker installs the root a request names from the store, read-only: it needs no log, since a job reads only the
-//! files a root names. It plans the job again there and builds it with the compactor, or with the derived lane's one
-//! build path over the builder port of the domain's registered kinds (`crate::build_derived_job`).
+//! files a root names. It plans the job again there and builds the compaction, signed section or intrinsic history.
 //!
 //! A job whose root is collected while it reads fails on the missing file, and the writer plans it again at a newer
 //! root; outputs it uploaded are reached by no root, and collection takes them once their writer epoch ends.
@@ -15,11 +14,11 @@ use std::sync::{Arc, Mutex};
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, PageCache, Successors, root_name, roots::FollowedSuccessors};
-use rtdb_fold_persisted::derived::{DerivedBuilder, DerivedKinds, DerivedPublisher, entity_history::DESCRIPTOR as ENTITY_HISTORY};
+use rtdb_fold_persisted::derived::{DerivedKinds, DerivedPublisher};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
-use rtdb_format::{derived::KindId, trie::TrieConfig};
+use rtdb_format::trie::TrieConfig;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_fold_persisted::index::{Repair, derive_section, unsectioned};
 use rtdb_value::object::ObjectName;
@@ -270,15 +269,6 @@ impl DomainJobs {
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
-    /// The intrinsic history builder and each registered plug-in builder, by kind: the builders a database's derived
-    /// lane runs (K-20, K-21).
-    fn derived_builders(&self) -> std::collections::BTreeMap<KindId, Arc<dyn DerivedBuilder>> {
-        let kinds = &self.derived_kinds;
-        kinds.plugins().map(|builder| (builder.descriptor().id, builder))
-            .chain(std::iter::once((ENTITY_HISTORY.id, Arc::new(kinds.entity_history()) as Arc<dyn DerivedBuilder>)))
-            .collect()
-    }
-
     /// The head `catalog`'s root holds for `db_id`, every table resident, under its chain's erasures as they stand now.
     async fn root_head(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<HeadState> {
         let erased = self.chain_erasures_now(db_id, catalog).await?;
@@ -338,24 +328,18 @@ impl DomainJobs {
         crate::rewrite::rewrite(&catalog, store, table, &files, catalog.at(), &added, cancellation).await
     }
 
-    /// The derived builds `root` of `db_id` offers, planned as its derived lane plans them, as requests a worker can
-    /// build. A covered owner whose artefact a reader reported damaged is offered as a repair, and the report is
-    /// settled once offered; a repair that fails leaves the artefact damaged, so the next read reports it again.
+    /// The intrinsic entity-history jobs offered by the pinned root.
     pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
-        let repairs = self.derived_kinds.repairs();
-        let jobs = plan_derived_jobs(&value, &self.derived_builders(), &|artefact| repairs.is_pending(artefact), &mut 0);
-        for artefact in jobs.iter().filter_map(|job| job.repair.as_ref()) {
-            repairs.settle(artefact);
-        }
+        let jobs = plan_derived_jobs(&value);
         Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
     /// Retires, through `db_writer`, every derived record `root` of `db_id` no longer covers: over a superseded owner
-    /// view, of a superseded format, or of a declaration that left the snapshot (K-06, K-28). A retirement builds
+    /// view, of a superseded format, or of a retired SQL pack kind. A retirement builds
     /// nothing, so the writer publishes it itself, planned against the chain's ledgers as they stand now like any job.
     pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &dyn JobWriter,
         _cancellation: &CancellationToken) -> Result<()>
@@ -366,7 +350,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, head.catalog()).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let publisher = &Planned { writer: db_writer, planned: ledger };
-        for (table, retirements) in uncovered_records(&value, &self.derived_builders()) {
+        for (table, retirements) in uncovered_records(&value) {
             if retirements.is_empty() { continue; }
             let entry = value.table_catalog().require_entry(&table)?;
             rtdb_fold_persisted::io::retire_derived(publisher, entry, base, retirements).await?;
@@ -377,19 +361,13 @@ impl DomainJobs {
     async fn build_artefact(
         &self, db_id: Uuid, root: JobRoot, job: &JobKind, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
-        let JobKind::Artefact { kind, repair, .. } = job else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };
-        let builders = self.derived_builders();
-        let Some(builder) = builders.iter().find(|(id, _)| id.as_str() == kind).map(|(_, builder)| Arc::clone(builder)) else {
-            return Err(unregistered(kind));
-        };
-        // A repair names a covered owner; the worker plans every covered owner as one and takes the named job.
-        let Some(derived) = plan_derived_jobs(&value, &builders, &|_| *repair, &mut 0)
+        let Some(derived) = plan_derived_jobs(&value)
             .into_iter().find(|offered| job.names_derived(offered)) else {
             return Ok(None);
         };
         let captured = Captured::new(cancellation);
-        let built = build_derived_job(&derived, builder.as_ref(), &AtRoot(value), &captured, Arc::clone(store),
+        let built = build_derived_job(&derived, &AtRoot(value), &captured, Arc::clone(store),
             Arc::clone(&self.memory), &captured.stop).await;
         captured.take(built.map(drop))
     }
@@ -444,9 +422,6 @@ async fn head_of(
 /// The bytes the files a section job reads may hold in its buffer pool.
 const SECTION_POOL_BYTES: usize = 64 << 20;
 
-fn unregistered(kind: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::KIND_UNREGISTERED, format!("This domain registers no {kind} artefact builder"))
-}
 
 /// The domain's worker: builds every request against the root it names.
 #[async_trait::async_trait]

@@ -22,7 +22,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
-use rtdb_format::derived::DerivedOrigin;
+use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
 
 use crate::DerivedJob;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
@@ -69,9 +69,7 @@ impl JobRoot {
 pub enum JobKind {
     /// The compaction of `table` whose output trie is `output`.
     Compaction { table: TableRef, output: String },
-    /// The derived record of kind `kind` over the tries `tries` of `table`: of the declaration at `generation`, or of
-    /// the intrinsic kind where `None` (K-20, K-23r).
-    /// `repair` rebuilds the owner's covering record, whose artefact a reader reported damaged (K-18).
+    /// An intrinsic entity-history job names one trie and has no declaration generation or pack repair.
     Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String>, repair: bool },
     /// The index sections the live files of `table` lack, for every index its database maintains at the root (wave 46
     /// I1, I5): a staged generation's backfill, or a section a merge could not carry. Each file is replaced by a copy
@@ -98,8 +96,8 @@ impl JobRequest {
     /// The request for the derived job `job` a database's lane planned at `root`.
     pub fn derived(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &DerivedJob) -> Self {
         Self { database_id, root, ledger, job: JobKind::Artefact {
-            table: job.table.clone(), kind: job.kind.to_string(), generation: generation(job.origin),
-            tries: job.tries.iter().map(ToString::to_string).collect(), repair: job.repair.is_some(),
+            table: job.table.clone(), kind: ENTITY_HISTORY.id.to_string(), generation: None,
+            tries: vec![job.trie.to_string()], repair: false,
         } }
     }
 
@@ -119,20 +117,12 @@ impl JobRequest {
     }
 }
 
-fn generation(origin: DerivedOrigin) -> Option<u64> {
-    match origin {
-        DerivedOrigin::Intrinsic => None,
-        DerivedOrigin::Declared { generation } => Some(generation),
-    }
-}
-
 impl JobKind {
     /// Whether `job` is the derived job this names.
     pub fn names_derived(&self, job: &DerivedJob) -> bool {
-        matches!(self, Self::Artefact { table, kind, generation: named, tries, repair }
-            if *table == job.table && *kind == job.kind.as_str() && *named == generation(job.origin)
-                && *repair == job.repair.is_some()
-                && job.tries.iter().map(ToString::to_string).eq(tries.iter().cloned()))
+        matches!(self, Self::Artefact { table, kind, generation: None, tries, repair: false }
+            if *table == job.table && *kind == ENTITY_HISTORY.id.as_str()
+                && tries.as_slice() == [job.trie.to_string()])
     }
 }
 
@@ -272,6 +262,25 @@ use std::sync::Mutex;
             TableRef::new("public", "docs"));
         assert_eq!(serde_json::from_slice::<JobRequest>(&serde_json::to_vec(&sections).unwrap()).unwrap(), sections);
         assert_eq!(sections.affinity(), request("a").affinity());
+    }
+
+    #[test]
+    fn a_worker_matches_only_the_intrinsic_owner_job() {
+        let job = DerivedJob {
+            table: TableRef::new("public", "docs"),
+            trie: "l01-rc-b00".parse().unwrap(),
+            owner_view: rtdb_format::derived::OwnerView::Stored,
+        };
+        let mut request = JobRequest::derived([1; 16], JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1), LedgerMark::empty(), &job);
+        assert!(request.job.names_derived(&job));
+        let JobKind::Artefact { repair, .. } = &mut request.job else { unreachable!() };
+        *repair = true;
+        assert!(!request.job.names_derived(&job));
+        let JobKind::Artefact { kind, generation, repair, .. } = &mut request.job else { unreachable!() };
+        *repair = false;
+        *kind = "search".into();
+        *generation = Some(5);
+        assert!(!request.job.names_derived(&job));
     }
 
     fn request(output: &str) -> JobRequest {

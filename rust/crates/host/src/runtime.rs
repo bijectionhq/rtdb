@@ -41,14 +41,10 @@ pub struct ServerHandle {
     flight: Option<rtdb_flight_sql::ServerHandle>,
     cancellation: CancellationToken,
     disk_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
-    /// The repair mailbox the node's side-index decline policy posts damaged artefacts to (K-18).
-    derived_repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
 }
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_read_tiers::DiskCache>> { self.disk_cache.as_ref() }
-    /// The mailbox the node's storage domain drains to rebuild the artefacts its reads found damaged (K-18, K-20).
-    pub(crate) fn derived_repairs(&self) -> &Arc<rtdb_fold_persisted::derived::DerivedRepairs> { &self.derived_repairs }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
     pub fn metrics(&self) -> &Arc<Registry> { &self.metrics }
@@ -163,7 +159,6 @@ impl ServerDriver {
             // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
             services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
         }
-        let derived_repairs = Arc::new(rtdb_fold_persisted::derived::DerivedRepairs::default());
         let (node, driver) = match crate::node_assembly::open_with_memory(options, services, memory).await {
             Ok(opened) => opened,
             Err(error) => {
@@ -314,7 +309,7 @@ impl ServerDriver {
         let primary_pgwire = pgwire.iter().find(|(listener, _)| Some(listener.address()) == addresses.pgwire.as_ref())
             .map(|(listener, _)| listener.clone());
         let handle = ServerHandle { flight: flight.first().map(|(handle, _, _)| handle.clone()),
-            node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache, derived_repairs,
+            node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,
         };
         Ok((handle.clone(), Self { handle, node: driver, accept_loops, pgwire, flight, health, registrations, tracing, metric_export }))
     }

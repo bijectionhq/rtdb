@@ -63,7 +63,7 @@ entity TrieCatalog {
     table: TableRef
     tries: Map<TrieKey, TrieEntry>
     artefacts: List<DerivedRecord>
-    active_definitions: Map<String, Integer>
+    intrinsic_history_format: Integer
     last_erase: history/Version
     retired: Boolean
 
@@ -76,12 +76,6 @@ entity TrieCatalog {
         for k in tries.keys:
             tries[k].admitted_at.value >= 0
     }
-}
-
-entity DerivedRepairs {
-    -- Artefacts with pending repairs that have no scheduled rebuild.
-    -- Keyed by artefact: the object of one build, which two databases share only through a record their fork inherited.
-    pending: Set<Bytes>
 }
 
 ---- Rules
@@ -124,14 +118,15 @@ rule SupersedeTries {
 }
 
 rule StageAndPublishDerivedArtefact {
-    -- A derived artefact transitions staged -> published only when its trie is live, its owner_view matches, and its definition generation is active.
+    -- The intrinsic entity-history artefact is published only while its trie is live and its owner view matches.
+    -- SQL projection publication is governed by index.allium.
     when: DerivedArtefactPublished(cat, record)
     requires: record.state == staged
         and cat.tries.contains(record.trie)
         and cat.tries[record.trie].state == live
         and cat.tries[record.trie].owner_view == record.owner_view
-        and cat.active_definitions.contains(record.kind)
-        and cat.active_definitions[record.kind] == record.definition_generation
+        and record.kind == "entity-history"
+        and record.format_generation == cat.intrinsic_history_format
 
     ensures:
         cat.artefacts = cat.artefacts.append(DerivedRecord {
@@ -147,34 +142,23 @@ rule StageAndPublishDerivedArtefact {
 }
 
 rule RetireSupersededArtefacts {
-    -- Artefacts whose owner_view is superseded by an erase metadata patch or whose definition generation left force transition to retired.
+    -- An intrinsic artefact of a superseded owner view or format transitions to retired.
+    -- Legacy SQL owner packs are retired whether or not the signed declaration is still active.
     when: ArtefactRetired(cat, index)
     requires: index >= 0 and index < cat.artefacts.length
         and cat.artefacts[index].state == published
         and (not cat.tries.contains(cat.artefacts[index].trie)
              or cat.tries[cat.artefacts[index].trie].state == garbage
              or cat.tries[cat.artefacts[index].trie].owner_view != cat.artefacts[index].owner_view
-             or not cat.active_definitions.contains(cat.artefacts[index].kind)
-             or cat.active_definitions[cat.artefacts[index].kind] != cat.artefacts[index].definition_generation)
+             or cat.artefacts[index].kind == "search"
+             or cat.artefacts[index].kind == "spatial"
+             or cat.artefacts[index].kind == "vector"
+             or cat.artefacts[index].kind == "ordered-index"
+             or (cat.artefacts[index].kind == "entity-history"
+                 and cat.intrinsic_history_format != cat.artefacts[index].format_generation))
 
     ensures:
         cat.artefacts[index].state = retired
-}
-
-rule PlanRepairOfDamagedArtefact {
-    -- Pass K K-20: a database's derived builds plan a rebuild of each live owner whose covering record names a pending artefact,
-    -- ahead of that kind's ordinary jobs, and settle the repair once it is planned.
-    -- The rebuild replaces the record under a fresh build; one that fails leaves the object damaged, and the next read posts it again.
-    when: DerivedRepairPlanned(repairs, cat, index, artefact)
-    requires: repairs.pending.contains(artefact)
-        and index >= 0 and index < cat.artefacts.length
-        and cat.artefacts[index].state == published
-        and cat.tries.contains(cat.artefacts[index].trie)
-        and cat.tries[cat.artefacts[index].trie].state == live
-        and cat.tries[cat.artefacts[index].trie].owner_view == cat.artefacts[index].owner_view
-
-    ensures:
-        repairs.pending = repairs.pending.remove(artefact)
 }
 
 rule ReadmitMergedShardTries {

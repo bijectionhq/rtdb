@@ -764,7 +764,6 @@
    "rtdb.index/vector-work",
    "rtdb.jobs/captured",
    "rtdb.jobs/connection-lost",
-   "rtdb.jobs/kind-unregistered",
    "rtdb.jobs/malformed",
    "rtdb.jobs/root",
    "rtdb.jobs/root-meta",
@@ -11615,6 +11614,12 @@
     "error.code rtdb.vector/missing-declaration"
    ],
    "reason": "Wave 46 I9 removes Format 3, 5, 16 and 17 SQL owner packs and their builder-only anomalies. Signed projection declarations and public protocol names remain stable."
+  },
+  {
+   "names": [
+    "error.code rtdb.jobs/kind-unregistered"
+   ],
+   "reason": "Wave 46 I9 removes side-index job planning and the pack repair mailbox. JobRequest wire fields stay stable and only intrinsic history artefact jobs are offered."
   }
  ]
 }

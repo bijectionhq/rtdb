@@ -74,11 +74,11 @@ pub struct NodeDomain {
 /// zone peer the cache consults, then from storage. Each database derives its iids from its fork family's lineage
 /// secret, from the domain's key home; its log records are sealed by Logkeeper's client under each segment's own key
 /// `K_S`.
-#[expect(clippy::too_many_arguments, reason = "the domain's media, caches, pool seat and repair mailbox are each the caller's")]
+#[expect(clippy::too_many_arguments, reason = "the domain's media, caches and pool seat are each the caller's")]
 pub fn node_domain(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
-    repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>, seat: PoolSeat<'_>,
+    seat: PoolSeat<'_>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
 ) -> Result<NodeDomain> {
@@ -118,7 +118,7 @@ pub fn node_domain(
     });
     let jobs = Arc::new(DomainJobs::new(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
-        collection.clone(), crate::node_assembly::default_derived_kinds(repairs)?, Arc::clone(&opened.settings.memory),
+        collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
     ));
     Ok(NodeDomain { opener, collection, jobs })
@@ -141,10 +141,9 @@ pub(crate) fn worker_jobs(
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
-    // A worker serves no reads, so nothing posts to its repair mailbox; a repair reaches it on the job request.
     Ok(Arc::new(DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
-        Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(Arc::default())?,
+        Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
     )))
 }
@@ -508,7 +507,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let parent_roots = settings.logs.parent_roots.clone()
             .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
         let NodeDomain { opener, collection, jobs } = node_domain(
-            &storage_configuration, storage, &settings.memory, server.disk_cache(), &effects, Arc::clone(server.derived_repairs()),
+            &storage_configuration, storage, &settings.memory, server.disk_cache(), &effects,
             PoolSeat {
                 registers: &settings.registers, pool: &pool, node: &node_id,
                 cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
