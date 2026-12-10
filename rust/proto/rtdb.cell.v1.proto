@@ -451,34 +451,37 @@ message ArmedDeadlinesCursor {
 // One page of the pool's fired, unclaimed row deadlines across its databases:
 // deadlines that fired and whose slot is still pending, because no write has
 // cancelled it, re-armed or moved it, or deleted its row. It reads the pool's
-// fired index, keyed (table, purpose, row key), so a page costs what the
-// fired deadlines of its selection cost, never an armed deadline and never a
-// database without a fired one.
+// fired index by table and purpose or by purpose and a table-name prefix.
+// It visits neither armed deadlines nor databases without candidate fires.
 // Every listed due is verified against its database's head as the page reads
 // it: its slot holds that event fired and pending. An index entry the head
 // shows claimed is forgotten, so a claimed deadline is never listed.
-// Requires a capability of this cell and pool; a due is listed only when the
-// capability reads its database's feed (as the pool watch delivers it), and
-// the others are left out unnamed.
-// A page examines at most 1024 index entries and returns at most limit dues,
-// in row-key order (by the key's first 128 bytes, then database and event); a
-// page that stops early carries a continuation, which resumes strictly after
-// the last entry examined. A page sequence is no snapshot: a deadline fired
+// Exact selections require a capability of this cell and pool and list only
+// dues whose database feed it reads. Prefix selections require pool-wide Read
+// and are refused as a whole without it.
+// A page examines at most 1024 index entries and returns at most limit dues.
+// Order is the row key's first 128 bytes, then database and event, with table
+// name first for a prefix selection. The single continuation resumes strictly
+// after the last entry examined. A page sequence is no snapshot: a deadline fired
 // and unclaimed for the whole sequence is listed exactly once; one that fires
 // or is claimed while it runs may be listed or not.
 
 message FiredDeadlinesRequest {
   string pool = 1;
+  // Supply exactly one of table or table_prefix.
   rtdb.data.v1.Table table = 2;
   // The deadline purpose (row-deadline role). Required.
   string purpose = 3;
   // Selects the row keys that start with these bytes; empty selects every row
-  // key of the table.
+  // key in the selected tables.
   bytes row_key_prefix = 4;
   optional bytes continuation = 5;
   // Zero selects the default page size of 64. Maximum 128.
   uint32 limit = 6;
   optional uint64 writer_epoch = 7;
+  // Selects typed tables in this exact schema whose names start with name.
+  // The name prefix must be a nonempty typed identifier.
+  rtdb.data.v1.Table table_prefix = 8;
 }
 
 message FiredDeadlinesReply {

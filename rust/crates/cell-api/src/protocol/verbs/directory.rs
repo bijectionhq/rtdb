@@ -55,7 +55,13 @@ pub(crate) fn armed_deadlines(request: &proto::ArmedDeadlinesRequest) -> Result<
 
 pub(crate) fn fired_deadlines(request: &proto::FiredDeadlinesRequest) -> Result<(), Status> {
     require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-    table(request.table.as_ref())?;
+    match (&request.table, &request.table_prefix) {
+        (Some(exact), None) => table(Some(exact))?,
+        (None, Some(prefix)) => require(
+            rtdb_tx::typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix",
+        )?,
+        _ => return Err(invalid_request_status("a fired deadline page names one table or one table prefix")),
+    }
     require(rtdb_log::deadline::valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
     require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
     require_limit(

@@ -2421,6 +2421,7 @@
    "rtdb.cell.v1.FiredDeadlinesRequest.purpose=3",
    "rtdb.cell.v1.FiredDeadlinesRequest.row_key_prefix=4",
    "rtdb.cell.v1.FiredDeadlinesRequest.table=2",
+   "rtdb.cell.v1.FiredDeadlinesRequest.table_prefix=8",
    "rtdb.cell.v1.FiredDeadlinesRequest.writer_epoch=7",
    "rtdb.cell.v1.ForkBirthEvidence.frame=2",
    "rtdb.cell.v1.ForkBirthEvidence.sealed=1",

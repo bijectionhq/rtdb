@@ -4,7 +4,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::row_deadlines::{FiredKey, FiredRow, RowAddress, RowDeadlineIndex, RowRange};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending, Slot}}, scoped_head::HeadObservation};
-use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
+use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 use crate::records::WriterAdmission;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -180,9 +180,9 @@ impl HeadAccess {
             .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, select).await
     }
 
-    /// One page of `pool`'s fired, unclaimed row deadlines that `selection` names (one table, one purpose, a row-key
-    /// prefix), in row-key order, read from the pool's fired index ([`crate::fired_dues::FiredDues`]) and verified
-    /// against each database's head: an entry is listed only while its slot holds that event fired and pending.
+    /// One page of `pool`'s fired, unclaimed row deadlines for one table or a table-name prefix, purpose and row-key prefix.
+    /// The fired index orders the results by row-key head, database and event, with table name first for a prefix.
+    /// Each hit is verified against the head that owns its slot and listed only while that event is fired and pending.
     ///
     /// A page examines at most [`FIRED_DEADLINE_SCAN`] entries and lists at most `limit`; each examined entry costs one
     /// head read and one slot read of its database, and the selection's entries are the only ones listed, so a page
@@ -195,6 +195,9 @@ impl HeadAccess {
     ) -> Result<FiredDuePage> {
         let pool = Pool::new(pool);
         let fired = self.registers.fired_dues();
+        if matches!(selection.table, FiredTables::Prefix(_)) {
+            fired.require_family_index(&pool).await?;
+        }
         let mut dues = Vec::new();
         let mut examined = 0;
         let mut after = resume.cloned();

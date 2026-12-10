@@ -961,11 +961,15 @@ rule AReaderForgetsOnlyASpuriousEntry {
 }
 
 entity FiredDeadlinePage {
-    -- One page of rtdb.cell.v1 FiredDeadlines: the pool's fired, unclaimed row deadlines of one table and one purpose under a row-key prefix (wave 46 R7).
-    -- It reads the pool's fired index under (table, purpose, row key), so a page costs what the fired deadlines of its selection cost: never an armed deadline, never the due queue, and never a database without a fired deadline.
-    -- It examines at most 1024 entries and lists at most limit dues, each verified against its database's head (AReaderForgetsOnlyASpuriousEntry), so a claimed deadline is never listed.
-    -- It lists a database's due only when the caller's capability of this cell and pool reads that database's feed, and leaves the others out unnamed.
-    -- Pages follow the index's key order (the row key's first 128 bytes, then database and event), and a continuation resumes strictly after the last entry a page examined.
+    -- One page of rtdb.cell.v1 FiredDeadlines selects fired, unclaimed row deadlines by exact table or typed table-name prefix within a schema, a purpose, and a row-key prefix.
+    -- It seeks the fired index by exact table and purpose, or by purpose, schema and table prefix; it reads no armed deadlines, due queue, or databases without a candidate fire.
+    -- The family projection is filled from existing fired index entries before prefix reads admit; new fires write both projections before publication.
+    -- It examines at most 1024 entries and lists at most limit dues, each verified against the head that owns its slot (AReaderForgetsOnlyASpuriousEntry).
+    -- Exact requests list a database's due only when the capability of this cell and pool reads its feed.
+    -- Prefix requests require Read for the whole pool and fail before examining the index if that right is missing.
+    -- This prevents a continuation or partial page from revealing which matching tables or positions lie outside the caller's authority.
+    -- Pages follow index key order: the row key's first 128 bytes, database and event, with table name first for a prefix selection.
+    -- One continuation binds the full selection and resumes strictly after the last entry examined.
     -- A page sequence is no snapshot: a deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.
     -- The pool watch's row dues are read from the same index by database, for each database whose change on the page advanced its fired index.
     examined: Integer

@@ -189,7 +189,13 @@ The reservation binds the replacement roots to the mask append's position and co
 The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
 Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
 Readers verify each entry against its database's head (`HeadAccess::fired_row_deadlines`): listed while the slot holds that event fired, kept while it holds it armed or the destination head is not adopted yet, and otherwise forgotten, then recorded back if a head CAS made it pending meanwhile.
-`rtdb.cell.v1` `FiredDeadlines` pages it by table, purpose and row-key prefix (1024 examined entries, at most 128 dues, opaque `FiredDeadlinesCursor` bound to cell, pool and selection), under a capability of the cell and pool and only for databases whose feed it reads, so a catalog finds vacant ranges at a cost proportional to the vacancies, never to the armed deadlines or the databases; the pool watch's `row_dues` read the same index by database for each change that advanced a fired index.
+`rtdb.cell.v1` `FiredDeadlines` pages the pool index by table, purpose and row-key prefix, listing dues only for feeds the caller can read.
+A typed table-name prefix seeks the family projection under purpose, schema and table-name prefix, and uses one cursor ordered by table name, row-key head, database and event.
+Prefix selection requires whole-pool Read, so a partially authorized caller cannot infer excluded table names or entry positions from a response or its continuation.
+An index page visits at most 1024 entries and returns at most 128 dues.
+The due runner populates the family projection from existing exact-table fired index entries in bounded pages before prefix reads open.
+New fires, settles and restores maintain the family projection alongside the exact-table index.
+The pool watch reads the fired index by database for each change that advanced a fired root.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sharded due/timer queues, and pool moves within one storage domain.
 

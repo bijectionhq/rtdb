@@ -2,11 +2,12 @@
 //!
 //! A database's own fired index (its head's fired root) is the authority for which of its row deadlines fired and are
 //! still pending. This index is the pool-wide projection that lets a reader find them without reading every database:
-//! one entry per fired deadline, under two keys of one body,
+//! one body per fired deadline under keys chosen for the selection:
 //!
 //! - `row/<table digest>/<purpose>/k<row key head, hex>.<db>.<event>`, which pages one table's and one purpose's fired
 //!   deadlines in row-key order, so a row-key prefix is a key prefix; and
-//! - `db/<db>/<event>`, which names one database's fired deadlines.
+//! - `db/<db>/<event>`, which names one database's fired deadlines; and
+//! - `family/<purpose>/<schema>/t<table name, hex>.k<row key head, hex>.<db>.<event>` for a typed table-name prefix.
 //!
 //! It is a superset of the authority, never a subset, by the order of its writes:
 //! - a fire records its entry before the head CAS that publishes the fire, so a published fire is never missing;
@@ -22,7 +23,8 @@ use sha2::{Digest, Sha256};
 
 use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
 use rtdb_store::register::{Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_tx::typed::model::typed_table;
+use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, id::TableRef};
 
 use crate::records::ControlFamily;
 
@@ -42,17 +44,28 @@ pub struct FiredDue {
     pub timer: RowDeadlineTimer,
 }
 
-/// The fired deadlines a pool-wide page selects: one table, one purpose, and the row keys under a prefix.
+#[derive(Clone, Copy, Debug)]
+pub enum FiredTables<'a> {
+    Exact(&'a TableRef),
+    Prefix(&'a TableRef),
+}
+
+/// A table selection, one purpose, and the row keys under a prefix.
 #[derive(Clone, Copy, Debug)]
 pub struct FiredSelection<'a> {
-    pub table: &'a TableRef,
+    pub table: FiredTables<'a>,
     pub purpose: &'a str,
     pub row_key_prefix: &'a [u8],
 }
 
 impl FiredSelection<'_> {
     pub fn admits(&self, due: &FiredDue) -> bool {
-        due.timer.table == *self.table && due.timer.role == self.purpose && due.timer.row_key.starts_with(self.row_key_prefix)
+        let table = &due.timer.table;
+        let included = match self.table {
+            FiredTables::Exact(exact) => exact == table,
+            FiredTables::Prefix(prefix) => table.schema == prefix.schema && table.table.starts_with(&prefix.table),
+        };
+        included && due.timer.role == self.purpose && due.timer.row_key.starts_with(self.row_key_prefix)
     }
 }
 
@@ -63,19 +76,30 @@ pub struct FiredDuePosition {
 }
 
 impl FiredDuePosition {
-    /// The position a client's opaque cursor names: a well-formed entry name.
+    /// The position a client's opaque cursor names: a well-formed entry name of one of the two indexes.
     pub fn from_name(name: String) -> Option<Self> {
-        (name.starts_with('k') && check_component(&name).is_ok()).then_some(Self { after: name })
+        let row_name = name.strip_prefix('t').and_then(|family| family.split_once(".k"))
+            .is_some_and(|(table, _)| !table.is_empty() && table.len() % 2 == 0
+                && table.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        ((name.starts_with('k') || row_name) && check_component(&name).is_ok()).then_some(Self { after: name })
     }
 
     pub fn name(&self) -> &str { &self.after }
 }
 
-/// One listed `row/` entry: its name in the selection's directory, and its body unless it was forgotten since the
-/// listing.
+/// One index entry: its name in the selection's directory and its body if it still exists.
 pub struct FiredEntry {
     pub name: String,
     pub due: Option<FiredDue>,
+}
+
+/// The startup reconciliation of existing exact-table entries into the family projection.
+#[derive(Default)]
+pub(crate) enum FamilyBackfill {
+    #[default]
+    Start,
+    After(String),
+    Complete,
 }
 
 pub struct FiredDues<'a> {
@@ -83,33 +107,90 @@ pub struct FiredDues<'a> {
 }
 
 impl FiredDues<'_> {
-    /// Records `due` under both of its keys. Each key is created only where absent, so a repeated record (a retried fire,
-    /// a re-index) changes nothing.
+    /// Records every projection before the fire is published, creating each key only if absent.
     pub async fn record(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
         let body = encode_envelope(FIRED_FORMAT, due)?;
+        if let Some(key) = family_key(pool, due)? {
+            self.store.create(&key, body.clone()).await?;
+        }
         for key in [row_key(pool, due)?, db_key(pool, due.db, due.timer.event_id)?] {
             self.store.create(&key, body.clone()).await?;
         }
         Ok(())
     }
 
-    /// Forgets `due` under both of its keys.
+    /// Forgets every projection. Delete the exact-table entry first so backfill stops seeing it.
     pub async fn forget(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
         self.store.delete(&row_key(pool, due)?).await?;
+        if let Some(key) = family_key(pool, due)? {
+            self.store.delete(&key).await?;
+        }
         self.store.delete(&db_key(pool, due.db, due.timer.event_id)?).await
     }
 
-    /// The `row/` entries of `selection` after `after`, in name order, at most `limit` (and at most [`LIST_PAGE`]); a
-    /// page shorter than that ends the selection. A row key longer than [`ROW_KEY_HEAD_BYTES`] is named by its head, so
-    /// an entry under a longer prefix's head is listed here and left out by [`FiredSelection::admits`].
+    /// Fill one page of the family projection from the existing fired index.
+    /// New fires already publish their family key before their exact-table key.
+    /// The pool can answer prefix reads once the sweep reaches the end.
+    pub(crate) async fn backfill_family_page(&self, pool: &Pool, progress: &mut FamilyBackfill) -> Result<()> {
+        let after = match progress {
+            FamilyBackfill::Start => None,
+            FamilyBackfill::After(key) => Some(key.as_str()),
+            FamilyBackfill::Complete => return Ok(()),
+        };
+        let ready = ready_key(pool)?;
+        if self.store.get_tagged(&ready).await?.is_some() {
+            *progress = FamilyBackfill::Complete;
+            return Ok(());
+        }
+        let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["row"])?.into_string();
+        let keys = self.store.list(&prefix, after, LIST_PAGE).await?;
+        for key in &keys {
+            if let Some((bytes, _)) = self.store.get_tagged(key).await? {
+                let due = decode_envelope(FIRED_FORMAT, &bytes)?;
+                if let Some(key) = family_key(pool, &due)? {
+                    self.store.create(&key, bytes).await?;
+                }
+            }
+        }
+        *progress = if keys.len() == LIST_PAGE {
+            FamilyBackfill::After(keys.into_iter().last().expect("a full list page has a last key"))
+        } else {
+            self.store.create(&ready, encode_envelope(FIRED_FORMAT, &())?).await?;
+            FamilyBackfill::Complete
+        };
+        Ok(())
+    }
+
+    pub(crate) async fn require_family_index(&self, pool: &Pool) -> Result<()> {
+        if self.store.get_tagged(&ready_key(pool)?).await?.is_none() {
+            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
+                "The pool's fired deadline family index is still being populated"));
+        }
+        Ok(())
+    }
+
+    /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`].
+    /// The exact index can seek the row-key prefix directly, up to [`ROW_KEY_HEAD_BYTES`].
+    /// In the family index the table name comes first, so [`FiredSelection::admits`] checks the row-key prefix.
     pub async fn row_page(
         &self, pool: &Pool, selection: &FiredSelection<'_>, after: Option<&FiredDuePosition>, limit: usize,
     ) -> Result<Vec<FiredEntry>> {
-        let directory = ControlFamily::FiredRowDues
-            .prefix(pool.as_str(), &["row", &table_digest(selection.table), selection.purpose])?
-            .into_string();
-        let head = &selection.row_key_prefix[..selection.row_key_prefix.len().min(ROW_KEY_HEAD_BYTES)];
-        let prefix = format!("{directory}k{}", hex(head));
+        let (directory, start) = match selection.table {
+            FiredTables::Exact(table) => {
+                let directory = ControlFamily::FiredRowDues
+                    .prefix(pool.as_str(), &["row", &table_digest(table), selection.purpose])?
+                    .into_string();
+                let head = &selection.row_key_prefix[..selection.row_key_prefix.len().min(ROW_KEY_HEAD_BYTES)];
+                (directory, format!("k{}", hex(head)))
+            }
+            FiredTables::Prefix(table) => {
+                let directory = ControlFamily::FiredRowDues
+                    .prefix(pool.as_str(), &["family", selection.purpose, &table.schema])?
+                    .into_string();
+                (directory, format!("t{}", hex(table.table.as_bytes())))
+            }
+        };
+        let prefix = format!("{directory}{start}");
         let after = after.map(|after| format!("{directory}{}", after.after));
         let keys = self.store.list(&prefix, after.as_deref(), limit.min(LIST_PAGE)).await?;
         let mut entries = Vec::with_capacity(keys.len());
@@ -167,19 +248,35 @@ impl FiredDues<'_> {
     }
 }
 
-fn row_key(pool: &Pool, due: &FiredDue) -> Result<String> {
+fn row_name(due: &FiredDue) -> String {
     let timer = &due.timer;
     let head = &timer.row_key[..timer.row_key.len().min(ROW_KEY_HEAD_BYTES)];
-    let name = format!("k{}.{}.{}", hex(head), due.db, timer.event_id.simple());
-    Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["row", &table_digest(&timer.table), &timer.role, &name])?.into_string())
+    format!("k{}.{}.{}", hex(head), due.db, timer.event_id.simple())
+}
+
+fn row_key(pool: &Pool, due: &FiredDue) -> Result<String> {
+    let timer = &due.timer;
+    Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["row", &table_digest(&timer.table), &timer.role, &row_name(due)])?.into_string())
+}
+
+fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
+    let table = &due.timer.table;
+    if !typed_table(&table.schema, &table.table) {
+        return Ok(None);
+    }
+    let name = format!("t{}.{}", hex(table.table.as_bytes()), row_name(due));
+    Ok(Some(ControlFamily::FiredRowDues.key(pool.as_str(), &["family", &due.timer.role, &table.schema, &name])?.into_string()))
+}
+
+fn ready_key(pool: &Pool) -> Result<String> {
+    Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["family-ready"])?.into_string())
 }
 
 fn db_key(pool: &Pool, db: Db, event_id: uuid::Uuid) -> Result<String> {
     Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["db", &db.to_string(), &event_id.simple().to_string()])?.into_string())
 }
 
-/// A table's key component: the first 16 bytes of SHA-256 over its schema and name, in hex. A selection names one table
-/// exactly, so the component needs no order, only a bounded register-safe spelling.
+/// The exact-table projection uses a bounded digest of the schema and table name.
 fn table_digest(table: &TableRef) -> String {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.cell/fired-row-dues/table\0");
@@ -244,7 +341,7 @@ mod tests {
             fired.record(&pool, &entry).await.unwrap();
         }
         let table = TableRef::new("app", "ranges");
-        let every = FiredSelection { table: &table, purpose: "owner", row_key_prefix: b"" };
+        let every = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: b"" };
         assert_eq!(names(&fired, &pool, &every).await, vec![
             (b"".to_vec(), 7), (b"other/a".to_vec(), 4), (b"range/a".to_vec(), 2), (b"range/a\0".to_vec(), 3),
             (b"range/b".to_vec(), 1),
@@ -255,6 +352,38 @@ mod tests {
         ]);
         let leases = FiredSelection { purpose: "lease", ..every };
         assert_eq!(names(&fired, &pool, &leases).await, vec![(b"range/c".to_vec(), 5)]);
+    }
+
+    #[tokio::test]
+    async fn the_family_index_pages_matching_tables_and_purpose_with_one_position() {
+        let registers = Registers::in_memory();
+        let fired = registers.fired_dues();
+        let pool = Pool::new("pool");
+        let existing = due(1, "ranges_a", "owner", b"match/z", 1);
+        fired.store.create(&row_key(&pool, &existing).unwrap(), encode_envelope(FIRED_FORMAT, &existing).unwrap())
+            .await.unwrap();
+        for entry in [
+            due(2, "ranges_a", "owner", b"skip", 2),
+            due(2, "ranges_b", "owner", b"match/a", 3),
+            due(1, "ranges_b", "owner", b"match/a", 4),
+            due(1, "ranges_b", "lease", b"match/a", 5),
+            due(1, "other_ranges", "owner", b"match/a", 6),
+        ] {
+            fired.record(&pool, &entry).await.unwrap();
+        }
+        let prefix = TableRef::new("app", "ranges_");
+        let selection = FiredSelection { table: FiredTables::Prefix(&prefix), purpose: "owner", row_key_prefix: b"match/" };
+        assert!(fired.require_family_index(&pool).await.is_err());
+        let mut progress = FamilyBackfill::Start;
+        fired.backfill_family_page(&pool, &mut progress).await.unwrap();
+        assert!(matches!(progress, FamilyBackfill::Complete));
+        fired.require_family_index(&pool).await.unwrap();
+        assert_eq!(names(&fired, &pool, &selection).await, vec![
+            (b"match/z".to_vec(), 1), (b"match/a".to_vec(), 4), (b"match/a".to_vec(), 3),
+        ]);
+
+        fired.forget(&pool, &existing).await.unwrap();
+        assert_eq!(names(&fired, &pool, &selection).await, vec![(b"match/a".to_vec(), 4), (b"match/a".to_vec(), 3)]);
     }
 
     #[tokio::test]
@@ -269,7 +398,7 @@ mod tests {
         fired.record(&pool, &due(1, "ranges", "owner", &long, 1)).await.unwrap();
         fired.record(&pool, &due(1, "ranges", "owner", &other, 2)).await.unwrap();
         let table = TableRef::new("app", "ranges");
-        let selection = FiredSelection { table: &table, purpose: "owner", row_key_prefix: &long };
+        let selection = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: &long };
         assert_eq!(names(&fired, &pool, &selection).await, vec![(long.clone(), 1)]);
     }
 
@@ -286,7 +415,7 @@ mod tests {
         fired.reconcile(&pool, db, &[kept.timer.clone(), restored.timer.clone()]).await.unwrap();
         assert_eq!(fired.of_database(&pool, db, 16).await.unwrap(), vec![kept.clone(), restored.clone()]);
         let table = TableRef::new("app", "ranges");
-        let every = FiredSelection { table: &table, purpose: "owner", row_key_prefix: b"" };
+        let every = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: b"" };
         assert_eq!(names(&fired, &pool, &every).await, vec![(b"a".to_vec(), 1), (b"c".to_vec(), 3)]);
         fired.forget(&pool, &kept).await.unwrap();
         assert_eq!(names(&fired, &pool, &every).await, vec![(b"c".to_vec(), 3)]);

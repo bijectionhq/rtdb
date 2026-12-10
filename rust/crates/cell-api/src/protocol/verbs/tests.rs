@@ -3301,6 +3301,10 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
     for invalid in [
         proto::FiredDeadlinesRequest { pool: String::new(), ..request.clone() },
         proto::FiredDeadlinesRequest { table: None, ..request.clone() },
+        proto::FiredDeadlinesRequest { table_prefix: request.table.clone(), ..request.clone() },
+        proto::FiredDeadlinesRequest {
+            table: None, table_prefix: Some(proto::Table { schema: "app".into(), name: String::new() }), ..request.clone()
+        },
         proto::FiredDeadlinesRequest { purpose: String::new(), ..request.clone() },
         proto::FiredDeadlinesRequest { purpose: "a/b".into(), ..request.clone() },
         proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
@@ -3308,6 +3312,9 @@ fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_du
     ] {
         assert_eq!(directory::fired_deadlines(&invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
+    assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest {
+        table: None, table_prefix: request.table.clone(), ..request.clone()
+    }).is_ok());
     assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest { limit: 129, ..request }).is_err());
 }
 

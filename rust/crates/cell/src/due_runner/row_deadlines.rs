@@ -1260,7 +1260,7 @@ mod tests {
     #[tokio::test]
     async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_until_claimed_or_rearmed() {
         use crate::due::DueReporter;
-        use crate::fired_dues::{FiredDue, FiredSelection};
+        use crate::fired_dues::{FiredDue, FiredSelection, FiredTables};
         use crate::head_access::HeadAccess;
         use rtdb_log::deadline::RowDeadlineHead;
 
@@ -1324,11 +1324,11 @@ mod tests {
         impl crate::head_access::FiredDueGate for AdmitAll {
             async fn admits(&mut self, _: Db) -> Result<bool> { Ok(true) }
         }
-        let page_all = async |purpose: &str, prefix: &[u8], limit: usize| {
+        let page_all = async |table: FiredTables<'_>, purpose: &str, prefix: &[u8], limit: usize| {
             let mut keys = Vec::new();
             let mut resume = None;
             loop {
-                let selection = FiredSelection { table: &table, purpose, row_key_prefix: prefix };
+                let selection = FiredSelection { table, purpose, row_key_prefix: prefix };
                 let page = heads.fired_row_deadlines(pool.as_str(), &selection, resume.as_ref(), limit, AdmitAll)
                     .await.unwrap();
                 assert!(page.dues.len() <= limit);
@@ -1338,13 +1338,20 @@ mod tests {
         };
 
         listed.lock().unwrap().clear();
-        assert_eq!(page_all("owner", b"range/", 1).await, vec![b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()],
+        assert_eq!(page_all(FiredTables::Exact(&table), "owner", b"range/", 1).await, vec![b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()],
             "pages of one cover every fired, unclaimed deadline of the selection once, in row-key order, and never the armed one");
         assert!(listed.lock().unwrap().iter().all(|prefix| prefix.contains("/row-due-fired/row/")),
             "a page lists only its selection's part of the fired index, never the due queue or another database: {:?}", listed.lock().unwrap());
-        assert_eq!(page_all("owner", b"", 64).await,
+        assert_eq!(page_all(FiredTables::Exact(&table), "owner", b"", 64).await,
             vec![b"other/d".to_vec(), b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()]);
-        assert_eq!(page_all("lease", b"", 64).await, vec![b"range/e".to_vec()]);
+        assert_eq!(page_all(FiredTables::Exact(&table), "lease", b"", 64).await, vec![b"range/e".to_vec()]);
+        let mut backfill = crate::fired_dues::FamilyBackfill::default();
+        registers.fired_dues().backfill_family_page(&pool, &mut backfill).await.unwrap();
+        listed.lock().unwrap().clear();
+        let family = TableRef::new("app", "range");
+        assert_eq!(page_all(FiredTables::Prefix(&family), "owner", b"range/", 1).await,
+            vec![b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()]);
+        assert!(listed.lock().unwrap().iter().all(|prefix| prefix.contains("/row-due-fired/family/owner/app/")));
         assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&in_flight),
             "an entry whose fire may still land is kept");
 
@@ -1369,7 +1376,7 @@ mod tests {
         assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(rearmed)));
         assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)));
 
-        assert_eq!(page_all("owner", b"range/", 64).await, vec![b"range/c".to_vec()]);
+        assert_eq!(page_all(FiredTables::Exact(&table), "owner", b"range/", 64).await, vec![b"range/c".to_vec()]);
         assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)),
             "the claimed entry a reader verified is forgotten");
         assert_eq!(
