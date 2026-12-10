@@ -1903,10 +1903,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let unprotected = |id| Row { units: Default::default(), ..row(id, b"") };
         let protected = client.request(stage(2, b"protected", row(b"p", b"private")));
-        let failed = client.client.stage(protected).await.unwrap_err();
-        assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::Unsupported(_))));
-
-        let mut manifest = Bytes::new();
+        let mut manifest = client.client.stage(protected).await.unwrap().into_inner().manifest;
         for name in [b"a", b"b"] {
             let request = client.request(stage(2, name, unprotected(name)));
             let staged = client.client.stage(request).await.unwrap().into_inner();
@@ -1931,7 +1928,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             cuts.push(applied.cut.unwrap().position);
         }
         assert_eq!(cuts[0], cuts[1]);
-        assert_eq!(count(&mut client, Some(cuts[0])).await, 2);
+        assert_eq!(count(&mut client, Some(cuts[0])).await, 3);
 
         let request = client.request(stage(3, b"c", unprotected(b"c")));
         let held = client.client.stage(request).await.unwrap().into_inner();
@@ -1941,7 +1938,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(abandon);
         assert!(released.released_bytes > 0);
         assert_eq!(client.client.abandon(request).await.unwrap().into_inner(), released);
-        assert_eq!(count(&mut client, None).await, 2);
+        assert_eq!(count(&mut client, None).await, 3);
         running.stop().await;
     }
 

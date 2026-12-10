@@ -10,10 +10,22 @@ message PublicationPartRef {
   repeated bytes units = 4;
   repeated bytes protected_pages = 5;
   UnchangedPrefix unchanged_prefix = 6;
+  DecisionFoldSet decision_fold_set = 7;
 
   message UnchangedPrefix {
     optional uint64 through = 1;
     optional bytes mask = 2;
     repeated uint32 guards = 3;
+  }
+
+  message DecisionFoldSet {
+    optional uint64 database_mark = 1;
+    repeated uint64 copies = 2;
+    repeated LedgerPrefix lineage = 3;
+  }
+
+  message LedgerPrefix {
+    optional bytes database = 1;
+    optional uint64 through = 2;
   }
 }

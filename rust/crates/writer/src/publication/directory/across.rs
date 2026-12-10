@@ -26,7 +26,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::{cow_page::Row, log_record::shard::ShardId};
 use rtdb_tx::{
     publication::{self, Part, PartKey, PublicationId, PublicationPlacements},
-    transact::{GuardedWrite, OwnerSettlement},
+    transact::{GuardedWrite, OwnerSettlement, StagedUnitFoldSet},
 };
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::Result, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
@@ -91,7 +91,10 @@ impl Directory<'_> {
         for (shard, holding) in holdings.iter().filter(|(_, holding)| !holding.is_empty()) {
             let (_, edit) = self.remove(&holding.root, id, &holding.parts).await?;
             let units = holding.parts.values().flat_map(|part| part.units.iter().copied()).collect::<BTreeSet<_>>();
-            settlements.insert(*shard, OwnerSettlement { edit, units });
+            let staged_units = holding.parts.values().filter(|part| !part.units.is_empty()).map(|part| {
+                StagedUnitFoldSet { units: part.units.clone(), decision_fold_set: part.decision_fold_set.clone() }
+            }).collect();
+            settlements.insert(*shard, OwnerSettlement { edit, units, staged_units });
         }
         // Each part's checked Unchanged prefix, from its authenticated leaf, as one owner's publication reuses it.
         let prefixes = parts.iter().zip(whole.values()).filter_map(|(part, entry)| {

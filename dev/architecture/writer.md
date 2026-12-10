@@ -168,6 +168,9 @@ The deployment configures the database's durable staging stock at `DatabaseOpene
 The hosted Stage command gets this limit from the ordered writer and checks the growth before allocating part pages.
 Stage and Abandon confirm the same database, writer epoch and grant again before installing their root edits after page I/O.
 For a protected Stage the single-log writer judges unit closure both before writing its body and at root installation.
+The first decision records the database erase mark, folded closure copies above it, and the observed lineage mark in the authenticated descriptor.
+A shard attach supplies its held placement and marks to the same descriptor constructor.
+Handoff preserves the descriptor, and a placed Publish gives each owner the original unit sets and fold set of each of its protected parts.
 Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
 The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and reusable evidence for the other guard forms.
 

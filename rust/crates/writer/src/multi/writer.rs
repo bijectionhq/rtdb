@@ -294,7 +294,14 @@ impl WriterCore {
         }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
-        let prepared = crate::publication::PreparedStagePart { body: part, unchanged_prefix };
+        let mut prepared = if units.is_empty() {
+            part.into()
+        } else {
+            let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
+            let mark = lineage.newest(*self.options.database.as_bytes());
+            crate::publication::PreparedStagePart::at_attach_grant(part, meta.shard_placement(), mark, lineage)?
+        };
+        prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
@@ -4158,6 +4165,12 @@ mod waiting_tests {
         drop(writer);
         let mut writer = cell.writer(DATABASE, 2).await;
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let pages = writer.publication_pages().unwrap();
+        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+        let held = directory.held_part(writer.head().meta.staging_root(), &publication(3), &key).await.unwrap().unwrap();
+        let fold_set = held.decision_fold_set.unwrap();
+        assert_eq!(fold_set.database_mark(), None);
+        assert_eq!(fold_set.lineage_mark().entry(*DATABASE.as_bytes()), Some(None));
         let charge = writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap();
         assert_eq!(writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap(), charge);
         assert!(matches!(store.read_object(&abandoned_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));

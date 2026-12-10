@@ -3,9 +3,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Range, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
-    history::{StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
+    history::{ShardPlacement, StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
@@ -36,10 +37,21 @@ pub struct StagedPart {
 pub struct PreparedStagePart {
     pub(crate) body: Part,
     pub(crate) unchanged_prefix: Option<StagedUnchangedPrefix>,
+    decision_fold_set: Option<StagedFoldSet>,
 }
 
 impl From<Part> for PreparedStagePart {
-    fn from(body: Part) -> Self { Self { body, unchanged_prefix: None } }
+    fn from(body: Part) -> Self { Self { body, unchanged_prefix: None, decision_fold_set: None } }
+}
+
+impl PreparedStagePart {
+    /// Use the owner's held predecessor of the attach grant, including its folded closure copies.
+    pub fn at_attach_grant(
+        body: Part, placement: &ShardPlacement, database_mark: Option<u64>, lineage: LedgerMark,
+    ) -> Result<Self> {
+        let decision_fold_set = StagedFoldSet::capture(placement, database_mark, lineage)?;
+        Ok(Self { body, unchanged_prefix: None, decision_fold_set: Some(decision_fold_set) })
+    }
 }
 
 /// A participant's staging-root transition and the payload references it passes to erasure custody.
@@ -62,7 +74,7 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
         part: impl Into<PreparedStagePart> + Send, limit: u64, witnessed_lo: Option<Timestamp>,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
-        let PreparedStagePart { body, unchanged_prefix } = part.into();
+        let PreparedStagePart { body, unchanged_prefix, decision_fold_set } = part.into();
         if address.name.is_empty() || address.name.len() > rtdb_typed::model::MAX_KEY_BYTES {
             return Err(invalid("A stage part name is outside its bounds"));
         }
@@ -88,7 +100,8 @@ impl<'a> Directory<'a> {
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
         let body_bytes = encoded.len() as u64;
         let references = if units.is_empty() { 0 } else { StagingPartRef::charge_protected_references(body_bytes) };
-        let extensions = references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes);
+        let extensions = references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes)
+            + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes);
         let next_charge = part_charge(&address, body_bytes, units.len(), extensions)
             .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
@@ -96,6 +109,7 @@ impl<'a> Directory<'a> {
         }
         let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest, units).await?;
         part.unchanged_prefix = unchanged_prefix;
+        part.decision_fold_set = decision_fold_set;
         let key = entry_key(id, &address);
         let empty = BTreeSet::new();
         let previous_units = previous.map_or(&empty, |part| &part.units);

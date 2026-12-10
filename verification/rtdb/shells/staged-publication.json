@@ -161,7 +161,7 @@
         "retiring a staging leaf releases its stock and all its reverse entries together": "(?s)for \\(key, address, part\\) in parts \\{\\s*let charge = part_charge\\(address, part\\.body_bytes, part\\.units\\.len\\(\\), part\\.extension_bytes\\(\\)\\).*?remaining = remaining\\.checked_sub\\(charge\\).*?custody\\.extend\\(part\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| custody_key\\(\\*unit, &key\\)\\)\\);\\s*if !keys\\.insert\\(key\\) \\{ return Err\\(invalid\\(.*?\\)\\); \\}\\s*\\}.*?self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, root\\.abandoned\\(\\)\\.cloned\\(\\),\\s*\\)",
         "the part's authenticated bytes must match its unit descriptor": "if decoded\\.units\\(\\) != part\\.units \\{\\s*return Err\\(invalid\\(\\\"The staged part body differs from its unit custody\\\"\\)\\);\\s*\\}",
         "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let mut part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, digest, units\\)\\.await\\?",
-        "Stage charges and persists the checked guard prefix on its part leaf": "(?s)let extensions = references \\+ unchanged_prefix\\.as_ref\\(\\)\\.map_or\\(0, StagedUnchangedPrefix::charged_bytes\\);\\s*let next_charge = part_charge\\(&address, body_bytes, units\\.len\\(\\), extensions\\).*?part\\.unchanged_prefix = unchanged_prefix;.*?value: part\\.encode\\(\\)",
+        "Stage charges and persists the checked guard prefix on its part leaf": "(?s)let extensions = references \\+ unchanged_prefix\\.as_ref\\(\\)\\.map_or\\(0, StagedUnchangedPrefix::charged_bytes\\)\\s*\\+ decision_fold_set\\.as_ref\\(\\)\\.map_or\\(0, StagedFoldSet::charged_bytes\\);\\s*let next_charge = part_charge\\(&address, body_bytes, units\\.len\\(\\), extensions\\).*?part\\.unchanged_prefix = unchanged_prefix;.*?value: part\\.encode\\(\\)",
         "Publish passes the verified parts' own guard prefixes to the joint judge": "(?s)let prefixes = parts\\.iter\\(\\)\\.zip\\(entries\\.values\\(\\)\\)\\.filter_map\\(\\|\\(part, entry\\)\\| \\{\\s*entry\\.unchanged_prefix\\.as_ref\\(\\)\\.map\\(\\|prefix\\| \\(part, prefix\\)\\)\\s*\\}\\);.*?\\.reuse_staged_guards\\(prefixes\\)\\?",
         "an Abandon retry compares the retained manifest and returns the original release": "if let Some\\(prior\\) = prior\\.filter\\(\\|receipt\\| retained\\(\\*receipt, Some\\(witnessed_lo\\)\\)\\) \\{\\s*if prior\\.manifest != expected \\{ return Err\\(moved\\(\\)\\); \\}\\s*return Ok\\(\\(prior\\.released_bytes\\.get\\(\\), None\\)\\);",
         "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;.*?let abandoned = self\\.edit_abandons\\(root, edits\\.into_values\\(\\)\\.collect\\(\\)\\)\\.await\\?;\\s*edit\\.next = edit\\.next\\.with_abandoned\\(abandoned\\);\\s*Ok\\(\\(released, Some\\(edit\\)\\)\\)",
@@ -255,6 +255,38 @@
         "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
         "a unit erase retires closed staging before it publishes its ledger entry": "(?s)self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry",
         "protected sharded parts wait for owner custody": "(?s)if self\\.is_sharded\\(\\) \\{\\s*if !units\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED.*?let op = crate::publication::PublicationOp::Stage"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, meta\\.shard_placement\\(\\), mark, lineage\\)\\?.*?directory\\.stage\\(meta\\.staging_root\\(\\), id, key, expected, prepared"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "the part descriptor authenticates and charges its decision fold set": "(?s)\\+ decision_fold_set\\.as_ref\\(\\)\\.map_or\\(0, StagedFoldSet::charged_bytes\\);.*?part\\.decision_fold_set = decision_fold_set;.*?value: part\\.encode\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/staging/fold_set.rs"
+      ],
+      "require": {
+        "the fold set retains the mark and exact folded copies above it": "(?s)let copies = placement\\.unmarked_closure_copies\\(database_mark\\);\\s*Ok\\(Self \\{ database_mark, copies, lineage \\}\\).*?self\\.database_mark\\.is_some_and\\(\\|mark\\| at <= mark\\) \\|\\| self\\.copies\\.contains\\(&at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "require": {
+        "placed Publish keeps the unit and fold-set association of each part": "(?s)StagedUnitFoldSet \\{ units: part\\.units\\.clone\\(\\), decision_fold_set: part\\.decision_fold_set\\.clone\\(\\) \\}.*?OwnerSettlement \\{ edit, units, staged_units \\}"
       }
     }
   ]

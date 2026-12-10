@@ -409,6 +409,15 @@ impl ShardPlacement {
     /// global record before any later version, so the map holds the erases stamped below the version it decides at.
     pub fn is_unit_erased(&self, digest: &[u8; 32]) -> bool { self.erased_units.contains_key(digest) }
 
+    /// The closing copy of a unit, including a closure carried from the previous owner.
+    pub fn unit_closed_at(&self, digest: &[u8; 32]) -> Option<u64> {
+        self.erased_units.get(digest).copied()
+    }
+
+    pub(super) fn unmarked_closure_copies(&self, database_mark: Option<u64>) -> BTreeSet<u64> {
+        self.erased_units.values().copied().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect()
+    }
+
     /// Closes the units `digests` at the version `at` of the erase's global record; a unit closed already keeps its
     /// first version, so a record folded twice, once in a root and once in a replay, changes nothing.
     pub fn close_units(&self, digests: &[[u8; 32]], at: u64) -> Self {

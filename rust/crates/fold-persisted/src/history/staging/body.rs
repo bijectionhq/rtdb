@@ -28,6 +28,7 @@ impl StagingPartRef {
 
     pub fn extension_bytes(&self) -> u64 {
         self.protected_reference_bytes() + self.unchanged_prefix.as_ref().map_or(0, super::StagedUnchangedPrefix::charged_bytes)
+            + self.decision_fold_set.as_ref().map_or(0, super::StagedFoldSet::charged_bytes)
     }
 
     pub fn charge_protected_references(body_bytes: u64) -> u64 {
@@ -50,14 +51,16 @@ impl StagingPartRef {
                 });
             }
             validate_protected_pages(bytes.len() as u64, &chunks)?;
-            return Ok(Self { body: PartBody::Protected(chunks), digest, body_bytes: bytes.len() as u64, units, unchanged_prefix: None });
+            return Ok(Self { body: PartBody::Protected(chunks), digest, body_bytes: bytes.len() as u64, units,
+                unchanged_prefix: None, decision_fold_set: None });
         }
         let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
             .map(|(index, chunk)| Edit::Put(Row { key: (index as u64).to_be_bytes().to_vec(), value: chunk.to_vec() }))
             .collect();
         let root = cow_tree::apply(pages, None, edits, &NoSummary, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
-        Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64, units, unchanged_prefix: None })
+        Ok(Self { body: PartBody::Tree(root), digest, body_bytes: bytes.len() as u64, units,
+            unchanged_prefix: None, decision_fold_set: None })
     }
 
     /// Reassembles the authenticated body in an already admitted buffer of up to `body_bytes`.

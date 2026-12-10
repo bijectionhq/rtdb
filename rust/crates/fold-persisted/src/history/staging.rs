@@ -9,7 +9,9 @@ use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Ancestor, Sche
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
 mod body;
+mod fold_set;
 mod objects;
+pub use fold_set::StagedFoldSet;
 pub use objects::StagingPageReader;
 
 mod part_proto {
@@ -24,6 +26,7 @@ pub struct StagingPartRef {
     pub body_bytes: u64,
     pub units: BTreeSet<UnitDigest>,
     pub unchanged_prefix: Option<StagedUnchangedPrefix>,
+    pub decision_fold_set: Option<StagedFoldSet>,
 }
 
 /// A checked prefix of the named part's Unchanged guards, at its staged predecessor.
@@ -80,6 +83,7 @@ impl StagingPartRef {
             units: self.units.iter().map(|unit| unit.0.to_vec()).collect(),
             protected_pages,
             unchanged_prefix: self.unchanged_prefix.as_ref().map(StagedUnchangedPrefix::wire),
+            decision_fold_set: self.decision_fold_set.as_ref().map(StagedFoldSet::wire),
         }.encode_to_vec()
     }
 
@@ -102,6 +106,7 @@ impl StagingPartRef {
             body_bytes,
             units,
             unchanged_prefix: wire.unchanged_prefix.map(StagedUnchangedPrefix::from_wire).transpose()?,
+            decision_fold_set: wire.decision_fold_set.map(StagedFoldSet::from_wire).transpose()?,
         };
         if part.encode() != bytes { return Err(invalid()); }
         Ok(part)
@@ -311,7 +316,8 @@ mod tests {
         original.extend_from_slice(&[0x12, 32]);
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
-        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None };
+        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new(),
+            unchanged_prefix: None, decision_fold_set: None };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
     }
@@ -323,7 +329,7 @@ mod tests {
                 address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
                 digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
             }),
-            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None,
+            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None,
         };
         let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into() };
         let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix.clone()), ..part.clone() };
@@ -333,6 +339,24 @@ mod tests {
         let mut wire = part_proto::PublicationPartRef::decode(encoded.as_slice()).unwrap();
         wire.unchanged_prefix.as_mut().unwrap().guards.push(0);
         assert!(StagingPartRef::decode(&wire.encode_to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_staged_fold_set_round_trips_as_part_of_the_authenticated_charge() {
+        let part = StagingPartRef {
+            body: PartBody::Tree(RootRef {
+                address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
+                digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+            }),
+            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None,
+        };
+        let placement = crate::history::ShardPlacement::default().close_units(&[[1; 32]], 12);
+        let fold_set = StagedFoldSet::capture(&placement, Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
+        let recorded = StagingPartRef { decision_fold_set: Some(fold_set.clone()), ..part.clone() };
+        let encoded = recorded.encode();
+        assert_eq!(encoded.len() as u64 - part.encode().len() as u64, fold_set.charged_bytes());
+        assert_eq!(StagingPartRef::decode(&encoded).unwrap(), recorded);
+        assert_eq!(StagingPartRef::decode(&part.encode()).unwrap(), part);
     }
 
     #[test]

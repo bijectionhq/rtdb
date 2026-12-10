@@ -118,6 +118,15 @@ pub struct AdapterSubmission {
 pub struct OwnerSettlement {
     pub edit: rtdb_fold_persisted::history::StagingRootEdit,
     pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+    /// Keep each protected part's own evidence when the held parts have different decision predecessors.
+    pub staged_units: Vec<StagedUnitFoldSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StagedUnitFoldSet {
+    pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+    /// Absent on a part from before decision fold sets were persisted.
+    pub decision_fold_set: Option<rtdb_fold_persisted::history::StagedFoldSet>,
 }
 
 /// What the owners of a placed database judged of one witnessed guard at the decision's ordered predecessor: the first
