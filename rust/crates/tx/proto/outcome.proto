@@ -327,6 +327,10 @@ message Effect {
     optional bytes unit = 1;
     optional uint64 cell = 2;
   }
+  // SHARD-v2 §5.1 K6 (R56): the closure of `units` a scoped erase carries to one participant, in its share alone.
+  message Closure {
+    repeated bytes units = 1;
+  }
   oneof kind {
     Put put = 1;
     Delete delete = 2;
@@ -342,6 +346,7 @@ message Effect {
     // SHARD-v2 §5.1 (R56), additive: never written at N = 1 or by a database that registers no unit.
     Anchor anchor = 12;
     Marker marker = 13;
+    Closure closure = 14;
   }
 }
 

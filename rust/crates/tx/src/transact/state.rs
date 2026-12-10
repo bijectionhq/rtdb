@@ -294,7 +294,8 @@ impl TransactState {
                     })
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } | Effect::Anchor { .. } | Effect::Marker { .. } => None,
+                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } | Effect::Anchor { .. } | Effect::Marker { .. }
+                | Effect::Closure { .. } => None,
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
@@ -752,6 +753,9 @@ fn taints(
         Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
         _ => Vec::new(),
     }).collect();
+    // A scoped erase's share owes no entry of its own (SHARD-v2 §5.1 K7): home writes the erase's one entry from its `Xact`, in
+    // version order, before the acknowledgement. Its taints stand.
+    let scoped = effects.iter().any(|effect| matches!(effect, Effect::Closure { .. }));
     let t_e = after.head().system_time;
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
@@ -777,7 +781,7 @@ fn taints(
             })
         })
     }).collect()));
-    Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
+    Ok((taints.into_iter().map(|event| (at, event)).collect(), owed.filter(|_| !scoped)))
 }
 
 /// The bindings between a record's receipt and the source step only a dedicated command may carry.

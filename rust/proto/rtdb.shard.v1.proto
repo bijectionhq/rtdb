@@ -65,6 +65,21 @@ message XactAsk {
   // SHARD-v2 R56, additive: the asks of the plain writes queued ahead of the transaction at its coordinator, which share its
   // append. Home grants them first and the framed grant (v, v + 1) after, in one grant; the replies come back in order.
   repeated Ask joined = 9;
+  // SHARD-v2 §5.1 K5 (R56 scoped erase), additive: the erase by unit the transaction carries. Home holds every owner of its
+  // family's places and anchors, and makes its ScopedGrant durable before any hold or the grant reply. Absent otherwise.
+  ScopedAsk scoped = 10;
+}
+
+// SHARD-v2 §5.1 K5 (R56), additive: a scoped erase's scope (unit digests, the frozen plan, and the family erase a member's
+// derived erase resolves), its family's registered places (no bytes for home, else the 4-byte iid prefix) and its anchors'
+// cells.
+message ScopedAsk {
+  repeated bytes units = 1;
+  bytes plan = 2;
+  optional bytes issuer = 3;
+  optional uint64 position = 4;
+  repeated bytes places = 5;
+  repeated uint64 anchors = 6;
 }
 
 message TimeRefusal {

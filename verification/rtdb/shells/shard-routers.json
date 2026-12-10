@@ -5,7 +5,7 @@
         "rust/crates/shard/src/writer/routers.rs"
       ],
       "require": {
-        "only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 \u00a73)": "owner\\.shard == shard && owner\\.epoch\\.is_none_or\\(\\|held\\| held == epoch\\)",
+        "only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3)": "owner\\.shard == shard && owner\\.epoch\\.is_none_or\\(\\|held\\| held == epoch\\)",
         "a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)": "!matches!\\(request\\.change,\\s*RouterChange::Retire \\{ \\.\\. \\}\\)\\)\\)",
         "the owner is judged before the grant is asked (SHARD-v2 ix-routers I3)": "self\\.require_router_authority\\(kernel\\)\\?;[\\s\\S]*?self\\.port\\.grant\\(ask\\)",
         "a change planned before a newer erase ledger entry is refused and planned again (SHARD-v2 ix-routers I3)": "if self\\.family\\.overtaken\\(planned\\) \\{\\s*return Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);",
@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a router lifecycle row is kept by every owner of a cell of its scope's place, never at home (SHARD-v2 ix-routers I3, R57 \u00a73)": "owns\\.copy\\(places\\(head, &table, &place\\)\\)",
+        "a router lifecycle row is kept by every owner of a cell of its scope's place, never at home (SHARD-v2 ix-routers I3, R57 §3)": "owns\\.copy\\(places\\(head, &table, &place\\)\\)",
         "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\) && hold_source\\(effect\\)\\.is_none\\(\\)\\);"
       }
     },
@@ -38,15 +38,15 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "a router change goes to every shard that owns a cell of its place at home's placement map (SHARD-v2 ix-routers I3, R57 \u00a73)": "let owners = self\\.home\\.placement\\(\\)\\.owner_shards\\(located\\);",
+        "a router change goes to every shard that owns a cell of its place at home's placement map (SHARD-v2 ix-routers I3, R57 §3)": "let owners = self\\.home\\.placement\\(\\)\\.owner_shards\\(located\\);",
         "a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)": "\\.typed_place\\(&table, &place\\);",
         "every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)": "\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.collect\\(\\);\\s*shards\\.insert\\(ShardId::HOME\\);",
         "each shard retires in its own stream (SHARD-v2 ix-routers I3)": "let retired = writer\\.retire_routers\\(erased_at,\\s*models\\)\\.await\\?;",
         "a database's witness is the version its last shard retired the model at (SHARD-v2 ix-routers I3)": "\\.and_modify\\(\\|held\\| \\*held = \\(\\*held\\)\\.max\\(at\\)\\)",
         "a member no shard runs on any more is witnessed at home's version (SHARD-v2 ix-routers I3)": "if !databases\\.contains_key\\(member\\) && !remote\\.contains\\(member\\) \\{",
         "a shard another node runs is neither retired from here nor witnessed for (SHARD-v2 ix-routers I3)": "if shard != ShardId::HOME && self\\.runs_elsewhere\\(&placement,\\s*shard\\) \\{\\s*remote\\.insert\\(database\\);\\s*continue;\\s*\\}",
-        "a change of a place several shards own, but a retirement, is not ordered owner by owner (SHARD-v2 R57 \u00a73)": "if owners\\.len\\(\\) < 2 \\|\\| matches!\\(request\\.change, RouterChange::Retire \\{ \\.\\. \\}\\) \\{",
-        "only the coordinator's lane rests, so the other owners acknowledge the Xact's hold (SHARD-v2 R57 \u00a73, \u00a74 X1)": "self\\.resume\\(\\);\\s*let lane = self\\.lanes\\.remove\\(&coordinator\\)"
+        "a change of a place several shards own, but a retirement, is not ordered owner by owner (SHARD-v2 R57 §3)": "if owners\\.len\\(\\) < 2 \\|\\| matches!\\(request\\.change, RouterChange::Retire \\{ \\.\\. \\}\\) \\{",
+        "only the coordinator's lane rests, so the other owners acknowledge the Xact's hold (SHARD-v2 R57 §3, §4 X1)": "self\\.resume\\(\\);\\s*let lane = self\\.lanes\\.remove\\(&coordinator\\)"
       }
     },
     {
@@ -99,7 +99,7 @@
         "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
-        "a ranked read routes each place to every shard that owned a cell of it at the read's cut (SHARD-v2 ix-routers I4, R57 \u00a73)": "for \\(_, owner\\) in self\\.placement\\.owners_at\\(place, at\\.0\\)\\? \\{\\s*routed\\.entry\\(owner\\.shard\\)",
+        "a ranked read routes each place to every shard that owned a cell of it at the read's cut (SHARD-v2 ix-routers I4, R57 §3)": "for \\(_, owner\\) in self\\.placement\\.owners_at\\(place, at\\.0\\)\\? \\{\\s*routed\\.entry\\(owner\\.shard\\)",
         "a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)": "self\\.pin_cut\\(&routed\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s*at\\)",
         "the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)": "Ok\\(RankedCut \\{ cut,\\s*time,\\s*parts,\\s*anchors \\}\\)",
         "both phases count the row versions the reader admitted (SHARD-v2 ix-routers I4)": "\\.with_admitted_versions\\(admitted\\.get\\(shard\\)\\)"
@@ -118,8 +118,8 @@
         "rust/crates/shard/src/writer/routers.rs"
       ],
       "require": {
-        "a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 \u00a73)": "Some\\(owners\\) => \\{\\s*self\\.transact_cross_from\\(cross::CrossWork::Router \\{ kernel: &kernel, planned: &planned \\}, owners, 0\\)",
-        "the owners of a router Xact are every shard owning a cell of the place, the coordinator included, and a retirement or a calibration is the owner's own (SHARD-v2 R57 \u00a73)": "if !owners_only \\|\\| matches!\\(kernel, Request::RouterCalibration\\(_\\)\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let mut owners = self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_shards\\(self\\.typed_place\\(table, place\\)\\);\\s*if owners\\.len\\(\\) < 2 \\{\\s*return Ok\\(None\\);\\s*\\}\\s*owners\\.insert\\(self\\.shard\\);",
+        "a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)": "Some\\(owners\\) => \\{\\s*self\\.transact_cross_from\\(cross::CrossWork::Router \\{ kernel: &kernel, planned: &planned, scoped: None \\}, owners, 0\\)",
+        "the owners of a router Xact are every shard owning a cell of the place, the coordinator included, and a retirement or a calibration is the owner's own (SHARD-v2 R57 §3)": "if !owners_only \\|\\| matches!\\(kernel, Request::RouterCalibration\\(_\\)\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let mut owners = self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_shards\\(self\\.typed_place\\(table, place\\)\\);\\s*if owners\\.len\\(\\) < 2 \\{\\s*return Ok\\(None\\);\\s*\\}\\s*owners\\.insert\\(self\\.shard\\);",
         "a router Xact is admitted through the router port's own fences (SHARD-v2 ix-routers I3)": "let mut admission = self\\.admit_router\\(planned, kernel\\)\\.await\\?;"
       }
     },
@@ -128,9 +128,9 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 \u00a73)": "CrossWork::Router \\{ kernel, planned \\} => self\\.admit_router\\(planned, kernel\\)\\.await,",
+        "a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 §3)": "CrossWork::Router \\{ kernel, planned, \\.\\. \\} => self\\.admit_router\\(planned, kernel\\)\\.await,",
         "a router Xact's decision is split into a share per owner of the place": "CrossWork::Router \\{ kernel, \\.\\. \\} => self\\.decide_router_cross\\(kernel, grant, &mut admission, participants\\)\\.await,",
-        "a router Xact's decision reads this shard's own copy of the router tables": "resolve_kernel_across\\(&mut self\\.pipeline, &buffers, None, self\\.shard, kernel, admission,"
+        "a router Xact's decision reads this shard's own copy of the router tables": "let anchors = matches!\\(kernel, Request::Anchors\\(_\\) \\| Request::Resolve\\(_\\)\\)[\\s\\S]*?resolve_kernel_across\\(&mut self\\.pipeline, &buffers, anchors, self\\.shard, kernel, admission,"
       }
     },
     {
@@ -138,7 +138,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a router change is known by its receipt namespace, so every owner folds its own copy of the receipt (SHARD-v2 R57 \u00a73)": "pub fn is_router_change\\(&self\\) -> bool \\{ self\\.receipt_namespace == Some\\(crate::typed::routers::router_namespace\\(\\)\\) \\}"
+        "a router change is known by its receipt namespace, so every owner folds its own copy of the receipt (SHARD-v2 R57 §3)": "pub fn is_router_change\\(&self\\) -> bool \\{ self\\.receipt_namespace == Some\\(crate::typed::routers::router_namespace\\(\\)\\) \\}"
       }
     },
     {
@@ -146,7 +146,7 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "an owner that folds a router change as an Xact's copy makes its calibration pass due (SHARD-v2 R57 \u00a73)": "self\\.calibration_due \\|= tx\\.is_router_change\\(\\);"
+        "an owner that folds a router change as an Xact's copy makes its calibration pass due (SHARD-v2 R57 §3)": "self\\.calibration_due \\|= tx\\.is_router_change\\(\\);"
       }
     }
   ]

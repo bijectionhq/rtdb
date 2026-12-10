@@ -412,3 +412,24 @@ entity UnitFamilyAtCut {
     places_with_rows_unregistered: Integer
     markers_without_registration: Integer
 }
+
+-- SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: in a database that switched to the scoped erase, an erase by unit, and a fork member's resolution of one, leave the gating list.
+-- An erase by unit is one Xact scoped to the owners of its units' family: its coordinator freezes each unit's anchor under its plan (Erasing{U, plan}), reads the family's registered places after the freeze, and asks a grant naming every owner of them and of the anchors.
+-- Home grants it once no Place is pending, holding exactly those owners, and makes ScopedGrant{v, P, scope} durable before any hold or the grant reply; a grant it cannot make durable is voided.
+-- The decision refuses, retryably, a unit whose freeze no longer stands at v - 1, and closes each anchor; every participant's share carries the units' closure, which its copy folds at v with its writes.
+-- Home writes the erase's one ledger entry from its Xact and the participants' shares, in version order, once every grant at or below it is decided, and the acknowledgement waits until the masking mark passed it.
+-- A member's derived erase is the same Xact with no write of its own, its scope naming the family erase it resolves; no batch waits on it.
+-- Rust: shard writer::scoped (transact_scoped, derive_erase, commit_anchors, close_shares), home::scoped (scoped_owners, write_scoped_grant, scoped_owed), XactLedger::open_scoped, sharded ledger_scoped_erase over rtdb_writer::erasure::scoped; tx anchors (AnchorCommit) and Effect::Closure; the shell is scoped-erase.
+invariant AScopedEraseHoldsEveryHolderAndIsPublishedInOrder {
+    for erase in ScopedEraseAtCut:
+        erase.holders_not_participants = 0
+        erase.acknowledged_above_mark = 0
+        erase.unrelated_shards_held = 0
+}
+
+entity ScopedEraseAtCut {
+    cut: history/Cut
+    holders_not_participants: Integer
+    acknowledged_above_mark: Integer
+    unrelated_shards_held: Integer
+}

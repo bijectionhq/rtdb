@@ -64,6 +64,7 @@ mod fence;
 pub use expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
+mod scoped;
 mod system;
 mod turns;
 
@@ -376,6 +377,16 @@ impl ShardWriter {
         for request in requests {
             let ready = self.ready(request);
             let claimed = self.claim_owners(&ready).await;
+            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;
+            // the writes queued ahead of it run first as their own batch.
+            if let Some(units) = self.scoped_erase_of(&ready) {
+                let neighbours = std::mem::take(&mut batch);
+                if !neighbours.is_empty() {
+                    replies.extend(self.transact_batch(&neighbours).await);
+                }
+                replies.push(self.transact_scoped(&ready, &units).await);
+                continue;
+            }
             match self.cross_participants(&ready, &claimed) {
                 // A write on several shards is a cross-shard transaction (SHARD-v1 §6). The writes before it decide at the
                 // head it reads and share its append.

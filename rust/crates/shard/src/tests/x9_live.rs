@@ -26,6 +26,7 @@ async fn coordinate(port: &OwnLogPort) -> ShardGrant {
         shard: COORDINATOR, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [9; 32], participants: BTreeSet::from([COORDINATOR, PARTICIPANT]),
+        scoped: None,
     };
     let granted = port.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };

@@ -43,7 +43,10 @@ impl ShardWriter {
     /// has not resolved yet, refuses the batch retryably. A member whose chain issued no erase by unit owes nothing.
     pub(super) async fn hold_family_resolved(&mut self) -> Result<()> {
         let owed = self.erasures.unresolved();
-        if owed.is_empty() {
+        // SHARD-v2 §5.1 K12: a member that scopes its erases resolves each family erase by its derived erase, driven by the
+        // erase's due, and no batch waits on it: a row of the unit landing meanwhile is masked by the issuer's entry and
+        // erased by the derived erase.
+        if owed.is_empty() || self.head().meta.shard_placement().scopes_erasure() {
             return Ok(());
         }
         if self.shard == ShardId::HOME {
@@ -81,6 +84,10 @@ impl ShardWriter {
     pub async fn resolve_family(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         if self.shard != ShardId::HOME {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "Only home appends a family erase's resolution"));
+        }
+        // SHARD-v2 §5.1 K12: a member that scopes its erases resolves by its derived erase, a write-free scoped `Xact`.
+        if self.head().meta.shard_placement().scopes_erasure() && self.peers.is_some() {
+            return self.derive_erase(resolution).await;
         }
         let mut readmissions = 0;
         loop {

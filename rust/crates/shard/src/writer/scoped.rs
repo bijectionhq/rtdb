@@ -1,0 +1,144 @@
+//! A scoped erase's coordinator (SHARD-v2 §5.1 K4, K5, K6, K12, R56): an erase by unit in a database that scopes its erases,
+//! and a fork member's derived erase, are each one `Xact` scoped to the owners of the units' family, never a gating global.
+//!
+//! 1. **Freeze (K4).** The coordinator freezes every unit's anchor under the erase's plan ([`AnchorCommit::Freeze`]): an attach
+//!    at or above the freeze is refused, so the family's registered places (`Fam`) are exact from it on.
+//! 2. **Family.** It reads each anchor at its owner after the freeze: `Fam` is the union of their places.
+//! 3. **Scoped grant (K5).** It asks home a framed grant naming every owner of `Fam` and of the anchors, with the owners of its
+//!    own rows ([`super::super::home::scoped_owners`]); home writes `ScopedGrant` durably before any hold or the reply.
+//! 4. **Decision and copies (K6).** It decides over every participant's reads at `v − 1`: each unit's freeze must stand there
+//!    (the decision refuses otherwise, retryably) and closes at its anchor; every participant's share carries the units'
+//!    closure ([`ShardWriter::close_shares`]), which its copy folds at `v` atomically with its writes.
+//! 5. **Entry (K7, K8).** Home writes the erase's entry from its `Xact` in version order, and the acknowledgement waits for the
+//!    mask (the writer's plane, `ledger_scoped_erase`).
+//!
+//! A member's derived erase (K12) is the same `Xact` with no write of its own: the member's resolution kernel, whose units the
+//! family erase names, its plan its resolution key's, its scope naming the family erase it resolves. Nothing here runs at
+//! N = 1, nor in a database that has not switched to the scoped erase.
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_format::log_record::shard::{ScopedErase, Share, ShardId};
+use rtdb_fold_persisted::history::anchor_cell;
+use rtdb_tx::{anchors::{AnchorCommit, scoped_plan}, request::{FamilyResolution, Request}, transact::{OwnedBy, Receipt, TransactionRecord}};
+use rtdb_value::{cell::Cell, coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitDigest};
+
+use super::super::port::ScopedAsk;
+use super::{ShardWriter, cross, entry::Ready, row_cells};
+
+impl ShardWriter {
+    /// The units `ready` erases where this writer coordinates scoped erases (SHARD-v2 §5.1 K1): a typed submission that erases
+    /// by unit, in a database that switched to the scoped erase, on a writer with peers to read the family through. `None` for
+    /// every other request, which runs as before.
+    pub(super) fn scoped_erase_of(&self, ready: &Ready<'_>) -> Option<Vec<Vec<u8>>> {
+        if self.peers.is_none() || !self.head().meta.shard_placement().scopes_erasure() {
+            return None;
+        }
+        let (_, submit) = ready.transact.adapter_submit()?;
+        let units = submit.erased_units();
+        (!units.is_empty()).then(|| units.into_iter().collect())
+    }
+
+    /// Runs `ready`, an erase by unit of `units` with any writes beside it, as one scoped `Xact` (SHARD-v2 §5.1 K4 to K6) and
+    /// answers its receipt; the acknowledgement's wait for the mask is the plane's.
+    pub(super) async fn transact_scoped(&mut self, ready: &Ready<'_>, units: &[Vec<u8>]) -> Result<Receipt> {
+        let digests: Vec<[u8; 32]> = units.iter().map(|unit| UnitDigest::of(unit).0).collect::<BTreeSet<_>>().into_iter().collect();
+        let scoped = self.freeze_family(digests, scoped_plan(&ready.transact.key), None).await?;
+        let placement = self.head().meta.shard_placement().clone();
+        let mut participants = self.scoped_participants(&scoped);
+        participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
+        self.transact_cross_from(cross::CrossWork::Scoped { ready, scoped: &scoped }, participants, 0).await
+    }
+
+    /// A fork member's derived erase of the family erase `resolution` names (SHARD-v2 §5.1 K12): a write-free scoped `Xact`
+    /// inside this member, K2 to K8 alike, whose decision is the member's resolution, erasing the versions of its own history
+    /// that carry one of the units. Its rows of the units that land within one append round after the issuer's
+    /// acknowledgement are masked by the issuer's entry (R52) and erased by this one.
+    pub(crate) async fn derive_erase(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+        let (key, _) = resolution.retry();
+        let units: Vec<[u8; 32]> = resolution.erase.units.iter().copied().collect();
+        let resolves = Some((resolution.erase.issuer, resolution.erase.position));
+        let scoped = self.freeze_family(units, scoped_plan(&key.key), resolves).await?;
+        let participants = self.scoped_participants(&scoped);
+        let kernel = Request::Resolve(resolution.clone());
+        let planned = self.family.mark();
+        self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: Some(&scoped) }, participants, 0).await
+    }
+
+    /// Freezes `units` under `plan` (K4) and reads their family after the freeze: the scope a scoped grant asks for.
+    async fn freeze_family(&mut self, units: Vec<[u8; 32]>, plan: [u8; 32], resolves: Option<([u8; 16], u64)>) -> Result<ScopedAsk> {
+        let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;
+        let (places, anchors) = self.family_of(&units, Version(frozen.basis.position())).await?;
+        Ok(ScopedAsk { scope: ScopedErase { units, plan, resolves }, places, anchors })
+    }
+
+    /// The owners a scoped erase holds by this writer's placement map, this writer among them (K5).
+    fn scoped_participants(&self, scoped: &ScopedAsk) -> BTreeSet<ShardId> {
+        let mut participants = super::super::home::scoped_owners(self.head().meta.shard_placement(), scoped);
+        participants.insert(self.shard);
+        participants
+    }
+
+    /// Orders `commit`, a change of the anchors of its units (SHARD-v2 §5.1 K4), and answers its receipt: on this shard's own
+    /// stream where it owns every anchor, otherwise as one `Xact` with their owners, each anchor read at its owner at `v − 1`.
+    pub(crate) async fn commit_anchors(&mut self, commit: AnchorCommit) -> Result<Receipt> {
+        let placement = self.head().meta.shard_placement();
+        let mut owners: BTreeSet<ShardId> = commit.units().iter().map(|unit| placement.owner(anchor_cell(unit)).shard).collect();
+        let kernel = Request::Anchors(commit);
+        let planned = self.family.mark();
+        if owners.iter().all(|owner| *owner == self.shard) {
+            return self.commit_router_kernel(planned, kernel).await;
+        }
+        owners.insert(self.shard);
+        self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0).await
+    }
+
+    /// The registered places of `units`' family and their anchors' cells, each anchor read at its owner once the freeze at
+    /// `frozen` is in its state: a place can only be added below the freeze, so these are `Fam` at every later version.
+    async fn family_of(&mut self, units: &[[u8; 32]], frozen: Version) -> Result<(BTreeSet<Place>, BTreeSet<Cell>)> {
+        let placement = self.head().meta.shard_placement().clone();
+        let memory = Arc::clone(self.pipeline.durable().memory());
+        let buffers = Arc::clone(&self.buffers);
+        let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, Version(frozen.0.saturating_add(1)), None, memory, BTreeSet::from([self.shard]));
+        let (mut places, mut anchors) = (BTreeSet::new(), BTreeSet::new());
+        for unit in units {
+            let cell = anchor_cell(unit);
+            anchors.insert(cell);
+            let owner = placement.owner(cell).shard;
+            let anchor = if owner == self.shard {
+                self.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
+            } else {
+                let peers = peers.as_ref().ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                    "A scoped erase reads its family at another shard's anchor and has no peers to read it through"))?;
+                let (state, _) = peers.state_at(owner, &buffers).await?;
+                state.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
+            };
+            places.extend(anchor.into_iter().flat_map(|anchor| anchor.places));
+        }
+        Ok((places, anchors))
+    }
+
+    /// `shares` with the closure of `units` in every participant's share (SHARD-v2 §5.1 K6): a participant that writes nothing
+    /// takes a share of the closure alone, derived from the coordinator's own share, so every holder of the family folds the
+    /// closure at `v`, and none is a reader that copies nothing.
+    pub(super) fn close_shares(&self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]]) -> Result<Vec<Share>> {
+        let decode = |payload: &[u8]| -> Result<rtdb_tx::transact::ResolvedTransact> {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?;
+            Ok(tx)
+        };
+        let own = shares.iter().find(|share| share.shard == self.shard)
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A scoped erase's coordinator holds a share"))?;
+        let base = decode(&own.payload)?;
+        let placement = self.head().meta.shard_placement().clone();
+        let mut closed = Vec::with_capacity(participants.len());
+        for &shard in participants {
+            let share = match shares.iter().find(|share| share.shard == shard) {
+                Some(share) => decode(&share.payload)?,
+                None => base.retaining_places(self.head(), &OwnedBy { placement: &placement, shard })?,
+            };
+            let share = share.with_closure(units)?;
+            closed.push(Share { shard, payload: TransactionRecord::Tx(share).encode()?.to_vec() });
+        }
+        Ok(closed)
+    }
+}

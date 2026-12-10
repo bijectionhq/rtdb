@@ -58,7 +58,7 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "only a plain write is refused by kind when the line has passed its window; a typed submission and a router change are decided": "fn late_by_kind\\(&self\\) -> bool \\{\\s*matches!\\(self, Self::Write\\(ready\\) if ready\\.transact\\.adapter_submit\\(\\)\\.is_none\\(\\)\\)\\s*\\}"
+        "only a plain write is refused by kind when the line has passed its window; a typed submission and a router change are decided": "fn late_by_kind\\(&self\\) -> bool \\{\\s*matches!\\(self, Self::Write\\(ready\\) \\| Self::Scoped \\{ ready, \\.\\. \\} if ready\\.transact\\.adapter_submit\\(\\)\\.is_none\\(\\)\\)\\s*\\}"
       }
     }
   ]

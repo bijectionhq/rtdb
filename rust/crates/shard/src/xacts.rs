@@ -26,7 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, ScopedErase, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::port::stale;
@@ -78,6 +78,17 @@ struct OpenXact {
     writes: BTreeMap<ShardId, Vec<u8>>,
     /// The participants whose copy is durable; the coordinator's is its `Xact`.
     copied: BTreeSet<ShardId>,
+    /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
+    scope: Option<ScopedErase>,
+}
+
+/// A scoped erase's `Xact` as it landed (SHARD-v2 §5.1 K7): its end and, committed, every participant's share and its scope,
+/// from which home writes the erase's one ledger entry. Kept until the masking mark passes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ScopedLanded {
+    pub(crate) end: XactEnd,
+    pub(crate) writes: Vec<Share>,
+    pub(crate) scope: Option<ScopedErase>,
 }
 
 /// The cross-shard transactions open on home, and the copies home owes their participants.
@@ -92,6 +103,9 @@ pub(super) struct XactLedger {
     lost: BTreeMap<(ShardId, Version), Version>,
     /// How many times in a row home's check refused each owed copy.
     refusals: BTreeMap<(ShardId, Version), u32>,
+    /// The scoped erases' `Xact`s that landed or were voided and whose ledger entries the masking mark has not passed (SHARD-v2
+    /// §5.1 K7, K8), by version.
+    scoped: BTreeMap<Version, ScopedLanded>,
 }
 
 impl XactLedger {
@@ -111,6 +125,7 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
+            scope: None,
         });
         Ok(())
     }
@@ -237,13 +252,22 @@ impl XactLedger {
         let Record::Shard(record) = record else { return Ok(()) };
         match record {
             ShardRecord::Copy { .. } => Err(stale("Home owes a participant's copy; no writer submits one")),
-            ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. } => {
+            ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => {
                 let open = self.open.get(&Version(*v)).filter(|open| open.end.is_none())
                     .ok_or_else(|| stale("The Xact names no open transaction"))?;
                 if (open.coordinator, open.coordinator_epoch, &open.transaction) != (shard, epoch, transaction)
                     || *coordinator != shard || v.checked_add(1) != Some(version.0)
                 {
                     return Err(stale("The Xact is not its transaction's coordinator's, under its epoch, at the version after it"));
+                }
+                // A scoped erase's committed `Xact` carries exactly the scope its write-ahead grant recorded, a `Refuse` none,
+                // and no other carries one (SHARD-v2 §5.1 K5).
+                let carried = match outcome {
+                    XactOutcome::Commit => scoped == &open.scope,
+                    XactOutcome::Refuse => scoped.is_none(),
+                };
+                if !carried {
+                    return Err(stale("A committed Xact carries the scope its grant recorded, and only a scoped grant's carries one"));
                 }
                 let mut named = BTreeSet::new();
                 if !writes.iter().all(|write| named.insert(write.shard)) || named != open.participants {
@@ -331,6 +355,13 @@ impl XactLedger {
     fn decide(&mut self, v: Version, end: XactEnd, writes: &[Share]) {
         let Some(open) = self.open.get_mut(&v).filter(|open| open.end.is_none()) else { return };
         open.end = Some(end);
+        // SHARD-v2 §5.1 K7: a scoped erase's outcome is home's to record, from the coordinator's stream or its installed end, for
+        // its entry; a committed one's scope is its grant's (its `Xact` was admitted carrying exactly it).
+        if let Some(scope) = open.scope.clone() {
+            let shares = if end == XactEnd::Commit { writes.to_vec() } else { Vec::new() };
+            self.scoped.entry(v).or_insert(ScopedLanded { end, writes: shares, scope: Some(scope) });
+        }
+        let Some(open) = self.open.get_mut(&v) else { return };
         if end == XactEnd::Commit {
             open.writes = writes.iter().map(|share| (share.shard, share.payload.clone())).collect();
             let coordinator = open.coordinator;
@@ -383,6 +414,45 @@ impl XactLedger {
         }
     }
 
+    /// Opens the scoped erase at `v` (SHARD-v2 §5.1 K5) as [`Self::open`] opens a transaction, carrying `scope`: unlike any other
+    /// transaction it may hold its coordinator alone, where its family, its anchors and its writes all lie there; it is still
+    /// an `Xact` whose `ScopedGrant` home writes ahead, so its entry is owed in version order.
+    pub(super) fn open_scoped(
+        &mut self, v: Version, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64,
+        participants: BTreeSet<ShardId>, acked: BTreeSet<ShardId>, scope: ScopedErase,
+    ) -> Result<()> {
+        if !participants.contains(&coordinator) {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A scoped erase names its coordinator among its participants"));
+        }
+        if self.open.contains_key(&v) {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard transaction opens once"));
+        }
+        let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
+        self.open.insert(v, OpenXact {
+            transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
+            scope: Some(scope),
+        });
+        Ok(())
+    }
+
+    /// Records that the transaction at `v`, opened by a scoped grant, erases `scope` (SHARD-v2 §5.1 K5): its `Xact` must carry
+    /// exactly that scope.
+    pub(super) fn scope(&mut self, v: Version, scope: ScopedErase) {
+        if let Some(open) = self.open.get_mut(&v) {
+            open.scope = Some(scope);
+        }
+    }
+
+    /// Voids the transaction at `v`, opened and never granted: home could not make its write-ahead `ScopedGrant` durable
+    /// (SHARD-v2 §5.1 K5), so no participant may take it. Every participant is owed its `Void` copy.
+    pub(super) fn void(&mut self, v: Version) { self.decide(v, XactEnd::Void, &[]); }
+
+    /// The scoped erase's `Xact` at `v` as it landed or was voided (SHARD-v2 §5.1 K7); `None` while it is undecided.
+    pub(crate) fn scoped_landed(&self, v: Version) -> Option<&ScopedLanded> { self.scoped.get(&v) }
+
+    /// Forgets the scoped erases at or below `through`, whose entries the masking mark passed (SHARD-v2 §5.1 K8).
+    pub(super) fn forget_scoped(&mut self, through: Version) { self.scoped.retain(|v, _| *v > through); }
+
     /// The installed end of `coordinator`'s epochs below `epoch` (X7): its fence is in the log, so no later `Xact` of
     /// theirs lands, and each of their transactions the log holds no `Xact` for is voided.
     pub(super) fn installed(&mut self, coordinator: ShardId, epoch: u64) {
@@ -433,7 +503,7 @@ impl XactLedger {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
-            writes: BTreeMap::new(), copied: BTreeSet::new(),
+            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None,
         };
         for (v, prediction) in predicted {
             let mut participants = prediction.participants.clone();
@@ -488,6 +558,48 @@ mod tests {
 
     fn open(ledger: &mut XactLedger, v: u64, coordinator: u32, shards: &[u32]) {
         ledger.open(Version(v), [4; 32], ShardId(coordinator), 3, participants(shards), BTreeSet::new()).unwrap();
+    }
+
+    fn scope() -> ScopedErase { ScopedErase { units: vec![[5; 32]], plan: [8; 32], resolves: None } }
+
+    fn scoped_xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])], scoped: Option<ScopedErase>) -> Record {
+        let Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. }) = xact(v, outcome, writes) else { unreachable!() };
+        Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped })
+    }
+
+    /// SHARD-v2 §5.1 K5: a scoped erase's committed `Xact` carries exactly its grant's scope, its `Refuse` none, and no other
+    /// `Xact` carries one; home keeps the landed outcome and shares for the entry until the mark passes it (K7, K8).
+    #[test]
+    fn k5_a_scoped_xact_carries_its_grant_s_scope_and_home_keeps_it_for_the_entry() {
+        let mut ledger = XactLedger::default();
+        ledger.open_scoped(Version(10), [4; 32], ShardId(1), 3, participants(&[1, 2]), participants(&[2]), scope()).unwrap();
+        let other = ScopedErase { plan: [9; 32], ..scope() };
+        assert!(ledger.admit(ShardId(1), 3, Version(11), &scoped_xact(10, XactOutcome::Commit, &[(1, b"a"), (2, b"b")], None)).is_err());
+        assert!(ledger.admit(ShardId(1), 3, Version(11), &scoped_xact(10, XactOutcome::Commit, &[(1, b"a"), (2, b"b")], Some(other))).is_err());
+        assert!(ledger.admit(ShardId(1), 3, Version(11), &scoped_xact(10, XactOutcome::Refuse, &[(1, b""), (2, b"")], Some(scope()))).is_err());
+        let committed = scoped_xact(10, XactOutcome::Commit, &[(1, b"a"), (2, b"b")], Some(scope()));
+        ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap();
+        assert!(ledger.scoped_landed(Version(10)).is_none(), "undecided until the Xact lands");
+        ledger.landed(ShardId(1), &committed);
+        let landed = ledger.scoped_landed(Version(10)).unwrap();
+        assert_eq!((landed.end, landed.writes.len(), landed.scope.clone()), (XactEnd::Commit, 2, Some(scope())));
+        ledger.forget_scoped(Version(10));
+        assert!(ledger.scoped_landed(Version(10)).is_none());
+
+        let mut plain = XactLedger::default();
+        open(&mut plain, 20, 1, &[1, 2]);
+        assert!(plain.admit(ShardId(1), 3, Version(21), &scoped_xact(20, XactOutcome::Refuse, &[(1, b""), (2, b"")], Some(scope()))).is_err());
+    }
+
+    /// SHARD-v2 §5.1 K5: a scoped erase whose family, anchors and writes lie at its coordinator alone is still an `Xact`; one
+    /// whose grant was never made durable is voided, and home records the void for the entry order (K8).
+    #[test]
+    fn k5_a_scoped_erase_may_hold_its_coordinator_alone_and_a_voided_one_is_settled() {
+        let mut ledger = XactLedger::default();
+        ledger.open_scoped(Version(10), [4; 32], ShardId(1), 3, participants(&[1]), BTreeSet::new(), scope()).unwrap();
+        assert!(ledger.open(Version(12), [4; 32], ShardId(1), 3, participants(&[1]), BTreeSet::new()).is_err(), "an unscoped one names another");
+        ledger.void(Version(10));
+        assert_eq!(ledger.scoped_landed(Version(10)).map(|landed| landed.end), Some(XactEnd::Void));
     }
 
     #[test]

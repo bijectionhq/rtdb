@@ -436,6 +436,11 @@ pub enum Effect {
     /// SHARD-v2 §5.1 K3 (R56): the marker of `unit` at the place of `cell`, the cell of the row whose write registered it,
     /// kept and folded at that cell's owner, in the same record as the anchor's registration. It stages no event.
     Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
+    /// SHARD-v2 §5.1 K6 (R56): the closure of `units` a scoped erase's `Xact` carries to each of its participants, in that
+    /// participant's share alone, folded at the `Xact`'s version atomically with the share's writes: every later write of
+    /// the participant carrying one is refused `Erased`. Never in a decision's own effects: the coordinator adds it to each
+    /// participant's share. It stages no event and owes no ledger entry of its own: home writes the erase's one entry.
+    Closure { units: Vec<[u8; 32]> },
 }
 
 impl Effect {
@@ -446,7 +451,7 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
-            | Self::FoldExpired { .. } | Self::Anchor { .. } | Self::Marker { .. } => None,
+            | Self::FoldExpired { .. } | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } => None,
         }
     }
 
@@ -460,7 +465,7 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
             Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. }
-            | Self::Anchor { .. } | Self::Marker { .. } => None,
+            | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } => None,
         }
     }
 
@@ -538,7 +543,7 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
             Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. }
-            | Effect::Anchor { .. } | Effect::Marker { .. } => None,
+            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } => None,
         };
         if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
             removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
@@ -718,6 +723,8 @@ fn stage_over(
             // state of the owner that keeps the effect, which no event carries.
             Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
             Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell)),
+            // A scoped erase's closure at this participant, at the `Xact`'s version (SHARD-v2 §5.1 K6).
+            Effect::Closure { units } => meta = meta.close_units(units, cut.basis.position()),
             Effect::FoldExpired { table, place, projection, events } => {
                 let table = table.table_ref();
                 let generation = meta.table(&table).ok_or_else(super::invalid_record)?.generation;

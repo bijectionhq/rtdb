@@ -49,7 +49,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let mut candidate = Candidate::new(view, cut, None)?;
     let ops = super::super::adapter_resolve::resolution_ops(view, &resolution.erase.units, cut.system_time)?;
     candidate.execute_adapter(&ops, &key.key)?;
-    candidate.resolve_family(&resolution.erase);
+    candidate.resolve_family(&resolution.erase, &key.key)?;
     let Decided { metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     let receipt = Receipt {

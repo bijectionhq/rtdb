@@ -104,6 +104,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: unfloored, transaction: [9; 32],
         participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
+        scoped: None,
     }).await.unwrap().grants[0];
     assert!(slot.version > third.version);
     assert!(time(&slot) > time(&third), "nor through a cross-shard transaction's grant");

@@ -76,6 +76,8 @@ pub(super) fn kernel_key(kernel: &Request) -> Result<rtdb_tx::transact::TxKey> {
     match kernel {
         Request::Router(request) => request.retry(),
         Request::RouterCalibration(request) => request.retry(),
+        // An anchor change (SHARD-v2 §5.1 K4) is ordered through the same port, by the anchors' owners.
+        Request::Anchors(commit) => Ok(commit.retry()),
         _ => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The router port orders router requests only")),
     }
 }
@@ -97,6 +99,11 @@ impl ShardWriter {
     /// retirement is the owner's, the shard `sole_owner` names for the place at this shard's placement map, at this
     /// shard's epoch. A retirement ends a copy of a tainted generation this shard holds, and touches nothing it serves.
     fn require_router_authority(&self, kernel: &Request) -> Result<()> {
+        // An anchor change is decided over each anchor as its owner holds it at the predecessor (SHARD-v2 §5.1 K4), and lands
+        // only at the owners its `Xact` holds: no place authority applies.
+        if matches!(kernel, Request::Anchors(_)) {
+            return Ok(());
+        }
         let (table, place, owners_only) = kernel_place(kernel)?;
         if !owners_only {
             return Ok(());
@@ -128,7 +135,7 @@ impl ShardWriter {
         let kernel = Request::Router(request);
         let receipt = match self.router_owners(&kernel)? {
             Some(owners) => {
-                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned }, owners, 0).await?
+                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0).await?
             }
             None => self.commit_router_kernel(planned, kernel).await?,
         };
@@ -233,7 +240,7 @@ impl ShardWriter {
         self.commit_router_kernel(planned, Request::RouterCalibration(request)).await
     }
 
-    async fn commit_router_kernel(&mut self, planned: LedgerMark, request: Request) -> Result<Receipt> {
+    pub(super) async fn commit_router_kernel(&mut self, planned: LedgerMark, request: Request) -> Result<Receipt> {
         let mut readmissions = 0;
         loop {
             self.settle().await?;

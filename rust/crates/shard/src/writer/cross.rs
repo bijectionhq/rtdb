@@ -58,7 +58,7 @@ use sha2::{Digest, Sha256};
 use rtdb_writer::writer::{FEATURES, resolve_prefetched, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
-use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
+use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
 use super::super::read::{READ_PATIENCE, ShardReader, retired_below};
 use super::super::xacts::XactEnd;
 use super::entry::{Kind, Ready};
@@ -537,14 +537,37 @@ async fn resolve_keys_across(
 #[derive(Clone, Copy)]
 pub(super) enum CrossWork<'r, 'a> {
     Write(&'r Ready<'a>),
-    Router { kernel: &'r Request, planned: &'r rtdb_fold_core::erasure::LedgerMark },
+    /// A router change, an anchor change (SHARD-v2 §5.1 K4) or a member's derived erase (K12): a kernel request. `scoped` is the
+    /// erase by unit a derived erase carries.
+    Router { kernel: &'r Request, planned: &'r rtdb_fold_core::erasure::LedgerMark, scoped: Option<&'r ScopedAsk> },
+    /// A write that erases by unit in a database that scopes its erases (SHARD-v2 §5.1 K5, K6): its `Xact` carries `scoped`.
+    Scoped { ready: &'r Ready<'a>, scoped: &'r ScopedAsk },
+}
+
+impl<'r, 'a> CrossWork<'r, 'a> {
+    /// The write it runs, scoped or not.
+    fn write(&self) -> Option<&'r Ready<'a>> {
+        match *self {
+            Self::Write(ready) | Self::Scoped { ready, .. } => Some(ready),
+            Self::Router { .. } => None,
+        }
+    }
+
+    /// The erase by unit its `Xact` carries (SHARD-v2 §5.1 K5).
+    fn scoped(&self) -> Option<&'r ScopedAsk> {
+        match *self {
+            Self::Write(_) => None,
+            Self::Router { scoped, .. } => scoped,
+            Self::Scoped { scoped, .. } => Some(scoped),
+        }
+    }
 }
 
 impl CrossWork<'_, '_> {
     /// The transaction its `Xact` names, which a retry of the same work names again.
     fn transaction(&self) -> Result<[u8; 32]> {
         match self {
-            Self::Write(ready) => Ok(transaction_id(&ready.transact)),
+            Self::Write(ready) | Self::Scoped { ready, .. } => Ok(transaction_id(&ready.transact)),
             Self::Router { kernel, .. } => {
                 let key = super::routers::kernel_key(kernel)?;
                 let mut digest = Sha256::new();
@@ -558,7 +581,7 @@ impl CrossWork<'_, '_> {
     /// The ask of its framed grant.
     fn ask(&self, floor: Timestamp) -> Ask {
         match self {
-            Self::Write(ready) => Ask::of(&ready.transact, floor, false),
+            Self::Write(ready) | Self::Scoped { ready, .. } => Ask::of(&ready.transact, floor, false),
             Self::Router { .. } => Ask {
                 floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false,
             },
@@ -568,7 +591,7 @@ impl CrossWork<'_, '_> {
     /// The claims its decision opens.
     fn claims(&self) -> Vec<Claim> {
         match self {
-            Self::Write(ready) => ready.transact.claims().cloned().collect(),
+            Self::Write(ready) | Self::Scoped { ready, .. } => ready.transact.claims().cloned().collect(),
             Self::Router { .. } => Vec::new(),
         }
     }
@@ -576,14 +599,14 @@ impl CrossWork<'_, '_> {
     /// The upper bound of its window, judged once at the coordinator (SHARD-v2 §6).
     fn before(&self) -> Option<Timestamp> {
         match self {
-            Self::Write(ready) => ready.transact.window.before,
+            Self::Write(ready) | Self::Scoped { ready, .. } => ready.transact.window.before,
             Self::Router { .. } => None,
         }
     }
 
     /// Whether a grant past its window refuses it by kind, without a decision (R55): a plain write's.
     fn late_by_kind(&self) -> bool {
-        matches!(self, Self::Write(ready) if ready.transact.adapter_submit().is_none())
+        matches!(self, Self::Write(ready) | Self::Scoped { ready, .. } if ready.transact.adapter_submit().is_none())
     }
 }
 
@@ -660,7 +683,7 @@ impl ShardWriter {
         self.hold_family().await?;
         let mut participants = participants;
         // A write's spend of `U` is held in this owner's block before it is admitted (SHARD-v2 R59); a router change holds its own.
-        if let CrossWork::Write(ready) = &work {
+        if let Some(ready) = work.write() {
             self.hold_quota_for([&*ready.transact]).await?;
         }
         let mut readmissions = 0;
@@ -805,8 +828,8 @@ impl ShardWriter {
     /// ([`Self::admit_router`]): the planned ledgers, the coordinator's authority over the place, and its quota.
     async fn admit_work(&mut self, work: CrossWork<'_, '_>) -> Result<Admission> {
         match work {
-            CrossWork::Write(ready) => self.admit_cross(&ready.transact).await,
-            CrossWork::Router { kernel, planned } => self.admit_router(planned, kernel).await,
+            CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.admit_cross(&ready.transact).await,
+            CrossWork::Router { kernel, planned, .. } => self.admit_router(planned, kernel).await,
         }
     }
 
@@ -821,11 +844,11 @@ impl ShardWriter {
         let mut admission = self.admit_work(work).await?;
         // SHARD-v2 R45: a constraint domain the writer does not clear is refused before any participant is held (X1) and
         // before any owner's partial or claim is read.
-        if let CrossWork::Write(ready) = work {
+        if let Some(ready) = work.write() {
             ready.transact.require_constraint_domains(&self.head().meta, ready.visibility)?;
         }
         let floor = (self.clock)();
-        if let CrossWork::Write(ready) = work {
+        if let Some(ready) = work.write() {
             ready.kind.check_grant(floor)?;
         }
         let mut planned: Vec<Option<Planned>> = joined.writes.iter().map(|_| None).collect();
@@ -847,6 +870,7 @@ impl ShardWriter {
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask,
             joined: admitted.iter().map(|admitted| Ask::of(&joined.writes[admitted.index].transact, admitted.floor, false)).collect(),
             transaction, participants: participants.clone(),
+            scoped: work.scoped().cloned(),
         }).await?;
         // Every exit from here appends a `Refuse` where it does not commit (X3): a participant stays held until its copy
         // lands.
@@ -884,9 +908,16 @@ impl ShardWriter {
             Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
         } else {
             match work {
-                CrossWork::Write(ready) => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await,
+                CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await,
                 CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants).await,
             }
+        };
+        // SHARD-v2 §5.1 K6: a scoped erase closes its units at every participant, in each one's share, at `v`.
+        let decided = match (decided, work.scoped()) {
+            (Ok(Decided::Writes { shares, receipt }), Some(scoped)) => {
+                self.close_shares(shares, participants, &scoped.scope.units).map(|shares| Decided::Writes { shares, receipt })
+            }
+            (decided, _) => decided,
         };
         // The decision staged nothing this shard keeps: its own share comes back from its `Xact`. The writes below `v` stay.
         self.pipeline.withdraw_from(v.0);
@@ -911,7 +942,7 @@ impl ShardWriter {
             Err(error) => (XactOutcome::Refuse, Vec::new(), Err(error)),
         };
         let committing = outcome == XactOutcome::Commit;
-        let record = xact_record(v, transaction, self.shard, outcome, &shares, participants);
+        let record = xact_record(v, transaction, self.shard, outcome, &shares, participants, work.scoped().filter(|_| committing));
         let landed = record.clone();
         let before = self.stream_applied();
         // The upper bound is enforced again on the keeper witness of the append (SHARD-v2 §6): a late `Xact` lands
@@ -951,7 +982,7 @@ impl ShardWriter {
                 // ends now rather than at the coordinator's fence; a fenced coordinator's transaction its fence voided
                 // already.
                 if committing {
-                    let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants);
+                    let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants, None);
                     let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
                         frames: vec![ShardFrame::record(xact_at, refuse)], released: ahead,
                     };
@@ -1008,7 +1039,7 @@ impl ShardWriter {
         let xact_at = grant.terminal.unwrap_or(Version(v.0 + 1));
         let released = granted.grants[..granted.grants.len() - 1].iter()
             .flat_map(|ahead| std::iter::once(ahead.version).chain(ahead.terminal)).collect();
-        let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants);
+        let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants, None);
         let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame::record(xact_at, refuse)], released,
         };
@@ -1171,8 +1202,12 @@ impl ShardWriter {
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(grant.frame(), grant.witnessed_lo, Timestamp::MIN, &claims);
         // The router tables are this shard's own copies, read on its own head as a single owner's change reads them, never
-        // another shard's at `v − 1`.
-        let decided = resolve_kernel_across(&mut self.pipeline, &buffers, None, self.shard, kernel, admission,
+        // another shard's at `v − 1`. An anchor change reads each anchor at its owner at `v − 1` (SHARD-v2 §5.1 K4).
+        let memory = Arc::clone(self.pipeline.durable().memory());
+        let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_))
+            .then(|| peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, participants.clone()))
+            .flatten();
+        let decided = resolve_kernel_across(&mut self.pipeline, &buffers, anchors, self.shard, kernel, admission,
             |pipeline, reads: &ReadSet| rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(kernel, reads, context)?)).await;
         let tx = match decided_transaction(decided, grant.version)? {
             Ok(tx) => tx,
@@ -1308,12 +1343,14 @@ fn decided_transaction(decided: Result<Decision>, at: Version) -> Result<std::re
 /// payload where it writes nothing, and for every participant of a `Refuse`).
 fn xact_record(
     v: Version, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, shares: &[Share], participants: &BTreeSet<ShardId>,
+    scoped: Option<&ScopedAsk>,
 ) -> Record {
     let writes = participants.iter().map(|&shard| Share {
         shard,
         payload: shares.iter().find(|share| share.shard == shard).map(|share| share.payload.clone()).unwrap_or_default(),
     }).collect();
-    Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes, scoped: None })
+    // A committed scoped erase's `Xact` carries its scope (SHARD-v2 §5.1 K5); a `Refuse` carries none.
+    Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()) })
 }
 
 /// The transaction an `Xact` names: a digest of its request's key, which a retry under the same key names again.

@@ -1,57 +1,75 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/index/src/derive.rs"],
+      "paths": [
+        "rust/crates/index/src/derive.rs"
+      ],
       "require": {
         "a folded total keeps its live signed count across elapsed expiry": "let expiry = if folded \\{ i64::MAX \\} else \\{ image\\.expires\\(\\)\\.unwrap_or\\(i64::MAX\\) \\};"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/judge.rs"],
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
       "require": {
         "a fold carries only the original event expired at ordering": "(?s)let mut targets = crate::index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?view\\.stored_row\\(table, &key\\)\\?\\.filter\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\).*?for projection in targets"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
       "require": {
         "a record publishes the folded event once under its original logical place": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?for event in events.*?split_key\\(&event\\.key\\)\\.is_some_and\\(\\|\\(name, _\\)\\| name == place\\).*?if owner == kept_owner.*?place: place\\.clone\\(\\).*?meta = meta\\.settle_kept_event\\(&event, floor\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
       "require": {
         "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds",
         "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if definitions\\[&table\\]\\.def\\.expires && let Some\\(ended\\) = ended \\{\\s*expired_put\\(&key, ended, at\\)\\?.*?if let Some\\(event\\) = expired \\{.*?expiry_fold_projections\\(&definitions\\[&table\\], at\\.0\\).*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), events\\)\\| LoweredOp::FoldExpired"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
       "require": {
         "expiry evidence contains the predecessor version ordinal and its elapsed deadline": "(?s)fn expired_put.*?cells::expiry\\(stored\\)\\?\\.filter\\(\\|expiry\\| \\*expiry <= at\\.0\\).*?ordinal: event\\.header\\(\\)\\.ordinal\\(\\).*?ExpiredEvent \\{ key: key\\.to_vec\\(\\), version, deadline \\}"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/candidate.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
       "require": {
         "an expiry fold authenticates the exact predecessor event before authoring an effect": "(?s)LoweredOp::FoldExpired \\{ table, place, projection, events \\} => \\{\\s*for event in events \\{\\s*if super::adapter_resolve::expired_event\\(self\\.view, &table\\.table_ref\\(\\), &event\\.key, cut\\.system_time\\)\\?\\.as_ref\\(\\) != Some\\(event\\).*?return Err\\(super::db_writer::kept_event_forged.*?self\\.effects\\.push\\(Effect::FoldExpired"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/decide/resolve.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/decide/resolve.rs"
+      ],
       "require": {
-        "the family resolution applies the carry at the assigned erase cut": "(?s)let ops = super::super::adapter_resolve::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops, &key\\.key\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase\\);"
+        "the family resolution applies the carry at the assigned erase cut": "(?s)let ops = super::super::adapter_resolve::resolution_ops\\(view, &resolution\\.erase\\.units, cut\\.system_time\\)\\?;\\s*candidate\\.execute_adapter\\(&ops, &key\\.key\\)\\?;\\s*candidate\\.resolve_family\\(&resolution\\.erase, &key\\.key\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/erasure.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
       "require": {
         "only expiry-folded counts are compacted at checkpoint": "\\.filter\\(\\|\\(\\(section, _, at\\), _\\)\\| \\*at < floor && Projection::is_expiry_folded_count\\(&section\\.identity\\)\\)",
         "compaction combines an exact count per place strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), Timestamp::MIN\\);\\s*let end = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), floor\\);.*?for \\(key, &rows\\) in kept\\.range\\(start\\.\\.end\\) \\{.*?let Some\\(sum\\) = total\\.checked_add\\(rows\\) else \\{ return; \\};.*?kept\\.insert\\(newest, total\\);"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/pages/root.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
       "require": {
         "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_folded_counts\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema\\)\\?;"
       }

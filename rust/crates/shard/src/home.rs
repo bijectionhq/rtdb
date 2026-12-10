@@ -69,7 +69,11 @@ mod own;
 mod read_leases;
 mod reservations;
 mod staging_mail;
+mod scoped;
 mod times;
+
+pub use scoped::ScopedOwed;
+pub(crate) use scoped::scoped_owners;
 
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
@@ -157,6 +161,9 @@ struct HomeState {
     /// What a resumed home knows of the old home's grants, which decides the frames it granted before the failover
     /// (SHARD-v2 §7); `None` for a home that resumed over no lease.
     takeover: Option<failover::Takeover>,
+    /// The version through which the ledger writer wrote every committed scoped erase's entry and raised the masking mark
+    /// (SHARD-v2 §5.1 K8): the owed map starts above it. A reseated home starts at 0 and the writer finds the entries it wrote.
+    scoped_marked: Version,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -613,6 +620,12 @@ impl Home {
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, .. } = resume;
+        // SHARD-v2 §5.1 K8: every scoped grant the log recorded is a scoped transaction, decided by its `Xact` or voided by its
+        // coordinator's installed end; a successor rebuilds them before it raises any mark.
+        let mut xacts = xacts;
+        for (&v, grant) in meta.shard_placement().unit_scopes().grants() {
+            xacts.scope(Version(v), grant.scope());
+        }
         // V7: a home over a log whose Marks hold a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
@@ -680,6 +693,7 @@ impl Home {
                 registry: failover::Registry::seeded(awaiting),
                 reservations,
                 takeover,
+                scoped_marked: Version(0),
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -1961,6 +1975,17 @@ impl Home {
                 if state.registry.holds() {
                     break 'step (None, false);
                 }
+                // SHARD-v2 §5.1 K5: a scoped erase is granted once no `Place` is pending, holding every owner of its family's
+                // places and anchors at home's placement map: a coordinator whose map missed one is refused, catches up and
+                // asks again.
+                if let Some(scoped) = &ask.scoped {
+                    if state.armed.places_pending() {
+                        break 'step (None, false);
+                    }
+                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {
+                        return Err(stale("A scoped erase's participants miss an owner of its family or its anchors"));
+                    }
+                }
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner
                 } else {
@@ -1983,7 +2008,12 @@ impl Home {
                     // its own log acknowledges when its port delivers the hold ([`Home::ack_holds`]).
                     let acked: BTreeSet<ShardId> = ask.participants.iter().copied()
                         .filter(|participant| state.meta.shard_placement().stream_of(*participant).is_none()).collect();
-                    let opened = state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked);
+                    let opened = match &ask.scoped {
+                        Some(scoped) => state.xacts.open_scoped(
+                            grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked, scoped.scope.clone(),
+                        ),
+                        None => state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
+                    };
                     if let Err(error) = opened {
                         if let Some(outstanding) = state.outstanding.get_mut(&ask.shard) {
                             for taken in &taken {
@@ -2021,6 +2051,20 @@ impl Home {
                 self.lead().await;
             }
             if let Some(granted) = granted {
+                // SHARD-v2 §5.1 K5: a scoped erase's `ScopedGrant` is durable before any hold is sent or the grant answered.
+                // One that cannot be made durable voids the transaction: no participant takes it, and the coordinator's
+                // versions are holes.
+                if let Some(scoped) = &ask.scoped {
+                    let v = granted.grants.last().map_or(Version(0), |grant| grant.version);
+                    let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while it granted a scoped erase"))?;
+                    if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {
+                        home.lock().xacts.void(v);
+                        let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
+                        home.release(ask.shard, &versions);
+                        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                        return Err(stale(&format!("The scoped grant was not made durable: {}", error.code.name)));
+                    }
+                }
                 // X1: each participant that writes its own log is sent its hold; its lane delivers it at once.
                 self.pushed.send_modify(|count| *count = count.wrapping_add(1));
                 return Ok(Some(granted));

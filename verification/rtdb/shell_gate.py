@@ -464,6 +464,51 @@ class ShellTests(unittest.TestCase):
             ])
             (module / "main.tf").write_text(declaration)
             self.assertEqual(check_shell(root, manifest), [])
+    def test_scoped_erase_xact_grant_closure_entry_and_derived_erase(self):
+        """SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: the scoped Xact, its write-ahead grant, the closure and the ordered entry."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ('an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)',
+             'replies.push(self.transact_scoped(&ready, &units).await);\n                continue;',
+             ('let _ = &units;',)),
+            ("a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)",
+             'let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;',
+             ('let frozen = self.commit_anchors(AnchorCommit::Compact { units: units.clone() }).await?;',)),
+            ("a scoped grant holds every owner of the family's places and anchors, once no Place is pending (SHARD-v2 §5.1 K5)",
+             "if state.armed.places_pending() {\n                        break 'step (None, false);\n                    }\n                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {",
+             ("if false {\n                        break 'step (None, false);\n                    }\n                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {", "if state.armed.places_pending() {\n                        break 'step (None, false);\n                    }\n                    if false {",)),
+            ('a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)',
+             'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {\n                        home.lock().xacts.void(v);',
+             ('if let Err(error) = Ok::<(), Anomaly>(()) {\n                        home.lock().xacts.void(v);', 'if let Err(error) = home.write_scoped_grant(v, ask.shard, &ask.participants, &scoped.scope).await {',)),
+            ("a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)",
+             'if !anchor.frozen_under(&plan) {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,\n                        "An erase\'s freeze',
+             ('if false {\n                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,\n                        "An erase\'s freeze',)),
+            ("every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)",
+             'self.close_shares(shares, participants, &scoped.scope.units).map(|shares| Decided::Writes { shares, receipt })',
+             ('Ok::<_, Anomaly>(shares).map(|shares| Decided::Writes { shares, receipt })',)),
+            ("a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)",
+             'Effect::Closure { units } => meta = meta.close_units(units, cut.basis.position()),',
+             ('Effect::Closure { .. } => {}',)),
+            ("a scoped erase's share owes no entry of its own: home writes the one entry (SHARD-v2 §5.1 K7, X18)",
+             'owed.filter(|_| !scoped)',
+             ('owed',)),
+            ("a scoped erase's committed Xact carries exactly its grant's scope (SHARD-v2 §5.1 K5)",
+             'XactOutcome::Commit => scoped == &open.scope,',
+             ('XactOutcome::Commit => true,',)),
+            ('the acknowledgement waits until every scoped grant through the erase is decided and the mark passed every committed one (SHARD-v2 §5.1 K8, X18)',
+             'let owed = home.await_scoped_owed(through).await?;',
+             ('let owed = home.scoped_owed(through).unwrap_or_default();',)),
+            ('an erase is answered only once the masking mark is at or above its committed predecessors and itself (SHARD-v2 §5.1 K8)',
+             'if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {',
+             ('if false {',)),
+            ('a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)',
+             'if self.head().meta.shard_placement().scopes_erasure() && self.peers.is_some() {\n            return self.derive_erase(resolution).await;',
+             ('if false && self.peers.is_some() {\n            return self.derive_erase(resolution).await;',)),
+            ("a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)",
+             'places.chain(anchors).chain(units).collect()',
+             ('anchors.chain(units).collect()',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_scoped_erase_registration_anchors_and_carries(self):
         """SHARD-v2 §5.1 (R56) X12, K2, K3, K13: registration, the anchor path, routing and the Place carry."""
@@ -4399,7 +4444,7 @@ class ShellTests(unittest.TestCase):
             ("a placement map holding an erased unit is not absent, so its root image carries it",
              "            && self.erased_units.is_empty()\n", ""),
             ("an erase by unit closes each of its units in its own decision",
-             "                        self.close_unit(unit)?;\n", "                        let _ = unit;\n"),
+             "                        self.close_unit(unit, request_key)?;\n", "                        let _ = unit;\n"),
             ("a submit's erases close their units before any of its rows are lowered",
              "        ops.push(LoweredOp::CloseUnits(closed.clone()));\n", ""),
             ("a typed submit reads the marker of every unit it puts in its first round",
@@ -4731,14 +4776,14 @@ class ShellTests(unittest.TestCase):
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
         run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
                "a cross-shard request shares its append with the batch before it")
-        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            match self.cross_participants(&ready, &claimed) {"
+        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_scoped(&ready, &units).await);\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
         for law, original, replacement in (
             (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
             (take, "        taken += 1;\n        frames += queued.batch.frames.len();\n", "        taken += 1;\n        break;\n"),
             ("a group holds at most today's group size", "const GROUP_FRAMES: usize = 64;", "const GROUP_FRAMES: usize = usize::MAX;"),
             ("a group's frames are laid out by version", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
             (run, head,
-             "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            match self.cross_participants(&ready, &claimed) {"),
+             "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_scoped(&ready, &units).await);\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"),
             (run, "                None => batch.push(ready),\n            }\n            if batch.len() == BATCH {",
              "                None => batch.push(ready),\n            }\n            if batch.len() == 1 {"),
             ("a batch is one grant request, one ask for each request admitted",
@@ -9026,7 +9071,7 @@ class ShellTests(unittest.TestCase):
             ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
              "WindowFit::Late && work.late_by_kind()", "WindowFit::Late"),
             ("only a plain write is refused by kind when the line has passed its window; a typed submission and a router change are decided",
-             "matches!(self, Self::Write(ready) if ready.transact.adapter_submit().is_none())", "matches!(self, Self::Write(_))"),
+             "matches!(self, Self::Write(ready) | Self::Scoped { ready, .. } if ready.transact.adapter_submit().is_none())", "matches!(self, Self::Write(_))"),
             ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
              "Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED,",
              "Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_PENDING,"),
@@ -9525,7 +9570,7 @@ class ShellTests(unittest.TestCase):
         check = "if let Err(error) = self.check_grant(&grant) {\n            "
         framed = "let error = Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A cross-shard grant is framed\");\n            "
         helper = "let refuse = xact_record(v, transaction, self.shard, XactOutcome::"
-        tail = "&[], participants);\n        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,\n            frames: vec![ShardFrame::record(xact_at, refuse)]"
+        tail = "&[], participants, None);\n        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,\n            frames: vec![ShardFrame::record(xact_at, refuse)]"
         for original, replacement in (
             # One mutant per exit between the grant and the decision: each leaves its transaction held.
             (take + refuse, take + unrefused),
@@ -11401,18 +11446,18 @@ class ShellTests(unittest.TestCase):
             ("only the coordinator's lane rests, so the other owners acknowledge the Xact's hold (SHARD-v2 R57 §3, §4 X1)",
              "self.resume();\n        let lane = self.lanes.remove(&coordinator)", ("self.resume();\n        self.rest().await?;\n        let lane = self.lanes.remove(&coordinator)",)),
             ("a router change of a place several shards own is one Xact over every owner of the place (SHARD-v2 R57 §3)",
-             "Some(owners) => {\n                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned }, owners, 0)",
+             "Some(owners) => {\n                self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0)",
              ("Some(_owners) => {\n                self.commit_router_kernel(planned.clone(), kernel.clone())",)),
             ("the owners of a router Xact are every shard owning a cell of the place, the coordinator included, and a retirement or a calibration is the owner's own (SHARD-v2 R57 §3)",
              "        owners.insert(self.shard);\n        Ok(Some(owners))", ("        Ok(Some(owners))",)),
             ("a router Xact is admitted through the router port's own fences (SHARD-v2 ix-routers I3)",
              "let mut admission = self.admit_router(planned, kernel).await?;", ("let mut admission = self.admit_quota(0, 0).await?;",)),
             ("a router Xact is admitted by the router port and decided as a router change, split into every owner's copy (SHARD-v2 R57 §3)",
-             "CrossWork::Router { kernel, planned } => self.admit_router(planned, kernel).await,",
+             "CrossWork::Router { kernel, planned, .. } => self.admit_router(planned, kernel).await,",
              ("CrossWork::Router { kernel, .. } => self.admit_quota(kernel.admission_bytes()?, 0).await,",)),
             ("a router Xact's decision reads this shard's own copy of the router tables",
-             "resolve_kernel_across(&mut self.pipeline, &buffers, None, self.shard, kernel, admission,",
-             ("resolve_kernel_across(&mut self.pipeline, &buffers, peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), Arc::clone(self.pipeline.durable().memory())), self.shard, kernel, admission,",)),
+             "let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_))",
+             ("let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_) | Request::Router(_))",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",
              ".typed_place(&table, &place);", (".typed_place(&table, &[]);",)),
             ("every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)",

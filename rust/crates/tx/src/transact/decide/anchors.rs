@@ -1,0 +1,82 @@
+//! Decides a change of the anchor table (SHARD-v2 §5.1 K4, R56, [`crate::anchors::AnchorCommit`]) over each unit's anchor
+//! read at the decision's predecessor, and records it as an ordinary transaction of [`Effect::Anchor`]s, which each anchor's
+//! owner keeps and folds.
+
+use prost::Message as _;
+use rtdb_fold_persisted::history::AnchorChange;
+
+use crate::{anchors::{AnchorCommit, anchor_namespace}, family::proto};
+
+use super::*;
+
+const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.anchor-commit.v1\0";
+
+/// Checks a record of the anchor namespace as its decision made it: its key is its fingerprint, it carries the key alone as its
+/// request, no metadata and no erasure, and only anchor changes.
+pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
+    let payload = tx.request.as_ref().and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
+        .ok_or_else(invalid_record)?;
+    let key = proto::RequestKey::decode(payload).map_err(|_| invalid_record())?.key;
+    if key.as_deref() != Some(tx.receipt.key.as_slice()) || tx.receipt.key.as_slice() != tx.fingerprint.as_slice()
+        || tx.adapter_frame.is_some() || tx.receipt.erasure.is_some() || tx.admitted_at > tx.receipt.system_time
+        || !tx.metadata.is_empty() || !matches!(tx.receipt.outcome, Outcome::Then)
+        || !tx.effects.iter().all(|effect| matches!(effect, Effect::Anchor { .. }))
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
+}
+
+/// Decides `commit` at `frame` (K4): a retry answers the receipt its first decision wrote; otherwise each unit's anchor, read at
+/// the predecessor, takes the change it admits.
+///
+/// - A freeze leaves a closed unit as it is (it erased already), and a unit frozen under the same plan (a retry that lost its
+///   receipt), and refuses [`rtdb_fold_persisted::errors::UNIT_ERASING`], retryably, a unit another plan froze: each anchor
+///   holds at most one plan.
+/// - A clear clears only the named plan's freeze, and only one that stands since before its bound.
+/// - A compaction compacts only a closed unit's anchor not compacted yet.
+///
+/// A change that changes no anchor still records its receipt, so its retry answers it.
+pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
+    let key = commit.retry();
+    if let Some(receipt) = super::router::retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
+    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
+    let mut effects = Vec::new();
+    for unit in commit.units() {
+        let anchor = view.reads.anchor(unit)?.unwrap_or_default();
+        let change = match commit {
+            AnchorCommit::Freeze { plan, .. } => {
+                if anchor.closed.is_some() || anchor.erasing.is_some_and(|erasing| erasing.plan == *plan) {
+                    None
+                } else if anchor.erasing.is_some() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
+                        "Another erase froze a unit this erase freezes; it is retried once that erase closes or clears it"));
+                } else {
+                    Some(AnchorChange::Erasing { plan: *plan, since_micros: time.0 })
+                }
+            }
+            AnchorCommit::Clear { plan, before, .. } => anchor.erasing
+                .filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())
+                .map(|_| AnchorChange::Clear { plan: *plan }),
+            AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),
+        };
+        if let Some(change) = change {
+            effects.push(Effect::Anchor { unit: *unit, change });
+        }
+    }
+    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
+    let at = frame.position;
+    let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
+    let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
+    let receipt = Receipt {
+        key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
+        erasure: None, adapter: None, cancelled_deadlines: Vec::new(), not_after: None,
+    };
+    let tx = ResolvedTransact {
+        fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(anchor_namespace()),
+        admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    };
+    Ok(Decision::Append { position: at.0, tx, cut })
+}

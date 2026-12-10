@@ -7,7 +7,8 @@
       "require": {
         "every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)": "let\\s*cell\\s*=\\s*row_cell\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\),\\s*table,\\s*\\&self\\.placement\\(table\\),\\s*\\&row\\.id,\\s*Some\\(\\&cells\\)\\)\\?;\\s*self\\.register_units\\(cell,\\s*\\&units\\)\\?;",
         "a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)": "if\\s*!self\\.marked\\.insert\\(\\(digest,\\s*cell\\)\\)\\s*\\|\\|\\s*self\\.view\\.reads\\.marked\\(\\&digest,\\s*cell\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*anchor\\s*=\\s*self\\.attachable\\(\\&digest,\\s*unit\\)\\?;\\s*if\\s*!anchor\\.is_some_and\\(\\|anchor\\|\\s*anchor\\.places\\.contains\\(\\&place\\)\\)\\s*\\&\\&\\s*self\\.registered\\.insert\\(\\(digest,\\s*place\\)\\)\\s*\\{\\s*self\\.effects\\.push\\(Effect::Anchor\\s*\\{\\s*unit:\\s*digest,\\s*change:\\s*rtdb_fold_persisted::history::AnchorChange::Register\\s*\\{\\s*place\\s*\\},\\s*\\}\\);\\s*\\}\\s*self\\.effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*digest,\\s*cell\\s*\\}\\);",
-        "an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze (SHARD-v2 §5.1 K2)": "match\\s*path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\)\\s*\\{\\s*Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,"
+        "an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze (SHARD-v2 §5.1 K2)": "match\\s*path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\)\\s*\\{\\s*Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,",
+        "a scoped erase decides only over its units' freeze standing at v − 1 and closes each anchor (SHARD-v2 §5.1 K5 X2, K6)": "if\\s*!anchor\\.frozen_under\\(\\&plan\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,\\s*\"An\\s*erase's\\s*freeze"
       }
     },
     {
@@ -32,7 +33,8 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(rtdb_fold_persisted::history::anchor_cell\\(unit\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],"
+        "an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)": "ReadKey::Anchor\\s*\\{\\s*unit\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(rtdb_fold_persisted::history::anchor_cell\\(unit\\)\\)\\.shard\\],\\s*ReadKey::Marker\\s*\\{\\s*cell,\\s*\\.\\.\\s*\\}\\s*=>\\s*vec!\\[placement\\.owner\\(\\*cell\\)\\.shard\\],",
+        "every participant's share of a scoped erase carries the units' closure (SHARD-v2 §5.1 K6, X11)": "self\\.close_shares\\(shares,\\s*participants,\\s*\\&scoped\\.scope\\.units\\)\\.map\\(\\|shares\\|\\s*Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)"
       }
     },
     {
@@ -48,7 +50,8 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a single shard's decision that attaches at another shard's anchor is withdrawn and runs again as an Xact with it (SHARD-v2 §5.1 K3)": "if\\s*elsewhere\\.is_empty\\(\\)\\s*\\{\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*self\\.attaching\\.insert\\(index,\\s*elsewhere\\);"
+        "a single shard's decision that attaches at another shard's anchor is withdrawn and runs again as an Xact with it (SHARD-v2 §5.1 K3)": "if\\s*elsewhere\\.is_empty\\(\\)\\s*\\{\\s*Ok\\(Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*self\\.attaching\\.insert\\(index,\\s*elsewhere\\);",
+        "an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)": "replies\\.push\\(self\\.transact_scoped\\(\\&ready,\\s*\\&units\\)\\.await\\);\\s*continue;"
       }
     },
     {
@@ -65,6 +68,72 @@
       ],
       "require": {
         "a Place carries every closure the giver folded with the anchors and markers it moves (SHARD-v2 §5.1 K13)": "self\\.scopes\\.moved\\(\\&cells,\\s*home,\\s*\\&self\\.erased_units\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s*frozen\\s*=\\s*self\\.commit_anchors\\(AnchorCommit::Freeze\\s*\\{\\s*plan,\\s*units:\\s*units\\.clone\\(\\)\\s*\\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "a scoped grant holds every owner of the family's places and anchors, once no Place is pending (SHARD-v2 §5.1 K5)": "if\\s*state\\.armed\\.places_pending\\(\\)\\s*\\{\\s*break\\s*'step\\s*\\(None,\\s*false\\);\\s*\\}\\s*if\\s*!scoped_owners\\(state\\.meta\\.shard_placement\\(\\),\\s*scoped\\)\\.is_subset\\(\\&ask\\.participants\\)\\s*\\{",
+        "a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)": "if\\s*let\\s*Err\\(error\\)\\s*=\\s*home\\.write_scoped_grant\\(v,\\s*ask\\.shard,\\s*\\&ask\\.participants,\\s*\\&scoped\\.scope\\)\\.await\\s*\\{\\s*home\\.lock\\(\\)\\.xacts\\.void\\(v\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a participant folds a scoped erase's closure at the Xact's version, with its writes (SHARD-v2 §5.1 K6, X11)": "Effect::Closure\\s*\\{\\s*units\\s*\\}\\s*=>\\s*meta\\s*=\\s*meta\\.close_units\\(units,\\s*cut\\.basis\\.position\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a scoped erase's share owes no entry of its own: home writes the one entry (SHARD-v2 §5.1 K7, X18)": "owed\\.filter\\(\\|_\\|\\s*!scoped\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/xacts.rs"
+      ],
+      "require": {
+        "a scoped erase's committed Xact carries exactly its grant's scope (SHARD-v2 §5.1 K5)": "XactOutcome::Commit\\s*=>\\s*scoped\\s*==\\s*\\&open\\.scope,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the acknowledgement waits until every scoped grant through the erase is decided and the mark passed every committed one (SHARD-v2 §5.1 K8, X18)": "let\\s*owed\\s*=\\s*home\\.await_scoped_owed\\(through\\)\\.await\\?;",
+        "an erase is answered only once the masking mark is at or above its committed predecessors and itself (SHARD-v2 §5.1 K8)": "if\\s*last\\.is_some_and\\(\\|last\\|\\s*marked\\.is_none_or\\(\\|marked\\|\\s*marked\\s*<\\s*last\\)\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/resolve.rs"
+      ],
+      "require": {
+        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "if\\s*self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\)\\s*\\&\\&\\s*self\\.peers\\.is_some\\(\\)\\s*\\{\\s*return\\s*self\\.derive_erase\\(resolution\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/scoped.rs"
+      ],
+      "require": {
+        "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "places\\.chain\\(anchors\\)\\.chain\\(units\\)\\.collect\\(\\)"
       }
     }
   ]

@@ -25,6 +25,7 @@ async fn granted(database: Database) -> (Database, ShardGrant) {
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
         participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
+        scoped: None,
     };
     let granted = database.port(PARTICIPANT).await.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };
@@ -372,6 +373,7 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT, READER]),
+        scoped: None,
     };
     let granted = database.port(PARTICIPANT).await.grant_xact(ask_of).await.unwrap();
     let grant = granted.grants[0];
@@ -415,6 +417,7 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
         joined: vec![open, open],
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: open, transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
+        scoped: None,
     };
     let port = database.port(PARTICIPANT).await;
     let granted = port.grant_xact(asked).await.unwrap();

@@ -193,6 +193,19 @@ pub struct XactAsk {
     pub transaction: [u8; 32],
     /// The predicted participants, the coordinator's included.
     pub participants: BTreeSet<ShardId>,
+    /// The erase by unit it carries (SHARD-v2 §5.1 K5): home holds every owner of its family's places and anchors, and writes its
+    /// `ScopedGrant` durably before any hold or the grant reply. `None` for every other transaction.
+    pub scoped: Option<ScopedAsk>,
+}
+
+/// What a scoped erase's grant asks of home besides its framed grant (SHARD-v2 §5.1 K5): the erase's scope, its family's
+/// registered places (`Fam`, exact since its units were frozen) and its anchors' cells. Home grants it only once no `Place`
+/// is pending and `participants` holds every owner of them at its placement map, and records them in its `ScopedGrant`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedAsk {
+    pub scope: rtdb_format::log_record::shard::ScopedErase,
+    pub places: BTreeSet<rtdb_value::id::Place>,
+    pub anchors: BTreeSet<rtdb_value::cell::Cell>,
 }
 
 /// A frame a shard decided at its granted version.

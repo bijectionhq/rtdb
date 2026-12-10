@@ -261,6 +261,41 @@ async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {
     assert!(!written_at(&two, &far, b"r1").await);
 }
 
+/// SHARD-v2 §5.1 K1, K4, K5, K6 (R56; unrun, the fixture's switch to the scoped erase is guessed): in a database that scopes its
+/// erases, an erase by unit freezes the unit's anchor, is one `Xact` carrying its scope over the family's owners, gates no
+/// grant, closes the anchor, and every participant folds the closure at its version: a later write of the unit is refused
+/// `Erased` there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k1_k6_an_erase_by_unit_is_one_scoped_xact_over_the_family_and_closes_the_unit_at_every_participant() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    two.catch_up().await.unwrap();
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let unit = unit_anchored_at(&two, ShardId::HOME);
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, request).await));
+    home.catch_up().await.unwrap();
+
+    let erase = typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.clone()].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, erase).await), "the scoped erase commits");
+    assert!(database.home.uncommitted_globals().is_empty(), "the erase gates no grant");
+    assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. } if scope.units == vec![digest])));
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&digest).is_some_and(|anchor| anchor.closed.is_some()),
+        "the anchor's owner closed the unit");
+    assert!(two.head().meta.shard_placement().is_unit_erased(&digest), "the owner of the family's place folded the closure");
+
+    let again = anchored(&two, typed(&two, 4, Vec::new(), vec![put_with(&far, b"r2", &[&unit], None)]));
+    let receipt = two.run(std::slice::from_ref(&again)).await.remove(0).expect("a refusal is an answer");
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::Erased { .. }))), "{receipt:?}");
+}
+
 /// R11: a row expired at the granted time refuses the whole transaction, judged once at the coordinator.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_expired_row_refuses_a_typed_transaction_on_every_owner() {

@@ -169,6 +169,12 @@ pub fn read_keys(
             let key = router.retry()?;
             Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
         }
+        // The receipt of a retry, and each unit's anchor at the predecessor (SHARD-v2 §5.1 K4).
+        Request::Anchors(commit) => {
+            let key = commit.retry();
+            Ok(std::iter::once(crate::transact::TransactState::receipt_read_key(&key.key, key.namespace))
+                .chain(commit.units().iter().map(|unit| ReadKey::Anchor { unit: *unit })).collect())
+        }
     }
 }
 
@@ -248,6 +254,10 @@ pub(crate) fn dispatch(
         }
         Request::RouterCalibration(router) => {
             crate::transact::decide::router::decide_calibration(view, router, context.frame, context.now)
+                .map(DispatchOutcome::Transaction)
+        }
+        Request::Anchors(commit) => {
+            crate::transact::decide::anchors::decide_anchors(view, commit, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {

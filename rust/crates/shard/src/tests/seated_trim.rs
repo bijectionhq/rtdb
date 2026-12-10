@@ -168,6 +168,7 @@ async fn coordinate(seated: &Seated) -> ShardGrant {
         applied_through: seated.writer.applied_through(),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [8; 32], participants: std::collections::BTreeSet::from([ShardId::HOME, SHARD]),
+        scoped: None,
     };
     let granted = seated.port.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };

@@ -46,6 +46,9 @@ pub enum Request {
     /// A place owner's internal router lifecycle transaction.
     Router(crate::typed::routers::RouterCommit),
     RouterCalibration(crate::typed::routers::RouterCalibrationCommit),
+    /// A change of the anchor table (SHARD-v2 §5.1 K4, R56): an erase's freeze of its units, the clear of a stale freeze at the
+    /// anchor's owner, or a purged unit's compaction. A shard writer's own, never a client's.
+    Anchors(crate::anchors::AnchorCommit),
 }
 
 /// A fork family member's resolution of `erase` (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): an erase of
@@ -91,6 +94,7 @@ impl Request {
             Self::Resolve(_) => RequestKind::Erasure,
             Self::Router(router) if matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
             Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
+            Self::Anchors(_) => RequestKind::Erasure,
         }
     }
 
@@ -102,6 +106,7 @@ impl Request {
             Self::Router(_) | Self::RouterCalibration(_) => BTreeSet::from([
                 crate::typed::routers::router_generations_table(), crate::typed::routers::router_models_table(),
             ]),
+            Self::Anchors(_) => BTreeSet::new(),
         }
     }
 
@@ -112,6 +117,7 @@ impl Request {
             Self::Publication(_) | Self::Resolve(_) => Ok(0),
             Self::Router(request) => Ok(request.admission_bytes()),
             Self::RouterCalibration(request) => Ok(request.admission_bytes()),
+            Self::Anchors(commit) => Ok(commit.admission_bytes()),
         }
     }
 }

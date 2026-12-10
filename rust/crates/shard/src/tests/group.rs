@@ -141,6 +141,7 @@ async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [8; 32],
         participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
+        scoped: None,
     };
     let granted = database.port(ShardId(1)).await.grant_xact(ask).await.unwrap();
     let grant = granted.grants[0];

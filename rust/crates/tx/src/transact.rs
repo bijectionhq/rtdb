@@ -954,6 +954,17 @@ impl ResolvedTransact {
     }
 
     /// Attaches the correction authenticated by this owner's ordered share before replay.
+    /// This share with the closure of `units` a scoped erase carries to its participant (SHARD-v2 §5.1 K6): folded at the
+    /// share's version, atomically with its writes. A share that already carries a closure is refused: a coordinator closes
+    /// once, in each participant's share.
+    pub fn with_closure(mut self, units: &[[u8; 32]]) -> Result<Self> {
+        if units.is_empty() || self.effects.iter().any(|effect| matches!(effect, Effect::Closure { .. })) {
+            return Err(invalid_record());
+        }
+        self.effects.push(Effect::Closure { units: units.to_vec() });
+        Ok(self)
+    }
+
     pub fn with_owner_text_erase(mut self, evidence: rtdb_fold_persisted::sections::TextEraseCorrections) -> Result<Self> {
         let cut = Cut { basis: self.receipt.basis, system_time: self.receipt.system_time };
         if evidence.cut() != cut || !evidence.has_sources()
@@ -1032,6 +1043,9 @@ impl ResolvedTransact {
                 // §5.1 K2, K3): one `Xact` carries both, and each owner keeps its own.
                 Effect::Anchor { unit, .. } => owns.cell(rtdb_fold_persisted::history::anchor_cell(unit)),
                 Effect::Marker { cell, .. } => owns.cell(*cell),
+                // The coordinator puts a scoped erase's closure in each participant's share alone (SHARD-v2 §5.1 K6): whoever
+                // re-applies that share, a receiver of the participant's tail included, folds it.
+                Effect::Closure { .. } => true,
                 Effect::FoldExpired { table, place, projection, events } => {
                     let home = class(&table.table_ref()).is_home();
                     let events: BTreeSet<_> = events.iter().filter(|event| {
@@ -1219,7 +1233,7 @@ impl ResolvedTransact {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
-            | Effect::Anchor { .. } | Effect::Marker { .. } => None,
+            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } => None,
         }).collect()
     }
 
@@ -1227,7 +1241,7 @@ impl ResolvedTransact {
     pub fn has_non_row_writes(&self) -> bool {
         !self.metadata.is_empty()
             || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-                | Effect::FamilyErase { .. } | Effect::Place { .. } | Effect::Anchor { .. } | Effect::Marker { .. }))
+                | Effect::FamilyErase { .. } | Effect::Place { .. } | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

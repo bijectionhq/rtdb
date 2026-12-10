@@ -91,6 +91,9 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::typed::routers::router_namespace()) {
             return super::decide::router::validate_admission(self);
         }
+        if self.receipt_namespace == Some(crate::anchors::anchor_namespace()) {
+            return super::decide::anchors::validate_admission(self);
+        }
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
             let key = proto::RequestKey::decode(request.payload()).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
@@ -477,6 +480,7 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             unit: Some(unit.to_vec()),
             cell: match cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
         }),
+        Effect::Closure { units } => Kind::Closure(message::Closure { units: units.iter().map(|unit| unit.to_vec()).collect() }),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
         Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
@@ -539,6 +543,9 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
         Kind::Marker(marker) => Effect::Marker {
             unit: array(required(marker.unit, "a marker's unit")?, "marker unit")?,
             cell: marker.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
+        },
+        Kind::Closure(closure) => Effect::Closure {
+            units: closure.units.into_iter().map(|unit| array(unit, "closed unit")).collect::<Result<_>>()?,
         },
         Kind::FoldedExpiry(fold) => {
             let (table, place, projection, events) = family::typed::folded_expiry_of(fold)?;
@@ -619,6 +626,7 @@ mod tests {
             Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Child { child: [0x44; 32], present: false } },
             Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::At(0x0102_0304_0000_0009) },
             Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::Home },
+            Effect::Closure { units: vec![[0x11; 32], [0x12; 32]] },
         ]
     }
 

@@ -127,7 +127,46 @@ pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
         applied_through: ask_.applied_through.0, ask: Some(ask(&ask_.ask)), joined: ask_.joined.iter().map(ask).collect(),
         transaction: ask_.transaction.to_vec(),
         participants: ask_.participants.iter().map(|shard| shard.0).collect(),
+        scoped: ask_.scoped.as_ref().map(scoped_ask),
     }
+}
+
+/// SHARD-v2 §5.1 K5, additive: a scoped erase's grant ask.
+fn scoped_ask(scoped: &rtdb_shard::ScopedAsk) -> pb::ScopedAsk {
+    pb::ScopedAsk {
+        units: scoped.scope.units.iter().map(|unit| unit.to_vec()).collect(),
+        plan: scoped.scope.plan.to_vec(),
+        issuer: scoped.scope.resolves.map(|(issuer, _)| issuer.to_vec()),
+        position: scoped.scope.resolves.map(|(_, position)| position),
+        places: scoped.places.iter().map(|place| match place {
+            rtdb_value::id::Place::Home => Vec::new(),
+            rtdb_value::id::Place::At(prefix) => prefix.to_vec(),
+        }).collect(),
+        anchors: scoped.anchors.iter().filter_map(|cell| match cell {
+            rtdb_value::cell::Cell::Home => None,
+            rtdb_value::cell::Cell::At(cell) => Some(*cell),
+        }).collect(),
+    }
+}
+
+fn scoped_ask_from(wire: &pb::ScopedAsk) -> Result<rtdb_shard::ScopedAsk> {
+    let digest = |bytes: &Vec<u8>| -> Result<[u8; 32]> { bytes.as_slice().try_into().map_err(|_| malformed("scoped unit or plan")) };
+    let resolves = match (&wire.issuer, wire.position) {
+        (None, None) => None,
+        (Some(issuer), Some(position)) => Some((issuer.as_slice().try_into().map_err(|_| malformed("scoped issuer"))?, position)),
+        _ => return Err(malformed("scoped family erase")),
+    };
+    Ok(rtdb_shard::ScopedAsk {
+        scope: rtdb_format::log_record::shard::ScopedErase {
+            units: wire.units.iter().map(digest).collect::<Result<_>>()?, plan: digest(&wire.plan)?, resolves,
+        },
+        places: wire.places.iter().map(|place| match place.len() {
+            0 => Ok(rtdb_value::id::Place::Home),
+            4 => Ok(rtdb_value::id::Place::At(place.as_slice().try_into().expect("four bytes"))),
+            _ => Err(malformed("scoped place")),
+        }).collect::<Result<_>>()?,
+        anchors: wire.anchors.iter().map(|cell| rtdb_value::cell::Cell::At(*cell)).collect(),
+    })
 }
 
 pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
@@ -138,6 +177,7 @@ pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
         ask: ask_from(wire.ask.as_ref().ok_or_else(|| malformed("ask"))?)?,
         joined: wire.joined.iter().map(ask_from).collect::<Result<_>>()?, transaction,
         participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
+        scoped: wire.scoped.as_ref().map(scoped_ask_from).transpose()?,
     })
 }
 
