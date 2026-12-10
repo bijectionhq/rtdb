@@ -80,6 +80,7 @@ A subsequent file repair uses the same retained history and derives the same con
   The section derives each block summary from its entries on first use.
   Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
   Covered typed aggregates use the same block summaries over ranges and prefixes of ordered row projections.
+  A scoped aggregate intersects the query's prefixes with the admitted stored labels before any signed entries or summaries contribute.
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
   The R28 carry constructor admits a kept total only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   Whole-row unit coverage permits an ungrouped count per logical place.

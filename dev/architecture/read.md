@@ -34,7 +34,9 @@ The read counts logical candidates independent of the number of files.
 At the page work bound, the reader returns a section fragment and an authenticated continuation after the last examined candidate.
 A sparse fragment can contain no matches.
 The continuation routes back to the exact retained cut and binds the query, section generation, restore incarnation, erasure admission and effective read scope.
-For unrestricted readers, a covering ordered index can supply counts, groups, integer sums and extrema from its sections.
+A covering ordered index can supply counts, groups, integer sums and extrema from its sections.
+For a label-scoped reader, the range prefix fixes the stored visibility column to admitted labels, after any leading fields fixed by the predicate.
+The plan uses row resolution when a label cannot be fixed within the prefix bound or the index may contain a virtual backfill for that label.
 A count whose predicate is fully expressed by its key ranges adds their signed block summaries at the cut.
 Other covered aggregates seek the shortest prefixes fixing their residual predicate, group and measure fields.
 The reader folds each prefix once, weighted by the number of admitted valid slices at the cut.

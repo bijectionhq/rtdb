@@ -2058,6 +2058,71 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
 }
 
 #[tokio::test]
+async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Instant, Mutation, Term},
+        typed::{filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
+    };
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_time = true;
+    definition.expires = true;
+    definition.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "by_label_text".into(), kind: IndexKind::Ordered { columns: vec!["label".into(), "text".into()] },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    let declared = writer.transact(single(81, CatalogEffect::Declare {
+        table: notes().table_ref(), change: fixtures::fold::label_visibility("label"),
+    })).await.unwrap();
+    assert_eq!(declared.outcome, Outcome::Then);
+    let put = |id: &[u8], label, from, to, expires: Option<i64>| {
+        let mut mutation = note_write(id, Some("x"));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(vec![label])));
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        row.expires = expires.map(Instant::At);
+        mutation
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    let before = submit_typed!(&writer, epoch, 1, vec![
+        put(b"split", 1, 0, 30, None), put(b"hidden", 2, 0, 30, None), put(b"expires", 1, 0, 30, Some(70_000_000)),
+    ]).basis.position();
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let changed = submit_typed!(&writer, epoch, 2, vec![put(b"split", 2, 10, 20, None)]).basis.position();
+    clock.store(80_000_000, Ordering::SeqCst);
+    let expired = submit_typed!(&writer, epoch, 3, vec![put(b"hidden", 2, 0, 30, None)]).basis.position();
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
+    let mut count = notes_query(Shape::Count);
+    count.predicate.valid = ValidSelect::At(15);
+    let groups = notes_query(Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] });
+    for (cut, point_count, slice_count) in [(before, 2, 2), (changed, 1, 3), (expired, 0, 2)] {
+        let (page, _) = driver.adapter_read(
+            vec![count.clone(), groups.clone()], Some(cut), NoEvidence, &scope, &CancellationToken::new(),
+        ).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Count(point_count));
+        assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
+            key: vec![Value::Utf8("x".into())], measures: vec![Value::Int64(slice_count)],
+        }]));
+        assert!(page.answers.iter().all(|answer| answer.section_footprint.is_some()));
+    }
+}
+
+#[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

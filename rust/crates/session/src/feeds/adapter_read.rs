@@ -189,17 +189,25 @@ pub(crate) async fn read_typed_at(
     let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
         if !query.staged.is_empty() { return None; }
         let def = &definitions.get(&query.predicate.table)?.def;
-        let access = scope.for_table(visibility_at(head, &query.predicate.table.table_ref(), cut.system_time).is_some());
-        if access != RowAccess::All { return None; }
+        let visibility = visibility_at(head, &query.predicate.table.table_ref(), cut.system_time);
+        let access = scope.for_table(visibility.is_some());
         let plan = match &query.shape {
             Shape::Rows { order, after, .. } => {
+                if access != RowAccess::All { return None; }
                 let mut ordered = index::ordered_page(def, &query.predicate, order, after.as_ref())?;
                 if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
                     ordered.after_candidate(suffix.clone(), place.clone());
                 }
                 OrderedQuery::Rows(ordered)
             }
-            Shape::Count | Shape::Aggregate { .. } => OrderedQuery::Aggregate(index::aggregate_index(def, query)?),
+            Shape::Count | Shape::Aggregate { .. } => {
+                let labels = match access {
+                    RowAccess::All => None,
+                    RowAccess::Hidden => return None,
+                    RowAccess::Labels(labels) => Some((visibility?.column.as_str(), labels)),
+                };
+                OrderedQuery::Aggregate(index::aggregate_index(def, query, labels)?)
+            }
             _ => return None,
         };
         Some((number, plan))
