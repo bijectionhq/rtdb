@@ -20,6 +20,8 @@ entity PublicationStage {
 
 rule FoldAcknowledgedPublicationPart {
     -- Stage records have no row effects.
+    -- Hosted Stage, Publish and Abandon carry the same admitted publication target from routing into the writer binding.
+    -- Hosted Stage admits part framing under the transaction envelope before ordering.
     -- A replacement binds the publication, predecessor manifest, placement cell or cell range, and part name.
     when: PublicationPartAcknowledged(stage)
     requires: stage.durable and stage.expected_manifest_held and stage.named_cell_covers_rows

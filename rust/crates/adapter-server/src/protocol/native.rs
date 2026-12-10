@@ -255,6 +255,17 @@ pub fn lower_data_submit(
     Ok(decode_transaction(request, frame.within)?.bind(writer.db_log))
 }
 
+/// Stage receives a transaction body under a publication target that admission has already decoded.
+pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitTransaction, DataSubmitError> {
+    use crate::protocol::verbs::data::{SubmitError, submit_envelope};
+
+    submit_envelope(request, wire_bytes).map_err(|error| match error {
+        SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
+        SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
+    })?;
+    decode_transaction(request, None)
+}
+
 pub(crate) struct DecodedSubmit {
     pub(crate) database: DatabaseId,
     pub(crate) seal: proto::SealKind,
@@ -291,9 +302,9 @@ impl DecodedSubmit {
 
 pub(crate) struct SubmitTransaction {
     retry_key: Vec<u8>,
-    guards: Vec<tx::Guard>,
-    ops: Vec<tx::Mutation>,
-    alternative: Option<tx::Alternative>,
+    pub(crate) guards: Vec<tx::Guard>,
+    pub(crate) ops: Vec<tx::Mutation>,
+    pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
 }
 

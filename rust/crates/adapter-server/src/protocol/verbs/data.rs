@@ -145,7 +145,7 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
     Ok(SubmitFrame { database, basis, within, over_envelope })
 }
 
-fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
+pub(crate) fn submit_envelope(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
     use proto::alternative::Condition;
 
     let alternative = request.alternative.as_ref();

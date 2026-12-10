@@ -56,7 +56,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
+use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
 use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedRead, DecodedUnhold};
 use rtdb_adapter_api::typed::ReadAt;
 
@@ -905,7 +905,7 @@ impl DataService {
 
     async fn publication<R: Message, T, L, P>(
         &self, request: Request<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
-        local: impl FnOnce(WriteCall, R, usize) -> L,
+        local: impl FnOnce(WriteCall, PublicationTarget, R, usize) -> L,
         peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
     ) -> Result<Response<T>, Status>
     where
@@ -919,10 +919,10 @@ impl DataService {
         let _charged = charge(admitted.memory(), wire_bytes, 32)?;
         let target = publication_target(target(&body))?;
         let effect = RefusalEffect::MayHaveApplied;
-        match self.writer(&admitted, &target.database, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
+        match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
             Placed::Here(call, _held) => {
                 let database = Arc::clone(call.database());
-                let reply = run(&admitted, local(call, body, wire_bytes), effect).await??;
+                let reply = run(&admitted, local(call, target, body, wire_bytes), effect).await??;
                 self.check(&admitted, &database, effect)?;
                 Ok(Response::new(reply))
             }
@@ -935,21 +935,21 @@ impl DataService {
 
     async fn stage(&self, request: Request<proto::StageRequest>) -> Result<Response<proto::StageReply>, Status> {
         self.publication(request, |body| &body.target,
-            |call, body, bytes| async move { call.stage_part(body, bytes).await },
+            |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
             |mut client, request| async move { client.stage(request).await },
         ).await
     }
 
     async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
         self.publication(request, |body| &body.target,
-            |call, body, _| async move { call.publish_parts(body).await },
+            |call, target, body, _| async move { call.publish_parts(target, body).await },
             |mut client, request| async move { client.publish(request).await },
         ).await
     }
 
     async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
         self.publication(request, |body| &body.target,
-            |call, body, _| async move { call.abandon_parts(body).await },
+            |call, target, body, _| async move { call.abandon_parts(target, body).await },
             |mut client, request| async move { client.abandon(request).await },
         ).await
     }

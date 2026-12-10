@@ -175,9 +175,9 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "publication ingress checks the database and binds the ordinary writer": "admit\\(self\\.database_id\\(\\), &target\\.database_id\\)\\.map_err\\(pre\\)\\?;\\s*let binding = self\\.bind_writer\\(None\\)\\.await\\.map_err\\(pre\\)\\?;",
-        "hosted Stage lowers its part through the Submit envelope": "(?s)let lowered = lower_data_submit\\(writer, &proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\)",
-        "hosted Stage refuses erasure and protected payloads before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?if !part\\.new_units\\(\\)\\.is_empty\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&writer, target, body, wire_bytes\\)\\?;.*?\\.adapter_stage_publication",
+        "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(pre\\(rebound\\(self\\.database_id\\(\\)\\)\\)\\);\\s*\\}\\s*let binding = self\\.bind_writer\\(None\\)\\.await\\.map_err\\(pre\\)\\?;",
+        "hosted Stage lowers its part through the Submit envelope": "(?s)let lowered = lower_publication_part\\(&proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\)",
+        "hosted Stage refuses erasure and protected payloads before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?if !part\\.new_units\\(\\)\\.is_empty\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?;.*?\\.adapter_stage_publication",
         "hosted Publish requires a current writer scope for the staged guards": "(?s)if target\\.writer_epoch\\.is_some_and\\(\\|epoch\\| epoch != binding\\.epoch\\.0\\) \\{\\s*return Err.*?pub\\(in crate::data\\) async fn publish_parts.*?fields::require\\(target\\.writer_epoch\\.is_some\\(\\),"
       }
     },
@@ -187,6 +187,22 @@
       ],
       "require": {
         "hosted Publish sends no terminal mutation part": "self\\.writes\\.publish_publication\\(admission, id, manifest, None, within, visibility, seal\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{.*?submit_envelope\\(request, wire_bytes\\)\\.map_err.*?decode_transaction\\(request, None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "publication routing passes the admitted target to the local call": "(?s)let target = publication_target\\(target\\(&body\\)\\)\\?;.*?match self\\.writer\\(&admitted, &target\\.name, target\\.writer_epoch, Right::Write, WriterPurpose::Serving\\)\\.await\\? \\{.*?local\\(call, target, body, wire_bytes\\)"
       }
     }
   ]

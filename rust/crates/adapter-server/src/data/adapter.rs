@@ -52,7 +52,7 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::chain::ChainAdmission;
 
 mod publication;
-pub(super) use publication::target as publication_target;
+pub(super) use publication::{PublicationTarget, target as publication_target};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {

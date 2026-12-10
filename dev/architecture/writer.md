@@ -106,6 +106,8 @@ Anchored receipt status reads the seated writer's fresh cut, and a forwarded era
 
 ### Staged publication
 
+Hosted Stage, Publish and Abandon carry one decoded target through routing, writer binding and the reply.
+Stage lowers the part under the same transaction envelope as Submit.
 `rtdb_writer::publication::PublicationJournal` owns the passive fold of acknowledged edits and their staging-stock balance.
 `rtdb_writer::publication::StagedPublication` holds the keyed parts of one still-open publication.
 A stage proposes a compare-and-replace of one placement-cell span and part name, bound to the predecessor manifest.

@@ -4,24 +4,37 @@ use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, Mutation, SubmitSeal};
-use rtdb_value::{cell::CellRange, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use tonic::Status;
 
 use super::{WriteCall, refusal_of, submit_grant};
+use crate::data::decode::database;
 use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
-    database::admit, lower_data_submit,
+    database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
     status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_after_handoff, status_from_anomaly, status_from_refusal, unsupported_status},
     verbs::{data, fields},
 };
 
-pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Result<&proto::PublicationTarget, Status> {
+pub(in crate::data) struct PublicationTarget {
+    pub(in crate::data) name: String,
+    pub(in crate::data) writer_epoch: Option<u64>,
+    database: DatabaseId,
+    key: Bytes,
+}
+
+pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Result<PublicationTarget, Status> {
     let target = target.as_ref().ok_or_else(|| invalid_request_status("A publication must name its target"))?;
     fields::require(!target.database.is_empty(), "A publication must name its database")?;
-    fields::database(&target.database_id)?;
+    let database = database(&target.database_id)?;
     fields::retry_key(&target.publication_key)?;
-    Ok(target)
+    Ok(PublicationTarget {
+        name: target.database.clone(),
+        writer_epoch: target.writer_epoch,
+        database,
+        key: target.publication_key.clone(),
+    })
 }
 
 fn digest(bytes: &[u8]) -> Result<Digest, Status> {
@@ -48,14 +61,12 @@ fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
     status_from_anomaly(error, effect)
 }
 
-fn stage_body(
-    writer: &WriterBinding, target: &proto::PublicationTarget, part: proto::PublicationPart, wire_bytes: usize,
-) -> Result<Part, Status> {
-    let lowered = lower_data_submit(writer, &proto::SubmitRequest {
-        database: target.database.clone(),
-        database_id: target.database_id.clone(),
+fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
+    let lowered = lower_publication_part(&proto::SubmitRequest {
+        database: target.name.clone(),
+        database_id: to_wire(target.database),
         writer_epoch: target.writer_epoch,
-        retry_key: target.publication_key.clone(),
+        retry_key: target.key.clone(),
         guards: part.guards,
         mutations: part.mutations,
         alternative: part.alternative,
@@ -80,28 +91,31 @@ fn stage_body(
 
 impl WriteCall {
     async fn publication_binding(
-        &self, verb: Verb, target: &proto::PublicationTarget,
+        &self, verb: Verb, target: &PublicationTarget,
     ) -> Result<(WriterBinding, PublicationId), Status> {
         let pre = |reason| refusal(verb, reason, false);
-        admit(self.database_id(), &target.database_id).map_err(pre)?;
+        if target.database != self.database_id() {
+            return Err(pre(rebound(self.database_id())));
+        }
         let binding = self.bind_writer(None).await.map_err(pre)?;
         if target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) })));
         }
         let id = PublicationId {
-            database: binding.db_log, principal: self.receipt_principal(), key: target.publication_key.to_vec(),
+            database: binding.db_log, principal: self.receipt_principal(), key: target.key.to_vec(),
         };
         Ok((binding, id))
     }
 
-    pub(in crate::data) async fn stage_part(&self, request: proto::StageRequest, wire_bytes: usize) -> Result<proto::StageReply, Status> {
-        let target = target(&request.target)?;
+    pub(in crate::data) async fn stage_part(
+        &self, target: PublicationTarget, request: proto::StageRequest, wire_bytes: usize,
+    ) -> Result<proto::StageReply, Status> {
         let key = PartKey { cell: cell(request.cell)?, name: request.part_name.to_vec() };
         fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
-        let (writer, id) = self.publication_binding(Verb::Stage, target).await?;
-        let part = stage_body(&writer, target, body, wire_bytes)?;
+        let (writer, id) = self.publication_binding(Verb::Stage, &target).await?;
+        let part = stage_body(&target, body, wire_bytes)?;
         self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::Stage, reason, false))?;
         let staged = self.attachment().adapter_stage_publication(
@@ -112,8 +126,7 @@ impl WriteCall {
         Ok(proto::StageReply { part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest) })
     }
 
-    pub(in crate::data) async fn publish_parts(&self, request: proto::PublishRequest) -> Result<proto::SubmitReply, Status> {
-        let target = target(&request.target)?;
+    pub(in crate::data) async fn publish_parts(&self, target: PublicationTarget, request: proto::PublishRequest) -> Result<proto::SubmitReply, Status> {
         fields::require(target.writer_epoch.is_some(), "Publish requires the current writer epoch")?;
         let manifest = digest(&request.manifest)?;
         let within = request.within.as_ref().map(|window| {
@@ -126,7 +139,7 @@ impl WriteCall {
             proto::SealKind::Covering => SubmitSeal::ReceiptOnly,
             proto::SealKind::Exact => SubmitSeal::Exact,
         };
-        let (writer, id) = self.publication_binding(Verb::Publish, target).await?;
+        let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
         let visibility = self.principal.reader_scope(self.database.name()).for_decision();
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
@@ -135,14 +148,13 @@ impl WriteCall {
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let result = self.submit_receipt(writer.database, &receipt, exact, kind).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
-        publish_reply(target.database_id.clone(), result, kind)
+        publish_reply(to_wire(target.database), result, kind)
             .map_err(|error| status_after_handoff(Verb::Publish, error))
     }
 
-    pub(in crate::data) async fn abandon_parts(&self, request: proto::AbandonRequest) -> Result<proto::AbandonReply, Status> {
-        let target = target(&request.target)?;
+    pub(in crate::data) async fn abandon_parts(&self, target: PublicationTarget, request: proto::AbandonRequest) -> Result<proto::AbandonReply, Status> {
         let manifest = digest(&request.manifest)?;
-        let (writer, id) = self.publication_binding(Verb::Abandon, target).await?;
+        let (writer, id) = self.publication_binding(Verb::Abandon, &target).await?;
         let released_bytes = self.attachment().adapter_abandon(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
             id, manifest, &self.cancellation,
@@ -177,4 +189,34 @@ fn publish_reply(database_id: Bytes, result: SubmitResult, kind: proto::SealKind
         }
     };
     Ok(proto::SubmitReply { database_id, outcome: Some(outcome), refusal_site })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publication_target_binds_scope_and_preserves_stage_envelope() {
+        let database = DatabaseId([6; 16]);
+        let key = Bytes::from_static(&[7; 16]);
+        let mut wire = proto::PublicationTarget {
+            database: "orders".into(), database_id: to_wire(database), writer_epoch: Some(12), publication_key: key.clone(),
+        };
+        let decoded = target(&Some(wire.clone())).unwrap();
+        assert_eq!(decoded.database, database);
+        assert_eq!(decoded.name, "orders");
+        assert_eq!(decoded.writer_epoch, Some(12));
+        assert_eq!(decoded.key, key);
+
+        let wire_bytes = crate::protocol::APPEND_ENVELOPE.max_bytes as usize + 1;
+        let error = stage_body(&decoded, proto::PublicationPart::default(), wire_bytes).err().unwrap();
+        let refusal = crate::protocol::decode_status_refusal(&error).unwrap();
+        assert!(matches!(refusal.reason, Some(Reason::AppendEnvelopeExceeded(_))));
+
+        wire.database_id = Bytes::from_static(&[6; 15]);
+        assert!(target(&Some(wire.clone())).is_err());
+        wire.database_id = to_wire(database);
+        wire.publication_key = Bytes::new();
+        assert!(target(&Some(wire)).is_err());
+    }
 }
