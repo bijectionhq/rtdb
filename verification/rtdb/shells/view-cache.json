@@ -30,8 +30,8 @@
         "rust/crates/cell/src/database_handle/held_read.rs"
       ],
       "require": {
-        "the mirror applies read admission to the same head that it returns": "(?s)pub async fn admit_read\\(&self, storage: &DatabaseFiles, at: ReadSelector\\) -> Result<AdmittedCut> \\{\\s*if let Some\\(mirrored\\) = self\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*return read_capture::admit\\(&mirrored, storage, at\\)\\.await;\\s*\\}",
-        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?let reply = if at\\.is_linearizable\\(\\) \\{\\s*Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\)\\s*\\} else \\{\\s*self\\.coalesced_head\\(\\)\\.await\\?\\s*\\};\\s*read_capture::admit\\(&reply, storage, at\\)\\.await\\s*\\}"
+        "the mirror applies read admission to the same head that it returns": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?let head = if let Some\\(mirrored\\) = self\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*Arc::new\\(mirrored\\)\\s*\\}.*?read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;",
+        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?else if at\\.is_linearizable\\(\\) \\{\\s*Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\)\\s*\\} else \\{\\s*self\\.coalesced_head\\(\\)\\.await\\?\\s*\\};\\s*let admission = self\\.admit_replica_read\\(at\\.required_basis\\(\\)\\.map\\(\\|basis\\| basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let read = read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;\\s*admission\\.require_cut\\(read\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*Ok\\(read\\)\\s*\\}"
       }
     },
     {

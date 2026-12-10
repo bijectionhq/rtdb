@@ -61,6 +61,7 @@ pub(super) enum WriterControl {
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, reply: Reply<Cut> },
     EraseSite(Reply<crate::EraseSite>),
+    ReadMasks(Reply<Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
     Roll(Reply<Roll>),
     SealParked { parked: ColdParked, reply: Reply<Versioned<Head>> },
@@ -275,6 +276,10 @@ impl WriterControl {
             }
             Self::EraseSite(reply) => {
                 let result = Ok(db.erasure().erase_site());
+                finish(db, status, reply, result);
+            }
+            Self::ReadMasks(reply) => {
+                let result = db.erasure().read_masks().await;
                 finish(db, status, reply, result);
             }
             Self::ObserveHead(reply) => {
@@ -650,6 +655,20 @@ impl WriterHandle {
 
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {
         self.call_control(WriterControl::EraseSite).await
+    }
+
+    /// Reads the masking marks in force for a captured read, including this database's own ledger.
+    pub async fn read_masks(&self) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {
+        self.call_control(WriterControl::ReadMasks).await
+    }
+
+    /// Reads the current head register's floor. An unplaced database or a sealed reader has no fresh probe.
+    pub async fn read_floor_in_force(&self) -> Result<Option<u64>> {
+        let probe = self.fresh.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        match probe {
+            Some(probe) => super::super::flush::history_floor_in_force(probe.log()).await.map(Some),
+            None => Ok(None),
+        }
     }
 
     pub async fn observe_head(&self) -> Result<()> {

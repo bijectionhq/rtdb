@@ -19,7 +19,7 @@ pub mod visibility;
 mod adapter;
 pub use adapter::open_adapter_reader;
 mod read;
-pub use read::{MinCut, ReadConsistency, ReplicaCut, ReplicaRead};
+pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
 #[cfg(test)]
 mod read_residency_tests;
 mod view_cache;

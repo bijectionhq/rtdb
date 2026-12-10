@@ -50,8 +50,14 @@ A head read is linearizable whatever seal evidence it asks for, so an optimistic
 There a head read is captured only after `DatabaseHandle::confirm_head_read` confirms the writer's applied head holds every commit acknowledged before the call (`confirm_linearizable`, the writer's fresh probe).
 Only a bounded read reaches `AdapterIngress::reader` and a followed replica: `ReplicaRead` is constructed only by `ReadConsistency::of`, `PoolReads::reader` takes it, and a replica-bound call (`Reading::Replica`) answers through `Attachment::adapter_read_replica` at that read's own bound, never at the replica's head.
 A followed handle refuses a head read `DATABASE_NOT_HELD` (`confirm_head_read`), so no path answers a linearizable read from a replica.
+`DatabaseHandle::admit_replica_read` admits a bounded or historical read against the current head register's restorable floor and fresh masking marks from the member and its lineage.
+Both `AtLeast` and `Exact` refuse below that floor even if the replica has yet to apply a raise.
+The admitted capture uses the durable masks, so an older applied head hides the versions named by a later resolution.
+An unresolved family erase refuses the read until the member's resolution is available.
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
+Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
+Held query delivery checks the current family closure against the captured one and refuses if it advanced.
 
 ## Followed reads
 

@@ -187,7 +187,8 @@ impl MultiFollower {
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
-        let head = self.follower_head()?;
+        let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
+        let head = admission.mask(&self.follower_head()?);
         let placement = head.shard_placement();
         if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
             let parts = self.serving.handle.follower_shard_heads().await?;
@@ -196,10 +197,16 @@ impl MultiFollower {
                 Some((database, sql)) => cut::statement_shards(&head, database, sql, &every, &self.serving.memory)?,
                 None => every,
             };
-            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
-            return sharded_read::complete_cuts(parts, &self.serving.storage, at).await?.admitted().map(HeldRead::from);
+            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).map(|mut part| {
+                part.head = admission.mask(&part.head);
+                part
+            }).collect();
+            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at).await?;
+            admission.require_cut(cuts.cut.basis.position())?;
+            return cuts.admitted().map(HeldRead::from);
         }
         let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
+        admission.require_cut(selected.basis.position())?;
         HeldRead::at(&head, selected)
     }
 
@@ -351,6 +358,11 @@ impl Attachment {
             None => every,
         };
         let cuts = sharded_read::select(&reads, &shards, &self.storage, at).await?;
+        let admission = self.handle.admit_replica_read(Some(cuts.cut.basis.position())).await?;
+        let mut cuts = cuts;
+        for part in &mut cuts.parts {
+            part.head = admission.mask(&part.head);
+        }
         cuts.admitted().map(|read| Some(HeldRead::from(read)))
     }
 
@@ -737,6 +749,12 @@ impl Attachment {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
+                let admission = match at {
+                    TypedCut::Head => None,
+                    TypedCut::Exact(position) => Some(self.handle.admit_replica_read(Some(position)).await?),
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) =>
+                        Some(self.handle.admit_replica_read(Some(min_cut.position)).await?),
+                };
                 match at {
                     TypedCut::Head => self.handle.confirm_head_read().await?,
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
@@ -746,6 +764,9 @@ impl Attachment {
                 }
                 self.handle.protected_answer(Arc::clone(&self.memory), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
+                    let head = admission.as_ref().map_or_else(
+                        || Arc::clone(&head), |admitted| Arc::new(admitted.mask(&head)),
+                    );
                     let exact = match at {
                         TypedCut::Head => None,
                         TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),
@@ -760,6 +781,9 @@ impl Attachment {
                         None => head.census_register().clone(),
                     };
                     let position = cut.basis.position();
+                    if let Some(admitted) = &admission {
+                        admitted.require_cut(position)?;
+                    }
                     let (frame_digest, exact_seal) = if position == 0 {
                         (None, None)
                     } else {
@@ -785,6 +809,7 @@ impl Attachment {
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
+            let head = self.handle.admit_replica_read(None).await?.mask(&head);
             crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
         }).await
     }
@@ -943,8 +968,11 @@ impl QueryPort<'_> {
                 loop {
                     applied.mark_seen();
                     let head = self.0.current_head().await?;
+                    let admission = self.0.handle.admit_replica_read(None).await?;
+                    let head = admission.mask(&head);
                     match scope.query(&head, &self.0.storage, &self.0.memory, at, now).await {
                         Ok((mut query, raw)) => {
+                            admission.require_cut(raw.position())?;
                             if track {
                                 query.claim = Some(self.0.tokens.seal_scoped_claim(raw, &scope.labels).await?);
                             }

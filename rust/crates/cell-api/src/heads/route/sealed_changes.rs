@@ -76,6 +76,7 @@ impl BoundHeads {
             }
             restored @ RowChangeResponse::Restored { .. } => restored,
         };
+        sealed.check_family_closure().await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
         if self.sealed_changes_pool(id).await? != pool {
             return Err(Reason::Unavailable(Empty {}));

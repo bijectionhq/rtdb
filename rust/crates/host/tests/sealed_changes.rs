@@ -392,7 +392,12 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 }
 
 #[tokio::test]
-async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
+async fn family_erasure_gates_lagging_held_and_sealed_reads() {
+    use rtdb_cell::database_handle::{DatabaseHandle, ReadConsistency, read_progress::InflightBasis};
+    use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
+    use rtdb_tx::typed::query::Answer;
+    use tokio_util::sync::CancellationToken;
+
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
@@ -455,6 +460,35 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     child.park().await.unwrap();
     drop(child);
 
+    let follower = Arc::new(DatabaseHandle::follow(cell.reader(child_db.0).await).await.unwrap());
+    let stale = follower.follower_head().unwrap();
+    let held = InflightBasis::of(&stale);
+    let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let query = rtdb_cell_api::protocol::typed_wire::query(&count_at(child_db, post_erased_pos).queries[0]).unwrap();
+    let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
+    let bounded = |at, min_cut| {
+        let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
+        attachment.adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &cancellation)
+    };
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(1));
+
+    clock.store(300, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None)
+        .await.unwrap();
+    for (at, min_cut) in [(Some(post_erased_pos), None), (None, Some(post_erased_pos))] {
+        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED);
+    }
+
+    let child = cell.writer(child_db.0, 3).await;
+    child.confirm_read().await.unwrap();
+    assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
+    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    assert_eq!(follower.check_erased_since(&stale, &held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    child.park().await.unwrap();
+    drop(child);
+
     cell.logs().set_time(500_000_000);
     let _terminal = seal_with_hold(
         &logs,
@@ -467,19 +501,16 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
     ).await;
 
     let authorized = route.bind(reader(&["child"]).await, None);
-    let before_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
-    assert_exact_seal(&before_erase, post_erased_pos);
-    assert_eq!(events(&before_erase), [(post_erased_pos, b"post_erased".to_vec(), "put")]);
-
-    // Erase the unit at the fork family's root AFTER the child was sealed.
-    clock.store(300, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None)
-        .await.unwrap();
-
-    // Sealed changes refreshes ancestor ledgers afresh and masks `post_erased` BEFORE paging.
     let after_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
     assert_exact_seal(&after_erase, kept_pos);
     assert_eq!(events(&after_erase), [(kept_pos, b"child_kept".to_vec(), "put")]);
+    assert_eq!(counted(&authorized.sealed_read(count_at(child_db, post_erased_pos)).await.unwrap()), 0);
+
+    clock.store(400, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]), adapter::SubmitSeal::ReceiptOnly, None)
+        .await.unwrap();
+    assert_eq!(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.err(), Some(Reason::Unavailable(Empty {})));
+    assert_eq!(authorized.sealed_read(count_at(child_db, kept_pos)).await.err(), Some(Reason::Unavailable(Empty {})));
 }
 
 #[tokio::test]

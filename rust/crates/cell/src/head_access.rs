@@ -96,6 +96,11 @@ pub struct SealedDatabase {
 impl SealedDatabase {
     pub fn head(&self) -> &CapturedHead { &self.head }
 
+    /// An encoded page may have taken long enough for a new closure to overtake its read.
+    pub async fn check_family_closure(&self) -> Result<()> {
+        self.handle.require_current_family(&self.head).await
+    }
+
     pub fn files(&self) -> DatabaseFiles { self.handle.files() }
 
     pub fn terminal(&self) -> u64 { self.terminal }
@@ -316,6 +321,7 @@ impl HeadAccess {
         let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
         let handle = DatabaseHandle::open(opened);
         let head = handle.current_head().await?;
+        let head = handle.admit_replica_read(None).await?.mask(&head);
         Ok(SealedDatabase {
             head, handle, log, registers: self.registers.clone(), cell: self.cell.clone(),
             terminal: hold.terminal, pinned_floor: hold.pinned_floor,

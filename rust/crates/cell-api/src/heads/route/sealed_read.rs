@@ -61,6 +61,7 @@ impl BoundHeads {
         if self.sealed_changes_pool(id).await? != pool {
             return Err(Reason::Unavailable(Empty {}));
         }
+        sealed.check_family_closure().await.map_err(|error| refusal(&error))?;
         Ok(page)
     }
 }

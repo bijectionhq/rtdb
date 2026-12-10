@@ -70,14 +70,16 @@ impl DatabaseHandle {
     /// own for a linearizable read, the coalesced one otherwise). A floor raised past the mirror only makes a cut
     /// refusable from then on: the mirror's files still hold every version at it.
     pub async fn admit_read(&self, storage: &DatabaseFiles, at: ReadSelector) -> Result<AdmittedCut> {
-        if let Some(mirrored) = self.mirrored_head(at).await? {
-            return read_capture::admit(&mirrored, storage, at).await;
-        }
-        let reply = if at.is_linearizable() {
+        let head = if let Some(mirrored) = self.mirrored_head(at).await? {
+            Arc::new(mirrored)
+        } else if at.is_linearizable() {
             Arc::new(self.linearizable_head().await?)
         } else {
             self.coalesced_head().await?
         };
-        read_capture::admit(&reply, storage, at).await
+        let admission = self.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
+        let read = read_capture::admit(&admission.mask(&head), storage, at).await?;
+        admission.require_cut(read.cut().basis.position())?;
+        Ok(read)
     }
 }

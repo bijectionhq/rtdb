@@ -218,6 +218,19 @@ impl ErasureWork<'_> {
 }
 
 impl ErasureView<'_> {
+    /// Reads the chain without the ancestor mark lease. Historical reads can use the durable masks even when their
+    /// captured replica has not folded the corresponding log records.
+    pub(super) async fn read_masks(&self) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {
+        let state = self.database.seat.health.prefix().ok_or_else(rtdb_log::no_writer)?;
+        let ancestors = state.transactions.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = self.database.chain_of(ancestors).await?;
+        self.database.erasure_reader.refresh(
+            &chain, self.database.options.erase_ledger_bytes,
+            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,
+        ).await
+    }
+
     /// Writes the owed ledger entry when the writer that committed the erase stopped before writing it, and always
     /// publishes its keys and advances and verifies its masking mark so recovery re-drives publication and marking.
     pub(super) async fn ensure_owed_ledger_entry(&self, position: u64) -> Result<()> {

@@ -79,6 +79,14 @@ impl InflightBasis {
         Self { position: basis.erase_position(), masks: basis.erase_masks() }
     }
 
+    pub(crate) fn require_family_unchanged(&self, masks: &LineageErasures) -> Result<()> {
+        if masks.family_advanced_since(&self.masks) {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "The held read missed a fork-family erasure; re-open it"));
+        }
+        Ok(())
+    }
+
     /// The erases `current` holds that this basis does not: those of a ledger its masks read through an earlier
     /// entry, by their earliest recorded deadline, `unrecorded` giving one for an erase that recorded none, and the
     /// database's own folded above its position, whose recorded bounds its ledger holds.

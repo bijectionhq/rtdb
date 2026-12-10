@@ -247,7 +247,11 @@ rule EveryMemberResolvesTheFamilyErase {
     -- parked member, before each erase job pass, and before it freezes rows for a flush.
     -- The writer also checks the family closure before admitting uploaded flush files.
     -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
-    -- A fresh read of a member that cannot resolve, having no writer, is refused Busy until it does.
+    -- A read of a member that cannot resolve is refused retryably until its ledger holds the resolution.
+    -- Bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
+    -- A replica can mask an earlier applied cut with the member's durable resolution without folding its batch.
+    -- A held answer is refused at delivery if it missed a family closure or the member's resolution.
+    -- A terminal member cannot append a resolution after sealing, so a later unresolved erase refuses its sealed reads while the member retains history.
     -- A suspended member admits the resolution, which is an erasure.
     -- A sharded member is one member whose own log is the single version line (SHARD-v2 R5c).
     -- Home owns the resolution: it appends it as a global record of the visible class at a version vg of home's stream,

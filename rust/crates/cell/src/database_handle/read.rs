@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_effects::Tick;
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::read_capture::CapturedHead;
@@ -50,6 +51,26 @@ pub enum ReplicaCut {
     Exact(u64),
 }
 
+/// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut.
+pub struct ReadAdmission {
+    floor: Option<u64>,
+    masks: Arc<LineageErasures>,
+}
+
+impl ReadAdmission {
+    pub fn require_cut(&self, position: u64) -> Result<()> {
+        if self.floor.is_some_and(|floor| position < floor) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The read cut is below the floor in force")
+                .with_context("position", position.into()));
+        }
+        Ok(())
+    }
+
+    pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
+        head.fold().with_lineage_erasures(Arc::clone(&self.masks)).into()
+    }
+}
+
 impl ReadConsistency {
     /// The consistency a read asks for: `Linearizable` when it is bound to a writer epoch or names no cut, and
     /// otherwise bounded by its min cut, or else by its exact position.
@@ -77,6 +98,23 @@ impl ReplicaRead {
 }
 
 impl DatabaseHandle {
+    /// Admits a non-fresh read against the floor and family closure in force now. The returned masks include the
+    /// member's durable resolution even when the captured replica has not folded it. A member still owing a
+    /// resolution cannot supply its own exact masks, so its read is refused retryably.
+    pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
+        let floor = self.writes.read_floor_in_force().await?;
+        let masks = self.writes.read_masks().await?;
+        let admitted = ReadAdmission { floor, masks };
+        if let Some(position) = requested {
+            admitted.require_cut(position)?;
+        }
+        if !admitted.masks.unresolved().is_empty() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED,
+                "This database has not resolved an erase by unit from its fork family"));
+        }
+        Ok(admitted)
+    }
+
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
     /// commit acknowledged before the call. A followed handle refuses `DATABASE_NOT_HELD`: its replica's head may lag
     /// the writer's, so a head read goes to the database's writer.
@@ -148,7 +186,14 @@ impl DatabaseHandle {
     }
 
     pub async fn check_erased_since(&self, head: &CapturedHead, basis: &InflightBasis) -> Result<()> {
-        read_progress::check_erased_since(self.writer(), head.fold(), basis).await
+        let admitted = self.admit_replica_read(None).await?;
+        basis.require_family_unchanged(&admitted.masks)?;
+        read_progress::check_erased_since(self.writer(), admitted.mask(head).fold(), basis).await
+    }
+
+    pub(crate) async fn require_current_family(&self, head: &CapturedHead) -> Result<()> {
+        let admitted = self.admit_replica_read(None).await?;
+        InflightBasis::of(head).require_family_unchanged(&admitted.masks)
     }
 
     fn followed_handle(&self) -> Result<&super::Followed> {

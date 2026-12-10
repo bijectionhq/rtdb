@@ -251,6 +251,11 @@ impl LineageErasures {
             .collect()
     }
 
+    /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
+    pub fn family_advanced_since(&self, captured: &Self) -> bool {
+        !self.closed.is_subset(&captured.closed) || !self.resolved.is_subset(&captured.resolved)
+    }
+
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: Timestamp) {
