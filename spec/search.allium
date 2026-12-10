@@ -50,6 +50,10 @@ entity SearchIndex {
     }
 }
 
+-- MATCH, SEARCH_SCORE and term inspection parse the same grammar at SQL evaluation.
+-- BM25 scores each distinct concrete token referenced in positive polarity and sums its contribution once.
+-- The SQL side index accelerates covered exact conjunctions and phrases and declines other grammar shapes to the scalar evaluation.
+
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
 -- Capacity refusal is reported as OverBudget and the partition uses the exact route.
 

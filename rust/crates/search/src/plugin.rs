@@ -317,7 +317,10 @@ impl IndexReader for SearchReader {
         }
 
         let query_text = partition.parameters.resolve_fixed_text(&payload.query)?;
-        let query = Query::analyzed(spec.analyzer, query_text);
+        let query = Query::analyzed(spec.analyzer, query_text)?;
+        if !query.supports_postings_intersection() {
+            return Ok(ReadOutcome::Decline(Decline::NotCovered));
+        }
 
         let ordered_scorer = match &claim.shape {
             ClaimShape::Ordered { descending, nulls_first, .. } => {
@@ -475,10 +478,7 @@ impl IndexReader for SearchReader {
                         let phrase_ok = query.phrases().iter().all(|phrase| {
                             let phrase_postings: Option<Vec<&crate::file::Posting>> = phrase
                                 .iter()
-                                .map(|word| {
-                                    let idx = query.terms().iter().position(|t| t == word)?;
-                                    slots[idx]
-                                })
+                                .map(|&term| slots[term])
                                 .collect();
                             phrase_postings.is_some_and(|list| crate::file::match_phrase(&list))
                         });

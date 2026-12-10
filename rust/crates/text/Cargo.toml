@@ -6,9 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+arrow = ["dep:arrow-array"]
+
 [dependencies]
 rtdb-value.workspace = true
-arrow-array.workspace = true
+arrow-array = { workspace = true, optional = true }
 rust-stemmers.workspace = true
 serde.workspace = true
 unicode-normalization.workspace = true

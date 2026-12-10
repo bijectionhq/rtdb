@@ -62,16 +62,6 @@ impl Expr {
         }
     }
 
-    pub(super) fn has_negation(&self) -> bool {
-        match self {
-            Self::Term(_) | Self::Phrase(_) => false,
-            Self::And(left, right) | Self::Or(left, right) => {
-                left.has_negation() || right.has_negation()
-            },
-            Self::Not(_) => true,
-        }
-    }
-
     fn mark_scoring(&self, phrases: &[Vec<usize>], positive: bool, scoring: &mut [bool]) {
         match self {
             Self::Term(index) => scoring[*index] |= positive,
@@ -235,7 +225,7 @@ fn lex(mut text: &str) -> Result<Vec<Lexeme<'_>>> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Syntax {
+pub(super) struct Syntax {
     pub(super) expr: Option<Expr>,
     pub(super) terms: Vec<String>,
     pub(super) phrases: Vec<Vec<usize>>,
@@ -252,7 +242,7 @@ struct Parser<'a> {
 }
 
 impl Syntax {
-    pub fn parse(analyzer: Analyzer, text: &str) -> Result<Self> {
+    pub(super) fn parse(analyzer: Analyzer, text: &str) -> Result<Self> {
         let mut parser = Parser {
             tokens: lex(text)?.into_iter().peekable(),
             analyzer,

@@ -1,3 +1,6 @@
 = rtdb-text
 
 Supplies the shared search tokenizer and text normalization.
+
+The `query` and `score` modules own the shared query grammar, matching and BM25 scoring.
+Enable the optional `arrow` feature for Arrow token vectors.

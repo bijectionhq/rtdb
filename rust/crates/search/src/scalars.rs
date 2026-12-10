@@ -48,7 +48,7 @@ fn eval_match(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Value::Utf8(doc_text) = doc else {
         return Ok(Value::Null);
     };
-    let parsed = Query::analyzed(analyzer, query_text);
+    let parsed = Query::analyzed(analyzer, query_text)?;
     Ok(Value::Bool(parsed.matches_text(doc_text)))
 }
 
@@ -68,7 +68,7 @@ fn eval_search_score(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Value::Utf8(doc_text) = doc else {
         return Ok(Value::Null);
     };
-    let parsed = Query::analyzed(analyzer, query_text);
+    let parsed = Query::analyzed(analyzer, query_text)?;
     let scorer = Scorer::new(parsed, Statistics::Unit);
     Ok(Value::F64(scorer.bm25_text(doc_text)))
 }
@@ -119,7 +119,7 @@ fn eval_search_terms(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Value::Utf8(text) = query_arg else {
         return Err(type_err("SEARCH_TERMS requires text input"));
     };
-    let parsed = Query::analyzed(analyzer, text);
+    let parsed = Query::analyzed(analyzer, text)?;
     Ok(Value::list(
         parsed
             .terms()
@@ -145,8 +145,8 @@ fn eval_search_term_matches(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     let Value::Utf8(doc_text) = doc else {
         return Ok(Value::Null);
     };
-    let parsed = Query::analyzed(analyzer, query_text);
-    let (_, freqs, _) = parsed.text_terms(doc_text, false);
+    let parsed = Query::analyzed(analyzer, query_text)?;
+    let freqs = parsed.term_frequencies(doc_text);
     Ok(Value::list(
         freqs.into_iter().map(|count| Value::Bool(count > 0)).collect(),
     ))
@@ -293,6 +293,23 @@ mod tests {
     }
 
     #[test]
+    fn match_uses_boolean_phrase_and_pattern_meaning() {
+        let budget = MemoryBudget::new(4 << 20);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
+        let matches = |doc: &str, query: &str| {
+            eval_match(&[Value::Utf8(doc.into()), Value::Utf8(query.into())], &ctx)
+        };
+        let query = r#""red fox" OR dog~1 AND NOT paid"#;
+        assert_eq!(matches("red fox paid", query).unwrap(), Value::Bool(true));
+        assert_eq!(matches("fox red paid", query).unwrap(), Value::Bool(false));
+        assert_eq!(matches("dogs run", query).unwrap(), Value::Bool(true));
+        assert_eq!(matches("dogs paid", query).unwrap(), Value::Bool(false));
+        assert_eq!(matches("foxes", "fox*").unwrap(), Value::Bool(true));
+        assert_eq!(matches("red fox", ""red").unwrap_err().code, rtdb_text::errors::INVALID_SEARCH_QUERY);
+    }
+
+    #[test]
     fn search_plugin_scalars_register_in_function_catalog_and_score_row_locally() {
         let catalog = FunctionCatalogBuilder::with_builtins()
             .register_plugin_scalars(scalar_defs())
@@ -317,7 +334,7 @@ mod tests {
         let unit_args = [Value::Utf8("fox fox dog".into()), Value::Utf8("fox".into())];
         let unit_score = eval_search_score(&unit_args, &ctx).unwrap();
         let expected_unit =
-            Scorer::new(Query::parse("fox"), Statistics::Unit).bm25_text("fox fox dog");
+            Scorer::new(Query::parse("fox").unwrap(), Statistics::Unit).bm25_text("fox fox dog");
         assert_eq!(unit_score, Value::F64(expected_unit));
 
         let arg_types = [

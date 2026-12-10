@@ -79,6 +79,14 @@ impl Weights {
         Self { average, idfs }
     }
 
+    pub fn exclude(&mut self, term: usize) {
+        self.idfs[term] = 0.0;
+    }
+
+    pub fn score_with_idf(&self, idf: f64, frequency: u32, length: u32) -> f64 {
+        contribution(idf, self.average, frequency, length)
+    }
+
     pub fn uses_length_normalization(&self) -> bool { self.average.is_some() }
 
     pub fn uses_unit_term_scores(&self) -> bool {
@@ -94,7 +102,7 @@ impl Weights {
 
     /// The contribution of one term at its index in query-term order.
     pub fn term_score(&self, term: usize, frequency: u32, length: u32) -> f64 {
-        if frequency == 0 { 0.0 } else { contribution(self.idfs[term], self.average, frequency, length) }
+        if frequency == 0 || self.idfs[term] == 0.0 { 0.0 } else { contribution(self.idfs[term], self.average, frequency, length) }
     }
 
     /// Whether every weight is in the domain of the window bound.

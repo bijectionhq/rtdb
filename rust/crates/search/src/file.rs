@@ -582,7 +582,7 @@ mod tests {
         let merged = SearchSummary.branch(&[&left, &right]);
         assert_eq!(SearchSummary::decode(&merged).unwrap(), (7, 5));
 
-        let query = Query::parse("fox");
+        let query = Query::parse("fox").unwrap();
         let unit_scorer = Arc::new(Scorer::new(query.clone(), Statistics::Unit))
             .for_ranking()
             .unwrap();
