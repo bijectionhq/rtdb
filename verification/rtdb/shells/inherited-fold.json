@@ -6,7 +6,7 @@
       ],
       "require": {
         "an unplaced writer folds the blocks its fork inherited right after it installs its writer, before its open returns and so before any write is admitted (SHARD-v2 R59)": "self\\.database\\.start_writer\\(writer_epoch,\\s+first,\\s+birth_at\\)\\.await\\?;\\s+(?://[^\\n]*\\n\\s*)*match\\s+self\\.database\\.placed_shards\\(\\)\\s+\\{\\s+Some\\(shards\\)\\s+=>\\s+self\\.database\\.start_shards_with\\(shards\\)\\.await\\?,\\s+None\\s+=>\\s+self\\.fold_inherited_blocks\\(\\)\\.await\\?,\\s+\\}\\s+let\\s+state\\s+=\\s+self\\.database\\.state\\(\\);",
-        "the inherited fold moves every owner but home's into home's by a system Xact through the writer's own serial order (SHARD-v2 R59)": "SystemOrigin::Fold\\s+\\{\\s+from:\\s+owner,\\s+to:\\s+home,\\s+bounds\\s+\\}\\);[\\s\\S]*?apply_serial_transaction\\(&write,\\s+TransactionOrder::Local,\\s+None,\\s+&mut None\\)\\.await\\?",
+        "the inherited fold moves every owner but home's into home's by a system Xact through the writer's own serial order (SHARD-v2 R59)": "SystemOrigin::Fold\\s+\\{\\s+from:\\s+owner,\\s+to:\\s+home,\\s+bounds\\s+\\}\\);[\\s\\S]*?apply_serial_transaction\\(&write,\\s+TransactionOrder::Local,\\s+None\\)\\.await\\?\\.receipt",
         "the owners the inherited fold names are every listed owner but home (SHARD-v2 R59)": "absent_owners\\(&rows,\\s+\\|owner\\|\\s+owner\\s+==\\s+0\\)"
       }
     },
