@@ -26,7 +26,7 @@ impl Adapter {
             alternative: None,
             within: batch.within,
         };
-        let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None)?;
+        let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None, None)?;
         let request = self.request(stream::iter([body]));
         let mut replies = match self.data.submit(request).await {
             Ok(reply) => reply.into_inner(),

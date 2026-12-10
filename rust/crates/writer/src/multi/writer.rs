@@ -361,7 +361,7 @@ impl WriterCore {
 
         let order = self.begin_publication(admission, id).await?;
         let key = receipt_key(&id.principal, &id.key);
-        let intent = publish_intent(manifest, tail, within);
+        let intent = visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within));
         let read = TransactState::receipt_read_key(&key, None);
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.retry_publication(reads, &key, intent)

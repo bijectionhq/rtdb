@@ -37,7 +37,14 @@ pub enum ReaderScope {
 
 /// Effective visibility as used by a transaction decision.
 #[derive(Clone, Debug)]
-pub struct DecisionVisibility(ReaderScope);
+pub struct DecisionVisibility {
+    rows: ReaderScope,
+    reader_scope_token: Option<ReaderScopeToken>,
+}
+
+/// A commit's opaque scope, compared with a bound's declared set of cleared scopes.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct ReaderScopeToken(pub [u8; 32]);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProtectedRowUnreadable;
@@ -65,7 +72,7 @@ impl ReaderScope {
     }
 
     pub fn for_decision(self) -> DecisionVisibility {
-        DecisionVisibility(self)
+        DecisionVisibility { rows: self, reader_scope_token: None }
     }
 
     /// The effective read scope, including the distinction between public and
@@ -116,7 +123,7 @@ impl ReadVisibility {
     pub fn row_access(&self, governed: bool) -> RowAccess<'_> {
         match self {
             Self::Query(scope) => scope.for_table(governed),
-            Self::Decision(visibility) => visibility.0.for_table(governed),
+            Self::Decision(visibility) => visibility.rows.for_table(governed),
         }
     }
 
@@ -149,18 +156,34 @@ impl DecisionVisibility {
         ReaderScope::Unrestricted.for_decision()
     }
 
-    pub fn read_scope(&self) -> &ReaderScope { &self.0 }
+    pub fn read_scope(&self) -> &ReaderScope { &self.rows }
+
+    pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
+
+    /// Carries a token already admitted by the caller's authority boundary.
+    pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
+        self.reader_scope_token = admitted;
+        self
+    }
+
+    /// A retry must carry the same admitted scope before it can read the original decision.
+    pub fn bind_submit_fingerprint(&self, fingerprint: [u8; 32]) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let Some(token) = self.reader_scope_token else { return fingerprint; };
+        Sha256::new_with_prefix(b"rtdb.submit/reader-scope/v1\0")
+            .chain_update(fingerprint).chain_update(token.0).finalize().into()
+    }
 
     pub fn require(&self, governed: bool, label: Option<&[u8]>) -> Result<(), ProtectedRowUnreadable> {
-        self.0.for_table(governed).admits(label).then_some(()).ok_or(ProtectedRowUnreadable)
+        self.rows.for_table(governed).admits(label).then_some(()).ok_or(ProtectedRowUnreadable)
     }
 
     pub fn is_unrestricted(&self) -> bool {
-        self.0 == ReaderScope::Unrestricted
+        self.rows == ReaderScope::Unrestricted
     }
 
     pub fn restricts_table(&self, governed: bool) -> bool {
-        self.0.for_table(governed) != RowAccess::All
+        self.rows.for_table(governed) != RowAccess::All
     }
 }
 

@@ -698,6 +698,7 @@ message TypedIndexDef {
       string sum = 1;
       uint64 max = 2;
       repeated string scope = 3;
+      repeated bytes cleared_reader_scopes = 4;
     }
   }
   optional string name = 1;
@@ -1069,6 +1070,7 @@ message PublicationPart {
   repeated TypedGuard guards = 1;
   repeated Mutation ops = 2;
   optional Alternative alternative = 3;
+  optional bytes reader_scope_token = 4;
 }
 
 // One edit admitted against the current manifest of a database-local publication.
@@ -1295,6 +1297,7 @@ message AdapterSubmission {
   optional Submit submit = 2;
   optional bytes publication_manifest = 3;
   optional bytes publication_intent = 4;
+  optional bytes reader_scope_token = 5;
 }
 
 // A transaction's request as its canonical bytes encode it (Pass E): its key first, then its required features

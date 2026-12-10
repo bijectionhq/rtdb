@@ -359,7 +359,7 @@ mod tests {
         let with = |bound: Option<TotalBound>| TableDef {
             table: seats.clone(), columns: Vec::new(), indexes: vec![total(bound)], valid_time: false, expires: false, place_by: None,
         };
-        let bound = |max, scope: &[&str]| Some(TotalBound { sum: String::new(), max, scope: scope.iter().map(|name| (*name).to_owned()).collect() });
+        let bound = |max, scope: &[&str]| Some(TotalBound::new(String::new(), max, scope.iter().map(|name| (*name).to_owned()).collect()));
         let committed = with(bound(10, &["label"]));
         assert_eq!(ending(&committed, None).collect::<Vec<_>>(), ["by_label"], "a drop ends every bound");
         assert_eq!(ending(&committed, Some(&with(None))).collect::<Vec<_>>(), ["by_label"], "a redefine that lifts the bound ends it");
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn each_scope_group_is_its_own_bound() {
-        let def = TotalBound { sum: String::new(), max: 3, scope: vec!["label".into()] };
+        let def = TotalBound::new(String::new(), 3, vec!["label".into()]);
         let mut row = row(BOUND_PLACE, b"r".to_vec(), vec![("label", Value::Int64(1))]);
         let one = BoundKey::of(&key().table, "by_label", &def, &row);
         row.columns.insert("label".into(), Value::Int64(2));

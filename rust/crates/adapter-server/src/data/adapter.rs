@@ -911,7 +911,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 self.writer_epoch.unwrap_or(writer.epoch.0), principal, submit, seal, submit_grant(&self.principal),
-                self.principal.reader_scope(self.database.name()).for_decision(), turn, speculation, &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, speculation, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;

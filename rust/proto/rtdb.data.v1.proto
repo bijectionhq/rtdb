@@ -233,6 +233,8 @@ message IndexDef {
       // bound. Empty is one bound over the whole total. A redefine cannot
       // change sum or scope.
       repeated string scope = 3;
+      // The opaque 32-byte reader scopes cleared for this bound's domain.
+      repeated bytes cleared_reader_scopes = 4;
     }
   }
   string name = 1;
@@ -788,6 +790,8 @@ message SubmitRequest {
   SpeculativeGeneration basis_generation = 14;
   // The reservation used by this attempt. The ordering owner checks its principal and lapse.
   ReservationTicket reservation_ticket = 15;
+  // An opaque 32-byte commit scope, effective only with assert-reader-scope.
+  optional bytes reader_scope_token = 16;
 }
 
 message PublicationTarget {
@@ -825,6 +829,8 @@ message StageRequest {
   optional bytes expected_part = 4;
   // One bounded append envelope. Stage has no row effects.
   PublicationPart part = 5;
+  // The admitted commit scope is bound to the staged part's digest.
+  optional bytes reader_scope_token = 6;
 }
 
 message StageReply {
@@ -839,6 +845,8 @@ message PublishRequest {
   bytes manifest = 2;
   HistoryWindow within = 3;
   SealKind seal_evidence = 4;
+  // Effective for the decision where the admitted staged parts carry the same scope.
+  optional bytes reader_scope_token = 5;
 }
 
 message AbandonRequest {

@@ -10457,7 +10457,7 @@ class ShellTests(unittest.TestCase):
              "Some(_) => crate::publication::receipt_key(principal, key),",
              "Some(_) => rtdb_typed::submit::receipt_key(principal, key),"),
             ("publication replay checks the receipt fingerprint against the manifest in its request",
-             "|| (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent).ok().as_ref() != Some(&tx.fingerprint))", ""),
+             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some())\n            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)\n                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))", ""),
             ("an exact Publish retry answers before opening released staging pages",
              "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
             ("the retained Publish intent must match before the original receipt is returned",
@@ -12255,9 +12255,8 @@ class ShellTests(unittest.TestCase):
     def test_the_writers_clearance_decides_whether_a_bound_refuses_or_owes_and_no_fit_bit_reaches_a_writer_it_is_above(self):
         # SHARD-v2 R59 with R45, reworking 7308bb135b: clearance no longer gates before the fit; it picks the refusal or the debt.
         shell = "bound-judge"
-        domain = "a bound on a governed table covers the label its scope fixes, and every label where its scope fixes none (SHARD-v2 R59, R45)"
         decides = "the writer's clearance decides what a spend past the reclaim does, never whether it is judged: refused for a writer cleared for the bound, owed as debt for one the bound is above (SHARD-v2 R59, R45)"
-        cleared = "a writer is cleared for a bound exactly where its decision visibility admits the bound's domain (SHARD-v2 R59, R45)"
+        cleared = "an admitted submit is cleared for a bound only by membership in its declared opaque scope set (R64)"
         commits = "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)"
         no_bit = "no fit bit to an uncleared caller: a capacity refusal carries the fit/full bit only for a writer cleared for the bound (SHARD-v2 R59, R45)"
         never = "an uncleared debit never refuses on fit: past the reclaim at one cut it commits, owing what free cannot cover as debt (SHARD-v2 R59, R45)"
@@ -12265,14 +12264,12 @@ class ShellTests(unittest.TestCase):
         owed = "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)"
         bit = "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)"
         for law, original, mutants in (
-            (domain, "let label = column.filter(|column| scope.iter().any(|scoped| scoped == column))", ("let label = column",)),
-            (domain, "Self { governed: column.is_some(), label }", ("Self { governed: false, label }",)),
             (decides, "if self.cleared { OnFull::Refuse } else { OnFull::Owe }",
              ("if true { OnFull::Refuse } else { OnFull::Owe }", "if self.cleared { OnFull::Owe } else { OnFull::Refuse }")),
             (decides, "parent.as_ref(), others.as_ref(), bound.on_full()) {", ("parent.as_ref(), others.as_ref(), OnFull::Refuse) {",)),
-            (decides, "let cleared = Domain::of(label, &total.bound.scope, row).cleared(view);", ("let cleared = Domain::RUNTIME.cleared(view);",)),
-            (cleared, "view.visibility.require(self.governed, self.label.as_deref()).is_ok()",
-             ("view.visibility.require(false, self.label.as_deref()).is_ok()", "true || view.visibility.require(self.governed, self.label.as_deref()).is_ok()")),
+            (decides, "let cleared = view.visibility.reader_scope_token().is_some_and(|token| total.bound.cleared_reader_scopes.contains(&token));", ("let cleared = true;",)),
+            (cleared, "view.visibility.reader_scope_token().is_some_and(|token| total.bound.cleared_reader_scopes.contains(&token))",
+             ("view.visibility.reader_scope_token().is_some()", "view.visibility.reader_scope_token().is_none_or(|token| total.bound.cleared_reader_scopes.contains(&token))")),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
             (no_bit, "full: cleared.then_some(full)", ("full: Some(full)", "full: (!cleared).then_some(full)")),
             (never, "OnFull::Owe => {\n            parent.overdraw(owner, &mut block, add);",
@@ -12360,10 +12357,10 @@ class ShellTests(unittest.TestCase):
             (redefine, "if !was.evolves_to(now) {", ("if false {",)),
             (fixed, "self.sum == next.sum && self.scope == next.scope", ("self.sum == next.sum", "true")),
             (additive, "#[serde(default, skip_serializing_if = \"Option::is_none\")]\n        bound: Option<TotalBound>", ("#[serde(default)]\n        bound: Option<TotalBound>",)),
-            (data, "bound: total.bound.as_ref().map(|bound| rtdb_typed::model::TotalBound {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
+            (data, "bound: total.bound.as_ref().map(|bound| {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
             (data, "bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {", ("bound: None, /* proto::index_def::total::Bound {",)),
             (recorded, "bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {", ("bound: None, /* proto::typed_index_def::total::Bound {",)),
-            (recorded, "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
+            (recorded, "bound: total.bound.map(|bound| {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -15656,6 +15653,32 @@ class ShellTests(unittest.TestCase):
             ("})?.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
         )
 
+    def test_submit_reader_scope_is_admitted_bound_and_replayed(self):
+        for law, original, mutants in (
+            ('only the effective assertion right admits the submitted scope',
+             'asserted.filter(|_| rights.contains(Right::AssertReaderScope))',
+             ('asserted',)),
+            ('direct Submit decodes and passes the exact scope to admission',
+             'request.reader_scope_token.as_deref().map(typed_wire::reader_scope_token).transpose()?',
+             ('None',)),
+            ('Stage stamps the admitted token on the canonical part',
+             'stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance)',
+             ('stage_body(&target, body, wire_bytes)?',)),
+            ('Publish admits its own assertion independently',
+             'let visibility = self.principal.decision_visibility(self.database.name(), asserted);',
+             ('let visibility = self.principal.decision_visibility(self.database.name(), None);',)),
+            ('a mismatching staged token reduces Publish to least clearance',
+             'if parts.into_iter().any(|part| part.reader_scope_token() != token) {\n                adapter.visibility = adapter.visibility.clone().with_reader_scope_token(None);',
+             ('if parts.into_iter().all(|part| part.reader_scope_token() != token) {\n                adapter.visibility = adapter.visibility.clone().with_reader_scope_token(None);',)),
+            ('the embedded writer passes the admitted visibility into the serial judge',
+             'GuardedWrite::adapter_admitted(principal, submit, visibility)',
+             ('GuardedWrite::adapter(principal, submit)',)),
+            ('a decision retry binds the effective submit scope',
+             'fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest))',
+             ('fingerprint(submit)',)),
+        ):
+            self.check_rejected_replacements("submit-reader-scope", law, original, mutants)
+
     def test_typed_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
             ("typed guards and read-modify-write require the same effective visibility",
@@ -15668,7 +15691,7 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.reader_scope(self.database.name()).for_decision(), turn, speculation, &self.cancellation",
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, speculation, &self.cancellation",
              "ReaderScope::Unrestricted.for_decision(), turn, speculation, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))

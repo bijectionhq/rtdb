@@ -1893,6 +1893,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part_name: Bytes::from_static(name),
             expected_part: None,
+            reader_scope_token: None,
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
                     table: Some(table()), row: 0, terms: vec![],

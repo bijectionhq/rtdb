@@ -37,6 +37,14 @@ The mutation columns stay in their original order when the resolver projects off
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
+A declared total bound's `cleared_reader_scopes` is the set of opaque 32-byte tokens cleared for the declaration's domain.
+Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
+An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
+An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
+The principal's row authority continues to govern reads and guards, independently of the token.
+The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.
+Embedded typed append takes explicit admitted decision visibility, which has least bound clearance until given an admitted token.
+The typed receipt fingerprint binds the effective token, and a Publish retry also binds the assertion against its exact manifest.
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.

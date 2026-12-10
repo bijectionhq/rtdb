@@ -12,10 +12,10 @@
 //! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`], naming the bound and
 //!   carrying the one fit/full bit ([`Capacity`]).
 //!
-//! A bound on a governed table is an R45 constraint over the labels its scope fixes (every label, where its scope fixes none). The
-//! writer's clearance decides which of two paths a spend past the reclaim takes, never whether it is judged: a writer whose
-//! clearance dominates the bound's domain is refused as above; a writer the bound is above is never refused on fit, so it learns
-//! nothing of whether the spend fits ([`OnFull::Owe`]): the batch commits, and what free could not cover is owed as the parent's
+//! The admitted submit scope is cleared exactly when the bound declares that opaque token.
+//! Clearance decides what happens past reclaim.
+//! A cleared submit receives the fit/full bit in a refusal.
+//! Any other submit commits without a fit verdict, and what free headroom could not cover is owed as the parent's
 //! `debt`, against which every later spend of a cleared writer is judged (`max + debt`, as after a lowering).
 //!
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
@@ -38,7 +38,7 @@ use rtdb_budget::escrow::bound::{self as ledger, BlockRow, Borrowed, BoundRow, J
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
-    model::{IndexKind, PLACE, Row, TableDef, TableName, TotalBound, Value},
+    model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
     submit::{Capacity, DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
 };
 
@@ -92,40 +92,12 @@ impl From<Refusal> for Unread {
     fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
 }
 
-/// The domain an R45 constraint covers (SHARD-v2 R59, R45): for a bound on a governed table, the label its scope fixes, or every
-/// label where the scope holds no label column. A writer whose clearance dominates it is cleared for the bound.
-struct Domain {
-    governed: bool,
-    label: Option<Vec<u8>>,
-}
-
-impl Domain {
-    /// The domain of a runtime bound, which no table declares and no label governs.
-    const RUNTIME: Self = Self { governed: false, label: None };
-
-    /// The domain of a bound over `scope`, judged on a table whose label column is `column` (`None`: an ungoverned table), for a
-    /// row of its scope group.
-    fn of(column: Option<&str>, scope: &[String], row: &Row) -> Self {
-        let label = column.filter(|column| scope.iter().any(|scoped| scoped == column)).and_then(|column| match column {
-            PLACE => Some(row.place.clone()),
-            column => match row.columns.get(column) {
-                Some(Value::Binary(label)) => Some(label.clone()),
-                _ => None,
-            },
-        }).filter(|label| !label.is_empty());
-        Self { governed: column.is_some(), label }
-    }
-
-    /// Whether the writer `view` judges for is cleared for the bound: may learn its fit/full bit, and be refused on it.
-    fn cleared<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> bool { view.visibility.require(self.governed, self.label.as_deref()).is_ok() }
-}
-
 /// What one bound holds at the cut as the judge has read and moved it.
 struct Held {
     max: u64,
     /// The values of the bound's scope columns, its identity in a refusal: what the batch's own rows hold.
     scope: Vec<Value>,
-    /// The writer is cleared for the bound's domain ([`Domain::cleared`]): a spend that does not fit is refused, else owed as debt.
+    /// The submit scope is cleared for the bound's domain: a spend that does not fit is refused, else owed as debt.
     cleared: bool,
     /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
     fresh: bool,
@@ -230,13 +202,12 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         };
         let after = overlay.stored(table, key)?;
         let owner = view.view.bound_owner(table, key);
-        let label = overlay.label_column(table);
         let fresh = overlay.fresh.contains(table);
         for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
             for (row, sign) in [(before.as_ref(), -1i128), (after.as_ref(), 1)] {
                 let Some(row) = row else { continue };
                 let entry = held.entry(BoundKey::of(table, total.index, total.bound, row)).or_insert_with(|| {
-                    let cleared = Domain::of(label, &total.bound.scope, row).cleared(view);
+                    let cleared = view.visibility.reader_scope_token().is_some_and(|token| total.bound.cleared_reader_scopes.contains(&token));
                     Held::new(total.bound.max, bound::scope_values(total.bound, row), cleared, fresh)
                 });
                 *entry.spends.entry(owner).or_insert(0) += sign * quantity(total.bound, row);
@@ -406,7 +377,7 @@ fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>,
 /// An owner's borrow (or renewal) of its block of the runtime bound `key`, stating that it holds `held`
 /// ([`ledger::borrow`]).
 fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64, need: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Vec::new(), Domain::RUNTIME.cleared(view), false);
+    let mut state = Held::new(max, Vec::new(), true, false);
     let parent = state.parent(view, key).map_err(refusal)?;
     let block = state.block(view, key, owner, parent.blocks.contains_key(&owner)).map_err(refusal)?;
     let mut others = None;
@@ -430,7 +401,7 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
 /// An owner gives its block of the runtime bound `key` back at `held` ([`BoundRow::give_back`]). Nothing moves for an owner the
 /// parent neither lists nor asked, holding nothing.
 fn give_back<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Vec::new(), Domain::RUNTIME.cleared(view), false);
+    let mut state = Held::new(max, Vec::new(), true, false);
     let mut parent = state.parent(view, key).map_err(refusal)?;
     let listed = parent.blocks.contains_key(&owner);
     if !listed && !parent.asked.contains(&owner) && held == 0 {

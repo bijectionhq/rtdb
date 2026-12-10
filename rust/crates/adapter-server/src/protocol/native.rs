@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use rtdb_typed::{model::TableName, reservation::{ClassToken, Ticket, Turn}, submit as tx};
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use rtdb_value::{id::TableRef, labels::ReaderScopeToken, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
@@ -279,17 +279,22 @@ pub(crate) struct SubmitOrder {
     pub(crate) turn: Outcome<Turn>,
     pub(crate) seal: proto::SealKind,
     pub(crate) basis: Option<SpeculativeGeneration>,
+    pub(crate) reader_scope_token: Option<ReaderScopeToken>,
 }
 
 impl DecodedSubmit {
     pub(crate) fn decode(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Self, Status> {
         let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
         let seal = request.seal_evidence();
+        let reader_scope_token = if frame.over_envelope { None } else {
+            request.reader_scope_token.as_deref().map(typed_wire::reader_scope_token).transpose()?
+        };
         let order = (!frame.over_envelope).then(|| SubmitOrder {
             transaction: decode_transaction(request, frame.within),
             turn: reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to),
             seal,
             basis: frame.basis,
+            reader_scope_token,
         });
         Ok(Self { database: frame.database, seal, basis: frame.basis, order })
     }
@@ -583,6 +588,7 @@ mod tests {
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             yields_to: vec![Bytes::from_static(&[5; 32])],
             reservation_ticket: Some(proto::ReservationTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
+            reader_scope_token: Some(Bytes::from_static(&[11; 32])),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                 units: vec![Bytes::from_static(b"tenant")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
             })) }],
@@ -596,6 +602,7 @@ mod tests {
         let order = decoded.order.unwrap();
         assert_eq!(order.basis, Some(basis));
         assert_eq!(order.seal, proto::SealKind::Exact);
+        assert_eq!(order.reader_scope_token, Some(ReaderScopeToken([11; 32])));
         let turn = order.turn.unwrap();
         assert_eq!(turn.yields_to, std::collections::BTreeSet::from([ClassToken([5; 32])]));
         assert_eq!(turn.attempt, Some(Ticket::new(database.0, 3, Timestamp(7))));
@@ -607,6 +614,9 @@ mod tests {
         let oversized = DecodedSubmit::decode(&request, tx::SUBMIT_ENVELOPE.max_bytes as usize + 1).unwrap();
         assert!(oversized.order.is_none());
         assert!(!oversized.erases_only());
+        request.reader_scope_token = Some(Bytes::from_static(&[11; 31]));
+        assert!(DecodedSubmit::decode(&request, request.encoded_len()).is_err());
+        request.reader_scope_token = None;
         request.basis_generation.as_mut().unwrap().incarnation = Bytes::from_static(&[7; 15]);
         assert!(DecodedSubmit::decode(&request, request.encoded_len()).is_err());
     }
@@ -681,7 +691,7 @@ mod tests {
                 }),
                 within: tx::HistoryWindow::between(Timestamp(10), Timestamp(20)),
             };
-            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None).unwrap();
+            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact, None, None).unwrap();
             assert_eq!(wire.database, "named");
             assert_eq!(wire.database_id.as_ref(), database.0);
             assert_eq!(wire.writer_epoch, Some(4));

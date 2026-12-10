@@ -32,7 +32,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
         alternative: None,
         within: None,
     };
-    let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed).await.unwrap_err();
+    let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!(refused.code.name, SUSPENDED, "an erase beside a delete is a write, refused whole");
     assert_eq!(writer.set_history_window(std::time::Duration::from_secs(3_600)).await.unwrap_err().code.name, SUSPENDED);
     assert_eq!(writer.seat_lifecycle().adapter_handoff(None).await.unwrap_err().code.name, SUSPENDED, "no epoch is handed on");
@@ -190,7 +190,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
         })],
         alternative: None,
         within: None,
-    }).await.unwrap();
+    }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     let Some(SegmentReading::Erasure { from, end }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
         panic!("an erase and its maintenance are erasure")
     };

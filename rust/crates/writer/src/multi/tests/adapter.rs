@@ -1354,7 +1354,7 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
 
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, first).await;
+    let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, first, rtdb_value::labels::DecisionVisibility::unrestricted()).await;
     let error = stale.unwrap_err();
     assert_eq!(error.code.name, ADAPTER_FENCED, "a binding to another epoch");
     assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
@@ -1362,7 +1362,7 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     assert_eq!(handed.epoch, epoch);
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
-    let after = writer.writes().adapter_submit(epoch, PRINCIPAL, second).await;
+    let after = writer.writes().adapter_submit(epoch, PRINCIPAL, second, rtdb_value::labels::DecisionVisibility::unrestricted()).await;
     assert_eq!(after.unwrap_err().code.name, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
     let successor = cell.writer(DATABASE, 2).await;
@@ -1427,12 +1427,12 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
-    let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone()).await.unwrap_err();
+    let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
     assert!(cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL) > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write).await.unwrap_err();
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
     let report = writer.seat_lifecycle().take_equivocation().expect("the writer reports equivocation to the acting cell");
     assert!(!report.genesis.is_empty());
@@ -2241,7 +2241,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"gone"), expires: 10_000 },
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"kept"), expires: 10_000 },
     ]);
-    let swept = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page.clone()).await.unwrap();
+    let swept = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     let Some(Evidence::Applied { cancelled, .. }) = &swept.adapter else { panic!("applied sweep: {swept:?}"); };
     assert_eq!(cancelled, &expected);
     let after = roots(log.head().await.unwrap());
@@ -2253,7 +2253,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     drop(writer);
     let mut reopened = cell.writer(DATABASE, 1).await;
     let epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
-    let replayed = reopened.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page).await.unwrap();
+    let replayed = reopened.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.adapter, swept.adapter);
 }
@@ -3046,7 +3046,7 @@ async fn a_fork_child_folds_the_blocks_it_inherited_before_it_admits_its_first_w
     let (mut root, root_epoch) = writer_with_history(&cell).await;
     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(root.database_id())).bytes();
     let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 1 << 20, owner: 3, held: 0, need: 1 };
-    let lent = root.writes().adapter_submit(root_epoch, SYSTEM_PRINCIPAL, Submit::system(database, vec![1; 32], borrow)).await.unwrap();
+    let lent = root.writes().adapter_submit(root_epoch, SYSTEM_PRINCIPAL, Submit::system(database, vec![1; 32], borrow), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(lent.adapter, Some(Evidence::Applied { .. })), "{lent:?}");
     assert!(root.seat_lifecycle().inherited_absent_owners().await.unwrap().contains_key(&3), "the parent lists owner 3's block");
     let (mut child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;

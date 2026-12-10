@@ -117,8 +117,12 @@ impl Writes<'_> {
 
     /// Resolves one submission by `principal` under the writer epoch its exchange bound, alone in the serial order.
     /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
-    pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
-        self.database.apply_serial_transaction(&GuardedWrite::adapter(principal, submit), TransactionOrder::Bound { epoch }, None)
+    /// The embedding supplies visibility admitted for this call, including any authorized reader-scope assertion.
+    pub async fn adapter_submit(
+        &mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit,
+        visibility: rtdb_value::labels::DecisionVisibility,
+    ) -> Result<Receipt> {
+        self.database.apply_serial_transaction(&GuardedWrite::adapter_admitted(principal, submit, visibility), TransactionOrder::Bound { epoch }, None)
             .await.map(|resolved| resolved.receipt)
     }
 }

@@ -202,6 +202,7 @@ impl<'a> Directory<'a> {
             entry.unchanged_prefix.as_ref().map(|prefix| (part, prefix))
         });
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
+            .restrict_to_staged_reader_scope(&parts)
             .reuse_staged_guards(prefixes)?
             .settle_publication(settlement)?;
         request.request_memory = Some(memory);

@@ -220,7 +220,7 @@ macro_rules! writer_case_helpers {
                 alternative: None,
                 within: None,
             };
-            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            let receipt = writer.writes().adapter_submit(epoch, [4; 32], submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
             assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{receipt:?}");
         }
     };
@@ -358,7 +358,7 @@ macro_rules! typed_submission_fixture {
         }
 
         async fn submit(writer: &mut WriterCore, epoch: u64, submit: adapter::Submit) -> Receipt {
-            writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
+            writer.writes().adapter_submit(epoch, PRINCIPAL, submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap()
         }
     };
 }

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed}};
-use rtdb_value::{coord::Cut, labels::Visibility};
+use rtdb_value::{coord::Cut, labels::{ReaderScopeToken, Visibility}};
 use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
@@ -263,6 +263,10 @@ pub struct DecodedDefinition {
     pub visibility: Option<Visibility>,
 }
 
+pub fn reader_scope_token(bytes: &[u8]) -> Result<ReaderScopeToken, Status> {
+    bytes.try_into().map(ReaderScopeToken).map_err(|_| invalid("a reader-scope token must contain 32 bytes"))
+}
+
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
     use proto::index_def::Kind;
     let visibility = def.visibility.as_ref().map(|vis| Visibility { column: vis.column.clone() });
@@ -294,9 +298,13 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
                 Kind::Total(total) => IndexKind::Total {
                     group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased,
-                    bound: total.bound.as_ref().map(|bound| rtdb_typed::model::TotalBound {
-                        sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
-                    }),
+                    bound: total.bound.as_ref().map(|bound| {
+                        Ok::<_, Status>(rtdb_typed::model::TotalBound {
+                            sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                            cleared_reader_scopes: bound.cleared_reader_scopes.iter()
+                                .map(|token| reader_scope_token(token)).collect::<Result<_, _>>()?,
+                        })
+                    }).transpose()?,
                     on_expire: match proto::index_def::total::OnExpire::try_from(total.on_expire) {
                         Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                         Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
@@ -354,6 +362,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
                     group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
                     bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {
                         sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                        cleared_reader_scopes: bound.cleared_reader_scopes.iter().map(|token| Bytes::copy_from_slice(&token.0)).collect(),
                     }),
                     on_expire: match on_expire {
                         rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,

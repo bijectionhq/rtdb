@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_index::projection::RouterScheme;
-use rtdb_value::labels::Visibility;
+use rtdb_value::labels::{ReaderScopeToken, Visibility};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
@@ -168,6 +168,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
                 group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
                 bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {
                     sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
+                    cleared_reader_scopes: bound.cleared_reader_scopes.iter().map(|token| token.0.to_vec()).collect(),
                 }),
                 overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
                 on_expire: match on_expire {
@@ -224,7 +225,16 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
             Kind::Total(total) => IndexKind::Total {
                 group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased,
-                bound: total.bound.map(|bound| rtdb_typed::model::TotalBound { sum: bound.sum, max: bound.max, scope: bound.scope }),
+                bound: total.bound.map(|bound| {
+                    let tokens = bound.cleared_reader_scopes.into_iter()
+                        .map(|token| array(token, "cleared reader scope").map(ReaderScopeToken)).collect::<Result<Vec<_>>>()?;
+                    if tokens.windows(2).any(|pair| pair[0] >= pair[1]) {
+                        return Err(invalid("Cleared reader scopes must be sorted and distinct"));
+                    }
+                    Ok(rtdb_typed::model::TotalBound {
+                        sum: bound.sum, max: bound.max, scope: bound.scope, cleared_reader_scopes: tokens.into_iter().collect(),
+                    })
+                }).transpose()?,
                 on_expire: match proto::typed_index_def::total::OnExpire::try_from(total.on_expire) {
                     Ok(proto::typed_index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                     Ok(proto::typed_index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
@@ -926,6 +936,7 @@ pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::Public
         guards: part.guards.iter().map(guard).collect(),
         ops: part.primary.iter().map(mutation).collect(),
         alternative: part.alternative.as_ref().map(alternative),
+        reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
     }
 }
 
@@ -934,7 +945,9 @@ pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::
     let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
     let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
     let alternative = wire.alternative.map(alternative_of).transpose().map_err(|_| PartError::InvalidEncoding)?;
-    Part::new(guards, ops, alternative)
+    let token = wire.reader_scope_token.map(|bytes| array(bytes, "staged reader scope").map(ReaderScopeToken))
+        .transpose().map_err(|_| PartError::InvalidEncoding)?;
+    Ok(Part::new(guards, ops, alternative)?.with_reader_scope_token(token))
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

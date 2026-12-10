@@ -182,8 +182,13 @@ rule CommitTransaction {
 -- Only the arm a Condition selects is materialized, so only its writes spend against a bound, and a refusal names that arm.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
--- A bound on a governed table is an R45 constraint like the others: its domain is the label its scope fixes, or every label where its scope holds no label column.
--- The writer's clearance decides what a spend that does not fit after the reclaim does, never whether the bound is judged: a writer whose clearance dominates the bound's domain is refused CapacityExceeded with the fit/full bit.
+-- Each declared total bound names the set of opaque reader-scope tokens cleared for its domain (R64).
+-- Direct, staged and embedded submissions admit their token only under the explicit assertion right.
+-- An absent or unauthorized assertion is least clearance, as is a Publish without the same admitted scope on every staged part.
+-- The scope token does not change the principal's row-read authority.
+-- The judge compares the admitted token for membership in the bound's declared set.
+-- A spend that does not fit after the reclaim is refused CapacityExceeded with the fit/full bit when the token is cleared.
+-- Receipt retries bind the admitted token and, for Publish, the admitted assertion and exact manifest that determine it.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.
 -- A bound lives exactly as long as the definition that declares it.

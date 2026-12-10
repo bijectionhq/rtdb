@@ -1037,6 +1037,7 @@ impl SubmitJudge {
         fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
     ) -> Result<Resolution, Refusal> {
+        let fingerprint = |submit: &Submit| fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest));
         let head = view.head();
         if submit.database_id != head.cut.log.bytes() {
             return Err(Refusal::HistoryRegressed { head });

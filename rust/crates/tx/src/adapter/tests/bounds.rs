@@ -15,7 +15,11 @@ use rtdb_typed::{
     },
 };
 
-use super::{View, decide, outcome, submit};
+use rtdb_value::labels::{DecisionVisibility, ReaderScopeToken};
+
+use super::{View, submit};
+
+const CLEARED: ReaderScopeToken = ReaderScopeToken([11; 32]);
 
 /// The judge's commit time in these tests, and a lease that is alive at it.
 const NOW: i64 = 120;
@@ -23,7 +27,20 @@ const ALIVE: i64 = NOW + LEASE_MICROS;
 
 fn seats() -> TableName { TableName::new("app", "seats").unwrap() }
 
-fn total_bound(max: u64, sum: &str) -> TotalBound { TotalBound { sum: sum.to_owned(), max, scope: vec!["label".to_owned()] } }
+fn total_bound(max: u64, sum: &str) -> TotalBound {
+    TotalBound { cleared_reader_scopes: [CLEARED].into(), ..TotalBound::new(sum.to_owned(), max, vec!["label".to_owned()]) }
+}
+
+fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
+    let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(CLEARED));
+    let at = rtdb_value::timestamp::Timestamp(NOW);
+    rtdb_typed::judge::SubmitJudge::judge_at(view, &visibility, super::PRINCIPAL, submit, at, super::super::fingerprint, |_| Ok(at))
+}
+
+fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
+    let Resolution::Append(batch) = decide(view, submit).unwrap() else { panic!("append") };
+    batch.into_outcome()
+}
 
 fn bounded(max: u64, sum: &str) -> TableDef {
     let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
@@ -229,7 +246,10 @@ fn no_submission_defines_or_writes_the_bound_tables() {
 fn governed(scope: &[&str]) -> View {
     let mut def = bounded(2, "");
     def.columns.push(ColumnDef { name: "tenant".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None });
-    let bound = TotalBound { sum: String::new(), max: 2, scope: scope.iter().map(|name| (*name).to_owned()).collect() };
+    let bound = TotalBound {
+        cleared_reader_scopes: [CLEARED].into(),
+        ..TotalBound::new(String::new(), 2, scope.iter().map(|name| (*name).to_owned()).collect())
+    };
     def.indexes[0].kind = IndexKind::Total {
         group_by: vec!["tenant".to_owned()], sums: vec!["amount".to_owned()], keeps_erased: false,
         overflow: Default::default(), on_expire: Default::default(), bound: Some(bound.clone()),
@@ -261,9 +281,9 @@ fn judge_as(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, op
     rtdb_typed::judge::SubmitJudge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
 }
 
-fn cleared(label: &[u8]) -> rtdb_value::labels::DecisionVisibility {
+fn scoped(label: &[u8], token: Option<ReaderScopeToken>) -> DecisionVisibility {
     use rtdb_value::labels::{LabelScope, ReaderScope};
-    ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
+    ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision().with_reader_scope_token(token)
 }
 
 /// The refusal of `governed`'s full bound at tenant `low` (its scope `scope`), with the fit/full bit only where `cleared`.
@@ -289,13 +309,13 @@ fn committed(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, o
 #[test]
 fn a_cleared_refusal_names_the_bound_and_carries_the_fit_bit() {
     let fixed = governed(&["tenant"]);
-    let refused = judge_as(&fixed, &cleared(b"low"), vec![put_tenant_seat(b"c")]).unwrap_err();
-    assert_eq!(refused, tenant_capacity(&["tenant"], true), "a bound whose scope fixes the writer's own label is within its clearance");
+    let refused = judge_as(&fixed, &scoped(b"low", Some(CLEARED)), vec![put_tenant_seat(b"c")]).unwrap_err();
+    assert_eq!(refused, tenant_capacity(&["tenant"], true), "the bound declares this opaque token");
     let Refusal::CapacityExceeded(capacity) = refused else { unreachable!("a capacity refusal") };
     assert_eq!((capacity.table, capacity.index.as_str(), capacity.scope, capacity.full),
         (seats(), "charges", vec![Value::Binary(b"low".to_vec())], Some(true)), "the identity the write supplied, and the bit: full");
     assert_eq!(decide(&governed(&[]), &submit(vec![put_tenant_seat(b"c")])).unwrap_err(), tenant_capacity(&[], true),
-        "an unrestricted writer is cleared for a bound over every label");
+        "the declared token also clears this bound across labels");
 }
 
 #[test]
@@ -304,7 +324,10 @@ fn an_uncleared_refusal_carries_no_fit_bit() {
         unreachable!("a capacity refusal")
     };
     assert_eq!(capacity.full, None, "the fit/full bit reaches only a writer cleared for the bound");
-    for (view, visibility) in [(governed(&[]), cleared(b"low")), (governed(&["tenant"]), cleared(b"high"))] {
+    for (view, visibility) in [
+        (governed(&[]), DecisionVisibility::unrestricted()),
+        (governed(&["tenant"]), scoped(b"low", Some(ReaderScopeToken([12; 32])))),
+    ] {
         assert!(!matches!(judge_as(&view, &visibility, vec![put_tenant_seat(b"c")]), Err(Refusal::CapacityExceeded(_))),
             "a writer the bound is above is never refused on fit: no refusal, so no bit");
     }
@@ -312,8 +335,10 @@ fn an_uncleared_refusal_carries_no_fit_bit() {
 
 #[test]
 fn an_uncleared_debit_creates_debt_and_commits() {
-    // Above the writer: a bound over every label, to a writer cleared for one; a bound at another label.
-    for (view, visibility) in [(governed(&[]), cleared(b"low")), (governed(&["tenant"]), cleared(b"high"))] {
+    for (view, visibility) in [
+        (governed(&[]), DecisionVisibility::unrestricted()),
+        (governed(&["tenant"]), scoped(b"low", Some(ReaderScopeToken([12; 32])))),
+    ] {
         let writes = committed(&view, &visibility, vec![put_tenant_seat(b"c")]);
         assert!(writes.iter().any(|write| matches!(write, Write::Put { table, .. } if *table == seats())), "the debit itself commits");
         let (parent, blocks) = moved(&writes);
@@ -328,9 +353,9 @@ fn an_uncleared_debit_creates_debt_and_commits() {
 #[test]
 fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
     let scope = ["tenant"];
-    let (parent, blocks) = moved(&committed(&governed(&scope), &cleared(b"high"), vec![put_tenant_seat(b"c")]));
+    let (parent, blocks) = moved(&committed(&governed(&scope), &scoped(b"low", Some(ReaderScopeToken([12; 32]))), vec![put_tenant_seat(b"c")]));
     let parent = parent.expect("the parent owes 1");
-    let key = BoundKey::of(&seats(), "charges", &TotalBound { sum: String::new(), max: 2, scope: vec!["tenant".to_owned()] },
+    let key = BoundKey::of(&seats(), "charges", &TotalBound::new(String::new(), 2, vec!["tenant".to_owned()]),
         &governed_row(b"c"));
     // The bound as the debit left it, holding `rows` and the block `block`.
     let at = |rows: &[&[u8]], block: &BlockRow| {
@@ -345,13 +370,13 @@ fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
         view
     };
     let owed = at(&[b"a", b"b", b"c"], &blocks[&0]);
-    assert_eq!(judge_as(&owed, &cleared(b"low"), vec![put_tenant_seat(b"d")]).unwrap_err(), tenant_capacity(&scope, true),
+    assert_eq!(judge_as(&owed, &scoped(b"low", Some(CLEARED)), vec![put_tenant_seat(b"d")]).unwrap_err(), tenant_capacity(&scope, true),
         "3 spent against a maximum of 2 with 1 owed: full, for a cleared writer");
-    let refunded = moved(&committed(&owed, &cleared(b"low"), vec![delete_seat(b"a")])).1[&0];
-    assert_eq!(judge_as(&at(&[b"b", b"c"], &refunded), &cleared(b"low"), vec![put_tenant_seat(b"d")]).unwrap_err(),
+    let refunded = moved(&committed(&owed, &scoped(b"low", Some(CLEARED)), vec![delete_seat(b"a")])).1[&0];
+    assert_eq!(judge_as(&at(&[b"b", b"c"], &refunded), &scoped(b"low", Some(CLEARED)), vec![put_tenant_seat(b"d")]).unwrap_err(),
         tenant_capacity(&scope, true), "the refund's headroom pays the debt back before any is lent: 2 of 2 spent, still full");
-    let room = moved(&committed(&at(&[b"b", b"c"], &refunded), &cleared(b"low"), vec![delete_seat(b"b")])).1[&0];
-    assert!(matches!(judge_as(&at(&[b"c"], &room), &cleared(b"low"), vec![put_tenant_seat(b"d")]), Ok(Resolution::Append(_))),
+    let room = moved(&committed(&at(&[b"b", b"c"], &refunded), &scoped(b"low", Some(CLEARED)), vec![delete_seat(b"b")])).1[&0];
+    assert!(matches!(judge_as(&at(&[b"c"], &room), &scoped(b"low", Some(CLEARED)), vec![put_tenant_seat(b"d")]), Ok(Resolution::Append(_))),
         "1 of 2 spent once the debt is paid: the spend borrows the room back");
 }
 

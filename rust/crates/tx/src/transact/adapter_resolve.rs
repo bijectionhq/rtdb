@@ -1942,7 +1942,9 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
-        || (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent).ok().as_ref() != Some(&tx.fingerprint))
+        || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some())
+            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)
+                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })

@@ -27,7 +27,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted submit orders under exactly its decoded ticket and opaque yield set": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;.*?\\.adapter_submit_ordered\\(\\s*self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\), principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\), turn, speculation, &self\\.cancellation,"
+        "the hosted submit orders under exactly its decoded ticket and opaque yield set": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;.*?\\.adapter_submit_ordered\\(\\s*self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\), principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\), order\\.reader_scope_token\\), turn, speculation, &self\\.cancellation,"
       }
     },
     {

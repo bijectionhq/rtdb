@@ -169,7 +169,7 @@ impl WriterCore {
                 if !entries.is_empty() {
                     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database_id())).bytes();
                     let submit = Submit::sweep(database, basis, entries);
-                    let receipt = self.writes().adapter_submit(epoch.0, SWEEP_PRINCIPAL, submit).await?;
+                    let receipt = self.writes().adapter_submit(epoch.0, SWEEP_PRINCIPAL, submit, rtdb_value::labels::DecisionVisibility::unrestricted()).await?;
                     match receipt.adapter {
                         Some(Evidence::Applied { .. }) => wrote = true,
                         Some(Evidence::Validated { .. }) => {}

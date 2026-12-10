@@ -1,0 +1,61 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "only the effective assertion right admits the submitted scope": "asserted\\.filter\\(\\|_\\|\\s+rights\\.contains\\(Right::AssertReaderScope\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs",
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "direct Submit decodes and passes the exact scope to admission": "request\\.reader_scope_token\\.as_deref\\(\\)\\.map\\(typed_wire::reader_scope_token\\)\\.transpose\\(\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "Stage stamps the admitted token on the canonical part": "stage_body\\(\\&target,\\s+body,\\s+wire_bytes\\)\\?\\.with_reader_scope_token\\(clearance\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "Publish admits its own assertion independently": "let\\s+visibility\\s+=\\s+self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\),\\s+asserted\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a mismatching staged token reduces Publish to least clearance": "if\\s+parts\\.into_iter\\(\\)\\.any\\(\\|part\\|\\s+part\\.reader_scope_token\\(\\)\\s+!=\\s+token\\)\\s+\\{\\s+adapter\\.visibility\\s+=\\s+adapter\\.visibility\\.clone\\(\\)\\.with_reader_scope_token\\(None\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/adapter_submit.rs"
+      ],
+      "require": {
+        "the embedded writer passes the admitted visibility into the serial judge": "GuardedWrite::adapter_admitted\\(principal,\\s+submit,\\s+visibility\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "a decision retry binds the effective submit scope": "fingerprint\\(submit\\)\\.map\\(\\|digest\\|\\s+visibility\\.bind_submit_fingerprint\\(digest\\)\\)"
+      }
+    }
+  ]
+}

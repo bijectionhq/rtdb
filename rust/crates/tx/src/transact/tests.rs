@@ -222,6 +222,37 @@ fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest
 }
 
 #[test]
+fn publication_clearance_requires_matching_staged_tokens_and_binds_the_retry() {
+    use rtdb_value::labels::ReaderScopeToken;
+
+    let adapter = request_value(vec![4; 16]).adapter.unwrap();
+    let token = Some(ReaderScopeToken([11; 32]));
+    let unstamped = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let stamped = unstamped.clone().with_reader_scope_token(token);
+    assert_ne!(unstamped.encode(), stamped.encode());
+    let stamped = crate::publication::Part::decode(&stamped.encode()).unwrap();
+    assert_eq!(stamped.reader_scope_token(), token);
+
+    let request = |asserted| GuardedWrite::publication_admitted(
+        adapter.principal, adapter.submit.clone(), [4; 32], None,
+        DecisionVisibility::unrestricted().with_reader_scope_token(asserted),
+    );
+    let cleared = request(token).restrict_to_staged_reader_scope([&stamped]);
+    let mixed = request(token).restrict_to_staged_reader_scope([&stamped, &unstamped]);
+    let absent = request(None).restrict_to_staged_reader_scope([&stamped]);
+    let decoded = |request: GuardedWrite| request.canonical_request().unwrap().decode().unwrap().adapter.unwrap();
+    let cleared = decoded(cleared);
+    let mixed = decoded(mixed);
+    let absent = decoded(absent);
+    assert_eq!(cleared.visibility.reader_scope_token(), token);
+    assert_eq!(mixed.visibility.reader_scope_token(), None);
+    assert_eq!(absent.visibility.reader_scope_token(), None);
+    assert_eq!(cleared.publication_intent, mixed.publication_intent);
+    assert_ne!(cleared.publication_intent, absent.publication_intent);
+    assert_ne!(cleared.visibility.bind_submit_fingerprint([4; 32]), absent.visibility.bind_submit_fingerprint([4; 32]));
+}
+
+#[test]
 fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
     let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
     message.require.reverse();

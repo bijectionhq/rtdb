@@ -462,7 +462,10 @@ fn a_totals_bound_round_trips_through_its_declaration() {
             on_expire: Default::default(), bound,
         },
     };
-    def.indexes.push(total(Some(rtdb_typed::model::TotalBound { sum: "amount".into(), max: 500, scope: Vec::new() })));
+    def.indexes.push(total(Some(rtdb_typed::model::TotalBound {
+        cleared_reader_scopes: [rtdb_value::labels::ReaderScopeToken([9; 32])].into(),
+        ..rtdb_typed::model::TotalBound::new("amount".into(), 500, Vec::new())
+    })));
     let wire = protobuf(definition_to_wire(&def, None));
     assert_eq!(definition(&wire).unwrap().def, def);
     let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };

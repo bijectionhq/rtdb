@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::UnitDigest};
+use rtdb_value::labels::ReaderScopeToken;
 use sha2::{Digest as _, Sha256};
 
 mod edit;
@@ -92,6 +93,7 @@ pub struct Part {
     pub(crate) guards: Vec<Guard>,
     pub(crate) primary: Vec<Mutation>,
     pub(crate) alternative: Option<Alternative>,
+    reader_scope_token: Option<ReaderScopeToken>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,8 +128,15 @@ impl Part {
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_))) {
             return Err(PartError::WriterControl);
         }
-        Ok(Self { guards, primary, alternative })
+        Ok(Self { guards, primary, alternative, reader_scope_token: None })
     }
+
+    pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
+        self.reader_scope_token = admitted;
+        self
+    }
+
+    pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
 
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.alternative.as_ref().map(|arm| &arm.condition) {

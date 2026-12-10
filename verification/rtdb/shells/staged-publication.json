@@ -36,7 +36,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "publication replay checks the receipt fingerprint against the manifest in its request": "manifest\\.is_some\\(\\) && crate::adapter::submission_fingerprint\\(submit, manifest, adapter\\.publication_intent\\).ok\\(\\).as_ref\\(\\) != Some\\(&tx\\.fingerprint\\)",
+        "publication replay checks the receipt fingerprint against the manifest in its request": "\\|\\|\\s+\\(\\(manifest\\.is_some\\(\\)\\s+\\|\\|\\s+adapter\\.visibility\\.reader_scope_token\\(\\)\\.is_some\\(\\)\\)\\s+\\&\\&\\s+crate::adapter::submission_fingerprint\\(submit,\\s+manifest,\\s+adapter\\.publication_intent\\)\\s+\\.map\\(\\|digest\\|\\s+adapter\\.visibility\\.bind_submit_fingerprint\\(digest\\)\\)\\.ok\\(\\)\\.as_ref\\(\\)\\s+!=\\s+Some\\(\\&tx\\.fingerprint\\)\\)",
         "only a successful publication settles its directory at the transaction cut": "if let Some\\(settlement\\) = &adapter\\.publication_settlement \\{\\s*decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);\\s*\\}\\s*\\(Outcome::Then, decided\\)\\s*\\}\\s*BatchOutcome::Refused\\(_\\) => \\(Outcome::Refused \\{ error: clock_refused\\(\\) \\}, Decided::default\\(\\)\\)",
         "the sealed receipt and the ordered request bind the same manifest": "frame\\.publication_manifest\\(\\) != manifest"
       }
@@ -201,7 +201,7 @@
       "require": {
         "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(pre\\(rebound\\(self\\.database_id\\(\\)\\)\\)\\);\\s*\\}\\s*let binding = self\\.bind_writer\\(None\\)\\.await\\.map_err\\(pre\\)\\?;",
         "hosted Stage lowers its part through the Submit envelope": "(?s)let lowered = lower_publication_part\\(&proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\)",
-        "hosted Stage refuses erasure before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?;.*?\\.adapter_stage_publication",
+        "hosted Stage refuses erasure before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?\\.with_reader_scope_token\\(clearance\\);.*?\\.adapter_stage_publication",
         "hosted Publish requires a current writer scope for the staged guards": "(?s)if target\\.writer_epoch\\.is_some_and\\(\\|epoch\\| epoch != binding\\.epoch\\.0\\) \\{\\s*return Err.*?pub\\(in crate::data\\) async fn publish_parts.*?fields::require\\(target\\.writer_epoch\\.is_some\\(\\),"
       }
     },

@@ -111,7 +111,9 @@ impl WriteCall {
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
         let (writer, id) = self.publication_binding(Verb::Stage, &target).await?;
-        let part = stage_body(&target, body, wire_bytes)?;
+        let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
+        let clearance = self.principal.decision_visibility(self.database.name(), asserted).reader_scope_token();
+        let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance);
         self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::Stage, reason, false))?;
         let staged = self.attachment().adapter_stage_publication(
@@ -136,7 +138,8 @@ impl WriteCall {
             proto::SealKind::Exact => SubmitSeal::Exact,
         };
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
-        let visibility = self.principal.reader_scope(self.database.name()).for_decision();
+        let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
+        let visibility = self.principal.decision_visibility(self.database.name(), asserted);
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
             id, manifest, within, visibility, seal, &self.cancellation,

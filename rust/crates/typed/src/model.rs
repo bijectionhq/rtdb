@@ -11,6 +11,7 @@ use rtdb_index::projection::RouterScheme;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_value::index_key::FieldValue;
+use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::place::row_key;
 use serde::{Deserialize, Serialize};
 
@@ -374,9 +375,16 @@ pub struct TotalBound {
     /// the whole total. It is a subset of the total's `group_by`, and a redefine cannot change it.
     #[serde(default)]
     pub scope: Vec<String>,
+    /// Opaque admitted scopes that may observe a fit refusal in this bound's domain.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub cleared_reader_scopes: BTreeSet<ReaderScopeToken>,
 }
 
 impl TotalBound {
+    pub fn new(sum: String, max: u64, scope: Vec<String>) -> Self {
+        Self { sum, max, scope, cleared_reader_scopes: BTreeSet::new() }
+    }
+
     /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope
     /// is distinct columns of `group_by`, and its maximum is a positive `i64`.
     pub fn fits(&self, group_by: &[String], sums: &[String], column: impl Fn(&str) -> Option<ColumnType>) -> bool {
@@ -947,7 +955,7 @@ mod tests {
     }
 
     fn bound(sum: &str, max: u64, scope: &[&str]) -> Option<TotalBound> {
-        Some(TotalBound { sum: sum.to_owned(), max, scope: scope.iter().map(|column| (*column).to_owned()).collect() })
+        Some(TotalBound::new(sum.to_owned(), max, scope.iter().map(|column| (*column).to_owned()).collect()))
     }
 
     #[test]

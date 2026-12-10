@@ -16,7 +16,7 @@
         "rust/crates/adapter-api/src/typed.rs"
       ],
       "require": {
-        "data.v1 carries a total's bound both ways, additively (SHARD-v2 R59)": "bound:\\s+total\\.bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+rtdb_typed::model::TotalBound[\\s\\S]*?bound:\\s+bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+proto::index_def::total::Bound"
+        "data.v1 carries a total's bound both ways, additively (SHARD-v2 R59)": "bound:\\s+total\\.bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+\\{[\\s\\S]*?rtdb_typed::model::TotalBound[\\s\\S]*?bound:\\s+bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+proto::index_def::total::Bound"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/tx/src/family/typed.rs"
       ],
       "require": {
-        "a recorded definition carries a total's bound both ways (SHARD-v2 R59)": "bound:\\s+bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+proto::typed_index_def::total::Bound[\\s\\S]*?bound:\\s+total\\.bound\\.map\\(\\|bound\\|\\s+rtdb_typed::model::TotalBound"
+        "a recorded definition carries a total's bound both ways (SHARD-v2 R59)": "bound:\\s+bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+proto::typed_index_def::total::Bound[\\s\\S]*?bound:\\s+total\\.bound\\.map\\(\\|bound\\|\\s+\\{[\\s\\S]*?rtdb_typed::model::TotalBound"
       }
     }
   ]

@@ -232,8 +232,19 @@ impl GuardedWrite {
         principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32],
         tail: Option<&crate::publication::Part>, visibility: DecisionVisibility,
     ) -> Self {
-        let intent = crate::publication::publish_intent(manifest, tail, submit.within);
+        let intent = visibility.bind_submit_fingerprint(crate::publication::publish_intent(manifest, tail, submit.within));
         Self::typed_request(principal, submit, Some((manifest, intent)), visibility)
+    }
+
+    /// Publish receives clearance only when its admitted token agrees with every staged part.
+    pub fn restrict_to_staged_reader_scope<'a>(mut self, parts: impl IntoIterator<Item = &'a crate::publication::Part>) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            let token = adapter.visibility.reader_scope_token();
+            if parts.into_iter().any(|part| part.reader_scope_token() != token) {
+                adapter.visibility = adapter.visibility.clone().with_reader_scope_token(None);
+            }
+        }
+        self
     }
 
     pub fn settle_publication(mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
