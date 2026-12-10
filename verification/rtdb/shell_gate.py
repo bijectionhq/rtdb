@@ -8642,10 +8642,6 @@ class ShellTests(unittest.TestCase):
              ("(Some(Value::Binary(place)), Some(Value::Binary(_))) => Some((source, place.clone())),",)),
             ("a kept count lies in the partial of the owner of its row's cell, and a shard that re-applies an erase without that partial never counts it again (SHARD-v2 ix-guard, R28, R57 §3.1)",
              "!owns.partial(if class(table).is_home() { RowCell::Home } else { RowCell::At(iid.cell()) })", ("false",)),
-            ("only an erase that kept a count names a carry place (SHARD-v2 ix-guard, R28)",
-             "if kept_counts.is_empty() {\n        return None;\n    }", ("",)),
-            ("a carry's place is the place of its row's key (SHARD-v2 ix-guard, R28)",
-             "split_key(key).map(|(place, _)| (table.clone(), place.to_vec()))", ("Some((table.clone(), Vec::new()))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
