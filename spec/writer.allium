@@ -64,6 +64,7 @@ rule ReleaseAbandonedPublication {
 -- Only Publish can carry an erase alongside staged writes.
 -- Hosted Publish accepts one bounded terminal part whose guards and selected mutations join the exact staged manifest at the ordered predecessor.
 -- The original publication intent binds the terminal part, and a retry with a different terminal part conflicts before released parts are opened.
+-- A paged reply commits to the complete encoded Publish request, including the terminal part, under the same commitment that authenticates its outcome.
 -- Stage checks folded closures and freshly reads lineage masks before allocating a protected part body.
 -- Before installing the protected Stage after page I/O, it repeats the closure check and refuses an intervening closure.
 -- The authenticated protected part descriptor keeps the database erase mark, the closing copies folded above that mark, and the observed lineage mark at its attach grant.

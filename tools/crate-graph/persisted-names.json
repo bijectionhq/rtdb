@@ -3500,6 +3500,7 @@
    "rtdb.data.v1.PublicationReplyCommitment.manifest=3",
    "rtdb.data.v1.PublicationReplyCommitment.receipt_key=2",
    "rtdb.data.v1.PublicationReplyCommitment.reply_sha256=5",
+   "rtdb.data.v1.PublicationReplyCommitment.request_sha256=7",
    "rtdb.data.v1.PublicationReplyCommitment.seal=6",
    "rtdb.data.v1.PublicationReplyPage.commitment=1",
    "rtdb.data.v1.PublicationReplyPage.offset=2",

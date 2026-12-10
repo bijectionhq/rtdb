@@ -169,10 +169,11 @@ impl WriteCall {
     pub(in crate::data) async fn publish_reply_pages(
         &self, target: PublicationTarget, request: proto::PublishRequest, memory: &Arc<MemoryBudget>,
     ) -> Result<PublicationPages, Status> {
+        let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest(&request);
         let manifest = request.manifest.clone();
         let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
         let reply = self.publish_parts(target, request).await?;
-        let mut pages = PublicationPages::of(manifest, receipt_key.into(), reply, memory)
+        let mut pages = PublicationPages::of(manifest, receipt_key.into(), request_sha256, reply, memory)
             .map_err(|error| writer_refusal(Verb::Publish, error))?;
         if let Some(capability) = self.principal.capability() {
             let signer = capability.pool_signer().ok_or_else(|| refusal(Verb::Publish, Reason::Unavailable(proto::Empty {}), true))?;
@@ -204,13 +205,14 @@ pub(in crate::data) struct PublicationPages {
 
 impl PublicationPages {
     fn of(
-        manifest: Bytes, receipt_key: Bytes, reply: proto::SubmitReply, memory: &Arc<MemoryBudget>,
+        manifest: Bytes, receipt_key: Bytes, request_sha256: Digest, reply: proto::SubmitReply, memory: &Arc<MemoryBudget>,
     ) -> rtdb_value::error::Result<Self> {
         let memory = memory.reserve(reply.encoded_len())?;
         let bytes = Bytes::from(reply.encode_to_vec());
         let commitment = proto::PublicationReplyCommitment {
             database_id: reply.database_id, receipt_key, manifest, length: bytes.len() as u64,
             reply_sha256: Bytes::copy_from_slice(&Sha256::digest(&bytes)), seal: Bytes::new(),
+            request_sha256: Bytes::copy_from_slice(&request_sha256),
         };
         Ok(Self { commitment, bytes, offset: 0, _memory: memory })
     }
@@ -327,7 +329,7 @@ mod tests {
             ..Default::default()
         };
         let memory = MemoryBudget::new(4 << 20);
-        let mut pages = PublicationPages::of(Bytes::from_static(&[2; 32]), Bytes::from_static(&[3; 32]), reply.clone(), &memory).unwrap();
+        let mut pages = PublicationPages::of(Bytes::from_static(&[2; 32]), Bytes::from_static(&[3; 32]), [4; 32], reply.clone(), &memory).unwrap();
         let commitment = pages.commitment.clone();
         let mut assembled = Vec::new();
         for page in &mut pages {

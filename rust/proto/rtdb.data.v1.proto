@@ -879,6 +879,8 @@ message PublicationReplyCommitment {
   bytes reply_sha256 = 5;
   // Pool signature when the call is admitted under a capability.
   bytes seal = 6;
+  // SHA-256 of the canonical PublishRequest including its optional terminal part.
+  bytes request_sha256 = 7;
 }
 
 // Contiguous slices of one encoded SubmitReply. The final slice ends at commitment.length.

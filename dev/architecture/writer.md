@@ -125,6 +125,8 @@ A terminal decision requires the exact manifest and orders the parts by their pl
 `PublishRequest.terminal` supplies one optional final part through the ordinary transaction-part envelope.
 Its guards and selected mutations, including an erase, join the same decision as the staged parts.
 The receipt binds the final part so retrying the same publication key with a different part conflicts.
+The `PublishPages` commitment binds its canonical reply and the SHA-256 digest of the complete protobuf Publish request.
+The request digest covers the terminal part and seal kind even when another caller already published the same manifest.
 `rtdb_tx::publication::PartKey.cell` holds a `PartCell` covering the rows of either arm and of condition adds.
 The R57 placement map resolves those cells to their current owners for handoff and Xact.
 The home cell is explicit and unsplit.

@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter/publication.rs"],
       "require": {
-        "publication pages use the same ordered receipt and bind its request": "(?s)let manifest = request\\.manifest\\.clone\\(\\);\\s*let receipt_key = rtdb_tx::publication::receipt_key\\(&self\\.receipt_principal\\(\\), &target\\.key\\);\\s*let reply = self\\.publish_parts\\(target, request\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\(manifest, receipt_key\\.into\\(\\), reply, memory\\)",
+        "publication pages use the same ordered receipt and bind its request": "(?s)let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest\\(&request\\);\\s*let manifest = request\\.manifest\\.clone\\(\\);\\s*let receipt_key = rtdb_tx::publication::receipt_key\\(&self\\.receipt_principal\\(\\), &target\\.key\\);\\s*let reply = self\\.publish_parts\\(target, request\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\(manifest, receipt_key\\.into\\(\\), request_sha256, reply, memory\\).*?request_sha256: Bytes::copy_from_slice\\(&request_sha256\\)",
         "publication pages are charged and commit the exact encoded reply": "(?s)let memory = memory\\.reserve\\(reply\\.encoded_len\\(\\)\\)\\?;\\s*let bytes = Bytes::from\\(reply\\.encode_to_vec\\(\\)\\);.*?reply_sha256: Bytes::copy_from_slice\\(&Sha256::digest\\(&bytes\\)\\).*?let end = \\(self\\.offset \\+ rtdb_adapter_api::evidence::publication::PAGE_BYTES\\)\\.min\\(self\\.bytes\\.len\\(\\)\\);.*?payload: self\\.bytes\\.slice\\(self\\.offset\\.\\.end\\).*?self\\.offset = end;",
         "a capability call signs the whole publication reply commitment": "(?s)if let Some\\(capability\\) = self\\.principal\\.capability\\(\\) \\{\\s*let signer = capability\\.pool_signer\\(\\).*?publication::seal\\(&mut pages\\.commitment, capability\\.cell\\(\\)\\.as_str\\(\\), capability\\.pool\\(\\)\\.as_str\\(\\), &signer\\)"
       }
@@ -11,7 +11,8 @@
     {
       "paths": ["rust/crates/adapter-api/src/evidence/publication.rs"],
       "require": {
-        "publication reply verification binds every packed byte and the database": "(?s)if statement\\.activation != slot\\.version\\(\\) \\|\\| statement\\.commitment != commitment_digest\\(commitment\\)\\? \\{.*?if commitment\\.length != bytes\\.len\\(\\) as u64 \\|\\| commitment\\.reply_sha256\\.as_ref\\(\\) != digest\\.as_slice\\(\\) \\{.*?if reply\\.database_id != commitment\\.database_id \\|\\| reply\\.outcome\\.is_none\\(\\)"
+        "publication reply verification binds every packed byte and the database": "(?s)if statement\\.activation != slot\\.version\\(\\) \\|\\| statement\\.commitment != commitment_digest\\(commitment\\)\\? \\{.*?if commitment\\.length != bytes\\.len\\(\\) as u64 \\|\\| commitment\\.reply_sha256\\.as_ref\\(\\) != digest\\.as_slice\\(\\) \\{.*?if reply\\.database_id != commitment\\.database_id \\|\\| reply\\.outcome\\.is_none\\(\\)",
+        "a caller can check the authenticated reply against its exact publication request": "(?s)Sha256::digest\\(request\\.encode_to_vec\\(\\)\\)\\.into\\(\\).*?if commitment\\.request_sha256\\.as_ref\\(\\) != request_digest\\(request\\)\\.as_slice\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?let canonical = proto::PublicationReplyCommitment \\{ seal: Bytes::new\\(\\), \\.\\.commitment\\.clone\\(\\) \\};"
       }
     },
     {
