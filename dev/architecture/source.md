@@ -10,6 +10,12 @@ Spec: [source.allium](../../spec/source.allium) · Lean namespace: `RTDB.Source`
 The writer projects `SourceDemand` from the committed `SourceRegister` for a parked disposition.
 The cell places that typed envelope in its due report and checks the exact demand again after probing.
 The host delegates the probe and upstream release to the node's ingestion `SourceKinds` instance.
+Pool invitations are keyed by database and lease generation.
+They read the current due report after claiming a generation and wait while the covering report is unpublished.
+The pool's due owner sends successful superseded release evidence to the already seated writer, including across a same-pool peer connection.
+It settles upstream work while parked and the next serving writer re-reports any still-unfolded release for idempotent settlement.
+Drop projects the final lease from the drained cold root and dispatches it only after the terminal head proves the drop.
+Control-register disposal keeps the drop evidence while any release invitation remains.
 `rtdb-source-postgres` and `rtdb-source-kafka` are passive adapters over `rtdb-source`, `rtdb-outbound` and `rtdb-record-decode`.
 Every transition routes through `Request::Source` and `decide_kernel`, and upstream acknowledgement uses `CommittedThrough` alone.
 `rtdb-source-postgres` owns PostgreSQL source value admission and uses `rtdb-pg-codec` for upstream values and `rtdb-record-decode` for exact-conversion primitives.

@@ -195,7 +195,11 @@ rule SupersedeLeaseQueuesPendingRelease {
 }
 
 rule CompletePendingLeaseRelease {
-    -- Head-free lease release clears the pending entry once upstream confirms release without waking a parked database.
+    -- The pool's due owner dispatches the release by lease generation with the superseded binding's credential reference.
+    -- The source-kind release reads no database head.
+    -- Once upstream confirms release, an already serving writer can fold the acknowledgement.
+    -- A parked database retains the obligation until it next serves, where an already absent lease counts as released.
+    -- Drop covers the final binding's lease before sealing and dispatches that release only after End{Dropped}.
     when: SourceLeaseReleased(binding, generation)
     requires: binding.pending_releases.contains(generation)
 

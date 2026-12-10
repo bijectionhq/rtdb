@@ -52,7 +52,7 @@ use super::source_declaration::SourceDeclaration;
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
-use crate::due::{Disposition, DueSet, EndDisposition};
+use crate::due::{Disposition, DueReporter, DueSet, EndDisposition, ReportPosition};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use crate::records::{
@@ -222,6 +222,11 @@ impl Seats {
     pub fn pool_log(&self) -> &PoolLog { &self.own }
     pub fn registers(&self) -> &Registers { &self.registers }
 
+    pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {
+        crate::due_runner::CellDueReporter::new(self.registers.clone(), self.pool.clone(), self.node.as_str())
+            .report(db.0, position, set).await
+    }
+
     fn log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
     /// `db`'s checked head and writer epoch, or `None` before its birth.
@@ -244,6 +249,13 @@ impl Seats {
     /// The writer this node holds for `db`, if it is seated here.
     pub fn held(&self, db: Db) -> Option<Arc<Seat>> {
         self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|seated| seated.seat)
+    }
+
+    pub(crate) async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
+        use rtdb_tx::ingest::IngestPort;
+
+        let writer = self.held(db).ok_or_else(|| not_held(db))?;
+        writer.writer().lease_released(generation).await
     }
 
     /// Ends this node's writing of `db`: the tenancy is `Released`, the serving region ends (the node stops
@@ -562,8 +574,12 @@ impl Seats {
     async fn seal_park(
         &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
     ) -> Result<Versioned<Head>> {
-        // The cover can predate an admitted write. Arm from the fenced root before making it Cold.
-        if let Err(error) = self.arm_row_expiry(db, &parked.due).await {
+        // The cover can predate an admitted write. Report from the fenced root before making it Cold.
+        let reported = async {
+            let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            self.report_due(db, ReportPosition::cover(current.head.version.0 + 1), &parked.due).await
+        }.await;
+        if let Err(error) = reported {
             self.release(db).await;
             return Err(error);
         }
@@ -572,10 +588,12 @@ impl Seats {
             tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
             None
         });
+        let due = parked.due.clone();
         let sealed = serving.writer().seal_parked(parked).await;
         self.release(db).await;
         let head = sealed?;
         let through = head.value.recorded().0;
+        self.report_due(db, ReportPosition::sealed(head.version.0, through), &due).await?;
         if let Some(segment) = &segment {
             let kept = settled.as_ref().and_then(|(position, _, sealed)| {
                 sealed.as_ref().filter(|seal| {

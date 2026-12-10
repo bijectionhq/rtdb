@@ -9,6 +9,7 @@ use logkeeper_contract::HeadVersion;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::DatabaseId;
 use rtdb_net::NetStream;
+use rtdb_store::register::Db;
 
 use crate::peer::{self, Answer, Handler, Request};
 
@@ -115,6 +116,10 @@ impl Handler for NodeHandler {
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
             Request::ResolveFamily { member, issuer, position } => done(self.node.resolve_family_member(member, issuer, position).await),
+            Request::SourceLeaseReleased { db_id, generation } if self.node.admits_pool_node(&peer).await => {
+                done(self.node.seats().record_source_lease_release(Db(db_id.uuid()), generation).await)
+            }
+            Request::SourceLeaseReleased { .. } => Answer::refused(&peer::unauthenticated()),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
                 tokio::spawn(async move { let _ = node.mover().drain().await; });
@@ -254,7 +259,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::ResolveFamily { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::ResolveFamily { .. } | Request::SourceLeaseReleased { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

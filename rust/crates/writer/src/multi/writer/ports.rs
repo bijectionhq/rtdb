@@ -353,6 +353,9 @@ impl WriterControl {
             }
             Self::WriterSourceStart(reply) => {
                 let result = db.authority().map(|_| SourceStart::running(&db.head().meta));
+                if result.is_ok() {
+                    db.erasure().report_due().await;
+                }
                 finish(db, status, reply, result);
             }
             Self::SourceAtNewestRoot(reply) => {

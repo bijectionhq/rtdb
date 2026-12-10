@@ -6,7 +6,7 @@ use rtdb_store::register::{Db, Pool};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use crate::{decide::{Outcome, Place}, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
 use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
 
@@ -131,6 +131,29 @@ impl Mover {
             Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over(db_id, key, &addr).await
+    }
+
+    pub(crate) async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
+        let seats = self.residency.seats();
+        let writer = match seats.locate(db).await? {
+            Some((_, Place::Here)) => return seats.record_source_lease_release(db, generation).await,
+            Some((_, Place::Writer(writer))) => writer,
+            Some((_, Place::Parked { .. } | Place::Ended { .. })) | None => return Ok(()),
+        };
+        let node = self.presence.node_of(writer).await.ok_or_else(not_held)?;
+        let addr = node.addr.as_deref().ok_or_else(not_held)?;
+        let request = Request::SourceLeaseReleased { db_id: db.0.into(), generation };
+        let (answer, peer) = self.dialer.request(addr, &request).await?;
+        if peer.key != writer || !peer.scope.same_pool(&self.dialer.identity().scope())
+            || peer.role != rtdb_identity::PoolRole::Member
+        {
+            return Err(peer::unauthenticated());
+        }
+        match answer {
+            Answer::Done => Ok(()),
+            Answer::Refused(error) => Err(error),
+            _ => Err(peer::unauthenticated()),
+        }
     }
 
     /// Tries the member's current pool. Each peer checks the durable family erase before taking a turn.

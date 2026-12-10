@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 
-use crate::due_runner::LocalTimerNotices;
+use crate::{due::ReportPosition, due_runner::LocalTimerNotices};
 use crate::records::ControlFamily;
 
 use rtdb_value::error::{Anomaly, Result};
@@ -104,13 +104,15 @@ pub enum DueKind {
     RowDeadline,
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep.
     RowExpiry,
+    /// One upstream resource lease generation that the database has released.
+    LeaseRelease,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline, Self::ResolveFamily,
-        Self::RowExpiry,
+        Self::RowExpiry, Self::LeaseRelease,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -132,6 +134,7 @@ impl DueKind {
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
             Self::RowExpiry => "row_expiry",
+            Self::LeaseRelease => "lease_release",
         }
     }
 
@@ -174,6 +177,16 @@ impl DueMarker {
         let (_, position) = self.id.split_once('.')?;
         (self.kind == DueKind::ResolveFamily && position.len() == 16)
             .then(|| u64::from_str_radix(position, 16).ok()).flatten()
+    }
+
+    pub(crate) fn lease_release(pool: Pool, db: Db, generation: u64) -> Self {
+        Self { pool, at: 0, kind: DueKind::LeaseRelease, id: format!("{db}.{generation:016x}") }
+    }
+
+    pub(crate) fn lease_generation(&self) -> Option<u64> {
+        let (_, generation) = self.id.split_once('.')?;
+        (self.kind == DueKind::LeaseRelease && generation.len() == 16)
+            .then(|| u64::from_str_radix(generation, 16).ok()).flatten()
     }
 
     /// A marker about segment `segment`.
@@ -222,7 +235,7 @@ impl DueMarker {
     /// takes the successor generation as its token, so a retimed marker never collides with another armed at that instant.
     fn retimed(&self, at: Millis, generation: uuid::Uuid) -> Self {
         let id = match self.kind {
-            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline | DueKind::ResolveFamily => self.id.clone(),
+            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline | DueKind::ResolveFamily | DueKind::LeaseRelease => self.id.clone(),
             _ => format!("{}.{}", self.subject(), generation.simple()),
         };
         Self { at: at.max(0), id, ..self.clone() }
@@ -236,6 +249,7 @@ impl DueMarker {
         let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
         if marker.kind == DueKind::ResolveFamily { marker.family_erase_position()?; }
+        if marker.kind == DueKind::LeaseRelease { marker.lease_generation()?; }
         Some(marker)
     }
 
@@ -300,6 +314,8 @@ struct MarkerBody {
     deadline: Millis,
     armed_by: String,
     claim: Option<DueClaim>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    offered: Option<ReportPosition>,
 }
 
 /// The claim a fire holds on the invitation it indexed: the node whose [`DueRegisters::retime`] won the claim, and the
@@ -545,7 +561,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| armed.kind == marker.kind && (sole
-            || (marker.kind == DueKind::ResolveFamily && armed.id == marker.id)
+            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }
@@ -570,20 +586,23 @@ impl DueRegisters<'_> {
     }
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_body(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None }).await
+        self.arm_body(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None, offered: None }).await
     }
 
     pub async fn arm_segment(&self, marker: &DueMarker, armed_by: &str, subject: &SegmentSubject) -> Result<()> {
         if !marker.kind.is_segment() { return Err(invalid_key(&marker.key())); }
-        self.arm_body(marker, MarkerBody { failures: 0, name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into(), claim: None }).await
+        self.arm_body(marker, MarkerBody { failures: 0, name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into(), claim: None, offered: None }).await
     }
 
     /// Arms `marker` unless its subject already indexes a marker of its kind, in the same CAS of the subject's index: a
     /// kind that recurs as one chain per subject (a database's [`DueKind::Source`] sample) is never armed twice, and an
     /// arm that meets the chain's claim marks it re-armed, so a sample that read the report before the arm samples again.
-    pub async fn arm_sole(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
-        let body = MarkerBody { failures: 0, name: None, segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None };
-        self.arm_indexed(marker, body, true).await
+    pub(crate) async fn arm_reported(&self, marker: &DueMarker, armed_by: &str, offered: ReportPosition) -> Result<()> {
+        let body = MarkerBody {
+            failures: 0, name: None, segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None,
+            offered: Some(offered),
+        };
+        self.arm_indexed(marker, body, marker.kind == DueKind::Source).await
     }
 
     async fn arm_body(&self, marker: &DueMarker, body: MarkerBody) -> Result<()> {
@@ -603,8 +622,17 @@ impl DueRegisters<'_> {
                 && let Some((armed_item, armed)) = armed_occurrence(&index.value, marker, &item, &body, sole)
             {
                 let mut entry = index.value[&armed_item].clone();
-                if let Some(claim) = entry.body.claim.as_mut().filter(|claim| !claim.rearmed) {
+                let rearmed = if let Some(claim) = entry.body.claim.as_mut().filter(|claim| !claim.rearmed) {
                     claim.rearmed = true;
+                    true
+                } else {
+                    false
+                };
+                let advanced = entry.body.offered < body.offered;
+                if advanced {
+                    entry.body.offered = body.offered;
+                }
+                if rearmed || advanced {
                     let mut value = index.value.clone();
                     value.insert(armed_item, entry.clone());
                     if cas_env(self.store, &key, Some(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
@@ -681,6 +709,10 @@ impl DueRegisters<'_> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let index = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
         Ok(index.and_then(|mut index| index.value.remove(&marker.index_key())))
+    }
+
+    pub(crate) async fn marker_report_position(&self, marker: &DueMarker) -> Result<Option<ReportPosition>> {
+        Ok(self.entry(marker).await?.and_then(|entry| entry.body.offered))
     }
 
     pub async fn marker_name(&self, marker: &DueMarker) -> Result<Option<String>> {
@@ -1414,7 +1446,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Source, db(3));
-        timers.arm_sole(&marker, "n").await.unwrap();
+        timers.arm_reported(&marker, "n", ReportPosition::cover(1)).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let retimed = timers.retime(&work, 5_020, Attempt::Succeeded).await.unwrap().unwrap();
         let successor = retimed.work;
@@ -1436,12 +1468,12 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let first = DueMarker::of_db(pool.clone(), 0, DueKind::Source, db(4));
-        timers.arm_sole(&first, "n").await.unwrap();
-        timers.arm_sole(&DueMarker { at: 7_000, ..first.clone() }, "n").await.unwrap();
+        timers.arm_reported(&first, "n", ReportPosition::cover(1)).await.unwrap();
+        timers.arm_reported(&DueMarker { at: 7_000, ..first.clone() }, "n", ReportPosition::cover(1)).await.unwrap();
         assert_eq!(timers.markers_of(&pool, first.subject()).await.unwrap(), [first.clone()]);
         let other = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db(4));
         timers.arm(&other, "n").await.unwrap();
-        timers.arm_sole(&first, "n").await.unwrap();
+        timers.arm_reported(&first, "n", ReportPosition::cover(1)).await.unwrap();
         assert_eq!(timers.markers_of(&pool, first.subject()).await.unwrap().len(), 2);
     }
 
@@ -1569,10 +1601,10 @@ mod tests {
         let timers = registers.timers();
         let node = NodeId::new("n");
         let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Source, db(6));
-        timers.arm_sole(&marker, "n").await.unwrap();
+        timers.arm_reported(&marker, "n", ReportPosition::cover(1)).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        timers.arm_sole(&marker, "report").await.unwrap();
+        timers.arm_reported(&marker, "report", ReportPosition::cover(1)).await.unwrap();
         timers.settle(&claim.work, 5_000).await.unwrap();
         let rearmed = timers.markers_of(&pool, marker.subject()).await.unwrap();
         assert_eq!(rearmed.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::Source, 5_000)]);

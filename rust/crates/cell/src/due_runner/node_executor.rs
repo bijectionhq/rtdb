@@ -117,6 +117,8 @@ pub trait PoolDueWork: Send + Sync {
     /// The arming target is a hint, including a due armed when home held every place. A split, merge or seat
     /// transfer can change where that due's slot lives while the invitation remains home's.
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
+    /// Delivers successful source release evidence to an already seated writer.
+    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
@@ -547,6 +549,13 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
+    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
+        let peers = self.family_peers.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::DUE_EXECUTOR, "No peer transport is installed for source lease settlement")
+        })?;
+        peers.record_source_lease_release(db, generation).await
+    }
+
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
         self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await?;
@@ -890,6 +899,10 @@ impl DueExecutor for NodeDueExecutor {
         pending: &PendingRelease,
     ) -> std::result::Result<LeaseReleaseOutcome, String> {
         self.sources.release_lease(pending).await
+    }
+
+    async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()> {
+        self.work.record_source_lease_release(db, generation).await
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {

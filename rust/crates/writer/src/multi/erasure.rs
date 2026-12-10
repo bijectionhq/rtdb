@@ -420,6 +420,8 @@ impl ErasureView<'_> {
             } else {
                 None
             },
+            pending_releases: meta.source_register().pending_releases.values().cloned().collect(),
+            final_lease_release: meta.source_register().final_lease_release(),
             ..crate::due::DeriveInput::default()
         };
         let set = crate::due::derive_from_reclaim(&evidence, &extra, disposition);

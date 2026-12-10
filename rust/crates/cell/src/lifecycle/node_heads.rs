@@ -24,7 +24,7 @@ use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
 use crate::decide::Place;
-use crate::due::{Disposition, DueSet};
+use crate::due::{Disposition, DueSet, EndDisposition, ReportPosition};
 use crate::records::{
     ForkDiscard, ForkDiscardTarget, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
@@ -108,7 +108,17 @@ impl HeadAuthority for NodeHeads {
                     let (_, position, _) = self.heads.read_standing(db).await?;
                     retarget(decision, position)
                 };
-                self.heads.end_parked(db, version, &decision).await
+                if matches!(decision, TerminalDecision::Dropped { .. }) {
+                    let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+                    self.seats.report_due(db, ReportPosition::cover(version + 1), &due).await?;
+                    let ended = self.heads.end_parked(db, version, &decision).await?;
+                    if let SealOutcome::Sealed { version, lsn, .. } = ended {
+                        self.seats.report_due(db, ReportPosition::sealed(version, lsn), &due).await?;
+                    }
+                    Ok(ended)
+                } else {
+                    self.heads.end_parked(db, version, &decision).await
+                }
             }
             SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept } => {
                 let version = self.parked_version(db, expected_version).await?;

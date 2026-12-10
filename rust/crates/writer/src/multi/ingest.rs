@@ -160,6 +160,9 @@ impl SourceIngest<'_> {
     /// Folds `LeaseReleased { generation }` via `Request::Source` when a writer serves (X7-k).
     pub(super) async fn lease_released(&mut self, generation: u64) -> Result<()> {
         self.database.refresh().await?;
+        if !self.database.head().meta.source_pending_releases().contains_key(&generation) {
+            return Ok(());
+        }
         let receipt = self
             .database
             .writes()

@@ -325,6 +325,10 @@ impl Registers {
     /// every pool it has left, then its cell-scope binding. A pool that still names `db` as its own is never touched, and
     /// the cell-scope binding then stays.
     async fn dispose_registers(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+        if self.timers().markers_of(pool, &db.to_string()).await?.iter().any(|marker| marker.kind == DueKind::LeaseRelease) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_PENDING,
+                "The dropped database still owes an upstream lease release"));
+        }
         let records = self.control_records();
         let prefix = crate::records::ControlFamily::NameIndex.prefix(cell.as_str(), &[&db.to_string()])?;
         let mut after: Option<String> = None;

@@ -143,6 +143,8 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// A due owner asks the member's pool to resolve a durable, marked erase by unit.
     ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },
+    /// The pool's due owner reports a superseded upstream lease that it released.
+    SourceLeaseReleased { db_id: DatabaseId, generation: u64 },
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: crate::records::JournalRequest },
     CreatePlaced { order: crate::records::ReceiptKey, request: crate::control::PlacedCreate },
@@ -195,7 +197,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         return false;
     }
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } =>
+        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::SourceLeaseReleased { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
@@ -641,6 +643,17 @@ mod tests {
         assert!(!admits(&data.scope, &data, &request));
         assert!(!admits(&control, &certified(CONTROL_POOL), &request));
         assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
+    }
+
+    #[test]
+    fn a_source_lease_release_can_only_be_reported_by_a_same_pool_member() {
+        let member = certified("pool-a");
+        let request = Request::SourceLeaseReleased { db_id: DatabaseId::from_log_number(7), generation: 1 };
+        let follower = Certified { role: PoolRole::Follower, ..certified("pool-a") };
+        assert!(admits(&member.scope, &member, &request));
+        assert!(!admits(&member.scope, &follower, &request));
+        assert!(!admits(&member.scope, &certified("pool-b"), &request));
+        assert!(!admits(&certified(CONTROL_POOL).scope, &member, &request));
     }
 
     #[test]

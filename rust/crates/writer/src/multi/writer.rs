@@ -2414,6 +2414,9 @@ impl Writes<'_> {
             Planned::Append(write) => {
                 let position = stream.version(write.at)?.0;
                 let (_, receipts) = self.commit_one(authority, write).await?;
+                if matches!(step, SourceStep::Bind { .. } | SourceStep::Unbind { .. } | SourceStep::Restart { .. } | SourceStep::LeaseReleased { .. }) {
+                    self.database.erasure().report_due().await;
+                }
                 receipt_for(receipts, position, &retry.key().key)
             }
         }
