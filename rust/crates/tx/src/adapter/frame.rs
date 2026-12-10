@@ -1,5 +1,5 @@
 use prost::Message as _;
-use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::hash::Digest, rtdb_value::coord::Version};
+use {rtdb_log::log_address::LogCut, rtdb_value::coord::LogId, rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::{BatchOutcome, PreparedBatch};
@@ -31,7 +31,7 @@ impl PreparedBatch {
             }),
         };
         Ok(proto::SubmitFrame {
-            database_id: Some(self.predecessor.cut.database_id.0.to_vec()),
+            database_id: Some(self.predecessor.cut.log.bytes().to_vec()),
             predecessor_position: Some(self.predecessor.cut.through.0),
             predecessor_time: self.predecessor.time.map(|time| time.0),
             position: Some(self.position.0),
@@ -60,8 +60,8 @@ impl SubmitFrame {
         let observed = Timestamp(present(frame.observed)?);
         let retry_key = present(frame.retry_key)?;
         let predecessor = Head {
-            cut: Cut {
-                database_id: DatabaseId(digest(frame.database_id)?),
+            cut: LogCut {
+                log: LogId::from_bytes(digest(frame.database_id)?),
                 through: Version(predecessor_position),
             },
             time: frame.predecessor_time.map(Timestamp),
@@ -144,8 +144,8 @@ impl SubmitFrame {
 
     pub fn head(&self) -> Head {
         Head {
-            cut: Cut {
-                database_id: self.predecessor().cut.database_id,
+            cut: LogCut {
+                log: self.predecessor().cut.log,
                 through: self.0.position(),
             },
             time: Some(self.0.time()),

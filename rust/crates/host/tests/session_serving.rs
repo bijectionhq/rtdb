@@ -1245,7 +1245,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Mutati
 
 fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_tx::adapter_request::Mutation>) -> rtdb_tx::adapter_request::Submit {
     rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(database_id).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
         retry_key: vec![retry; 16],
         guards: vec![],
         ops,

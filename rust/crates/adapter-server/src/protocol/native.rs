@@ -88,22 +88,22 @@ pub fn receipt_submit(
     database: DatabaseId,
     receipt: &rtdb_tx::adapter_request::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
-    use {rtdb_budget::kernel::Cut, rtdb_value::coord::Version};
+    use {rtdb_log::log_address::LogCut, rtdb_value::coord::Version};
 
     let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
     if receipt.basis.database_id() != database.0 {
         return Err(unavailable());
     }
-    let db_log = rtdb_budget::kernel::log_database_id(database.0);
+    let db_log = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database.0));
     let applied = tx::Head {
-        cut: Cut {
-            database_id: db_log,
+        cut: LogCut {
+            log: db_log,
             through: Version(receipt.basis.position()),
         },
         time: Some(receipt.system_time),
     };
     match &receipt.adapter {
-        Some(tx::Evidence::Validated { head, branch }) if head.cut.database_id == db_log => {
+        Some(tx::Evidence::Validated { head, branch }) if head.cut.log == db_log => {
             Ok(SubmitResult::Validated(proto::Validated {
                 cut: Some(cut(database, *head)),
                 took_alternative: *branch == tx::Branch::Alternative,
@@ -239,7 +239,7 @@ pub fn lower_data_submit(
         .transpose()?
         .flatten();
     Ok(tx::Submit {
-        database_id: writer.db_log.0,
+        database_id: writer.db_log.bytes(),
         retry_key: request.retry_key.to_vec(),
         guards: request.guards.iter().map(lower_guard).collect::<Result<_, _>>()?,
         ops,

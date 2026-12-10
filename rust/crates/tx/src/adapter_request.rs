@@ -7,7 +7,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::hash::Digest};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_log::log_address::LogCut, rtdb_value::coord::LogId, rtdb_value::hash::Digest};
 
 use rtdb_typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;
@@ -55,7 +55,7 @@ pub struct AdapterReceipt {
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWriter {
-    pub db_log: DatabaseId,
+    pub db_log: LogId,
     pub epoch: u64,
 }
 
@@ -533,7 +533,7 @@ pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool 
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Head {
-    pub cut: Cut,
+    pub cut: LogCut,
     pub time: Option<Timestamp>,
 }
 

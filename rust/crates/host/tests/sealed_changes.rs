@@ -255,7 +255,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id,
         retry_key: vec![retry; 16],
@@ -407,7 +407,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let submit = |retry: u8, ops| adapter::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: vec![retry; 16],
         guards: vec![],
         ops,
@@ -481,7 +481,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     let parent = cell.writer(parent_db.0, 1).await;
     let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
-    let parent_database_id = rtdb_budget::kernel::log_database_id(parent.database_id()).0;
+    let parent_database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.database_id())).bytes();
     let parent_submit = |retry: u8, ops| adapter::Submit {
         database_id: parent_database_id,
         retry_key: vec![retry; 16],
@@ -497,7 +497,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     let child = cell.writer(child_db.0, 2).await;
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
-    let child_database_id = rtdb_budget::kernel::log_database_id(child.database_id()).0;
+    let child_database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(child.database_id())).bytes();
     let submit = |retry: u8, _micros: i64, ops| adapter::Submit {
         database_id: child_database_id,
         retry_key: vec![retry; 16],
@@ -611,7 +611,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let table = rtdb_value::id::TableRef::new("app", "rows");
     clock.store(120, Ordering::SeqCst);
     writer.adapter_submit(epoch, [4; 32], adapter::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*db.0.as_bytes())).bytes(),
         within: None,
         retry_key: vec![9; 16], guards: vec![], alternative: None,
         ops: vec![define(), put(b"seat", b"standing", b"unit-seat")],
@@ -732,7 +732,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, _micros: i64, value: &'static [u8]| adapter::Submit {
         database_id,
         retry_key: vec![retry; 16],
@@ -827,7 +827,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     cell.create(db.0).await;
     let writer = cell.writer(db.0, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, ops| adapter::Submit {
         database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
     };

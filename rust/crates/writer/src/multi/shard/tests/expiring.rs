@@ -58,7 +58,7 @@ fn no_live(owner: &str) -> Guard {
 /// A typed submission of `ops` under `guards` the writer decides as any other request.
 pub(super) fn typed(writer: &ShardWriter, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> ShardRequest {
     ShardRequest::Plain(GuardedWrite::adapter(PRINCIPAL, adapter::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(writer.head().cut().basis.database_id()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.head().cut().basis.database_id())).bytes(),
         retry_key: vec![retry; 16],
         guards,
         ops,

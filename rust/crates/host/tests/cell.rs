@@ -2357,7 +2357,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
     async fn submit(writer: &DatabaseHandle, retry: u8, ops: Vec<Mutation>) -> rtdb_value::coord::Cut {
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         writer.adapter_submit(epoch, [7; 32], Submit {
-            database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
             retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
         }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis
     }

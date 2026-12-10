@@ -8,7 +8,7 @@
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
-use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
+use {rtdb_log::log_address::LogCut, rtdb_value::coord::{LogId, Version}};
 
 use super::candidate::{Candidate, Decided};
 use super::decide::Decision;
@@ -178,7 +178,7 @@ fn entity_id(id: &[u8]) -> EntityId {
 fn head(view: &View<'_>) -> Head {
     let position = view.cut.basis.position();
     Head {
-        cut: KernelCut { database_id: rtdb_budget::kernel::log_database_id(view.cut.basis.database_id()), through: Version(position) },
+        cut: LogCut { log: LogId::of(view.cut.basis.database), through: Version(position) },
         time: (position > 0).then_some(view.cut.system_time),
     }
 }
@@ -220,7 +220,7 @@ impl ViewPredecessor {
         let expired = |time: Timestamp| receipt_expired(time, retention, view.meta().witnessed_lo());
         let receipt = match stored {
             Some(stored) if expired(stored.receipt.system_time) => Some(RetainedReceipt::Expired),
-            Some(stored) => Some(retained(stored, head.cut.database_id)?),
+            Some(stored) => Some(retained(stored, head.cut.log)?),
             None => None,
         };
         let mut predecessor = Self {
@@ -636,11 +636,11 @@ fn covered(
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
-fn retained(stored: &StoredReceipt, db_log: rtdb_budget::kernel::DatabaseId) -> Result<RetainedReceipt> {
+fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
     let position = Version(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
-    let head = Head { cut: KernelCut { database_id: db_log, through: position }, time: Some(receipt.system_time) };
+    let head = Head { cut: LogCut { log: db_log, through: position }, time: Some(receipt.system_time) };
     let recorded = receipt.adapter.as_ref().and_then(|evidence| evidence.recorded(head)).ok_or_else(|| crate::ledger::conflicting_key_with(receipt))?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
@@ -1166,12 +1166,12 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
-    let db_log = rtdb_budget::kernel::log_database_id(head.basis.database_id());
+    let db_log = LogId::of(head.basis.database);
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
     if predecessor < head.basis.position() || request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
-        || frame.predecessor().cut != (KernelCut { database_id: db_log, through: Version(predecessor) })
+        || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })
         || frame.predecessor().time != (head.basis.position() > 0).then_some(head.system_time)
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))

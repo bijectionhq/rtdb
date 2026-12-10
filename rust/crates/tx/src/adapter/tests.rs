@@ -1,11 +1,12 @@
-use rtdb_budget::kernel::{Cut, DatabaseId};
+use rtdb_log::log_address::LogCut;
+use rtdb_value::coord::LogId;
 
 use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
 use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined}};
 
 use super::*;
 
-const DATABASE_ID: DatabaseId = DatabaseId([3; 32]);
+const DATABASE_ID: LogId = LogId::from_bytes([3; 32]);
 const PRINCIPAL: Digest = [8; 32];
 
 #[derive(Default)]
@@ -27,7 +28,7 @@ impl crate::erased_units::ErasedUnits for View {
 }
 
 fn head() -> Head {
-    Head { cut: Cut { database_id: DATABASE_ID, through: Version(5) }, time: Some(Timestamp(100)) }
+    Head { cut: LogCut { log: DATABASE_ID, through: Version(5) }, time: Some(Timestamp(100)) }
 }
 
 impl Predecessor for View {
@@ -99,7 +100,7 @@ fn defined() -> View {
 }
 
 fn submit(ops: Vec<Mutation>) -> Submit {
-    Submit { database_id: DATABASE_ID.0, retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
+    Submit { database_id: DATABASE_ID.bytes(), retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
 }
 
 fn put(id: &[u8], owner: &str) -> Mutation {
@@ -802,7 +803,7 @@ fn expiring(rows: Vec<(Vec<Row>, &[i64])>) -> (View, Vec<ExpiryEntry>) {
 }
 
 fn sweep(view: &View, page: Vec<ExpiryEntry>) -> Result<Resolution, Refusal> {
-    decide_with_principal(view, SWEEP_PRINCIPAL, &Submit::sweep(DATABASE_ID.0, 5, page))
+    decide_with_principal(view, SWEEP_PRINCIPAL, &Submit::sweep(DATABASE_ID.bytes(), 5, page))
 }
 
 fn swept_writes(view: &View, page: Vec<ExpiryEntry>) -> Vec<Write> {
@@ -865,7 +866,7 @@ fn a_deleted_row_s_entry_ends_without_another_delete() {
 #[test]
 fn a_sweep_is_authorised_alone_and_bounded() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
-    let swept = Submit::sweep(DATABASE_ID.0, 5, page.clone());
+    let swept = Submit::sweep(DATABASE_ID.bytes(), 5, page.clone());
     assert_eq!(decide(&view, &swept).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     let mut mixed = swept.clone();
     mixed.ops.insert(0, put(b"b", "bob"));
@@ -902,7 +903,7 @@ fn a_sweep_decides_and_replays_alike() {
     let frame = first.encode_frame().unwrap();
     assert_eq!(frame, second.encode_frame().unwrap());
     assert_eq!(SubmitFrame::decode(&frame).unwrap().outcome(), first.outcome());
-    assert_ne!(Submit::sweep(DATABASE_ID.0, 5, page.clone()).retry_key, Submit::sweep(DATABASE_ID.0, 6, page).retry_key);
+    assert_ne!(Submit::sweep(DATABASE_ID.bytes(), 5, page.clone()).retry_key, Submit::sweep(DATABASE_ID.bytes(), 6, page).retry_key);
 }
 
 fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Submit) -> Result<Resolution, Refusal> {

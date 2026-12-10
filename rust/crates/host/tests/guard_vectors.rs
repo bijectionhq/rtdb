@@ -146,7 +146,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         cell.create(db).await;
         let writer = cell.writer(db, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+        let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
         let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>| adapter::Submit {
             database_id, retry_key: vec![retry; 16], guards, ops, alternative: None, within: None,
         };

@@ -3,6 +3,7 @@
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
 -- (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- An ordered adapter submission binds to the log identity derived from its database.
 -- Writer-only operations (version-level erase, adapter submissions) are typed apart from RowEffect and CatalogEffect.
 -- Each branch of a guarded write (then, otherwise) is typed Effects: its CatalogEffects apply before its RowEffects,
 -- each list in order, so a definition takes effect at the transaction's start.

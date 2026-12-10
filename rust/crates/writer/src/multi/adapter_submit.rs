@@ -70,7 +70,7 @@ impl Writes<'_> {
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         match self.database.role() {
-            Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_budget::kernel::log_database_id(self.database.database_id()), epoch: epoch.0 }),
+            Role::Writer(epoch) => Ok(AdapterWriter { db_log: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database.database_id())), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),
         }
     }

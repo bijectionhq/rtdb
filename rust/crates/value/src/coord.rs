@@ -63,6 +63,25 @@ impl From<DatabaseId> for uuid::Uuid {
     fn from(id: DatabaseId) -> Self { Self::from_bytes(id.0) }
 }
 
+/// The log identity a submission binds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct LogId([u8; 32]);
+
+impl LogId {
+    pub fn of(database: DatabaseId) -> Self {
+        use sha2::{Digest, Sha256};
+
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.adapter.v1.log\0");
+        digest.update(database.0);
+        Self(digest.finalize().into())
+    }
+
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
+
+    pub const fn bytes(self) -> [u8; 32] { self.0 }
+}
+
 /// The precedence of an intake event within its source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Coord {
@@ -175,6 +194,19 @@ pub struct TerminalCut {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn log_id_preserves_submission_binding_bytes() {
+        let database = DatabaseId(std::array::from_fn(|index| index as u8));
+        let binding = [
+            0x18, 0x52, 0x13, 0x72, 0x9c, 0x8c, 0xde, 0xdc,
+            0xfc, 0xd9, 0x1a, 0xd5, 0x59, 0x43, 0xb2, 0x5d,
+            0x6a, 0x37, 0xcf, 0x82, 0xc7, 0x2f, 0x16, 0xbf,
+            0x78, 0x1b, 0x4e, 0x90, 0x0d, 0x8b, 0xb0, 0x27,
+        ];
+        assert_eq!(LogId::of(database).bytes(), binding);
+        assert_eq!(LogId::from_bytes(binding), LogId::of(database));
+    }
+
     #[test]
     fn coordinates_order_signed_time_before_ordinal() {
         let earlier = Coord {

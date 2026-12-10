@@ -1177,7 +1177,7 @@ mod tests {
                 let writer = Arc::clone(&writer);
                 async move {
                     let request = typed::Submit {
-                        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: vec![retry; 16], guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
                         alternative: None, within: None,
                     };
@@ -1479,7 +1479,7 @@ mod tests {
             let cancellation = CancellationToken::new();
             let table = TableName::new("app", "governed").unwrap();
             let submit = |retry: u8, op| typed::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None,
             };
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
@@ -1511,7 +1511,7 @@ mod tests {
             let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             let at = receipt.basis.position();
             let guarded = typed::Submit {
-                database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: vec![24; 16],
                 guards: vec![typed::Guard::Absent { predicate: rtdb_typed::filter::Predicate {
                     table, places: [b"home".to_vec()].into(), families: Default::default(),

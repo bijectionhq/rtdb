@@ -17,7 +17,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     // The binding reads no submit, so it binds; each submit is admitted by its own operations (writer.rs transact_kind).
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let mixed = rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: vec![5; 16],
         guards: vec![],
         ops: vec![
@@ -50,7 +50,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     let (writer, fence) = suspended_writer(&cell).await;
     let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
     let typed = |ops: Vec<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {
-        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: vec![6; 16], guards: vec![], ops, alternative: None, within: None,
     });
     let erase = || Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None });
@@ -180,7 +180,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     })).await.unwrap_err();
     assert_eq!(refused.code.name, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_tx::adapter_request::Submit {
         database_id,
         retry_key: vec![9; 16],

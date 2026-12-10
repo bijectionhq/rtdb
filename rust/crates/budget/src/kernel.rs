@@ -48,15 +48,6 @@ pub struct Edge {
     pub digest: Digest,
 }
 
-/// The log identity a submission binds: one per database, so a submission bound to another database's writer never resolves here.
-pub fn log_database_id(database: [u8; 16]) -> DatabaseId {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1.log\0");
-    digest.update(database);
-    DatabaseId(digest.finalize().into())
-}
-
 /// The domain `DatabaseId` used for a database's catalog pages, roots, and database key series.
 pub fn catalog_database_id(database: [u8; 16]) -> DatabaseId {
     use sha2::{Digest, Sha256};

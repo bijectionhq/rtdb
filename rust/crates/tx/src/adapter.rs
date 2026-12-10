@@ -909,7 +909,7 @@ impl SubmitJudge {
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
     ) -> Result<Resolution, Refusal> {
         let head = view.head();
-        if submit.database_id != head.cut.database_id.0 {
+        if submit.database_id != head.cut.log.bytes() {
             return Err(Refusal::HistoryRegressed { head });
         }
         if !(16..=64).contains(&submit.retry_key.len()) {

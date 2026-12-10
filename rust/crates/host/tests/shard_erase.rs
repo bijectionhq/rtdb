@@ -67,7 +67,7 @@ async fn an_erase_by_unit_is_covered_in_home_s_database_and_in_each_shard_s() {
     // Shard 1 takes the places whose prefix lies in [0x40, 0x80): a quarter of them, so many rows reach both shards.
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
 
     clock.store(105, Ordering::SeqCst);

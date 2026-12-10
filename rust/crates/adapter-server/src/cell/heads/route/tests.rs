@@ -356,7 +356,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let epoch = database.adapter_writer().await.unwrap().epoch;
     let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
     let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(parent.into_bytes()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.into_bytes())).bytes(),
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![
             rtdb_tx::adapter_request::Mutation::Define(rtdb_typed::model::TableDef {
@@ -676,7 +676,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
     let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
     database.adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
-        database_id: rtdb_budget::kernel::log_database_id(db.into_bytes()).0,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![
             rtdb_tx::adapter_request::Mutation::Define(rtdb_typed::model::TableDef {

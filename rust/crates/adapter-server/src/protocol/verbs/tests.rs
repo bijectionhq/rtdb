@@ -7,7 +7,7 @@ use std::sync::{
 use async_stream::try_stream;
 use futures::{poll, stream};
 use prost::Message;
-use rtdb_budget::kernel::DatabaseId as KernelDatabaseId;
+use rtdb_value::coord::LogId;
 use rtdb_value::coord::WriterEpoch;
 use tokio::sync::Semaphore;
 
@@ -143,7 +143,7 @@ impl TestBackend {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         Ok(WriterBinding {
             database: BOUND,
-            db_log: KernelDatabaseId([17; 32]),
+            db_log: LogId::from_bytes([17; 32]),
             epoch: WriterEpoch(self.writer_epoch.load(Ordering::Acquire)),
         })
     }

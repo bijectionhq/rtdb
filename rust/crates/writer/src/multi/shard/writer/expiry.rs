@@ -124,7 +124,7 @@ impl ShardWriter {
             Step::Page { after, entries } => {
                 if !entries.is_empty() {
                     let anchor = entries.first().and_then(|entry| split_key(&entry.key)).map_or(Place::Home, |(name, _)| (self.typed_places)(name));
-                    let database = rtdb_budget::kernel::log_database_id(cut.basis.database_id()).0;
+                    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(cut.basis.database_id())).bytes();
                     let mut write = GuardedWrite::adapter(SWEEP_PRINCIPAL, Submit::sweep(database, basis, entries));
                     write.anchor = anchor;
                     let receipt = self.run(&[ShardRequest::Plain(write)]).await.remove(0)?;

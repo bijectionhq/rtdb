@@ -167,7 +167,7 @@ impl WriterCore {
         match step {
             Step::Page { after, entries } => {
                 if !entries.is_empty() {
-                    let database = rtdb_budget::kernel::log_database_id(self.database_id()).0;
+                    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database_id())).bytes();
                     let submit = Submit::sweep(database, basis, entries);
                     let receipt = self.writes().adapter_submit(epoch.0, SWEEP_PRINCIPAL, submit).await?;
                     match receipt.adapter {

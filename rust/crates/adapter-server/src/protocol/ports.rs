@@ -2,7 +2,7 @@
 //! data calls. The verbs never see the transport.
 
 use futures::stream::BoxStream;
-use rtdb_budget::kernel::DatabaseId as KernelDatabaseId;
+use rtdb_value::coord::LogId;
 use rtdb_value::coord::WriterEpoch;
 
 use crate::protocol::{DatabaseId, proto};
@@ -54,7 +54,7 @@ pub enum SubmitResult {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriterBinding {
     pub database: DatabaseId,
-    pub db_log: KernelDatabaseId,
+    pub db_log: LogId,
     pub epoch: WriterEpoch,
 }
 
