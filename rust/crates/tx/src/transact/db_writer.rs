@@ -356,6 +356,13 @@ impl<'a> Reads<'a> {
         self.set.deadline_identity(armed)
     }
 
+    /// What the signed sections of every owner of `table` say of the index of projection `identity` under `generation`
+    /// ([`ReadKey::Coverage`]): the conjunction of the owners the read set holds, with how many answered.
+    pub(crate) fn coverage(&self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<rtdb_fold_persisted::index::SectionCoverage> {
+        self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;
+        self.set.coverage(table, &identity, generation)
+    }
+
     /// The database's time at `position`: the newest batch at or below it on every shard read ([`ReadKey::CutTime`]).
     pub(crate) fn cut_time(&self, position: u64) -> Result<Option<Timestamp>> {
         self.held(ReadKey::CutTime { pos: position })?;

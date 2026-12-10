@@ -153,14 +153,18 @@ fn not_running(shard: ShardId) -> Anomaly {
 /// The shard each key of `keys` is read on by `head`'s placement map (§6.3 step 3): a point at its row's place, a
 /// receipt at its anchor's, a range, a seek or a count of a placed table on every shard, since its `_id` keys lie at every
 /// place, and anything of a home table, and a batch time of this stream's own, on the shard that owns it. The time of
-/// a claim's cut is read on every shard (§13 A4), so the database's time at it is the newest of theirs.
-fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
+/// a claim's cut is read on every shard (§13 A4), so the database's time at it is the newest of theirs. Whether the
+/// signed sections cover an index of a table ([`ReadKey::Coverage`]) is asked of every owner of a placed table, and of
+/// home alone for a home table: no owner is left out, and the answers are conjoined at the one basis
+/// ([`require_every_owner`]).
+pub(in crate::multi::shard) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
     let placement = head.meta.shard_placement();
     // Each shard folds the deadline markers of the rows it owns (R12): the folded deadline table is read where its rows
     // lie, so a removal's cancelled deadlines are those of the rows on every shard, not of home's alone.
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home();
     let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, own]).collect();
+    let owners: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect();
     let mut split: BTreeMap<ShardId, BTreeSet<ReadKey>> = BTreeMap::new();
     for key in keys {
         let shards: Vec<ShardId> = match &key {
@@ -171,16 +175,45 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
             }
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } if *table == deadlines => every.iter().copied().collect(),
+            ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),
             ReadKey::Receipt { anchor, .. } => vec![placement.owner(*anchor).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
-            ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } => vec![placement.owner(rtdb_value::id::Place::Home).shard],
+            ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
+                vec![placement.owner(rtdb_value::id::Place::Home).shard],
         };
         for shard in shards {
             split.entry(shard).or_default().insert(key.clone());
         }
     }
     split
+}
+
+/// How many owners each section-coverage request of `split` is sent to: the answers its conjunction has to hold.
+pub(in crate::multi::shard) fn owners_owed(split: &BTreeMap<ShardId, BTreeSet<ReadKey>>) -> BTreeMap<ReadKey, u32> {
+    let mut owed = BTreeMap::new();
+    for keys in split.values() {
+        for key in keys.iter().filter(|key| matches!(key, ReadKey::Coverage { .. })) {
+            *owed.entry(key.clone()).or_insert(0u32) += 1;
+        }
+    }
+    owed
+}
+
+/// Refuses a section-coverage answer that does not hold every owner it was sent to (SHARD-v2 ix-guard): an owner that
+/// could not answer is never omitted from the conjunction, it makes the activation refuse, retryably
+/// ([`crate::errors::INCOMPLETE`]).
+pub(in crate::multi::shard) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u32>) -> Result<()> {
+    for (key, owners) in owed {
+        let ReadKey::Coverage { table, identity, generation } = key else { continue };
+        let answered = round.coverage(table, identity, *generation)?.owners;
+        if answered != *owners {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "An owner of a placed table did not answer whether its sections cover an index")
+                .with_context("owners", u64::from(*owners).into())
+                .with_context("answered", u64::from(answered).into()));
+        }
+    }
+    Ok(())
 }
 
 /// Today's read rounds (`resolve_rounds`), each round's keys read where they lie (§6.3 step 3): this shard's own at its
@@ -225,6 +258,7 @@ async fn resolve_keys_across(
     let mut foreign: BTreeMap<ShardId, (TransactState, Cut)> = BTreeMap::new();
     loop {
         let mut split = split_keys(&head, keys, peers.own);
+        let owed = owners_owed(&split);
         let own = split.remove(&peers.own).unwrap_or_default();
         let mut round = prefetch(&head, buffers, &own, cut, admission).await?;
         round.read_across(peers.before.0);
@@ -237,6 +271,7 @@ async fn resolve_keys_across(
                 round.adopt(prefetch(state.head(), buffers, &keys, *at, admission).await?)?;
             }
         }
+        require_every_owner(&round, &owed)?;
         let set = match reads.take() {
             Some(mut reads) => {
                 reads.merge(round)?;

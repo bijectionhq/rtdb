@@ -20,6 +20,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coor
 use super::*;
 
 mod cross;
+mod coverage;
 mod executor;
 mod expiring;
 mod failover;

@@ -664,3 +664,71 @@ async fn two_reads_at_one_cut_over_different_owners_get_the_same_time_after_a_ho
     assert_eq!(one_only, both);
     assert_eq!(both, granted, "and it is the time home granted the version line there");
 }
+
+/// SHARD-v2 ix-guard: coverage is read from the sections an unflushed segment carries, not from its rows. The segment
+/// the writes of `write_parts` left holds rows of the table and the head section of the index its definition
+/// maintains, so that index is covered; an index of the same generation the segment carries no section of is not,
+/// whatever the segment's row count. (Unrun: the fixture follows `write_parts`; the identity `[0xee; 32]` is a guess
+/// at a projection no definition maintains.)
+#[tokio::test]
+async fn coverage_is_read_from_the_sections_a_live_segment_carries_and_not_from_its_rows() {
+    use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
+
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    write_parts(&mut home).await;
+    let generation = generation_of(home.head());
+    let key = section_key(&parts_definition(), "by_part", generation).unwrap();
+    let table = parts_table().table_ref();
+    let storage = buffers_of(&database);
+    let budget = MemoryBudget::new(1 << 24);
+    let head = home.head();
+    let read = |identity: [u8; 32]| {
+        let (table, storage, budget) = (table.clone(), Arc::clone(&storage), Arc::clone(&budget));
+        async move {
+            let mut admission = Admission::read(&budget).unwrap();
+            let asked = ReadKey::Coverage { table: table.clone(), identity, generation };
+            let set = prefetch(head, &storage, &BTreeSet::from([asked]), head.cut(), &mut admission).await.unwrap();
+            set.coverage(&table, &identity, generation).unwrap()
+        }
+    };
+    let maintained = read(key.identity).await;
+    assert!(maintained.complete() && maintained.held >= 1, "the live segment carries the head section of the maintained index: {maintained:?}");
+    let unmaintained = read([0xee; 32]).await;
+    assert!(!unmaintained.complete() && unmaintained.missing >= 1, "a segment of rows with no section of the index does not cover it: {unmaintained:?}");
+}
+
+/// SHARD-v2 ix-cut: the SQL declarations a pinned cut reads are the ones in force at the cut, resolved by the one path
+/// the typed definitions are. A declaration made after the cut is the head's, and never the cut's. (Unrun guess: a side
+/// index may be declared on a table with no typed definition, which the candidate's `Declare` creates.)
+#[tokio::test]
+async fn a_sql_index_read_at_a_cut_uses_the_cut_s_declaration_and_not_the_head_s() {
+    use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
+
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let docs = TableRef::new("public", "docs");
+    let declare = |key: &[u8], name: &str| GuardedWrite {
+        then: vec![CatalogEffect::Declare {
+            table: docs.clone(),
+            change: Declaration::SideIndex(SideIndexDeclaration {
+                name: name.to_owned(), kind: rtdb_format::derived::KindId::literal("search"), columns: vec!["body".to_owned()],
+                partition_columns: Vec::new(), spec: vec![1],
+            }),
+        }].into(),
+        ..delete(key, Place::Home)
+    };
+    let first = home.transact(&[declare(b"sql-first", "docs_body")]).await.remove(0).unwrap();
+    let cut = Version(first.basis.position());
+    home.transact(&[declare(b"sql-second", "docs_title")]).await.remove(0).unwrap();
+
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let names = |declarations: Vec<rtdb_format::derived::IndexDeclaration>| -> Vec<String> {
+        declarations.into_iter().filter(|declaration| declaration.table == docs).map(|declaration| declaration.name).collect()
+    };
+    let head = Version(home.head().cut().basis.position());
+    assert_eq!(names(source.declarations_at(home.head(), cut).await.unwrap()), ["docs_body"], "the cut sees the declaration in force then");
+    let mut at_head = names(source.declarations_at(home.head(), head).await.unwrap());
+    at_head.sort();
+    assert_eq!(at_head, ["docs_body", "docs_title"], "the head sees both; the cut's read is not the head's");
+}

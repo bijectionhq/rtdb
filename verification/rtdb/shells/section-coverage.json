@@ -1,0 +1,89 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)": "pub fn complete\\(&self\\) -> bool \\{ self\\.owners > 0 && self\\.missing == 0 \\}",
+        "coverage is a conjunction: two owners' answers sum their missing sections and the owners that answered (SHARD-v2 ix-guard)": "missing: self\\.missing\\.saturating_add\\(other\\.missing\\), owners: self\\.owners\\.saturating_add\\(other\\.owners\\)",
+        "a speculative overlay that did not derive the projection owes the section (SHARD-v2 ix-guard)": "let overlay = u64::from\\(!snapshot\\.covers_overlay_sections\\(key\\)\\);",
+        "an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)": "Beside::Missing => missing \\+= 1,[\\s\\S]*?snapshot\\.live\\(\\)\\.section_coverage\\(key, cut\\)",
+        "the SQL declarations at a cut are those of the table definitions in force at its time (SHARD-v2 ix-cut)": "meta\\.tables_at\\(time\\)\\.flat_map\\(\\|\\(_, table\\)\\| table\\.side_indexes\\.values\\(\\)\\.cloned\\(\\)\\)"
+      },
+      "forbid": {
+        "coverage reads no row count": "row_count|rows\\(\\)\\.len|\\.len\\(\\) > 0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/live/state.rs"
+      ],
+      "require": {
+        "an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)": "if segment\\.sections\\.get\\(key\\)\\.is_some_and\\(\\|section\\| section\\.complete\\) \\{ held \\+= 1 \\} else \\{ missing \\+= 1 \\}",
+        "a segment begun above the cut, or ended before the index's generation, owes no section": "if position\\(first\\) > cut \\|\\| segment\\.last_rows_at\\.get\\(&key\\.table\\)\\.is_none_or\\(\\|last\\| \\*last < key\\.generation\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "an adopted coverage is the conjunction of every owner read at the basis (SHARD-v2 ix-guard)": "Some\\(kept\\) => kept\\.and\\(coverage\\),",
+        "a coverage read is answered from the signed sections at the cut, files and live segments": "crate::index::section_coverage\\(&reader\\.snapshot, &section, at\\.basis\\.position\\(\\)\\)",
+        "a write to the table touches its coverage read": "for \\(table, identity, generation\\) in self\\.coverages\\.keys\\(\\) \\{\\s*if written\\.iter\\(\\)\\.any\\(\\|write\\| write\\.meets_table\\(table\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a placed table's section coverage is asked of every owner at the pinned basis (SHARD-v2 ix-guard)": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
+        "a home table's section coverage is asked of home": "\\| ReadKey::Coverage \\{ \\.\\. \\} =>\\s*vec!\\[placement\\.owner\\(rtdb_value::id::Place::Home\\)\\.shard\\],",
+        "the owners of a placed table are every shard owning a range, home and the deciding shard": "placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME, own\\]\\)",
+        "the owners a coverage read is sent to are counted before it is read": "let owed = owners_owed\\(&split\\);",
+        "an owner that did not answer is never omitted: the read refuses incomplete": "if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE",
+        "every owner is counted before the round is used by a decision": "require_every_owner\\(&round, &owed\\)\\?;\\s*let set = match reads\\.take\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "an index's activation reads the owners' section coverage and takes the conjunction (SHARD-v2 ix-guard)": "let coverage = view\\.reads\\.coverage\\(&table\\.table_ref\\(\\), identity, generation\\)\\?;\\s*Ok\\(\\(\\(table, identity\\), coverage\\.complete\\(\\)\\)\\)"
+      },
+      "forbid": {
+        "no activation judges one head's files alone": "unsectioned\\(view\\.head"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a coverage request not held is a miss the next round reads": "self\\.held\\(ReadKey::Coverage \\{ table: table\\.clone\\(\\), identity, generation \\}\\)\\?;\\s*self\\.set\\.coverage\\(table, &identity, generation\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/index_read.rs"
+      ],
+      "require": {
+        "the SQL declarations at a cut resolve through the one path the typed definitions do (SHARD-v2 ix-cut)": "Ok\\(self\\.maintained_at\\(head, cut\\)\\.await\\?\\.declarations\\)"
+      },
+      "forbid": {
+        "no second resolution of the SQL declarations, and none from the head": "side_indexes|index_declarations|table_index_declarations"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "typed and SQL declarations are resolved together at the same cut (SHARD-v2 ix-cut)": "let declarations = rtdb_fold_persisted::index::declarations_at\\(&head\\.meta, time\\);"
+      }
+    }
+  ]
+}

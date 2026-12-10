@@ -16,6 +16,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_format::derived::IndexDeclaration;
 use rtdb_typed::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
 use rtdb_value::index_key::KeyRange;
 use rtdb_unit_store::cache::BufferPool;
@@ -124,6 +125,16 @@ pub trait SectionDerivation: Send + Sync {
 pub struct Maintained {
     pub keys: Vec<SectionKey>,
     pub derivation: Box<dyn SectionDerivation>,
+    /// The SQL side-index declarations in force at the same cut, resolved with the typed definitions by the one
+    /// resolution path ([`declarations_at`]): the SQL capture reads pinned owner sections with these, never the head's.
+    pub declarations: Vec<IndexDeclaration>,
+}
+
+/// The SQL side-index declarations of every table of `meta` as they stood at system time `time` (SHARD-v2 ix-cut): the
+/// table definitions in force then, whatever a later definition changed or dropped. Typed and SQL declarations are
+/// resolved together at one cut ([`Maintained`]); there is no second resolution.
+pub fn declarations_at(meta: &crate::history::DbHead, time: Timestamp) -> Vec<IndexDeclaration> {
+    meta.tables_at(time).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect()
 }
 
 /// The owner of a database's projections as maintenance reads it (wave 46 I1, I5): which indexes the database maintains
@@ -140,7 +151,7 @@ pub struct NoIndexes;
 #[async_trait::async_trait]
 impl Projections for NoIndexes {
     async fn maintained(&self, _head: &HeadState, _storage: &Arc<BufferPool>) -> Result<Maintained> {
-        Ok(Maintained { keys: Vec::new(), derivation: Box::new(NoIndexes) })
+        Ok(Maintained { keys: Vec::new(), derivation: Box::new(NoIndexes), declarations: Vec::new() })
     }
 }
 
@@ -160,6 +171,46 @@ pub fn covered(snapshot: &Snapshot, key: &SectionKey) -> bool {
     snapshot.live().covers_sections(key)
         && snapshot.covers_overlay_sections(key)
         && unsectioned(snapshot, key).is_empty()
+}
+
+/// What the signed sections of one owner say of one index at a cut: how many of the files and live segments the cut
+/// reads that hold rows of the index's generation carry its section (`held`), and how many do not (`missing`). The
+/// evidence is the sections alone: a row count, or an empty row result, says nothing of coverage. `owners` is how many
+/// owners' answers the value conjoins (one for one owner's read), so that an activation can tell an omitted owner from a
+/// covered one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionCoverage {
+    pub held: u64,
+    pub missing: u64,
+    pub owners: u32,
+}
+
+impl SectionCoverage {
+    /// Whether every owner answered and none misses a section: an answer of no owner covers nothing.
+    pub fn complete(&self) -> bool { self.owners > 0 && self.missing == 0 }
+
+    /// The conjunction of two owners' answers at one basis: covered only where both are, never where one is left out.
+    pub fn and(self, other: Self) -> Self {
+        Self { held: self.held.saturating_add(other.held), missing: self.missing.saturating_add(other.missing), owners: self.owners.saturating_add(other.owners) }
+    }
+}
+
+/// What `snapshot`'s signed sections say of `key`'s index at log position `cut`: every live file of the table that holds
+/// rows of the key's generation, and every live segment (unflushed rows included) from the key's generation on that
+/// holds rows of the table and begins at or below `cut`, must carry its section. One owner's answer.
+pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> SectionCoverage {
+    let (mut held, mut missing) = (0u64, 0u64);
+    for trie in snapshot.trie_entries(&key.table) {
+        match section_object(trie, key) {
+            Beside::Predates => {}
+            Beside::Held(_) => held += 1,
+            Beside::Missing => missing += 1,
+        }
+    }
+    let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);
+    // A speculative overlay with rows of the generation that did not derive the projection owes the section too.
+    let overlay = u64::from(!snapshot.covers_overlay_sections(key));
+    SectionCoverage { held: held + live_held, missing: missing + live_missing + overlay, owners: 1 }
 }
 
 /// Where a file stands for one index: its rows all predate the index's generation (it holds none of its entries), its
@@ -291,6 +342,20 @@ mod tests {
         assert!(repairable(&StorageError::CorruptUnit { key: "section".into(), reason: "bad digest".into() }));
         assert!(!repairable(&StorageError::ErasedUnderView));
         assert!(!repairable(&StorageError::PermissionDenied { key: "section".into(), message: "no read access".into() }));
+    }
+
+    /// SHARD-v2 ix-guard: coverage is a conjunction over every owner. A missing section on one owner uncovers the
+    /// whole, and an answer of no owner covers nothing, whatever sections it counts.
+    #[test]
+    fn section_coverage_is_a_conjunction_and_an_empty_answer_covers_nothing() {
+        let covered = SectionCoverage { held: 2, missing: 0, owners: 1 };
+        let lacking = SectionCoverage { held: 0, missing: 1, owners: 1 };
+        assert!(covered.complete());
+        assert!(covered.and(covered).complete());
+        assert!(!covered.and(lacking).complete());
+        assert!(!lacking.and(covered).complete());
+        assert_eq!(covered.and(covered).owners, 2);
+        assert!(!SectionCoverage { held: 9, missing: 0, owners: 0 }.complete(), "sections counted by no owner prove nothing");
     }
 
     fn entry(key: &[u8], iid: u8, at: u64, sign: Sign) -> SignedEntry {

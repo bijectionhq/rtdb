@@ -20,6 +20,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::head::HeadState;
+use rtdb_format::derived::IndexDeclaration;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::index::{Maintained, Repair, repaired_sections_at};
 use rtdb_value::coord::{Cut as Basis, TimedCut};
@@ -58,6 +59,13 @@ impl SectionSource {
     pub async fn maintained_at(&self, head: &HeadState, cut: Version) -> Result<Maintained> {
         let at = TimedCut { basis: Basis::new(head.cut().basis.database_id(), cut.0), system_time: self.cut_time(head, cut).await? };
         TypedProjections.maintained_at(head, &self.storage, at).await
+    }
+
+    /// The SQL side-index declarations of `head` as they stood at `cut`, resolved by the one path the typed definitions
+    /// are ([`Self::maintained_at`]): the SQL capture reads each pinned owner's section views with these, never with a
+    /// declaration a later version changed or dropped.
+    pub async fn declarations_at(&self, head: &HeadState, cut: Version) -> Result<Vec<IndexDeclaration>> {
+        Ok(self.maintained_at(head, cut).await?.declarations)
     }
 
     /// The sections of `key` within `range` that `head` reads at `cut`: its head sections and the section beside each

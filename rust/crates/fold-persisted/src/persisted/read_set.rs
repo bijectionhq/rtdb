@@ -18,6 +18,7 @@ use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_value::fork_filter::ForkFilter;
+use rtdb_typed::index::section::SectionKey;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -41,13 +42,18 @@ pub enum ReadKey {
     /// or below `pos` on each shard the read reaches. One shard's is its [`ReadKey::BatchTime`]; reads across shards
     /// read it on every shard and keep the newest ([`ReadSet::adopt`]).
     CutTime { pos: u64 },
+    /// Whether the owner's signed sections cover the index of projection `identity` of `table` under `generation` at the
+    /// cut (SHARD-v2 ix-guard, round-27 E4): every live file and every live segment, unflushed ones included, that holds
+    /// rows of that generation carries the index's section. The answer is the sections' own
+    /// ([`crate::index::SectionCoverage`]); a row count, or an empty row result, is never evidence of coverage.
+    Coverage { table: TableRef, identity: [u8; 32], generation: u64 },
 }
 
 impl ReadKey {
     /// The table whose files the key reads.
     pub fn table(&self) -> TableRef {
         match self {
-            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } => table.clone(),
+            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
             Self::Receipt { .. } => receipts_table(),
             Self::BatchTime { .. } | Self::CutTime { .. } => batches_table(),
         }
@@ -117,6 +123,7 @@ pub struct ReadSet {
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
+    coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
@@ -127,7 +134,7 @@ pub struct ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0 }
+            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0 }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
@@ -203,6 +210,7 @@ impl ReadSet {
             ReadKey::Receipt { anchor, namespace, key } => self.receipts.contains_key(&(*anchor, *namespace, key.clone())),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::CutTime { pos } => self.cut_times.contains_key(pos),
+            ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
         }
     }
 
@@ -218,6 +226,7 @@ impl ReadSet {
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
         self.cut_times.extend(other.cut_times);
+        self.coverages.extend(other.coverages);
         self.across = self.across.or(other.across);
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
@@ -268,8 +277,23 @@ impl ReadSet {
             let kept = self.cut_times.entry(pos).or_insert(time);
             *kept = (*kept).max(time);
         }
+        // Coverage is a conjunction over every owner read at the basis: an owner's missing section makes the whole
+        // missing, and the owners answered are summed so that an omitted owner is seen as one ([`SectionCoverage::and`]).
+        for (key, coverage) in other.coverages {
+            let joined = match self.coverages.get(&key) {
+                Some(kept) => kept.and(coverage),
+                None => coverage,
+            };
+            self.coverages.insert(key, joined);
+        }
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
+    }
+
+    /// What the owners read for `key` say of the sections of the index of projection `identity` of `table` under
+    /// `generation`: one owner's answer, or the conjunction of every owner's once the set adopted the others.
+    pub fn coverage(&self, table: &TableRef, identity: &[u8; 32], generation: u64) -> Result<crate::index::SectionCoverage> {
+        self.coverages.get(&(table.clone(), *identity, generation)).copied().ok_or_else(miss)
     }
 
     /// `None` when `key` is not a prefetched `Count`.
@@ -438,6 +462,11 @@ impl ReadSet {
                 touched.insert(ReadKey::Count { table: table.clone(), range: range.clone() });
             }
         }
+        for (table, identity, generation) in self.coverages.keys() {
+            if written.iter().any(|write| write.meets_table(table)) {
+                touched.insert(ReadKey::Coverage { table: table.clone(), identity: *identity, generation: *generation });
+            }
+        }
         for (anchor, namespace, key) in self.receipts.keys() {
             touched.insert(ReadKey::Receipt { anchor: *anchor, namespace: *namespace, key: key.clone() });
         }
@@ -463,7 +492,7 @@ impl ReadSet {
         let named: BTreeSet<TableRef> = touched.iter().filter_map(|key| match key {
             ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => Some(table.clone()),
             ReadKey::Receipt { .. } => Some(receipts_table()),
-            ReadKey::Count { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. } => None,
+            ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. } => None,
         }).collect();
         let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
         for table in named {
@@ -532,7 +561,8 @@ impl ReadSet {
                         residual.insert(key);
                     }
                 }
-                ReadKey::Count { .. } => {
+                // A write may add a segment or a file: the section is read again at the new head.
+                ReadKey::Count { .. } | ReadKey::Coverage { .. } => {
                     residual.insert(key);
                 }
             }
@@ -555,6 +585,7 @@ impl ReadSet {
         self.receipts.extend(fresh.receipts);
         self.batch_times.extend(fresh.batch_times);
         self.cut_times.extend(fresh.cut_times);
+        self.coverages.extend(fresh.coverages);
         self.across = self.across.or(fresh.across);
         self.bytes = self.bytes.saturating_add(fresh.bytes);
         Ok(self)
@@ -691,6 +722,11 @@ pub async fn prefetch(
             ReadKey::CutTime { pos } => {
                 let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
                 set.cut_times.insert(*pos, time);
+            }
+            ReadKey::Coverage { table, identity, generation } => {
+                // Read from the signed sections alone, files and live segments, at the cut: no row is read.
+                let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
+                set.coverages.insert((table.clone(), *identity, *generation), crate::index::section_coverage(&reader.snapshot, &section, at.basis.position()));
             }
         }
     }
@@ -1833,6 +1869,49 @@ mod tests {
     fn footprint(position: u64, table: &TableRef, rows: &[(u8, Option<&[u8]>)]) -> ReadFootprint {
         let touch = TableTouch { whole: false, rows: rows.iter().map(|(iid, key)| (Iid([*iid; 16]), key.map(<[u8]>::to_vec))).collect() };
         ReadFootprint { position, tables: Some(BTreeMap::from([(table.clone(), touch)])) }
+    }
+
+    fn coverage_read(position: u64, coverage: crate::index::SectionCoverage) -> ReadSet {
+        let mut set = read_at(position);
+        set.coverages.insert((TableRef::new("app", "parts"), [7; 32], 3), coverage);
+        set
+    }
+
+    /// SHARD-v2 ix-guard: the coverage of a placed table's index is the conjunction of every owner's answer at the
+    /// basis. One owner lacking a section makes the whole lack it, and the owners adopted are counted, so a caller
+    /// holding the number it asked sees an omitted owner.
+    #[test]
+    fn adopted_coverage_is_the_conjunction_of_every_owner_and_counts_the_owners_that_answered() {
+        use crate::index::SectionCoverage;
+        let table = TableRef::new("app", "parts");
+        let covered = SectionCoverage { held: 2, missing: 0, owners: 1 };
+        let lacking = SectionCoverage { held: 1, missing: 1, owners: 1 };
+
+        let mut both = coverage_read(5, covered);
+        both.adopt(coverage_read(5, covered)).unwrap();
+        let joined = both.coverage(&table, &[7; 32], 3).unwrap();
+        assert!(joined.complete() && joined.owners == 2, "two covered owners cover");
+
+        let mut one_lacks = coverage_read(5, covered);
+        one_lacks.adopt(coverage_read(5, lacking)).unwrap();
+        let joined = one_lacks.coverage(&table, &[7; 32], 3).unwrap();
+        assert!(!joined.complete() && joined.owners == 2, "an owner without its section uncovers the table");
+
+        let alone = coverage_read(5, covered);
+        assert_eq!(alone.coverage(&table, &[7; 32], 3).unwrap().owners, 1, "an owner left out shows as one answer fewer");
+        assert!(alone.coverage(&table, &[7; 32], 4).is_err(), "a generation not read is a miss, not an answer");
+        assert!(alone.contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
+    }
+
+    /// A write to the table may add a file or a segment: its coverage is read again, and a write elsewhere leaves it.
+    #[test]
+    fn a_write_to_the_table_touches_its_coverage_read() {
+        let table = TableRef::new("app", "parts");
+        let set = coverage_read(4, crate::index::SectionCoverage { held: 1, missing: 0, owners: 1 });
+        let there = footprint(5, &table, &[(1, None)]);
+        let elsewhere = footprint(5, &TableRef::new("app", "other"), &[(1, None)]);
+        assert!(set.touched(4, &[&there]).contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
+        assert!(!set.touched(4, &[&elsewhere]).iter().any(|key| matches!(key, ReadKey::Coverage { .. })));
     }
 
     fn read_at(position: u64) -> ReadSet {

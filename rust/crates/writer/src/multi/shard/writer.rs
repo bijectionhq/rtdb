@@ -56,6 +56,8 @@ use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod carries;
 mod cross;
+#[cfg(test)]
+pub(in crate::multi::shard) use cross::{owners_owed, require_every_owner, split_keys};
 mod entry;
 mod expiry;
 pub use expiry::{row_place, row_place_by};

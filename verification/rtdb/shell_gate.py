@@ -3774,6 +3774,72 @@ class ShellTests(unittest.TestCase):
             "        let buffers = Arc::clone(&self.buffers);\n        let action = plan_router_maintenance_for(",
             ("        let buffers = Arc::clone(&self.buffers);\n        let _ = rtdb_tx::typed::router_maintenance::plan_router_maintenance(&head, &buffers, &memory, || false);\n        let action = plan_router_maintenance_for(",))
 
+    def test_a_generation_activates_only_when_every_owner_s_signed_sections_cover_it(self):
+        shell = "section-coverage"
+        for law, original, replacements in (
+            ("a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)",
+             "pub fn complete(&self) -> bool { self.owners > 0 && self.missing == 0 }",
+             ("pub fn complete(&self) -> bool { self.missing == 0 }", "pub fn complete(&self) -> bool { self.owners > 0 }")),
+            ("coverage is a conjunction: two owners' answers sum their missing sections and the owners that answered (SHARD-v2 ix-guard)",
+             "missing: self.missing.saturating_add(other.missing), owners: self.owners.saturating_add(other.owners)",
+             ("missing: self.missing.min(other.missing), owners: self.owners.saturating_add(other.owners)",
+              "missing: self.missing.saturating_add(other.missing), owners: self.owners.max(other.owners)")),
+            ("a speculative overlay that did not derive the projection owes the section (SHARD-v2 ix-guard)",
+             "let overlay = u64::from(!snapshot.covers_overlay_sections(key));", ("let overlay = 0u64;",)),
+            ("an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)",
+             "Beside::Missing => missing += 1,", ("Beside::Missing => {}",)),
+            ("a segment begun above the cut, or ended before the index's generation, owes no section",
+             "if position(first) > cut || segment.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation) { continue; }", ("",)),
+            ("an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)",
+             "if segment.sections.get(key).is_some_and(|section| section.complete) { held += 1 } else { missing += 1 }", ("held += 1",)),
+            ("an adopted coverage is the conjunction of every owner read at the basis (SHARD-v2 ix-guard)",
+             "Some(kept) => kept.and(coverage),", ("Some(kept) => *kept,",)),
+            ("a coverage read is answered from the signed sections at the cut, files and live segments",
+             "crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
+             ("crate::index::SectionCoverage { held: 1, missing: 0, owners: 1 }",)),
+            ("a write to the table touches its coverage read",
+             "if written.iter().any(|write| write.meets_table(table)) {\n                touched.insert(ReadKey::Coverage",
+             ("if false {\n                touched.insert(ReadKey::Coverage",)),
+            ("a placed table's section coverage is asked of every owner at the pinned basis (SHARD-v2 ix-guard)",
+             "ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),",
+             ("ReadKey::Coverage { table, .. } if placed(table) => vec![own],",)),
+            ("a home table's section coverage is asked of home",
+             "| ReadKey::Coverage { .. } =>\n                vec![placement.owner(rtdb_value::id::Place::Home).shard],",
+             ("| ReadKey::Coverage { .. } =>\n                vec![own],",)),
+            ("the owners of a placed table are every shard owning a range, home and the deciding shard",
+             "placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own])",
+             ("placement.shards().take(1).chain([ShardId::HOME, own])",)),
+            ("the owners a coverage read is sent to are counted before it is read",
+             "let owed = owners_owed(&split);", ("let owed = BTreeMap::new();",)),
+            ("an owner that did not answer is never omitted: the read refuses incomplete",
+             "if answered != *owners {", ("if answered == 0 {",)),
+            ("every owner is counted before the round is used by a decision",
+             "require_every_owner(&round, &owed)?;\n        let set = match reads.take()", ("let set = match reads.take()",)),
+            ("an index's activation reads the owners' section coverage and takes the conjunction (SHARD-v2 ix-guard)",
+             "Ok(((table, identity), coverage.complete()))", ("Ok(((table, identity), true))", "Ok(((table, identity), coverage.held > 0))")),
+            ("a coverage request not held is a miss the next round reads",
+             "self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;",
+             ("",)),
+            ("the SQL declarations at a cut resolve through the one path the typed definitions do (SHARD-v2 ix-cut)",
+             "Ok(self.maintained_at(head, cut).await?.declarations)", ("Ok(head.meta.tables_at(Timestamp::MAX).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect())",)),
+            ("the SQL declarations at a cut are those of the table definitions in force at its time (SHARD-v2 ix-cut)",
+             "meta.tables_at(time).flat_map(", ("meta.tables_at(Timestamp::MAX).flat_map(",)),
+            ("typed and SQL declarations are resolved together at the same cut (SHARD-v2 ix-cut)",
+             "rtdb_fold_persisted::index::declarations_at(&head.meta, time)", ("rtdb_fold_persisted::index::declarations_at(&head.meta, Timestamp::MAX)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_forbidden_replacements(
+            shell, "no activation judges one head's files alone",
+            "    let time = view.cut.system_time;\n    let reads = submit.defined_tables()",
+            ("    let time = view.cut.system_time;\n    let _ = rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &SectionKey { table: TableRef::new(\"a\", \"b\"), identity: [0; 32], generation: 0 });\n    let reads = submit.defined_tables()",))
+        self.check_forbidden_replacements(
+            shell, "coverage reads no row count",
+            "    let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);",
+            ("    let (live_held, live_missing) = (snapshot.live().row_count().min(1), 0);",))
+        self.check_forbidden_replacements(
+            shell, "no second resolution of the SQL declarations, and none from the head",
+            "    pub async fn declarations_at(", ("    pub fn heads_declarations(head: &HeadState) -> usize { head.snapshot().index_declarations().count() }\n    pub async fn declarations_at(",))
+
     def test_every_pinned_read_at_a_cut_takes_the_one_time_home_granted_the_version_line(self):
         shell = "cut-time"
         for law, original, replacements in (

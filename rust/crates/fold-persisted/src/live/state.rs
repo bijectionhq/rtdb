@@ -1027,6 +1027,21 @@ impl LiveIndex {
         self.segments().all(|segment| segment.covers(key))
     }
 
+    /// How many live segments the cut at log position `cut` reads carry the head section of `key`'s index, and how many
+    /// lack it: a segment counts when it holds rows of the index's table, begins at or below `cut` and wrote rows of the table at or above
+    /// the index's generation (an older one holds none of its entries). Unflushed rows are evidence only through a
+    /// complete head section; a segment's row count is not.
+    pub fn section_coverage(&self, key: &rtdb_typed::index::section::SectionKey, cut: u64) -> (u64, u64) {
+        let position = |tx: TransactionKey| u64::try_from(tx.tx_id.0).unwrap_or(0);
+        let (mut held, mut missing) = (0u64, 0u64);
+        for segment in self.segments() {
+            let Some((first, _)) = segment.span else { continue };
+            if position(first) > cut || segment.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation) { continue; }
+            if segment.sections.get(key).is_some_and(|section| section.complete) { held += 1 } else { missing += 1 }
+        }
+        (held, missing)
+    }
+
     /// Every table with live rows, once each.
     pub fn table_names(&self) -> impl Iterator<Item = &TableRef> {
         let mut seen = std::collections::BTreeSet::new();

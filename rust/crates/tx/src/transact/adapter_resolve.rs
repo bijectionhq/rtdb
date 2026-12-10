@@ -239,7 +239,7 @@ impl ViewPredecessor {
             let visibility = view.meta().visibility(&table.table_ref())?;
             Some((table.clone(), visibility.column.clone()))
         }).collect();
-        predecessor.covered = covered(view, &predecessor.definitions, submit);
+        predecessor.covered = covered(view, &predecessor.definitions, submit)?;
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
             if let adapter::Guard::Witnessed { sealed } = guard {
@@ -752,30 +752,28 @@ pub(super) fn cancelled_deadlines(
     Ok(cancelled)
 }
 
-/// Whether every live and persisted segment at the view's head carries the section of each staged index of a table
-/// the submission defines, under the table's generation there.
+/// Whether the signed sections of every owner carry the section of each index a table the submission defines stages,
+/// under the table's generation at the view's cut, unflushed segments included ([`ReadKey::Coverage`], SHARD-v2
+/// ix-guard): a placed table's is the conjunction of every owner's at the one basis the decision reads, where an owner
+/// that cannot answer refuses the read rather than dropping out of it. A request not yet read is a miss, so that one
+/// round asks for every index's coverage.
 fn covered(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit,
-) -> BTreeMap<(TableName, [u8; 32]), bool> {
+) -> Result<BTreeMap<(TableName, [u8; 32]), bool>> {
     let time = view.cut.system_time;
-    submit.defined_tables().into_iter().filter_map(|table| definitions.get(&table).map(|defined| (table, defined)))
+    let reads = submit.defined_tables().into_iter().filter_map(|table| definitions.get(&table).map(|defined| (table, defined)))
         .flat_map(|(table, defined)| {
             let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
             defined.staged.iter().filter_map(move |stage| {
                 let projection = rtdb_typed::derive::projection(&defined.def, &stage.index, &stage.added_columns)?;
-                let key = SectionKey { table: table.table_ref(), identity: projection.identity(), generation };
-                let ready = locally_covered(view.head, &key);
-                Some(((table.clone(), key.identity), ready))
+                Some((table.clone(), projection.identity(), generation))
             }).collect::<Vec<_>>()
-        }).collect()
-}
-
-fn locally_covered(head: &rtdb_fold_persisted::HeadState, key: &SectionKey) -> bool {
-    let snapshot = head.snapshot();
-    if !snapshot.placement(&key.table).is_home() && head.meta.shard_placement().has_placed_owners() {
-        return false;
-    }
-    head.unresident([&key.table]).is_empty() && rtdb_fold_persisted::index::covered(snapshot, key)
+        }).collect::<Vec<_>>();
+    let answers = all_read(reads.into_iter().map(|(table, identity, generation)| {
+        let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;
+        Ok(((table, identity), coverage.complete()))
+    }))?;
+    Ok(answers.into_iter().collect())
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.

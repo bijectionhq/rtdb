@@ -618,7 +618,9 @@ impl TypedProjections {
                 keys.push(router.key.clone());
             }
         }
-        Ok(Maintained { keys, derivation: Box::new(RoutedDerivation { base: TypedDerivation { definitions }, routers }) })
+        // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
+        let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, time);
+        Ok(Maintained { keys, derivation: Box::new(RoutedDerivation { base: TypedDerivation { definitions }, routers }), declarations })
     }
 }
 
