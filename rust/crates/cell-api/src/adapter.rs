@@ -399,7 +399,7 @@ mod tests {
             answer: Answer::Nearest {
                 page: RankedPage {
                     rows: Vec::new(), resume: None,
-                    footprint: ReadFootprint { table, places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new() },
+                    footprint: ReadFootprint { table, places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(), derived: None },
                 },
                 served: VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 0 },
             },

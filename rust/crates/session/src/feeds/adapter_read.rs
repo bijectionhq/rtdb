@@ -593,9 +593,9 @@ async fn text_answer(
         } else {
             None
         };
-        inputs.push((*captured, ranges, sections, admitted));
+        inputs.push((*captured, ranges, sections, admitted, key));
     }
-    let reads: Vec<_> = inputs.iter().map(|(_, ranges, sections, admitted)| {
+    let reads: Vec<_> = inputs.iter().map(|(_, ranges, sections, admitted, _)| {
         (ranges, sections.read().with_admitted_versions(admitted.as_ref()))
     }).collect();
     let ranked = text.rank(&reads, &query.staged, additions.iter().copied(), column)?;
@@ -604,12 +604,14 @@ async fn text_answer(
         generation.update(generation_id.to_be_bytes());
         generation.update(identity);
     }
-    let mut window = query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked))
+    let mut window = query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits))
         .map_err(invalid_predicate)?;
-    let start = ranked.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
-    for candidates in ranked[start..].chunks(128) {
+    let start = ranked.hits.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
+    let mut certified_prefix = start;
+    for candidates in ranked.hits[start..].chunks(128) {
         let first = &candidates[0];
         if window.beyond_page(first.score, &first.id, &first.place) { break; }
+        certified_prefix += candidates.len();
         let candidates: Vec<_> = candidates.iter()
             .filter(|hit| window.may_include(hit.score, &hit.id, &hit.place)).collect();
         let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
@@ -620,7 +622,7 @@ async fn text_answer(
         }
         let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
-            let (captured, _, _, _) = &inputs[partition];
+            let (captured, _, _, _, _) = &inputs[partition];
             let found = seek_ranges(captured, &table, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
             work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
@@ -644,7 +646,11 @@ async fn text_answer(
             }
         }
     }
-    Ok((Answer::Ranked(window.finish()), work))
+    let mut page = window.finish();
+    page.footprint.derived = Some(ranked.footprint(
+        inputs.iter().map(|(_, ranges, _, _, key)| (key, ranges)), certified_prefix,
+    ));
+    Ok((Answer::Ranked(page), work))
 }
 
 /// Bind the cursor to candidate order and scores after erasure, visibility and staged edits.

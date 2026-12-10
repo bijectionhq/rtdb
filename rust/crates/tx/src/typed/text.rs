@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_core::index::{
     projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document},
     section::{IndexRead, SignedEntry, Summary, ValidSlice},
-    witness::{TextStatistics, bm25},
+    witness::{Footprint, TextCandidate, TextStability, TextStatistics, bm25},
 };
+use rtdb_fold_persisted::index::SectionKey;
 use rtdb_format::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place},
     place::row_key,
@@ -18,6 +19,7 @@ use super::{
     filter::{Filter, ValidSelect},
     model::{F64, Row, TextAnalyzer, Value},
     query::Staged,
+    witness::DerivedFootprint,
 };
 
 /// One corpus document named by the query's postings, with its score at the read cut.
@@ -26,6 +28,35 @@ pub struct Hit<'r> {
     pub id: Vec<u8>,
     pub place: Vec<u8>,
     pub score: F64,
+    candidate: TextCandidate,
+}
+
+pub struct RankedText<'r> {
+    pub hits: Vec<Hit<'r>>,
+    statistics: TextStatistics,
+}
+
+impl RankedText<'_> {
+    /// Certify the order through the lookahead, including any candidates skipped by a residual row check.
+    pub fn footprint<'a>(self, partitions: impl Iterator<Item = (&'a SectionKey, &'a TextRanges<'a>)>, prefix: usize) -> DerivedFootprint {
+        let mut documents = Vec::new();
+        let mut terms = vec![Vec::new(); self.statistics.frequencies.len()];
+        let mut places = BTreeMap::<_, BTreeSet<_>>::new();
+        for (key, ranges) in partitions {
+            places.entry(key.clone()).or_default().extend(ranges.places.iter().cloned());
+            documents.extend_from_slice(&ranges.documents);
+            for (term, posting) in terms.iter_mut().zip(&ranges.postings) {
+                term.extend_from_slice(posting);
+            }
+        }
+        let footprint = if terms.is_empty() {
+            Footprint::keys(Vec::new())
+        } else {
+            let candidates: Vec<_> = self.hits.into_iter().map(|hit| hit.candidate).collect();
+            Footprint::text(documents, terms, TextStability::centered(self.statistics, &candidates, prefix))
+        };
+        DerivedFootprint::new(places, footprint)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -123,8 +154,10 @@ impl<'a> TextRead<'a> {
     pub fn rank<'r>(
         &self, partitions: &[(&TextRanges<'_>, IndexRead<'_>)], staged: &Staged,
         additions: impl Iterator<Item = &'r Row>, column: &str,
-    ) -> Result<Vec<Hit<'r>>> {
-        if self.terms.is_empty() { return Ok(Vec::new()); }
+    ) -> Result<RankedText<'r>> {
+        if self.terms.is_empty() {
+            return Ok(RankedText { hits: Vec::new(), statistics: TextStatistics { documents: 0, length: 0, frequencies: Vec::new() } });
+        }
         let mut frequencies = vec![0i128; self.terms.len()];
         let added: Vec<_> = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
             let document = match row.columns.get(column) { Some(Value::Utf8(text)) => text.as_str(), _ => "" };
@@ -149,40 +182,46 @@ impl<'a> TextRead<'a> {
                 frequencies[index] += i128::from(local.rows) - i128::from(removed.rows);
             }
         }
-        if documents == 0 || length == 0 { return Ok(Vec::new()); }
         let statistics = TextStatistics { documents, length, frequencies };
+        if documents == 0 || length == 0 { return Ok(RankedText { hits: Vec::new(), statistics }); }
         let average = statistics.average();
         let idfs: Vec<_> = (0..self.terms.len()).map(|term| statistics.idf(term)).collect();
 
-        let mut scores: BTreeMap<(Vec<u8>, Vec<u8>, VersionId, usize), f64> = BTreeMap::new();
+        let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId, usize), (f64, TextCandidate)>::new();
         for (partition, (ranges, read)) in partitions.iter().enumerate() {
-            for (ranges, &idf) in ranges.postings.iter().zip(&idfs) {
+            for (term, (ranges, &idf)) in ranges.postings.iter().zip(&idfs).enumerate() {
                 let Some(idf) = idf else { continue };
                 for range in ranges {
                     for entry in read.scan_valid(range, self.window, self.now) {
                         let Posting { place, id, frequency, length, fields } = posting(entry)?;
                         if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
                         if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
-                        *scores.entry((id, place, entry.version, partition)).or_default() += bm25(idf, average, frequency, length);
+                        let (score, candidate) = scores.entry((id, place, entry.version, partition))
+                            .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
+                        *score += bm25(idf, average, f64::from(frequency), f64::from(length));
+                        candidate.frequencies.push((term, frequency));
                     }
                 }
             }
         }
-        let mut hits: Vec<_> = scores.into_iter().map(|((id, place, version, partition), score)| {
-            Hit { document: Document::Stored { version, partition }, id, place, score: F64(score) }
+        let mut hits: Vec<_> = scores.into_iter().map(|((id, place, version, partition), (score, candidate))| {
+            Hit { document: Document::Stored { version, partition }, id, place, score: F64(score), candidate }
         }).collect();
         hits.extend(added.into_iter().filter_map(|(row, length, terms)| {
             if !self.covered.matches_row(row) { return None; }
-            let score: f64 = terms.into_iter().filter_map(|(index, frequency)| {
+            let score: f64 = terms.iter().copied().filter_map(|(index, frequency)| {
                 idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
             }).sum();
-            (score > 0.0).then(|| Hit { document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score) })
+            (score > 0.0).then(|| Hit {
+                document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
+                candidate: TextCandidate { length, frequencies: terms },
+            })
         }));
         hits.sort_unstable_by(|left, right| {
             right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
                 .then_with(|| left.document.version_order().cmp(&right.document.version_order()))
         });
-        Ok(hits)
+        Ok(RankedText { hits, statistics })
     }
 
 }
@@ -208,8 +247,8 @@ fn corrupt_posting() -> Anomaly {
 struct Posting<'a> {
     place: Vec<u8>,
     id: Vec<u8>,
-    frequency: f64,
-    length: f64,
+    frequency: u32,
+    length: u32,
     fields: &'a [u8],
 }
 
@@ -223,7 +262,7 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
         let tf = u32::from_be_bytes(suffix.get(..4)?.try_into().ok()?);
         let len = u32::from_be_bytes(suffix.get(4..8)?.try_into().ok()?);
         (rest.len() == VersionId::ENCODED).then_some(Posting {
-            place, id, frequency: f64::from(tf), length: f64::from(len), fields,
+            place, id, frequency: tf, length: len, fields,
         })
     }
     decode(entry).ok_or_else(corrupt_posting)

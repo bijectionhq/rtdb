@@ -9,3 +9,4 @@ pub mod model;
 pub mod query;
 pub mod text;
 pub mod total;
+pub mod witness;

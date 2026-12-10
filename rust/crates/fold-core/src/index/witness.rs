@@ -5,7 +5,7 @@ use rtdb_format::index_key::KeyRange;
 use super::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Footprint {
     candidates: Vec<KeyRange>,
     text: Option<TextFootprint>,
@@ -35,7 +35,7 @@ impl Footprint {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TextFootprint {
     documents: Vec<KeyRange>,
     terms: Vec<Vec<KeyRange>>,
@@ -160,7 +160,7 @@ pub fn bm25(idf: f64, average: f64, frequency: f64, length: f64) -> f64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextCandidate {
     pub length: u32,
-    pub frequencies: Vec<u32>,
+    pub frequencies: Vec<(usize, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,16 +177,16 @@ impl CountBand {
 
 /// A recentered box on document count, average length and each query term's frequency.
 /// An exact center is used when the candidate order cannot be certified in a wider box.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextStability {
     center: TextStatistics,
     bounds: Option<TextBounds>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TextBounds {
     documents: CountBand,
-    average: (f64, f64),
+    length: CountBand,
     frequencies: Vec<CountBand>,
 }
 
@@ -210,7 +210,7 @@ impl TextStability {
         now.valid() && match &self.bounds {
             None => self.center == *now,
             Some(bounds) => bounds.documents.contains(now.documents)
-                && (bounds.average.0..=bounds.average.1).contains(&now.average())
+                && bounds.average().contains(&now.average())
                 && now.frequencies.iter().zip(&bounds.frequencies).all(|(&value, band)| band.contains(value)),
         }
     }
@@ -220,24 +220,27 @@ impl TextBounds {
     fn around(center: &TextStatistics, divisor: i128) -> Self {
         let documents = CountBand::around(center.documents, divisor);
         let length = CountBand::around(center.length, divisor);
-        let average = (length.min as f64 / documents.max as f64, length.max as f64 / documents.min.max(1) as f64);
         let frequencies = center.frequencies.iter().map(|&frequency| CountBand::around(frequency, divisor)).collect();
-        Self { documents, average, frequencies }
+        Self { documents, length, frequencies }
+    }
+
+    fn average(&self) -> std::ops::RangeInclusive<f64> {
+        self.length.min as f64 / self.documents.max as f64
+            ..=self.length.max as f64 / self.documents.min.max(1) as f64
     }
 
     fn score(&self, candidate: &TextCandidate) -> Option<(f64, f64)> {
-        if self.average.0 == 0.0 || self.documents.min == 0 || self.frequencies.len() != candidate.frequencies.len() {
-            return None;
-        }
+        let average = self.average();
+        if *average.start() == 0.0 || self.documents.min == 0 { return None; }
         let mut lower = 0.0;
         let mut upper = 0.0;
-        for (band, &frequency) in self.frequencies.iter().zip(&candidate.frequencies) {
-            if frequency == 0 { continue; }
+        for &(term, frequency) in &candidate.frequencies {
+            let band = self.frequencies.get(term)?;
             let frequency = f64::from(frequency);
             let length = f64::from(candidate.length);
             let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min, band.max) };
-            lower += bm25(lowest_idf, self.average.0, frequency, length);
-            upper += bm25(idf(self.documents.max, band.min.max(1)), self.average.1, frequency, length);
+            lower += bm25(lowest_idf, *average.start(), frequency, length);
+            upper += bm25(idf(self.documents.max, band.min.max(1)), *average.end(), frequency, length);
         }
         Some((lower, upper))
     }
@@ -277,8 +280,8 @@ mod tests {
 
     fn text() -> Footprint {
         let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30] };
-        let strong = TextCandidate { length: 40, frequencies: vec![20] };
-        let weak = TextCandidate { length: 90, frequencies: vec![1] };
+        let strong = TextCandidate { length: 40, frequencies: vec![(0, 20)] };
+        let weak = TextCandidate { length: 90, frequencies: vec![(0, 1)] };
         Footprint::text(
             vec![prefix_range(b"documents/".to_vec())],
             vec![vec![prefix_range(b"postings/query/".to_vec())]],

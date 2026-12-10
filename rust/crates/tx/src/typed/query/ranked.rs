@@ -32,11 +32,12 @@ pub struct ReadFootprint {
     pub table: TableName,
     pub places: BTreeSet<Vec<u8>>,
     pub families: BTreeSet<Vec<u8>>,
+    pub derived: Option<crate::typed::witness::DerivedFootprint>,
 }
 
 impl From<&Predicate> for ReadFootprint {
     fn from(predicate: &Predicate) -> Self {
-        Self { table: predicate.table.clone(), places: predicate.places.clone(), families: predicate.families.clone() }
+        Self { table: predicate.table.clone(), places: predicate.places.clone(), families: predicate.families.clone(), derived: None }
     }
 }
 
