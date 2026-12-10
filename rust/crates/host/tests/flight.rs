@@ -1274,7 +1274,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), None).await.unwrap();
     let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
     let (restarted, driver, listener) = support::bind_flight(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0))), None).await.unwrap();
-    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener));
+    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, Default::default()));
     let mut later = Client::connect(&restarted, None).await;
     assert_eq!(integer(&later.redeem(&run).await[0], 0, 0), 1, "the run ticket reads at the basis it was described at");
     let ticket = inspection.endpoint[0].ticket.clone().unwrap();

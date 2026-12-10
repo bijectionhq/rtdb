@@ -99,7 +99,7 @@ pub struct ServerDriver {
     node: NodeDriver,
     accept_loops: Vec<ListenerAccept>,
     pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
-    flight: Vec<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
+    flight: Vec<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
     health: Option<(HealthHandle, HealthDriver)>,
     registrations: Vec<rtdb_metrics::MetricRegistration>,
     tracing: Option<(crate::tracing::TraceExportHandle, crate::tracing::TraceExporter)>,
@@ -246,8 +246,9 @@ impl ServerDriver {
             let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, sessions.clone(), auth.clone())?;
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
             // listener, routed by path, behind the shared gRPC admission.
+            let mut router = rtdb_grpc::router::GrpcPathRouter::default();
             #[cfg(feature = "multi")]
-            let driver = {
+            {
                 let admission = rtdb_grpc::admission::AdmissionLayer::new(
                     auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
                     cancellation.child_token(), maximum_concurrent_calls,
@@ -272,13 +273,12 @@ impl ServerDriver {
                     lifecycle: config.adapter_lifecycle.clone(),
                     authority: config.deployment_admin.clone(),
                 });
-                let mut router = rtdb_grpc::router::GrpcPathRouter::default();
                 router.register_admitted(admission.admit(native));
                 router.register_admitted(admission.admit(data));
                 router.register_admitted(admission.admit(cell));
                 router.register_admitted(admission.admit(admin));
-                driver.with_grpc(router)
-            };
+            }
+            driver.register_flight(&mut router);
             addresses.flight_sql = Some(handle.address());
             let accept = Listening::new(
                 listener,
@@ -289,7 +289,7 @@ impl ServerDriver {
                 cancellation.child_token(),
             );
             accept_loops.push(ListenerAccept::Flight { accept, handle: handle.clone() });
-            flight.push((handle, driver));
+            flight.push((handle, driver, router));
         }
         let health = match &config.health {
             Some(settings) if settings.port >= 0 => {
@@ -312,7 +312,7 @@ impl ServerDriver {
         };
         let primary_pgwire = pgwire.iter().find(|(listener, _)| Some(listener.address()) == addresses.pgwire)
             .map(|(listener, _)| listener.clone());
-        let handle = ServerHandle { flight: flight.first().map(|(handle, _)| handle.clone()),
+        let handle = ServerHandle { flight: flight.first().map(|(handle, _, _)| handle.clone()),
             node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache, derived_repairs,
         };
         Ok((handle.clone(), Self { handle, node: driver, accept_loops, pgwire, flight, health, registrations, tracing, metric_export }))
@@ -341,7 +341,7 @@ impl ServerDriver {
         let mut pgwire = Vec::new();
         for (handle, driver) in self.pgwire { pgwire.push(handle); listeners.spawn(driver.run()); }
         let mut flight = Vec::new();
-        for (handle, driver) in self.flight { flight.push(handle); listeners.spawn(driver.run()); }
+        for (handle, driver, router) in self.flight { flight.push(handle); listeners.spawn(driver.run(router)); }
         let health = self.health.map(|(handle, driver)| { listeners.spawn(driver.run()); handle });
         enum Exit { Requested, Node(std::result::Result<Result<()>, JoinError>), Listener(Option<std::result::Result<Result<()>, JoinError>>) }
         let exit = tokio::select! {

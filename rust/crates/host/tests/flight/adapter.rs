@@ -1060,7 +1060,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     );
     let mut router = rtdb_grpc::router::GrpcPathRouter::default();
     router.register_admitted(admission.admit(service));
-    let serving = tokio::spawn(super::support::run_flight(server.clone(), driver.with_grpc(router), listener));
+    let serving = tokio::spawn(super::support::run_flight(server.clone(), driver, listener, router));
 
     let mut trusted = rustls::RootCertStore::empty();
     trusted.add(authority.root().clone()).unwrap();

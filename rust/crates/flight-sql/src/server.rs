@@ -79,7 +79,6 @@ impl ServerHandle {
 pub struct ServerDriver {
     service: Service,
     incoming: Option<Incoming<GuardedTransport>>,
-    grpc: GrpcPathRouter,
 }
 
 impl ServerDriver {
@@ -97,22 +96,19 @@ impl ServerDriver {
         let (ingress, incoming) = Incoming::channel(cancellation.clone());
         Ok((
             ServerHandle { address, cancellation, status: receiver, ingress },
-            Self { service, incoming: Some(incoming), grpc: GrpcPathRouter::default() },
+            Self { service, incoming: Some(incoming) },
         ))
     }
 
-    /// Serves the supplied gRPC services beside Flight SQL.
-    pub fn with_grpc(mut self, router: GrpcPathRouter) -> Self {
-        self.grpc = router;
-        self
-    }
-
-    pub async fn run(mut self) -> Result<()> {
+    /// Adds the Flight SQL service and its egress requirement to the listener's table.
+    pub fn register_flight(&self, router: &mut GrpcPathRouter) {
         let flight = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
             .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
-        let mut router = std::mem::take(&mut self.grpc);
         router.register_flight::<_, Arc<ConnectionEgress>>(flight);
+    }
+
+    pub async fn run(mut self, router: GrpcPathRouter) -> Result<()> {
         let serving = self.incoming.take().expect("unstarted Flight driver").serve(router);
         tokio::pin!(serving);
         let mut sweep = tokio::time::interval(self.service.0.transport.sweep_interval);

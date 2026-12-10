@@ -1658,6 +1658,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(value): relocate stored-object names and references` (r3-paging 5 and 8). Built: no. From repo root, run `cargo test --locked -p rtdb-value object`, `cargo test --locked -p rtdb-fold-persisted catalog` and `cargo test --locked -p rtdb-unit-store`.
 
+- `tidy(host): assemble Flight in the listener route table` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-host --features multi --test flight` and `cargo test --locked -p rtdb-host --test runtime`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

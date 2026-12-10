@@ -255,7 +255,8 @@ Flight SQL, pgwire and `rtdb-adapter-server` translate wire requests and respons
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through session ports.
 `rtdb-adapter-server::cell` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 The adapter bindings share one protocol module for request checks, refusals, evidence, and typed page projection.
-`rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages, publishes the `rtdb.admin.v1` messages, and owns the gRPC clients of all three (`DataClient`, `CellClient`, `AdminClient`) and their path tables; no client depends on a server crate.
+`rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
+It owns the three gRPC clients and their path tables, and `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
 `rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports and owns native RPC translation.
 Arrow Flight carries Flight SQL only.

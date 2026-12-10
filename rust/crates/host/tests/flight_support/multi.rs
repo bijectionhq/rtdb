@@ -169,33 +169,29 @@ impl Running {
         let (server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), None).await.unwrap();
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
         // listener, routed by path, behind the shared gRPC admission.
-        let driver = match setup.grpc.clone() {
-            Some(grpc) => {
-                let admission = AdmissionLayer::new(
-                    auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
-                    node.cancellation().child_token(), maximum_concurrent_calls,
-                );
-                let data = grpc.data.map(|routes| admission.admit(DataService::new(node.clone(), routes, admission.chains().cloned())));
-                let cell = grpc.cell.map(|routes| {
-                    admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
-                });
-                let native = grpc.native.map(|native| {
-                    let service = NativeService::new(sessions.clone(), transport.page_token_ttl);
-                    admission.admit(match native.exact_replicas {
-                        Some(resolver) => service.with_exact_replicas(resolver),
-                        None => service,
-                    })
-                });
-                let admin = grpc.admin.map(|routes| admission.admit(rtdb_adapter_server::admin::AdminService::new(routes)));
-                let mut router = rtdb_grpc::router::GrpcPathRouter::default();
-                for service in [native, data, cell, admin].into_iter().flatten() {
-                    router.register_admitted(service);
-                }
-                driver.with_grpc(router)
+        let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+        if let Some(grpc) = setup.grpc.clone() {
+            let admission = AdmissionLayer::new(
+                auth, grpc.trust_roots, node.memory(), Arc::clone(node.clock()),
+                node.cancellation().child_token(), maximum_concurrent_calls,
+            );
+            let data = grpc.data.map(|routes| admission.admit(DataService::new(node.clone(), routes, admission.chains().cloned())));
+            let cell = grpc.cell.map(|routes| {
+                admission.admit(CellService::new(routes, admission.chains().cloned(), Arc::clone(node.clock())))
+            });
+            let native = grpc.native.map(|native| {
+                let service = NativeService::new(sessions.clone(), transport.page_token_ttl);
+                admission.admit(match native.exact_replicas {
+                    Some(resolver) => service.with_exact_replicas(resolver),
+                    None => service,
+                })
+            });
+            let admin = grpc.admin.map(|routes| admission.admit(rtdb_adapter_server::admin::AdminService::new(routes)));
+            for service in [native, data, cell, admin].into_iter().flatten() {
+                router.register_admitted(service);
             }
-            None => driver,
-        };
-        let server_task = tokio::spawn(run_flight(server.clone(), driver, listener));
+        }
+        let server_task = tokio::spawn(run_flight(server.clone(), driver, listener, router));
         Self { node, node_task, server, server_task, clock, cell, node_clock: ticks, setup, names: Mutex::new(names), attachments: AtomicU64::new(1) }
     }
 
@@ -321,9 +317,10 @@ pub async fn bind_flight(
     Ok((server, driver, listener))
 }
 
-pub async fn run_flight(server: ServerHandle, driver: ServerDriver, listener: rtdb_net::listen::Listening) -> Result<()> {
+pub async fn run_flight(server: ServerHandle, driver: ServerDriver, listener: rtdb_net::listen::Listening, mut router: rtdb_grpc::router::GrpcPathRouter) -> Result<()> {
+    driver.register_flight(&mut router);
     tokio::select! {
-        result = driver.run() => result,
+        result = driver.run(router) => result,
         result = server.listen(listener) => result,
     }
 }
