@@ -69,8 +69,11 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-source-kafka', 'rtdb-log', 'normal'))
         self.assertFalse(ideal.permits('rtdb-source', 'rtdb-session', 'dev'))
 
-    def test_keeper_adapter_implements_the_identity_codec_port(self):
-        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
+    def test_log_owns_terminal_registers_without_identity(self):
+        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-store', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-blob', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-store', 'rtdb-log', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-log', 'rtdb-identity', 'normal'))
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
     def test_upward_edges_require_an_exception_even_when_named_in_uses(self):

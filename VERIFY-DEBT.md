@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Per commit: `test(crate-graph): assert the Logkeeper dependency directions` (r3-edges). Built: no. From repo root, run `python3 -B tools/crate-graph/tools/test_ideal.py`.
+
 - Per commit: `refactor(read-tiers): use the shared node ID for peer-cache affinity` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-read-tiers --lib peer`, `cargo test --locked -p rtdb-cell --lib membership_cache_peers`, and `cargo test --locked -p rtdb-unit-store --test read_tiers`.
 
 - Per commit: `refactor(plan): take row keys through the value port` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-plan --lib access::tests`, `cargo test --locked -p rtdb-keys --lib row_keying_port_preserves_home_and_placed_iid_bytes`, and `cargo test --locked -p rtdb-session --lib placed_route`.
