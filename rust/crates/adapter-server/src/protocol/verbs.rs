@@ -5,6 +5,8 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
+use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::typed as typed_wire;
 use rtdb_value::labels::ReaderScope;
 use std::{collections::HashMap, future::Future, sync::Arc};
 
@@ -25,9 +27,8 @@ use crate::protocol::{
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
     },
     proto::{self, watch_session_reply::Outcome as WatchReply},
-    typed_wire,
     status::{
-        RefusalVerbExt as _, internal_status, invalid_request_status, limit_exceeded_status, status_after_handoff,
+        RefusalVerbExt as _, internal_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
     },
 };

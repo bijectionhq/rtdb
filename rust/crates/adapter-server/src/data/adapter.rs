@@ -6,6 +6,7 @@
 //! (feed holds, erase status) and its erasures.
 
 
+use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use crate::protocol::{
     ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    receipt_submit, typed_wire,
+    receipt_submit,
     interests::{Admission, InterestId, InterestIndex},
     verbs::WitnessAdvances,
 };
@@ -282,7 +283,7 @@ impl ReadCall {
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
         self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
-        typed_wire::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
+        crate::protocol::read_cursors::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))

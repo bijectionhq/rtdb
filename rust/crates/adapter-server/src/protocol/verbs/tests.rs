@@ -1175,7 +1175,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             ));
         }
         let head = *self.head.borrow();
-        let table = crate::protocol::typed_wire::selection(&items_selection()).unwrap().table;
+        let table = rtdb_adapter_api::typed::selection(&items_selection()).unwrap().table;
         let events = read.interests.reading(&table, b"home").map(|(interest, ..)| proto::RowEvent {
             interest,
             table: Some(items()),
@@ -1842,7 +1842,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
     proto::SubmitRequest {
         rows: vec![proto::TableRows {
             table: Some(table),
-            arrow_ipc: crate::protocol::typed_rows::encode(&def, &rows, None).unwrap(),
+            arrow_ipc: rtdb_adapter_api::typed::rows::encode(&def, &rows, None).unwrap(),
         }],
         ..submit(52)
     }

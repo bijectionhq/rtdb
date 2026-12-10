@@ -7,7 +7,7 @@ use rtdb_database::feeds::read_typed;
 use rtdb_value::error::{Kind, NotFoundKind};
 
 use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
-use crate::protocol::typed_wire;
+use rtdb_adapter_api::typed as typed_wire;
 
 use super::sealed_changes::sealed_error;
 use super::*;
@@ -26,7 +26,7 @@ impl BoundHeads {
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
         let tokens = sealed.read_tokens();
-        typed_wire::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
+        crate::protocol::read_cursors::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
         let at = request.at;
         let named = proto::Cut { database_id: request.database_id.clone(), position: at, time_micros: None };
         if at > sealed.terminal() {

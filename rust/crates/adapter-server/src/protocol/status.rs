@@ -339,13 +339,6 @@ fn reason_for_code(code: Code) -> Reason {
 }
 
 
-pub fn invalid_request_status(message: impl Into<String>) -> Status {
-    status_from_refusal(
-        Refusal::new(Reason::InvalidRequest(Empty {}), RefusalEffect::NotApplied),
-        message,
-    )
-}
-
 pub(crate) fn limit_exceeded_status(
     kind: LimitKind,
     limit: Option<u64>,

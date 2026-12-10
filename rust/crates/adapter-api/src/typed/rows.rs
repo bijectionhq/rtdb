@@ -16,7 +16,7 @@ use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType,
 use rtdb_typed::query::ComponentRanks;
 use tonic::Status;
 
-use crate::protocol::status::invalid_request_status;
+use crate::status::invalid_request_status;
 
 /// The metadata key marking a column whose Arrow type alone does not name its typed type.
 pub const TYPED_KEY: &str = "rtdb.typed";

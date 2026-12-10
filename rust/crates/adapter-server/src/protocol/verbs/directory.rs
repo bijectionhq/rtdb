@@ -1,6 +1,7 @@
 //! The checks of the directory verbs: heads, seals after a cut, restore chains, the pool feed's position, poll and head
 //! replay, sealed changes, pending row dues, the retained footprint and the logical census, and their answers.
 
+use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
@@ -10,7 +11,7 @@ use tonic::Status;
 
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
-    status::{internal_status, invalid_request_status, limit_exceeded_status},
+    status::{internal_status, limit_exceeded_status},
 };
 use super::fields::*;
 

@@ -9,6 +9,7 @@
 //! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
 //! delivery grant.
 
+use rtdb_adapter_api::status::invalid_request_status;
 use std::{
     convert::Infallible,
     future::Future,
@@ -29,7 +30,7 @@ use crate::protocol::{
     ReadStream, RefusalEffect, lower_submit_branches,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
-        cancelled_status, forbidden_status, internal_status, invalid_request_status, status_from_anomaly,
+        cancelled_status, forbidden_status, internal_status, status_from_anomaly,
         status_from_external, unavailable_status, unsupported_status,
     },
     verbs,
@@ -355,7 +356,7 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let (request_metadata, _, mut body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        crate::protocol::typed_wire::pin_typed_read(&mut body)?;
+        rtdb_adapter_api::typed::pin_typed_read(&mut body)?;
         let (reading, held) = match self.reader(&admitted, &body).await? {
             Placed::Here(reading, held) => (reading, held),
             Placed::Peer(peer) => return self.relay_read(admitted, peer, request_metadata, body).await,

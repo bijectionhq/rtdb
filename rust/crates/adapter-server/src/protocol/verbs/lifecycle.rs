@@ -1,6 +1,7 @@
 //! The checks of the lifecycle verbs: create, drop, fork, attach, restore, the terminal seal, bound sources and
 //! suspension, and the receipts they answer with.
 
+use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
@@ -10,7 +11,7 @@ use tonic::Status;
 
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
-    status::{internal_status, invalid_request_status, limit_exceeded_status},
+    status::{internal_status, limit_exceeded_status},
 };
 use super::fields::*;
 

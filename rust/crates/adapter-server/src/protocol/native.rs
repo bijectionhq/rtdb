@@ -1,3 +1,5 @@
+use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::typed as typed_wire;
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
@@ -6,8 +8,7 @@ use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
-    DatabaseId, Outcome, SubmitResult, WriterBinding, proto, typed_wire,
-    status::invalid_request_status,
+    DatabaseId, Outcome, SubmitResult, WriterBinding, proto,
 };
 
 #[derive(Debug)]
@@ -241,7 +242,7 @@ pub fn lower_data_submit(
     Ok(tx::Submit {
         database_id: writer.db_log.bytes(),
         retry_key: request.retry_key.to_vec(),
-        guards: request.guards.iter().map(lower_guard).collect::<Result<_, _>>()?,
+        guards: request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?,
         ops,
         alternative,
         within,
@@ -306,7 +307,7 @@ fn lower_branches(
         .map(|alternative| {
             let condition = match alternative.condition.as_ref().ok_or_else(invalid)? {
                 Condition::Guards(group) => {
-                    let guards = group.guards.iter().map(lower_guard).collect::<Result<Vec<_>, _>>()?;
+                    let guards = group.guards.iter().map(typed_wire::guard).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
                 }
                 Condition::Adds(group) => {
@@ -321,20 +322,6 @@ fn lower_branches(
         })
         .transpose()?;
     Ok((lower_mutations(&request.mutations, rows)?, alternative))
-}
-
-fn lower_guard(guard: &proto::Guard) -> Result<tx::Guard, Status> {
-    use proto::guard::Guard;
-
-    match &guard.guard {
-        Some(Guard::Unchanged(unchanged)) => Ok(tx::Guard::Unchanged {
-            predicate: typed_wire::predicate(unchanged.predicate.as_ref())?,
-            since: unchanged.since,
-        }),
-        Some(Guard::Absent(predicate)) => Ok(tx::Guard::Absent { predicate: typed_wire::predicate(Some(predicate))? }),
-        Some(Guard::Witnessed(sealed)) => Ok(tx::Guard::Witnessed { sealed: sealed.to_vec() }),
-        None => Err(invalid_request_status("missing adapter guard")),
-    }
 }
 
 fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {

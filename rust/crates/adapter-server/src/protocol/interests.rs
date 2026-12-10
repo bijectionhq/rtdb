@@ -18,7 +18,8 @@ use rtdb_typed::model::TableName;
 use rtdb_value::labels::ReaderScope;
 use tonic::Status;
 
-use crate::protocol::{proto, typed_wire};
+use crate::protocol::proto;
+use rtdb_adapter_api::typed as typed_wire;
 
 /// The id a client gives an interest, distinct among its feed's live interests.
 pub type InterestId = u64;
@@ -140,7 +141,7 @@ impl InterestIndex<()> {
         for interest in interests {
             let selection = super::verbs::fields::interest(interest)?;
             index.register(interest.id, typed_wire::selection(selection)?, Admission::request(scope.clone()), None)
-                .map_err(|_| crate::protocol::status::invalid_request_status("interest ids are distinct"))?;
+                .map_err(|_| rtdb_adapter_api::status::invalid_request_status("interest ids are distinct"))?;
         }
         Ok(index)
     }

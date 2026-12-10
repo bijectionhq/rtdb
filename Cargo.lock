@@ -4127,6 +4127,10 @@ dependencies = [
 name = "rtdb-adapter-api"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-ipc",
+ "arrow-schema",
  "base64 0.22.1",
  "bytes",
  "futures",
@@ -4137,6 +4141,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-crypto",
  "rtdb-trust",
+ "rtdb-typed",
  "rtdb-value",
  "rtdb-wire",
  "serde_json",
@@ -4151,10 +4156,6 @@ dependencies = [
 name = "rtdb-adapter-server"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-ipc",
- "arrow-schema",
  "async-stream",
  "async-trait",
  "bytes",

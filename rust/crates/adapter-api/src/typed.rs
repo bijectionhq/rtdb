@@ -1,4 +1,4 @@
-//! The typed messages of `rtdb.data.v1` and the typed model of `rtdb_tx::typed` they carry.
+//! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
 use rtdb_typed::interest::Selection;
 use rtdb_typed::RouterScheme;
@@ -10,7 +10,11 @@ use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey,
 use rtdb_value::coord::Cut;
 use tonic::Status;
 
-use crate::protocol::{proto, status::invalid_request_status};
+use crate::{data::v1 as proto, status::invalid_request_status};
+
+pub mod rows;
+mod answer;
+pub use answer::answer_to_wire;
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
@@ -444,20 +448,7 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
     })
 }
 
-pub async fn open_section_cursors(
-    requested: &[proto::Query], queries: &mut [Query], tokens: &rtdb_database::read_tokens::ReadTokens,
-) -> crate::protocol::Outcome<()> {
-    for (wire, query) in requested.iter().zip(queries) {
-        if let Some(after) = &wire.section_after {
-            let cut = section_cursor_cut(after).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {}))?;
-            query.section_after = Some(tokens.open_section_cursor(cut, &after.token).await
-                .map_err(|error| crate::cell::lifecycle::refusal(&error))?);
-        }
-    }
-    Ok(())
-}
-
-fn section_cursor_cut(cursor: &proto::SectionCursor) -> Result<Cut, Status> {
+pub fn section_cursor_cut(cursor: &proto::SectionCursor) -> Result<Cut, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a section cursor must name its cut"))?;
     let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a section cursor database id must hold 16 bytes"))?;
     if cursor.token.is_empty() { return Err(invalid("a section cursor must carry an authenticated position")); }
@@ -665,7 +656,7 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
     if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
-        return Err(crate::protocol::status::invalid_request_status("a selected place or family is longer than any key holds"));
+        return Err(invalid("a selected place or family is longer than any key holds"));
     }
     Ok(Selection {
         table: table(selection.table.as_ref())?,
@@ -678,5 +669,20 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 
 /// The rows a submit carries, by table, decoded without definitions: the judge checks each put against its table.
 pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<rtdb_typed::model::Row>>, Status> {
-    rows.iter().map(|rows| Ok((table(rows.table.as_ref())?, super::typed_rows::decode_untyped(&rows.arrow_ipc)?))).collect()
+    rows.iter().map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_untyped(&rows.arrow_ipc)?))).collect()
 }
+
+pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
+    use proto::guard::Guard;
+
+    match &wire.guard {
+        Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed::submit::Guard::Unchanged {
+            predicate: predicate(unchanged.predicate.as_ref())?,
+            since: unchanged.since,
+        }),
+        Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
+        Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
+        None => Err(invalid("missing adapter guard")),
+    }
+}
+

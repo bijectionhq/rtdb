@@ -75,5 +75,7 @@ pub mod cell {
 
 pub mod client;
 pub mod evidence;
+pub mod status;
+pub mod typed;
 
 pub use client::{AdminClient, CellClient, DataClient, RootAdminClient, admin_paths, cell_paths, data_paths};

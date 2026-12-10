@@ -1340,7 +1340,7 @@ mod erase {
     use bytes::Bytes;
     use prost::Message;
     use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
-    use rtdb_adapter_server::protocol::typed_rows;
+    use rtdb_adapter_api::typed::rows as typed_rows;
     use rtdb_adapter_server::data::service::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
     use rtdb_database::attached::PlacementAt;
@@ -1394,7 +1394,7 @@ mod erase {
     /// Defines `public.notes` and puts `rows` at one place.
     fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let definition = definition();
-        let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_server::protocol::typed_wire::definition_to_wire(&definition, None))];
+        let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition, None))];
         mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
             table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![],
         })));

@@ -1,6 +1,8 @@
 //! The field checks every verb family shares: database ids, retry keys, tables, cuts, scopes, seal evidence and
 //! change pages, each refusing a malformed request `InvalidRequest` and a malformed answer `Internal`.
 
+use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::typed as typed_wire;
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
@@ -9,8 +11,8 @@ use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{
-    APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence, typed_wire,
-    status::{internal_status, invalid_request_status, limit_exceeded_status},
+    APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
+    status::{internal_status, limit_exceeded_status},
 };
 
 pub(crate) fn require(valid: bool, message: &'static str) -> Result<(), Status> {
