@@ -29,7 +29,18 @@ impl Forks<'_> {
         let epoch = self.database.authority()?;
         let witnessed = self.database.keeper_time().await?;
         let (after, original_at, existing) = match command {
-            CursorPinCommand::Enroll { after } => (after, None, None),
+            CursorPinCommand::Enroll { after } => {
+                if let Some(pin) = self.database.head().meta.pin(&name)
+                    && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
+                    && pin.after == Some(after.0) && pin.holds(Some(witnessed.lower()))
+                {
+                    return Ok(CursorPinGrant {
+                        enrollment: rtdb_value::coord::Version(enrollment), window: CursorPinWindow::from_expiry(pin.expires),
+                        witnessed_upper: witnessed.upper(),
+                    });
+                }
+                (after, None, None)
+            }
             CursorPinCommand::Acknowledge { enrollment, after } => {
                 let head = self.database.head();
                 let pin = head.meta.pin(&name)
@@ -37,7 +48,9 @@ impl Forks<'_> {
                         && pin.holds(Some(witnessed.lower())))
                     .ok_or_else(|| Anomaly::from_code(crate::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
                 if pin.after == Some(after.0) {
-                    return Ok(CursorPinGrant { enrollment, window: CursorPinWindow::from_expiry(pin.expires) });
+                    return Ok(CursorPinGrant {
+                        enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),
+                    });
                 }
                 (after, Some(enrollment), Some(pin))
             }
@@ -71,7 +84,9 @@ impl Forks<'_> {
             original_at, cursor_started: Some(started.0),
         };
         let logged = self.database.writes().append_cursor_pin(epoch, pin, append_before).await?;
-        Ok(CursorPinGrant { enrollment: original_at.unwrap_or(logged), window })
+        Ok(CursorPinGrant {
+            enrollment: original_at.unwrap_or(logged), window, witnessed_upper: witnessed.upper(),
+        })
     }
 
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time

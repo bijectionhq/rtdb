@@ -54,6 +54,12 @@ impl DatabaseHandle {
         self.writes.hold_feed(name, after, until).await
     }
 
+    pub async fn update_cursor_pin(
+        &self, name: String, command: rtdb_history::history_pin::CursorPinCommand,
+    ) -> Result<rtdb_history::history_pin::CursorPinGrant> {
+        self.writes.update_cursor_pin(name, command).await
+    }
+
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it
     /// (spec/history.allium `RaiseFloor`).
     pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_tx::floor::FloorRaise> {

@@ -107,6 +107,7 @@ async fn a_raise_is_clamped_by_a_live_hold() {
 #[tokio::test]
 async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat() {
     use rtdb_history::history_pin::CursorPinCommand::{Acknowledge, Enroll};
+    use rtdb_log::restorable_floor::RetainedHistory;
     use rtdb_value::coord::Version;
 
     let cell = Cell::new();
@@ -117,18 +118,26 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let [first, second, third, fourth] = [position(0), position(1), position(2), position(3)];
     let grant = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first }).await.unwrap();
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, first.0);
+    let log = cell.logs.observer(DATABASE);
+    let retained = || async { RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap() };
+    assert!(retained().await.collected_before <= first.0);
     let blocked = writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap_err();
     assert_eq!(blocked.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     drop(writer);
 
     let mut writer = cell.writer(DATABASE, 2).await;
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, first.0);
+    let reopened = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first }).await.unwrap();
+    assert_eq!((reopened.enrollment, reopened.window), (grant.enrollment, grant.window));
     let stale = Acknowledge { enrollment: Version(grant.enrollment.0 - 1), after: third };
     assert!(writer.forks().update_cursor_pin("cursor".into(), stale).await.is_err());
     let ack = Acknowledge { enrollment: grant.enrollment, after: third };
-    assert_eq!(writer.forks().update_cursor_pin("cursor".into(), ack).await.unwrap(), grant);
-    assert_eq!(writer.forks().update_cursor_pin("cursor".into(), ack).await.unwrap(), grant);
+    for _ in 0..2 {
+        let moved = writer.forks().update_cursor_pin("cursor".into(), ack).await.unwrap();
+        assert_eq!((moved.enrollment, moved.window), (grant.enrollment, grant.window));
+    }
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, third.0);
+    assert!(retained().await.collected_before <= third.0);
     assert!(refused_below_the_floor(&writer, &receipts[1]));
     assert!(writer.forks().update_cursor_pin("cursor".into(), Enroll { after: second }).await.is_err());
 

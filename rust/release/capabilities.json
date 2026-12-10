@@ -17,6 +17,7 @@
     "pool.read-followers",
     "route.moved",
     "typed.answer-guards",
+    "typed.change-cursor-pin",
     "typed.describe",
     "typed.family-admission",
     "typed.live-section-repair",

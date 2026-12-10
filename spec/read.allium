@@ -444,8 +444,8 @@ entity TypedChangeFeed {
     -- position moves, so no batch is read twice and none is skipped. A feed with no interest reads nothing.
     -- Interests are charged to the feed's memory, CHANGE_FEED_BYTES (64 MiB) at most; a registration past it is
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.
-    -- Authority is per interest: the stream's own credentials authorise only opening the feed (Read on the database,
-    -- checked once), and each interest is admitted, read and delivered under its own InterestAuthority alone (its own
+    -- Authority is per interest: the stream's own credentials authorise opening the feed under Read and cursor controls under Write.
+    -- Each interest is admitted, read and delivered under its own InterestAuthority alone (its own
     -- capability chain, admitted against the stream's SPKI-bound client key, and its own writer epoch), whatever the
     -- opener's or any other interest's authority.
     -- Renewal: a leaf lives at most five minutes and a feed lives long, so a client renews a live interest in place,
@@ -462,12 +462,16 @@ entity TypedChangeFeed {
     -- It names only live interests admitted to a RetainedFloor read under their own authority.
     -- A newly registered interest can receive the latest observed nonzero boundary at its registration position.
     -- Multiple collection advances between observations can coalesce into the newest boundary.
+    -- R62. A pinned Changes open additionally requires Write and yields CursorPinned before reading any interest.
+    -- An acknowledgement may advance only through delivered coverage, and a partial cursor retains its whole commit.
+    -- The writer is called under the opener's own authority for the pin controls.
+    -- The stream emits one typed CursorPinLapsing with the acknowledged cursor and fixed keeper deadline, even when idle.
     position: Integer
     live_interests: Integer
     charged_bytes: Integer
     memory_limit_bytes: Integer
     pages_read_with_no_interest: Integer
-    checks_of_the_opener_after_open: Integer
+    checks_of_the_opener_for_row_delivery: Integer
     live_interests_past_their_lapse: Integer
     -- The floors the feed last read and now reads, one comparable floor per key; the interests an advance names, and how many of them its authority does not admit to the floors.
     floors_last_read: Map<String, Integer>
@@ -484,8 +488,8 @@ entity TypedChangeFeed {
         live_interests == 0 implies pages_read_with_no_interest == 0
     }
 
-    invariant TheOpenerAuthorisesOnlyTheOpen {
-        checks_of_the_opener_after_open == 0
+    invariant OnlyInterestAuthorityAuthorisesRowDelivery {
+        checks_of_the_opener_for_row_delivery == 0
     }
 
     invariant NoInterestOutlivesItsAuthority {

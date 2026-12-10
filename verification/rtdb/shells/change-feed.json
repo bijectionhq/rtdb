@@ -59,6 +59,23 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "a cursor pin open requires the same write right as a named hold": "if open\\.cursor_pin_id\\.is_some\\(\\) \\{\\s*self\\.admit\\(&admitted, &open\\.database, Right::Write\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "a hosted cursor pin advances only on a valid acknowledgement through delivered coverage": "(?s)Some\\(Command::AcknowledgeCursor\\(cursor\\)\\).*?if !partial_ok \\|\\| !cursor_covers\\(&cursor, &acknowledged\\) \\|\\| !cursor_covers\\(&delivered, &cursor\\).*?CursorPinCommand::Acknowledge.*?port\\.update_cursor_pin\\(id, command\\)\\.await.*?acknowledged = cursor\\.clone\\(\\);",
+        "a hosted feed races the fixed keeper warning against its delivery work even while idle": "(?s)grant\\.window\\.warn_at\\.0\\.saturating_sub\\(grant\\.witnessed_upper\\.0\\).*?tokio::select! \\{\\s*biased;\\s*\\(\\) = monotonic\\.sleep_until\\(\\*deadline\\) => Delivery::Warning,\\s*next = feed\\.next\\(\\) => Delivery::Feed\\(next\\),.*?warning\\.take\\(\\).*?yield reply\\(Reply::CursorPinLapsing\\(notice\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/verbs/fields.rs"
       ],
       "require": {

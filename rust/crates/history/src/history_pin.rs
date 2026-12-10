@@ -54,6 +54,8 @@ pub enum CursorPinCommand {
 pub struct CursorPinGrant {
     pub enrollment: Version,
     pub window: CursorPinWindow,
+    /// Upper bound of the keeper sample taken during the call, for pacing the notice.
+    pub witnessed_upper: Timestamp,
 }
 
 impl CursorPinWindow {

@@ -698,6 +698,9 @@ impl DataService {
         let Some(Command::Open(open)) = first.command.clone() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
+        if open.cursor_pin_id.is_some() {
+            self.admit(&admitted, &open.database, Right::Write)?;
+        }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
         let (call, held) = match self.at_writer(&admitted, &open.database, None).await? {
             Placed::Here(call, held) => (call, held),

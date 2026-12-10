@@ -325,6 +325,12 @@ impl AdapterLifecyclePort<'_> {
         self.0.hold_feed(name, after, until, cancellation).await
     }
 
+    pub async fn update_cursor_pin(
+        &self, name: String, command: rtdb_history::history_pin::CursorPinCommand,
+    ) -> Result<rtdb_history::history_pin::CursorPinGrant> {
+        self.0.serve(self.0.handle.update_cursor_pin(name, command)).await
+    }
+
     /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
     pub async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()> {
         self.0.release_pin(name, cancellation).await

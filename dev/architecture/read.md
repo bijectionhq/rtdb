@@ -141,13 +141,20 @@ The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per c
 Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
 Authority is per interest.
-The stream's own credentials authorise only opening the feed (Read on the database, checked once at the open); after that the feed binds no writer epoch and its opener's chain is never checked again, so a five-minute leaf never ends a long-lived stream.
+The stream's own credentials admit the open under Read and cursor-pin controls under Write.
+The stream binds no writer epoch, and interest delivery follows only the interest's authority.
 Each `RegisterInterest` carries its own `InterestAuthority` (a capability chain admitted against the stream's SPKI-bound client key by the listener's `ChainAdmission::subscription`, and an optional writer epoch).
 `rtdb_adapter_server::data::adapter::FeedPort` admits it as the interest's own read call, bound to the same database: Read and coverage on the database, its writer epoch current, every place only under a writer epoch, and the label scope its events are read under.
 An empty chain reads under the stream's credentials only when those are configured credentials rather than a chain.
 The index holds each interest's `Admission` (its authority, label scope and lapse time); a page reads each table once per distinct scope and gives each interest only the touches its own scope reads.
 Before each page read and again after its snapshot the port checks every interest's own scope; an interest whose authority failed is ended alone (`InterestEnded`) and the page is read again without it.
 `RenewInterest` re-admits a fresh authority for a live id for the interest's own selection, keeping its id, selection and the feed's position; the feed's Active Object waits on the earliest lapse and ends an unrenewed interest `InterestEnded{Unauthorized}` at its leaf's expiry.
+A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.
+`CursorPinned` reports the acknowledged cursor and fixed keeper deadline before the feed reads any interests.
+`AcknowledgeCursor` moves the retained commit only through delivered coverage and receives `CursorAcknowledged` after the writer's decision.
+`CursorPinLapsing` reports the last acknowledged cursor and fixed deadline even if an idle feed is waiting for new work.
+The feed paces the warning from the authoritative keeper interval using a monotonic timer.
+The same principal can reopen the enrollment at its acknowledged commit before expiry.
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
 The witness cut must be retained at registration and for each evaluation.
 Renewal rechecks the held witness context against the fresh authority.

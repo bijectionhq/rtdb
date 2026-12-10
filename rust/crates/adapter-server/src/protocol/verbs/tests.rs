@@ -1126,6 +1126,7 @@ struct FeedBackend {
     grants: Arc<Mutex<HashMap<Vec<u8>, Grant>>>,
     revoked: Arc<Mutex<Vec<Vec<u8>>>>,
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
+    pin_commands: Arc<Mutex<Vec<(u64, rtdb_history::history_pin::CursorPinCommand)>>>,
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
     /// The floor position the writer raised the head to, and the floors a read answers (none: the feed carries none).
@@ -1142,6 +1143,7 @@ impl FeedBackend {
             grants: Default::default(),
             revoked: Default::default(),
             reads: Default::default(),
+            pin_commands: Default::default(),
             restored: None,
             refused: None,
             floor: Arc::new(tokio::sync::watch::channel(0).0),
@@ -1166,6 +1168,21 @@ impl FeedBackend {
 #[async_trait::async_trait]
 impl verbs::ChangeFeedPort for FeedBackend {
     type Authority = Vec<u8>;
+
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::new(rtdb_effects::system::SystemEffects::new()) }
+
+    async fn update_cursor_pin(
+        &self, id: u64, command: rtdb_history::history_pin::CursorPinCommand,
+    ) -> Outcome<rtdb_history::history_pin::CursorPinGrant> {
+        use rtdb_history::history_pin::{CursorPinGrant, CursorPinWindow};
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
+        self.pin_commands.lock().unwrap().push((id, command));
+        Ok(CursorPinGrant {
+            enrollment: Version(12),
+            window: CursorPinWindow::starting(Timestamp(0), None).unwrap(),
+            witnessed_upper: Timestamp(0),
+        })
+    }
 
     async fn admit(
         &self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection,
@@ -1366,6 +1383,39 @@ async fn next_outcome(replies: &mut FeedReplies) -> proto::changes_reply::Outcom
     let reply = replies.next().await.expect("a reply").expect("no transport error");
     assert_eq!(reply.database_id.as_ref(), &DATABASE);
     reply.outcome.expect("an outcome")
+}
+
+#[tokio::test(start_paused = true)]
+async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledgement() {
+    use proto::{changes_command::Command, changes_reply::Outcome};
+    use rtdb_history::history_pin::{CURSOR_PIN_MAX_LIFETIME, CURSOR_PIN_NOTICE, CursorPinCommand};
+    use rtdb_value::coord::Version;
+
+    let backend = FeedBackend::at(4);
+    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id: Some(23), ..feed_open(1) }, 1 << 20);
+    let Outcome::CursorPinned(pinned) = next_outcome(&mut replies).await else { panic!("pin admission"); };
+    assert_eq!(pinned.cursor.unwrap().position, 1);
+    register(&commands, 1, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("a delivered page"); };
+    assert_eq!(*backend.pin_commands.lock().unwrap(), [(23, CursorPinCommand::Enroll { after: Version(1) })]);
+
+    let cursor = proto::ChangeCursor { position: page.through.unwrap().position, event: page.through_event };
+    let ack = |cursor| Ok(proto::ChangesCommand { command: Some(Command::AcknowledgeCursor(cursor)) });
+    commands.unbounded_send(ack(cursor.clone())).unwrap();
+    assert_eq!(next_outcome(&mut replies).await, Outcome::CursorAcknowledged(cursor.clone()));
+    assert_eq!(backend.pin_commands.lock().unwrap()[1], (23, CursorPinCommand::Acknowledge {
+        enrollment: Version(12), after: Version(cursor.position),
+    }));
+
+    tokio::time::advance(CURSOR_PIN_MAX_LIFETIME - CURSOR_PIN_NOTICE).await;
+    let Outcome::CursorPinLapsing(notice) = next_outcome(&mut replies).await else { panic!("a typed pre-lapse notice"); };
+    assert_eq!(notice.cursor, Some(cursor));
+    assert_eq!(notice.expires_at_micros, pinned.expires_at_micros);
+
+    commands.unbounded_send(ack(proto::ChangeCursor { position: 5, event: None })).unwrap();
+    assert_eq!(replies.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(backend.pin_commands.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]

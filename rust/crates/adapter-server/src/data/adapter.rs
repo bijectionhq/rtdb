@@ -28,7 +28,7 @@ use crate::protocol::{
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
-use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
@@ -676,6 +676,25 @@ impl ReadCall {
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for FeedPort {
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
+
+    async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant> {
+        self.opened.bound_scope().await?;
+        let name = format!("cursor:{}", principal_pin_name(&self.opened.principal, id));
+        self.opened.attachment().adapter_lifecycle().update_cursor_pin(name, command).await
+            .map_err(|error| {
+                if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
+                    Reason::BasisRetired(proto::refusal::BasisRetired {
+                        cause: proto::refusal::RetiredCause::HoldExpired.into(),
+                        floor: None,
+                        guard_index: None,
+                    })
+                } else {
+                    refusal_of(&error)
+                }
+            })
+    }
+
     type Authority = ReadCall;
 
     async fn admit(&self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection) -> Outcome<Admission<ReadCall>> {

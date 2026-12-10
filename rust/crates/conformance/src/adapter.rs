@@ -204,6 +204,7 @@ impl Runner for Adapter {
                 seal_evidence: wire::SealKind::Covering as i32,
                 database: self.target.name.clone(),
                 event_pages: None,
+                cursor_pin_id: None,
             })),
         })
         .await?;

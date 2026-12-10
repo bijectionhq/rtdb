@@ -26,7 +26,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest};
 use rtdb_effects::WallTime;
-use rtdb_history::history_pin::FeedHoldRequest;
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
 
 use crate::protocol::{
@@ -295,6 +295,10 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// The authority one interest is admitted, read and delivered under.
     type Authority: Send + Sync + 'static;
 
+    fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic>;
+
+    async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant>;
+
     /// Admits `authority` for `selection` on the bound database, apart from the feed's opener and its other interests:
     /// its chain, admitted against the stream's client key, grants Read on the database; its writer epoch, if named, is
     /// current; a selection of every place is admitted only under a writer epoch; and the table is defined at the head.
@@ -357,6 +361,20 @@ pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::Rest
             .is_some_and(|before| position(entry.floor.as_ref()) > position(before.floor.as_ref())))
 }
 
+fn cursor_covers(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> bool {
+    match through.position.cmp(&after.position) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => match (&through.event, &after.event) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(through), Some(after)) => {
+                (through.event_key.as_ref(), through.interest) >= (after.event_key.as_ref(), after.interest)
+            }
+        },
+    }
+}
+
 /// One live typed change feed: the Active Object of one Changes stream, bound to `bound` and opened by `open`. It
 /// selects over the client's commands (registrations, renewals, unregistrations, half-close), the earliest lapse of an
 /// interest's authority, and the database's applied advances, and holds the feed's persistent interest index, each
@@ -394,6 +412,10 @@ pub fn change_feed<P: ChangeFeedPort>(
         RetainedFloorAdvanced(Outcome<proto::RetainedFloor>),
         Read,
     }
+    enum Delivery {
+        Warning,
+        Feed(Option<Result<proto::ChangesReply, Status>>),
+    }
     data::change_open(&open)?;
     let database_id = open.database_id.clone();
     let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome) };
@@ -409,10 +431,42 @@ pub fn change_feed<P: ChangeFeedPort>(
             yield reply(refused(rebound));
             return;
         }
+        let starting = proto::ChangeCursor {
+            position: open.after,
+            event: open.event_pages.as_ref().and_then(|options| options.after.clone()),
+        };
+        let mut warning = None;
+        let monotonic = port.monotonic();
+        let grant = if let Some(id) = open.cursor_pin_id {
+            let sent = monotonic.now();
+            let command = CursorPinCommand::Enroll { after: rtdb_value::coord::Version(starting.position) };
+            match port.update_cursor_pin(id, command).await {
+                Ok(grant) => {
+                    let remaining = grant.window.warn_at.0.saturating_sub(grant.witnessed_upper.0).max(0);
+                    let deadline = sent.saturating_add(std::time::Duration::from_micros(remaining as u64));
+                    let pinned = proto::ChangeCursorPin {
+                        cursor: Some(starting.clone()), expires_at_micros: grant.window.expires.0,
+                    };
+                    warning = Some((deadline, pinned.clone()));
+                    yield reply(Reply::CursorPinned(pinned));
+                    Some(grant)
+                }
+                Err(reason) => {
+                    yield reply(refused(reason));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let feed_reply = reply.clone();
+        let mut feed: BoxStream<'_, Result<proto::ChangesReply, Status>> = async_stream::try_stream! {
+        let reply = feed_reply;
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
-        let mut position = open.after;
-        let mut after_event = open.event_pages.as_ref().and_then(|options| options.after.clone());
+        let mut position = starting.position;
+        let mut after_event = starting.event.clone();
+        let mut acknowledged = starting;
         // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
         let mut floors = match port.floors().await {
             Ok(floors) => floors,
@@ -488,6 +542,33 @@ pub fn change_feed<P: ChangeFeedPort>(
                     Some(Command::Unregister(id)) => {
                         interests.unregister(id);
                         yield reply(Reply::Unregistered(id));
+                    }
+                    Some(Command::AcknowledgeCursor(cursor)) => {
+                        let (id, grant) = open.cursor_pin_id.zip(grant)
+                            .ok_or_else(|| invalid_request_status("A cursor acknowledgement requires a pinned feed"))?;
+                        let delivered = proto::ChangeCursor { position, event: after_event.clone() };
+                        let partial_ok = cursor.event.as_ref().is_none_or(|event| {
+                            open.event_pages.is_some() && cursor.position != 0 && event.event_key.len() == 32
+                        });
+                        if !partial_ok || !cursor_covers(&cursor, &acknowledged) || !cursor_covers(&delivered, &cursor) {
+                            Err(invalid_request_status("A cursor acknowledgement must advance through delivered coverage"))?;
+                        }
+                        let command = CursorPinCommand::Acknowledge {
+                            enrollment: grant.enrollment, after: rtdb_value::coord::Version(cursor.position),
+                        };
+                        match port.update_cursor_pin(id, command).await {
+                            Ok(updated) => {
+                                if (updated.enrollment, updated.window) != (grant.enrollment, grant.window) {
+                                    Err(internal_status("The writer moved the cursor pin to another enrollment", RefusalEffect::NotApplied))?;
+                                }
+                                acknowledged = cursor.clone();
+                                yield reply(Reply::CursorAcknowledged(cursor));
+                            }
+                            Err(reason) => {
+                                yield reply(refused(reason));
+                                break;
+                            }
+                        }
                     }
                     Some(Command::Open(_)) | None => Err(invalid_request_status("A change feed is opened once, by its first command"))?,
                 },
@@ -584,6 +665,34 @@ pub fn change_feed<P: ChangeFeedPort>(
                         break;
                     }
                 },
+            }
+        }
+        }.boxed();
+        loop {
+            let delivery = if let Some((deadline, _)) = &warning {
+                tokio::select! {
+                    biased;
+                    () = monotonic.sleep_until(*deadline) => Delivery::Warning,
+                    next = feed.next() => Delivery::Feed(next),
+                }
+            } else {
+                Delivery::Feed(feed.next().await)
+            };
+            match delivery {
+                Delivery::Warning => {
+                    let (_, notice) = warning.take().expect("only a pinned feed has a warning deadline");
+                    yield reply(Reply::CursorPinLapsing(notice));
+                }
+                Delivery::Feed(Some(answer)) => {
+                    let answer = answer?;
+                    if let Some((_, notice)) = &mut warning
+                        && let Some(Reply::CursorAcknowledged(cursor)) = &answer.outcome
+                    {
+                        notice.cursor = Some(cursor.clone());
+                    }
+                    yield answer;
+                }
+                Delivery::Feed(None) => break,
             }
         }
     }.boxed())

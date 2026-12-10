@@ -10634,6 +10634,21 @@ class ShellTests(unittest.TestCase):
             ("let result = db.plane().start(db, shards).await;",),
         )
 
+    def test_hosted_cursor_pin_requires_write_and_warns_during_idle_delivery(self):
+        for law, original, replacement in (
+            ("a cursor pin open requires the same write right as a named hold",
+             "self.admit(&admitted, &open.database, Right::Write)?;", "self.admit(&admitted, &open.database, Right::Read)?;"),
+            ("a hosted cursor pin advances only on a valid acknowledgement through delivered coverage",
+             "|| !cursor_covers(&delivered, &cursor)", ""),
+            ("a hosted cursor pin advances only on a valid acknowledgement through delivered coverage",
+             "|| !cursor_covers(&cursor, &acknowledged)", ""),
+            ("a hosted feed races the fixed keeper warning against its delivery work even while idle",
+             "grant.window.warn_at.0.saturating_sub(grant.witnessed_upper.0)", "grant.window.expires.0.saturating_sub(grant.witnessed_upper.0)"),
+            ("a hosted feed races the fixed keeper warning against its delivery work even while idle",
+             "() = monotonic.sleep_until(*deadline) => Delivery::Warning,", ""),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
         order = "hosted event keys sort repairs after the range erase and retain writer order"
         self.check_rejected_replacements(
