@@ -893,6 +893,9 @@ impl WriteCall {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
+        if basis_generation.is_some() && submit.erases() {
+            self.bound_scope().await?;
+        }
         let turn = yielded_turn(&request.yields_to)?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();

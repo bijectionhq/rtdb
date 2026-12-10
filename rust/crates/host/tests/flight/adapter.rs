@@ -1500,7 +1500,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     use uuid::Uuid;
 
     use super::super::Running;
-    use super::Data;
+    use super::{Data, DecisionVisibility, Seat};
 
     const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
     const PLACE: &[u8] = b"tenant";
@@ -1645,6 +1645,50 @@ use rtdb_adapter_server::data::service::DataRoutes;
             if refused.effect() == proto::refusal::Effect::NotApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the refused submit leaves the head available") };
         assert_eq!(page.cut.unwrap().position, erased.cut.unwrap().position);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_speculative_erase_on_an_open_scoped_submit_stream_rechecks_suspension() {
+        let running = start().await;
+        let registers = rtdb_cell::registers::Registers::in_memory();
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(registers.shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        }));
+        let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().local_writer_epoch().await.unwrap();
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi("tenant".into(), serving, PlacementAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let read = proto::ReadRequest {
+            database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
+            writer_epoch: Some(epoch), selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
+        };
+        let read_reply::Outcome::Page(page) = client.read_outcome(read).await else { panic!("expected a speculative page") };
+        let basis = page.speculative.unwrap().generation;
+        let on_session = |request| proto::SubmitRequest {
+            database: "tenant".into(), writer_epoch: Some(epoch), basis_generation: basis.clone(), ..request
+        };
+        let (send, receive) = tokio::sync::mpsc::channel(1);
+        send.send(on_session(define_and_put(1, &[row(b"a", b"erased")]))).await.unwrap();
+        let requests = futures::stream::unfold(receive, |mut receive| async {
+            receive.recv().await.map(|request| (request, receive))
+        });
+        let request = client.request(requests);
+        let mut replies = client.client.submit(request).await.unwrap().into_inner();
+        assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Decided(_))));
+        assert!(matches!(replies.message().await.unwrap().unwrap().outcome, Some(submit_reply::Outcome::Applied(_))));
+
+        crate::fixtures::suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
+        send.send(on_session(erase(2, &[b"erased"]))).await.unwrap();
+        drop(send);
+        let refused = replies.message().await.unwrap().unwrap().outcome;
+        assert!(matches!(refused, Some(submit_reply::Outcome::Refusal(refused))
+            if refused.effect() == proto::refusal::Effect::NotApplied && matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }
 

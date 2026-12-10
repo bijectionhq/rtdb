@@ -70,6 +70,7 @@ The writer compares `SubmitRequest.basis_generation` to the live generation befo
 A mismatch returns `GenerationEnded` with effect `NOT_APPLIED` for that submit, without taking a position or affecting its batch mates.
 A valid basis read at position `s` precedes its write's decision position, and `Applied` implies durability of the prefix through that basis.
 Write-free validation uses an applied cut and accepts no speculative basis.
+An epoch-bound submit that can erase rechecks the writer scope before dispatch even when it carries a speculative basis.
 
 The single-owner writer publishes the staged head before emitting the optional `SubmitReply.decided` progress frame for a burst write.
 `Decided { position }` gives the ordered position and is advisory.

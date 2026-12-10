@@ -201,6 +201,7 @@ rule AdmitGuardedWrite {
 
 rule GroupCommitQueuedWrites {
     -- Every write enters one ordered queue, typed submits and serving writes included, each carrying the order it is decided under: local, scoped, a grant, or a typed submit's bound epoch and optional speculative basis.
+    -- A typed submit that can erase checks its writer scope before dispatch, including when it carries a speculative basis.
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.
     -- The rest of its group is unaffected.

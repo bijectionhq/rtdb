@@ -6126,7 +6126,8 @@ class ShellTests(unittest.TestCase):
              "let turn = yielded_turn(&request.yields_to)?;", ("let turn = yielded_turn(&[])?;",)),
             ("the database adapter passes the turn to the writer",
              "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?",
-             ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), speculation).await?",)),
+             ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), speculation).await?",
+              "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "defer: state.reservations.book.next_turn(own, &turn.yields_to, changes, delta),",
              ("defer: None,", "defer: state.reservations.book.next_turn(None, &turn.yields_to, changes, delta),")),
@@ -11221,7 +11222,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_a_suspended_submit_decides_on_the_suspended_kind(self):
-        decision = "Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {"
+        decision = "Err(error) if purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {"
         self.check_rejected_replacements(
             "suspension", "a suspended submit exchange wakes for erasure only on an erase-only first submit", decision,
             (decision.replace("ConflictKind::Suspended", "ConflictKind::HeadMoved"),),
@@ -13783,8 +13784,11 @@ class ShellTests(unittest.TestCase):
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
             ("typed erases check the writer scope before dispatch",
-             "self.bound_scope().await?;\n        self.submit_bound(writer, request, wire_bytes).await",
-             "self.submit_bound(writer, request, wire_bytes).await"),
+             "else { self.bound_scope().await?; }\n        self.submit_bound(writer, request, wire_bytes, decided).await",
+             "else {}\n        self.submit_bound(writer, request, wire_bytes, decided).await"),
+            ("typed erases check the writer scope before dispatch",
+             "if basis_generation.is_some() && submit.erases() {\n            self.bound_scope().await?;\n        }",
+             ""),
             ("erase tallies may pass but puts are commits",
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),
@@ -13903,7 +13907,7 @@ class ShellTests(unittest.TestCase):
         law = "ingress answers a held erase-only seat's suspended refusal, never NotHere"
         for original, replacement in (
             ("if let Some(target) = local()? { return Ok(target); }", "if let Some(target) = local().ok().flatten() { return Ok(target); }"),
-            ("Verdict::Accept { .. } => local()?.ok_or_else(not_held),", "Verdict::Accept { .. } => local().ok().flatten().ok_or_else(not_held),"),
+            ("Verdict::Accept { .. } => local()?.ok_or_else(unavailable),", "Verdict::Accept { .. } => local().ok().flatten().ok_or_else(unavailable),"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -13914,7 +13918,7 @@ class ShellTests(unittest.TestCase):
             ("rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
              "Some(WriterPurpose::Erasure)"),
             # or every submit session wakes for erasure from the start;
-            ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
+            ("match ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await {",
              "match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Erasure).await {"),
             # or an erase status bound to a writer epoch wakes for erasure, or one under the database's own authority
             # does not.
@@ -13928,6 +13932,8 @@ class ShellTests(unittest.TestCase):
             # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
             ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() =>",
              "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) =>"),
+            ("purpose == WriterPurpose::Serving && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended))",
+             "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended))"),
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
              "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),
