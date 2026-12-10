@@ -23,6 +23,14 @@
       "require": {
         "every joiner of an open batch shares its one probe": "(?s)fn join\\(self: &Arc<Self>\\) -> Round \\{\\s*let mut rounds = self\\.rounds\\(\\);\\s*if let Some\\(next\\) = &rounds\\.next \\{\\s*return next\\.round\\.clone\\(\\);\\s*\\}\\s*let after = rounds\\.sent\\.as_ref\\(\\)\\.map\\(\\|sent\\| sent\\.round\\.clone\\(\\)\\);.*?let round = async move \\{\\s*if let Some\\(after\\) = after \\{\\s*let _ = after\\.await;.*?rounds\\.sent = rounds\\.next\\.take\\(\\);\\s*\\}\\s*\\}\\s*let answered = inner\\.log\\.head_reads\\.fresh\\(&inner\\.log\\.db\\)\\.await;.*?\\}\\.boxed\\(\\)\\.shared\\(\\);\\s*let sent = Sent \\{ id, round: round\\.clone\\(\\) \\};\\s*if opened \\{ rounds\\.next = Some\\(sent\\) \\} else \\{ rounds\\.sent = Some\\(sent\\) \\}\\s*round\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a certified replica read admits the live floor and family closure and must apply and select its exact cut": "(?s)let admission = match at \\{(?:(?!\\n                \\};).)*?TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) =>\\s*Some\\(self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?\\),\\s*\\};\\s*let admission = admission\\.as_ref\\(\\);\\s*match at \\{(?:(?!\\n                \\}).)*?TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*\\}(?:(?!\\n                \\}).)*?\\n                \\}\\s*self\\.handle\\.protected_answer\\(Arc::clone\\(&self\\.memory\\), admission, \\|head, read_ctx\\| async move \\{.*?TypedCut::Exact\\(position\\) \\| TypedCut::ExactApplied\\(MinCut \\{ position, \\.\\. \\}\\) => Some\\(position\\),.*?let cut = crate::ordered_reads::adapter_read_cut\\(&head, &storage, exact\\)\\.await\\?;"
+      }
     }
   ]
 }

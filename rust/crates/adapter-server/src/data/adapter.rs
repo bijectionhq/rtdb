@@ -1564,8 +1564,35 @@ mod tests {
             assert!(matches!(refused, Some(Reason::Unavailable(_))), "a replica behind the exact position refuses, to be retried");
         }
 
-        /// A followed replica never answers a head read, its seal evidence whatever kind: its applied head may lag the
-        /// writer's, so a head read is the writer's alone.
+        #[tokio::test]
+        async fn a_certified_replica_read_answers_the_certified_cut_even_with_a_newer_applied_head() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            define(&writer).await;
+            let basis = writer.handle().certify_read_index(Some(epoch)).await.unwrap().basis();
+            seat.maintenance().set_history_window(Duration::from_secs(120)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let follower = Arc::new(PlacedDatabase::new(followed, Arc::clone(&cell.memory)));
+            let applied = follower.handle().follower_head().unwrap().cut().basis;
+            assert!(applied.position() > basis.position());
+
+            let read_on = |basis| {
+                let reading = Reading::Replica {
+                    attachment: Arc::clone(&follower), read: ReplicaRead::from_read_index(basis), name: "orders".into(),
+                };
+                async move {
+                    Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(typed_read()).await
+                }
+            };
+            let mut chunks = read_on(basis).await.unwrap().chunks;
+            assert_eq!(chunks.next().await.unwrap().unwrap().cut.unwrap().position, basis.position());
+            let ahead = rtdb_value::coord::Cut::new(basis.database_id(), applied.position() + 1);
+            assert!(matches!(read_on(ahead).await.err(), Some(Reason::Unavailable(_))));
+        }
+
+        /// A followed replica never answers an uncertified head read, whatever seal evidence it requests.
         #[tokio::test]
         async fn a_followed_replica_refuses_a_head_read() {
             let registers = Registers::in_memory();

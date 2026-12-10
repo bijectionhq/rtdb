@@ -37,8 +37,7 @@ pub enum ReadConsistency {
     Bounded(ReplicaRead),
 }
 
-/// A read a followed replica may serve: constructed only by [`ReadConsistency::of`], so a replica is handed only a read
-/// that named its own bound.
+/// A read a followed replica may serve, bounded by the request or by the writer's certified read index.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReplicaRead(ReplicaCut);
 
@@ -49,6 +48,8 @@ pub enum ReplicaCut {
     AtLeast(u64),
     /// Answered at exactly this retained position, once the replica has applied it.
     Exact(u64),
+    /// Answered at exactly the database and version the writer certified for this request.
+    Certified(Basis),
 }
 
 /// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut.
@@ -108,17 +109,28 @@ impl ReadConsistency {
 }
 
 impl ReplicaRead {
+    /// Admits the read index received from the writer over an authenticated pool relay.
+    pub fn from_read_index(basis: Basis) -> Self {
+        Self(ReplicaCut::Certified(basis))
+    }
+
     pub fn cut(&self) -> ReplicaCut { self.0 }
 
     /// The least position the replica must have applied before it answers.
     pub fn applied_through(&self) -> u64 {
         match self.0 {
             ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,
+            ReplicaCut::Certified(basis) => basis.position(),
         }
     }
 }
 
 impl DatabaseHandle {
+    /// Certifies a pool read's cut under this database's current writer.
+    pub async fn certify_read_index(&self, writer_epoch: Option<u64>) -> Result<rtdb_writer::ReadIndex> {
+        self.writes.certify_read_index(writer_epoch.map(rtdb_value::coord::WriterEpoch)).await
+    }
+
     /// The shared admission for historical and followed reads. It takes the floor from the live head register
     /// before a bounded read waits for apply, and checks both its requested and selected cuts against that floor.
     /// The capture uses the member's current durable family masks, even before its replica folds them.

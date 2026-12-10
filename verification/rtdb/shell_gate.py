@@ -11488,6 +11488,12 @@ class ShellTests(unittest.TestCase):
             ("a replica read answers at its own bound, never at the replica's head",
              "ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),",
              ("ReplicaCut::Exact(_) => TypedCut::Head,", "ReplicaCut::Exact(position) => TypedCut::Exact(position),")),
+            ("a replica read answers at its own bound, never at the replica's head",
+             "                TypedCut::ExactApplied(min_cut)\n            }",
+             ("                TypedCut::AtLeast(min_cut)\n            }", "                TypedCut::Head\n            }")),
+            ("a replica read answers at its own bound, never at the replica's head",
+             "if basis.database_id() != self.database_id() {",
+             ("if false {",)),
             ("every linearizable read runs where the database's writer applies",
              "            return self.at_writer(admitted, name, request.writer_epoch).await;\n",
              ("            return self.reader_anywhere(admitted, name, request.writer_epoch).await;\n",)),
@@ -11525,6 +11531,16 @@ class ShellTests(unittest.TestCase):
               "            let answered = inner.log.head_reads.fresh(&inner.log.db).await;",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_a_certified_replica_read_applies_admission_and_answers_at_its_exact_cut(self):
+        law = "a certified replica read admits the live floor and family closure and must apply and select its exact cut"
+        for original, replacements in (
+            ("Some(self.handle.admit_replica_read(Some(min_cut.position)).await?),", ("None,",)),
+            ("self.handle.admitted_head(min_cut.position, min_cut.until).await?;", ("",)),
+            ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),",
+             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => None,",)),
+        ):
+            self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:

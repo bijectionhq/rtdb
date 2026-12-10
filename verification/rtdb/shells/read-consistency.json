@@ -15,7 +15,7 @@
       ],
       "require": {
         "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?match at \\{\\s*TypedCut::Head => self\\.handle\\.confirm_head_read\\(\\)\\.await\\?,\\s*TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*\\}\\s*TypedCut::Exact\\(_\\) => \\{\\}\\s*\\}\\s*self\\.handle\\.protected_answer\\(",
-        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*\\};"
+        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*self\\.handle\\.require_follows\\(\\)\\?;\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOREIGN_BASIS,[^\\n]+\\)\\);\\s*\\}\\s*TypedCut::ExactApplied\\(min_cut\\)\\s*\\}\\s*\\};"
       }
     },
     {

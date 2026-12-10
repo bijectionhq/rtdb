@@ -490,7 +490,7 @@ entity PoolRead {
 entity FollowedRead {
     -- One bounded read of a database a process follows rather than writes: its replica folds the database's log as the
     -- log grows, driven by no reader.
-    -- Only a read bounded by its own cut reaches it (PoolRead); a replica never answers a head read.
+    -- A replica admits a caller's bounded read or a head read bounded by its writer's certified cut.
     -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
     -- once that head is at or above min_cut, and never below it.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
@@ -515,12 +515,18 @@ entity FollowedRead {
     scope_read_a_seat: Boolean
     applied_cut: Integer
     answered_cut: Integer?
+    certified_cut: Integer?
     refused_basis_ahead: Boolean
     has_visibility_history: Boolean
     refused_for_visibility_history: Boolean
 
-    invariant OnlyBoundedReads {
-        consistency != linearizable
+    invariant OnlyBoundedOrCertifiedReads {
+        consistency == linearizable implies certified_cut != null
+    }
+
+    invariant CertifiedCutOnlyOnceApplied {
+        (answered_cut != null and certified_cut != null) implies
+            (answered_cut == certified_cut and applied_cut >= certified_cut)
     }
 
     invariant NeverBelowTheMinCut {

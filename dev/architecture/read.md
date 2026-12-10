@@ -147,6 +147,8 @@ For a single-stream read index, `WriterHandle::certify_read_index` takes one sha
 Requests join the next round until it is sent, and a request that arrives during a probe waits for the next round.
 The writer checks its tenure, segment and applied prefix, then translates the probe's position onto the database's version line.
 The resulting `ReadIndex` names the position that the probe observed even if the writer has since advanced.
+A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
+Its live-floor and family-closure admission also applies to the certified cut.
 A database with placed shards needs a home-certified complete cut across the owners.
 
 Every pool read is routed by one consistency, decided once from its request by `rtdb-cell::database_handle::ReadConsistency::of`: a read bound to a writer epoch, or naming neither `min_cut` nor `at`, is `Linearizable`; otherwise a read naming `min_cut` is bounded at least by it, and else one naming `at` by that exact position (`ReadConsistency::Bounded(ReplicaRead)`).
