@@ -479,3 +479,20 @@ async fn s6_a_scan_that_did_not_read_the_staged_parts_is_not_durable() {
     let report = home.run_scope_job(OwedScope::Backfill, &jobs, None).await.unwrap();
     assert!(report.waiting && !report.switched, "home waits for a pass that reads its staged parts");
 }
+
+/// SHARD-v2 §5.1 §6 (R56): the operator's switch-over is idempotent. The first call appends `Registering`, which every shard
+/// folds; a repeated call appends nothing and answers the stage; once home's scan migrated, it answers `Scoped`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_the_operator_s_switch_over_is_idempotent_and_reports_its_stage() {
+    let (_database, mut home, mut two) = defined().await;
+    let first = home.advance_scope().await.unwrap();
+    assert_eq!(first.stage, ScopeStage::Registering);
+    assert!(first.switched.is_some(), "the first call appends the switch");
+    two.catch_up().await.unwrap();
+    assert!(two.head().meta.shard_placement().registers_units(), "every shard folds it");
+    let again = home.advance_scope().await.unwrap();
+    assert_eq!(again, crate::ScopeAdvance { stage: ScopeStage::Registering, switched: None }, "a repeated call appends nothing");
+    assert!(home.migrate_scope().await.unwrap().is_some(), "home's own scan due appends Scoped");
+    assert_eq!(home.advance_scope().await.unwrap(), crate::ScopeAdvance { stage: ScopeStage::Scoped, switched: None });
+    assert!(two.advance_scope().await.is_err(), "only home switches the database");
+}

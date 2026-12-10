@@ -1313,6 +1313,14 @@ pub enum LifecycleOutcome {
         shard: u32,
         place: u64,
     },
+    /// An operator's switch-over to the scoped erase (SHARD-v2 §5.1 §6, R56): whether home appended `Scoped`, the version of the
+    /// `ScopeSwitch{Registering}` this act appended, and the shards whose switch-over scan is still owed.
+    ScopeSwitched {
+        database: Db,
+        scoped: bool,
+        registering_at: Option<u64>,
+        scanning: Vec<u32>,
+    },
 }
 
 impl LifecycleOutcome {

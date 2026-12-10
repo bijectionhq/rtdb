@@ -80,6 +80,10 @@ pub enum Request {
     },
     /// Give every place of the shard `shard` back to home and end it. Operator only.
     Merge { name: String, shard: u32 },
+    /// Switch `name` over from the gated erase by unit to the scoped one (SHARD-v2 §5.1 §6, R56): the first call registers every
+    /// unit written from then on and starts every owner's scan of its history and staged parts; home switches to the scoped erase
+    /// once every scan is durable. Idempotent: repeat it to follow its progress until it answers `scoped`. Operator only.
+    SwitchScope { name: String },
 }
 
 fn is_home(shard: &u32) -> bool { *shard == 0 }
@@ -117,6 +121,16 @@ pub enum Reply {
     Split { name: String, receiver: u32, place: u64, epoch: u64 },
     /// The merge landed: the `Place` at `place` gave the shard's places back to home.
     Merged { name: String, shard: u32, place: u64 },
+    /// Where the switch-over of `name` to the scoped erase stands: `scoped` once home appended it; otherwise the shards whose scan is
+    /// still owed, and the version of the switch to registration this call appended, if it did.
+    ScopeSwitch {
+        name: String,
+        scoped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        registering_at: Option<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        scanning: Vec<u32>,
+    },
 }
 
 /// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key
@@ -186,6 +200,20 @@ mod tests {
         assert_eq!(request, Request::Merge { name: "orders".into(), shard: 1 });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"split","name":"o","receiver":1,"ranges":[],"bytes":1}"#).is_err());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"merge","name":"o"}"#).is_err(), "a merge names its shard");
+    }
+
+    /// SHARD-v2 §5.1 §6 (R56): the switch-over reads as an operator writes it, and its progress answers as the operator reads it.
+    #[test]
+    fn a_switch_over_reads_as_operators_write_it_and_reports_its_progress() {
+        let request: Request = serde_json::from_str(r#"{"operation":"switch_scope","name":"orders"}"#).unwrap();
+        assert_eq!(request, Request::SwitchScope { name: "orders".into() });
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"switch_scope","name":"o","stage":"scoped"}"#).is_err(), "no stage is named");
+        let reply = Reply::ScopeSwitch { name: "orders".into(), scoped: false, registering_at: Some(9), scanning: vec![2] };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({
+            "outcome": "scope_switch", "name": "orders", "scoped": false, "registering_at": 9, "scanning": [2],
+        }));
+        let done = Reply::ScopeSwitch { name: "orders".into(), scoped: true, registering_at: None, scanning: Vec::new() };
+        assert_eq!(serde_json::to_value(&done).unwrap(), serde_json::json!({ "outcome": "scope_switch", "name": "orders", "scoped": true }));
     }
 
     #[test]

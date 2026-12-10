@@ -48,7 +48,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_tx::ingest::SourceRuntime;
 use super::acts::{BindSource, SealOutcome, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
-use super::shard_topology::ShardSplit;
+use super::shard_topology::{ScopeSwitchProgress, ShardSplit};
 use super::source_declaration::SourceDeclaration;
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
@@ -1303,6 +1303,24 @@ impl Seats {
             .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone())
             .await?;
         Ok((handoff.place.0, handoff.epoch))
+    }
+
+    /// The operator's switch-over of `db` on the writer this node holds (SHARD-v2 §5.1 §6, R56): home moves the database to
+    /// `Registering` once, arming every owner's scan, and answers where it stands, with the owners whose scan due is still armed in
+    /// this pool's due registers. Idempotent: a repeated call appends nothing.
+    pub async fn switch_scope(&self, db: Db) -> Result<ScopeSwitchProgress> {
+        use rtdb_format::log_record::shard::ScopeStage;
+        use rtdb_shard::WriterShards as _;
+        let advance = self.writer_for(db)?.writer().advance_scope().await?;
+        let scoped = advance.stage == ScopeStage::Scoped;
+        let scanning = if scoped {
+            Vec::new()
+        } else {
+            let owed = self.registers.timers().scope_jobs_of(&self.pool, db).await?;
+            owed.iter().filter(|due| due.job == crate::due::OwedScope::Backfill).filter_map(|due| due.shard()).map(|shard| shard.0)
+                .collect::<std::collections::BTreeSet<u32>>().into_iter().collect()
+        };
+        Ok(ScopeSwitchProgress { scoped, registering_at: advance.switched.map(|version| version.0), scanning })
     }
 
     /// Merges the shard `shard` of `db` back into home on the writer this node holds.

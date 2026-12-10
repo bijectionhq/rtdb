@@ -107,6 +107,12 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let reply = operator_dialer(&arguments, &effects).await?.request_admin(arguments.required("control")?, request).await?;
             print(&reply)
         }
+        "switch-scope" => {
+            // SHARD-v2 §5.1 §6 (R56): idempotent; repeat it until the reply says `scoped`.
+            let request = rtdb_cell::admin::Request::SwitchScope { name: arguments.required("name")?.to_owned() };
+            let reply = operator_dialer(&arguments, &effects).await?.request_admin(arguments.required("control")?, request).await?;
+            print(&reply)
+        }
         "move" => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;

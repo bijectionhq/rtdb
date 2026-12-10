@@ -57,6 +57,34 @@
         "the node runs its scoped-erase jobs, home's and its seats', over its real grounds (SHARD-v2 §5.1 R56)": "\\.with_family_peers\\(Arc::clone\\(&mover\\)\\)\\.with_scope_grounds\\(scope_grounds\\)",
         "a seat on this node runs the scoped-erase jobs home posts it over the node's grounds (SHARD-v2 §5.1 R56, R4)": "NodeSeatedHost::new\\(Arc::clone\\(&followers\\),\\s*home\\)\\.with_scope_grounds\\(seat_scope_grounds\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "the operator's switch-over appends Registering only from the gate, and a repeated call appends nothing (SHARD-v2 §5.1 §6, R56)": "match\\s+self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.stage\\(\\)\\s*\\{\\s*Some\\(stage\\)\\s*=>\\s*Ok\\(ScopeAdvance\\s*\\{\\s*stage,\\s*switched:\\s*None\\s*\\}\\),\\s*None\\s*=>\\s*\\{\\s*let\\s+version\\s*=\\s*self\\.switch_scope\\(ScopeStage::Registering\\)\\.await\\?;",
+        "only home switches the database over, never another shard (SHARD-v2 §5.1 §6)": "pub\\s+async\\s+fn\\s+advance_scope\\(&mut\\s+self\\)\\s*->\\s*Result<ScopeAdvance>\\s*\\{\\s*if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s+Err\\(super::home_only_refusal\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "the switch-over reports the owners whose scan due is still armed until home appended Scoped (SHARD-v2 §5.1 §6, R56)": "let\\s+scanning\\s*=\\s*if\\s+scoped\\s*\\{\\s*Vec::new\\(\\)\\s*\\}\\s*else\\s*\\{\\s*let\\s+owed\\s*=\\s*self\\.registers\\.timers\\(\\)\\.scope_jobs_of\\(&self\\.pool,\\s*db\\)\\.await\\?;\\s*owed\\.iter\\(\\)\\.filter\\(\\|due\\|\\s*due\\.job\\s*==\\s*crate::due::OwedScope::Backfill\\)",
+        "the switch-over is scoped only once home folded Scoped (SHARD-v2 §5.1 §6, R56)": "let\\s+scoped\\s*=\\s*advance\\.stage\\s*==\\s*ScopeStage::Scoped;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs",
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "the operator's switch-over is admitted by the lifecycle desk under the operator's receipt key, never run outside it (SHARD-v2 §5.1 §6, R56)": "self\\.desk\\.admit\\(&caller,\\s*&key,\\s*now,\\s*LifecycleRequest::SwitchScope\\s*\\{\\s*name:\\s*db_name,\\s*pool,\\s*db\\s*\\}\\)",
+        "a switch-over request is fingerprinted by its database (SHARD-v2 §5.1 §6)": "Self::SwitchScope\\s*\\{\\s*db,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*h\\.update\\(db\\.0\\.as_bytes\\(\\)\\);\\s*\\}"
+      }
     }
   ]
 }

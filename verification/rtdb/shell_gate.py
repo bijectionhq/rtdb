@@ -7384,6 +7384,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_the_operator_switch_over_is_idempotent_and_reports_progress(self):
+        """SHARD-v2 §5.1 §6 (R56): the operator's switch-over moves a database to Registering once, from home, through the desk, and
+        reports the owners still scanning until home appended Scoped."""
+        shell = "scope-backfill"
+        for law, original, mutants in (
+            ("the operator's switch-over appends Registering only from the gate, and a repeated call appends nothing (SHARD-v2 §5.1 §6, R56)",
+             "Some(stage) => Ok(ScopeAdvance { stage, switched: None }),\n            None => {",
+             ("Some(_) | None => {",)),
+            ("only home switches the database over, never another shard (SHARD-v2 §5.1 §6)",
+             "        if self.shard != ShardId::HOME {\n            return Err(super::home_only_refusal(\"Only home switches the database's erase scope\"));\n        }\n        match self.head()",
+             ("        match self.head()",)),
+            ("the switch-over reports the owners whose scan due is still armed until home appended Scoped (SHARD-v2 §5.1 §6, R56)",
+             "owed.iter().filter(|due| due.job == crate::due::OwedScope::Backfill)",
+             ("owed.iter().filter(|due| due.job == crate::due::OwedScope::Compaction)",)),
+            ("the switch-over is scoped only once home folded Scoped (SHARD-v2 §5.1 §6, R56)",
+             "let scoped = advance.stage == ScopeStage::Scoped;", ("let scoped = true;", "let scoped = advance.stage == ScopeStage::Registering;")),
+            ("the operator's switch-over is admitted by the lifecycle desk under the operator's receipt key, never run outside it (SHARD-v2 §5.1 §6, R56)",
+             "LifecycleRequest::SwitchScope { name: db_name, pool, db })", ("LifecycleRequest::MergeShard { name: db_name, pool, db, shard: 1 })",)),
+            ("a switch-over request is fingerprinted by its database (SHARD-v2 §5.1 §6)",
+             "            Self::SwitchScope { db, .. } => {\n                h.update(db.0.as_bytes());\n            }",
+             ("            Self::SwitchScope { .. } => {}",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_retained_anchors_are_compacted_to_tombstones_through_the_removal_rewrite(self):
         # SHARD-v2 §5.1 §2, K11 (R56): root snapshots are digest-bound, so a retained version's anchor rows are compacted by K11's
         # rewrite of the anchor-table file that holds them: Bloom, then the exact set keyed by the anchored digests, then a new file

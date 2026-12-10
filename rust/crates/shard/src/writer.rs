@@ -75,7 +75,7 @@ mod turns;
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
 pub use scope_jobs::{
-    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PurgeReceipts, RetainedScopes, ScopeDues,
+    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PurgeReceipts, RetainedScopes, ScopeAdvance, ScopeDues,
     ScopeJobs,
 };
 #[cfg(test)]

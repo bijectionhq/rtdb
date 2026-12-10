@@ -154,7 +154,7 @@ pub use topology::{
 pub use rtdb_writer::due::{DueTarget, OwedScope, ScopeJobDue};
 pub use writer::{
     BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PeerReads, PurgeReceipts, RetainedScopes,
-    SHARD_TAIL_BELOW_HEAD, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
+    SHARD_TAIL_BELOW_HEAD, ScopeAdvance, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
     ShardWriterParts,
 };
 

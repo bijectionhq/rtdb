@@ -145,6 +145,14 @@ pub struct JobsReport {
     pub elsewhere: bool,
 }
 
+/// Where an operator's switch-over of the database stands (SHARD-v2 §5.1 §6): the stage home folded, and the version of the
+/// `ScopeSwitch{Registering}` this call appended, `None` where an earlier call or home's own scan due moved it already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScopeAdvance {
+    pub stage: ScopeStage,
+    pub switched: Option<rtdb_value::coord::Version>,
+}
+
 /// What a scan of this shard did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BackfillReport {
@@ -432,6 +440,23 @@ impl ShardWriter {
             }
         }
         Ok(report)
+    }
+
+    /// The operator's switch-over of the database (SHARD-v2 §5.1 §6), at home: from the gate it appends `Registering`, which
+    /// arms every owner's scan ([`Self::switch_scope`]); from `Registering` or `Scoped` it appends nothing and answers the stage
+    /// it stands at, so a repeated call is idempotent. `Scoped` is appended by home's own scan due once every owner's scan is
+    /// durable ([`Self::migrate_scope`]), never by the operator.
+    pub async fn advance_scope(&mut self) -> Result<ScopeAdvance> {
+        if self.shard != ShardId::HOME {
+            return Err(super::home_only_refusal("Only home switches the database's erase scope"));
+        }
+        match self.head().meta.shard_placement().unit_scopes().stage() {
+            Some(stage) => Ok(ScopeAdvance { stage, switched: None }),
+            None => {
+                let version = self.switch_scope(ScopeStage::Registering).await?;
+                Ok(ScopeAdvance { stage: ScopeStage::Registering, switched: Some(version) })
+            }
+        }
     }
 
     /// Appends the stage `Scoped` once every shard's scan is durable (§6 step 3, the switch-over's `Migrated`): at home alone,

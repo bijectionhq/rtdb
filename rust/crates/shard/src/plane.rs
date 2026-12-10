@@ -62,6 +62,8 @@ pub(crate) enum Request {
     ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs },
     /// Moves the database to a switch-over stage (SHARD-v2 §5.1 §6).
     SwitchScope(rtdb_format::log_record::shard::ScopeStage),
+    /// The operator's switch-over of the database: idempotent (SHARD-v2 §5.1 §6).
+    AdvanceScope,
 }
 
 /// The answer to a [`Request`].
@@ -75,6 +77,7 @@ pub(crate) enum Answer {
     /// The job was posted to the scope mail of its owner's seat on another node (SHARD-v2 §5.1 R56): home, which the seat answers.
     ScopeMailed(Arc<super::Home>),
     ScopeSwitched(Version),
+    ScopeAdvanced(super::ScopeAdvance),
 }
 
 fn no_runtime() -> Anomaly {
@@ -264,6 +267,7 @@ impl Plane for ShardPlane {
                 }
             }
             Request::SwitchScope(stage) => Answer::ScopeSwitched(core.sharded_or_refuse()?.switch_scope(stage).await?),
+            Request::AdvanceScope => Answer::ScopeAdvanced(core.sharded_or_refuse()?.advance_scope().await?),
         };
         Ok(Box::new(answer))
     }
@@ -305,6 +309,11 @@ pub trait WriterShards {
     /// Moves the database to the switch-over stage `stage` (SHARD-v2 §5.1 §6), answering the version of its `ScopeSwitch`. The
     /// move to `Registering` arms the scan of every owner. A database of one shard has none to switch and refuses.
     async fn switch_scope(&self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version>;
+
+    /// The operator's switch-over of the database (SHARD-v2 §5.1 §6): from the gate, `Registering`, which arms every owner's scan;
+    /// later, the stage it stands at, appending nothing, so a repeated call is idempotent. Home appends `Scoped` itself once every
+    /// owner's scan is durable. A database of one shard has none to switch and refuses.
+    async fn advance_scope(&self) -> Result<super::ScopeAdvance>;
 }
 
 async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
@@ -379,6 +388,13 @@ impl WriterShards for WriterHandle {
     async fn switch_scope(&self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
         match ask(self, Request::SwitchScope(stage)).await? {
             Answer::ScopeSwitched(version) => Ok(version),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn advance_scope(&self) -> Result<super::ScopeAdvance> {
+        match ask(self, Request::AdvanceScope).await? {
+            Answer::ScopeAdvanced(advance) => Ok(advance),
             _ => Err(no_runtime()),
         }
     }

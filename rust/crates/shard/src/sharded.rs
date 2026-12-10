@@ -928,6 +928,16 @@ impl Sharded {
         writer.switch_scope(stage).await
     }
 
+    /// The operator's switch-over of the database through home's writer at rest (SHARD-v2 §5.1 §6): idempotent
+    /// ([`ShardWriter::advance_scope`]).
+    pub(crate) async fn advance_scope(&mut self) -> Result<super::ScopeAdvance> {
+        self.resume();
+        self.rest().await?;
+        let writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        writer.catch_up().await?;
+        writer.advance_scope().await
+    }
+
     /// Fences, on every shard whose writer runs here, the writes and flush of each shard database of `members` against the
     /// committed family mask of the erase by unit at `erased_at` (SHARD-v2 R52, R53): each names its witness
     /// ([`ShardWriter::owner_fence_witness`]) once its writer applied the erase. A `member` no shard runs on any more, a shard
