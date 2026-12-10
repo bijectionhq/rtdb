@@ -6317,6 +6317,48 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_the_shard_layer_never_orders_ranked_results_and_applies_a_total_s_overflow_policy_once(self):
+        shell = "shard-ranked-merge"
+        fused = "Self::Fused => other.score.cmp(&score)"
+        for law, original, mutants in (
+            ("the Fuse order is descending score, then ascending place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             ".then_with(|| (place, id).cmp(&(other_place, other_id))),",
+             (".then_with(|| (id, place).cmp(&(other_id, other_place))),",
+              ".then_with(|| (place, id).cmp(&(other_place, other_id))).reverse(),")),
+            ("the Fuse order is descending score, then ascending place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             fused, ("Self::Fused => score.cmp(&other.score)",)),
+            ("the Fuse order ends at the effective valid-time start (SHARD-v2 ix-stats, R34)",
+             "Self::Fused => valid_from.cmp(&other.valid_from),",
+             ("Self::Fused => other.valid_from.cmp(&valid_from),", "Self::Fused => Ordering::Equal,")),
+            ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
+             "if after.is_some_and(|cursor| cursor.ranking != ranking) {", ("if false {",)),
+            ("owners' wide partials combine exactly and the overflow policy is applied once, to the combined total (SHARD-v2 ix-stats, R35)",
+             "total::finish(total::combine(partials.iter().map(|(_, partial)| partial), sums), overflow)",
+             ("partials.iter().map(|(_, partial)| total::finish(partial.clone(), overflow)).next().unwrap()",
+              "total::finish(partials.into_iter().next().unwrap().1, overflow)")),
+            ("an owner's partial is its wide summary at the cut (SHARD-v2 ix-stats, R35)",
+             "(*shard, total::partial(&read, ranges, valid, now, sums))",
+             ("(*shard, total::partial(&read, &ranges[..1], valid, now, sums))", "(*shard, WideSummary::zero(sums))")),
+            ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
+             "finish(partial(read, ranges, valid, now, sums), overflow)",
+             ("finish(partial(read, ranges, valid, now, sums), Overflow::Clamp)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("the shard layer never orders or merges ranked results itself; it hands out sources and the typed engine is the only comparator (SHARD-v2 ix-stats, R34)",
+             "self.parts.iter().flat_map(|(shard, part)| {",
+             ("std::collections::BinaryHeap::<u8>::new();\n        self.parts.iter().flat_map(|(shard, part)| {",
+              "Vec::<u8>::new().sort();\n        self.parts.iter().flat_map(|(shard, part)| {")),
+            ("the shard layer never applies an overflow policy to an owner's partial (SHARD-v2 ix-stats, R35)",
+             "(*shard, total::partial(&read, ranges, valid, now, sums))",
+             ("(*shard, total::finish(total::partial(&read, ranges, valid, now, sums), Overflow::Clamp).map(|_| WideSummary::zero(sums)).unwrap())",)),
+            ("a wide partial applies no overflow policy; only the final boundary does (SHARD-v2 ix-stats, R35)",
+             "    let window = valid.section_window();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
+             ("    let window = valid.section_window();\n    let _ = i256::ZERO.to_i128();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
+              "    let window = valid.section_window();\n    let _ = Overflow::Clamp;\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {")),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
     def test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_not_its_tail_alone(self):
         shell = "shard-kept-totals"
         for law, original, mutants in (

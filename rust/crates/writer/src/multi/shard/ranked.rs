@@ -24,7 +24,8 @@ use rtdb_value::index_key::KeyRange;
 use rtdb_typed::ranked_sections::RankedSectionsAtPlace;
 use rtdb_value::{coord::Version, error::Result, id::Place};
 
-use rtdb_typed::index::section::SectionKey;
+use rtdb_typed::{filter::ValidSelect, query::Answer, submit::Overflow, total};
+use rtdb_typed::index::section::{SectionKey, WideSummary};
 use super::index_read::{IndexSections, SectionSource};
 use super::pinned::PinnedCut;
 use super::read::ShardReads;
@@ -66,6 +67,28 @@ impl RankedCut {
             let sections = part.sections.read().with_admitted_versions(admitted.get(shard));
             part.places.iter().map(move |place| (*shard, RankedSectionsAtPlace { place, sections }))
         }).collect()
+    }
+
+    /// Each owner's wide partial of a total over `ranges` at the cut, in shard order. No overflow policy has acted on
+    /// any of them: a partial may pass the signed i128 boundary and still be exact (SHARD-v2 R35).
+    pub fn total_partials(
+        &self, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
+    ) -> Vec<(ShardId, WideSummary)> {
+        self.parts.iter().map(|(shard, part)| {
+            let admitted = admitted.get(shard);
+            let read = part.sections.read().with_admitted_versions(admitted);
+            (*shard, total::partial(&read, ranges, valid, now, sums))
+        }).collect()
+    }
+
+    /// The total over `ranges` at the cut, across every owner: the partials combine exactly, and `overflow` (Refuse or
+    /// Clamp) is applied once, to the combined total, never to an owner's partial (SHARD-v2 R35).
+    pub fn total<R>(
+        &self, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, overflow: Overflow,
+        admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
+    ) -> Result<Answer<R>> {
+        let partials = self.total_partials(ranges, valid, now, sums, admitted);
+        total::finish(total::combine(partials.iter().map(|(_, partial)| partial), sums), overflow)
     }
 }
 

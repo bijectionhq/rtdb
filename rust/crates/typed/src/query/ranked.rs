@@ -223,3 +223,78 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         RankedPage { rows: best.into_iter().map(|scored| (scored.row, scored.position.score)).collect(), resume, footprint: self.footprint }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ValidTime;
+
+    const GENERATION: [u8; 32] = [7; 32];
+    const RANKING: [u8; 32] = [9; 32];
+
+    fn row(place: &str, id: &str, valid_from: i64) -> Row {
+        Row {
+            id: id.as_bytes().to_vec(), place: place.as_bytes().to_vec(), units: BTreeSet::new(),
+            valid: ValidTime { from: valid_from, to: None }, expires: None, columns: Default::default(),
+        }
+    }
+
+    /// What one owner shard holds under the pinned cut: the postings of its places, in the order it scans them.
+    type Owner = Vec<(Row, F64)>;
+
+    /// SHARD-v2 R34: two owners' postings feed one shared window; the order is the window's, never the feed's.
+    fn page(feed: &[&Owner], after: Option<&RankedCursor>, limit: u32) -> RankedPage<(Row, ())> {
+        let project = Projection::All;
+        let footprint = ReadFootprint { table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None };
+        let mut window = RankedWindow::<()>::new(
+            RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, limit, footprint,
+        ).unwrap();
+        for owner in feed {
+            for (row, score) in owner.iter() {
+                window.add(row, &(), *score);
+            }
+        }
+        window.finish()
+    }
+
+    fn named(page: &RankedPage<(Row, ())>) -> Vec<(String, String, i64)> {
+        page.rows.iter().map(|((row, ()), _)| (
+            String::from_utf8(row.place.clone()).unwrap(), String::from_utf8(row.id.clone()).unwrap(), row.valid.from,
+        )).collect()
+    }
+
+    fn owners() -> (Owner, Owner) {
+        let tied = F64(1.0);
+        let first = vec![(row("c", "y", 0), tied), (row("a", "x", 5), tied), (row("a", "x", 3), tied)];
+        let second = vec![(row("b", "x", 0), tied), (row("b", "z", 0), F64(2.0)), (row("b", "w", 0), tied)];
+        (first, second)
+    }
+
+    fn at(rows: &[(&str, &str, i64)]) -> Vec<(String, String, i64)> {
+        rows.iter().map(|(place, id, valid)| (place.to_string(), id.to_string(), *valid)).collect()
+    }
+
+    #[test]
+    fn a_fuse_merge_across_two_owners_orders_ties_by_place_then_id_then_valid_time() {
+        let (first, second) = owners();
+        let whole = at(&[("b", "z", 0), ("a", "x", 3), ("a", "x", 5), ("b", "w", 0), ("b", "x", 0), ("c", "y", 0)]);
+        assert_eq!(named(&page(&[&first, &second], None, 6)), whole, "descending score, then place, row id and valid-time start");
+        assert_eq!(named(&page(&[&second, &first], None, 6)), whole, "the order never depends on which owner is merged first");
+    }
+
+    #[test]
+    fn a_fuse_cursor_resumes_across_both_owners_without_a_repeat_or_a_gap() {
+        let (first, second) = owners();
+        let one = page(&[&first, &second], None, 3);
+        assert_eq!(named(&one), at(&[("b", "z", 0), ("a", "x", 3), ("a", "x", 5)]));
+        let cursor = one.resume.clone().expect("rows remain on both owners");
+        assert_eq!((cursor.generation, cursor.ranking), (GENERATION, RANKING), "the cursor binds both component ranks");
+        assert_eq!(
+            (cursor.position.place.as_slice(), cursor.position.id.as_slice(), cursor.position.valid_from),
+            (b"a".as_slice(), b"x".as_slice(), 5),
+        );
+        let two = page(&[&second, &first], Some(&cursor), 3);
+        assert_eq!(named(&two), at(&[("b", "w", 0), ("b", "x", 0), ("c", "y", 0)]));
+        assert!(two.resume.is_none(), "the last page names no cursor");
+    }
+}

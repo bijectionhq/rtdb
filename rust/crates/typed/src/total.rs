@@ -22,13 +22,30 @@ pub fn group_rows(
     }).collect()
 }
 
+/// One owner's wide contribution to a total over `ranges`: counts and signed sums before any overflow policy. Nothing
+/// here refuses or clamps, so a partial that passes the i128 boundary is still exact (SHARD-v2 R35).
+pub fn partial(read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize) -> WideSummary {
+    let window = valid.section_window();
+    ranges.iter().fold(WideSummary::zero(sums), |total, range| {
+        total.add(&read.summary_slices(range, window, now, sums))
+    })
+}
+
+/// The exact combination of every owner's partial. Addition in wide form is associative and exact, so the order and the
+/// grouping of the owners cannot change the total.
+pub fn combine<'a>(parts: impl IntoIterator<Item = &'a WideSummary>, sums: usize) -> WideSummary {
+    parts.into_iter().fold(WideSummary::zero(sums), |total, part| total.add(part))
+}
+
 pub fn answer<R>(
     read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, overflow: Overflow,
 ) -> Result<Answer<R>> {
-    let window = valid.section_window();
-    let total = ranges.iter().fold(WideSummary::zero(sums), |total, range| {
-        total.add(&read.summary_slices(range, window, now, sums))
-    });
+    finish(partial(read, ranges, valid, now, sums), overflow)
+}
+
+/// The answer a combined total gives: the overflow policy is applied here, once, at the signed i128 boundary, and
+/// nowhere before it.
+pub fn finish<R>(total: WideSummary, overflow: Overflow) -> Result<Answer<R>> {
     let count = u64::try_from(total.rows).map_err(|_| Anomaly::from_code(
         crate::errors::CORRUPT_SECTION,
         "A summarized projection has a negative count",
@@ -43,4 +60,49 @@ pub fn answer<R>(
         }
     }).collect::<Result<_>>()?;
     Ok(Answer::Total { count, sums })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(rows: i64, sum: i256) -> WideSummary { WideSummary { rows, length: 0, sums: vec![sum] } }
+
+    fn total(parts: &[WideSummary], overflow: Overflow) -> Result<Answer<()>> { finish(combine(parts, 1), overflow) }
+
+    fn max() -> i256 { i256::from_i128(i128::MAX) }
+
+    #[test]
+    fn a_sum_that_overflows_only_in_total_is_refused_once() {
+        let parts = [part(1, max()), part(1, i256::from_i128(1))];
+        let refused = total(&parts, Overflow::Refuse).unwrap_err();
+        assert_eq!(refused.code.name, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code().name);
+    }
+
+    #[test]
+    fn a_sum_that_overflows_only_in_total_is_clamped_once() {
+        let high = [part(1, max()), part(1, max())];
+        assert_eq!(total(&high, Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MAX] });
+        let low = [part(1, i256::from_i128(i128::MIN)), part(1, i256::from_i128(-1))];
+        assert_eq!(total(&low, Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MIN] });
+    }
+
+    /// One owner's partial passes the boundary and another cancels it: the total is in range, so neither policy acts.
+    #[test]
+    fn a_partial_beyond_the_boundary_does_not_refuse_or_clamp_a_total_that_fits() {
+        let beyond = max() + max();
+        let cancel = -(max() + i256::from_i128(5));
+        let parts = [part(2, beyond), part(1, cancel)];
+        for overflow in [Overflow::Refuse, Overflow::Clamp] {
+            assert_eq!(total(&parts, overflow).unwrap(), Answer::Total { count: 3, sums: vec![i128::MAX - 5] });
+        }
+        assert_eq!(total(&[part(2, beyond)], Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MAX] }, "alone it clamps");
+    }
+
+    #[test]
+    fn the_total_does_not_depend_on_the_order_of_the_owners() {
+        let parts = [part(1, max()), part(1, i256::from_i128(7)), part(1, i256::from_i128(-9))];
+        let reversed = [parts[2].clone(), parts[1].clone(), parts[0].clone()];
+        assert_eq!(total(&parts, Overflow::Refuse).unwrap(), total(&reversed, Overflow::Refuse).unwrap());
+    }
 }
