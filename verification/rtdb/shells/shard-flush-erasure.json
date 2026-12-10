@@ -50,7 +50,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "at N = 1 today's cut masks its upload under the ledgers it read and holds their mark": "self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let\\s+erased\\s*=\\s*self\\.database\\.erasure_reader\\.current\\(\\);\\s*let\\s+mark\\s*=\\s*self\\.database\\.erasure_reader\\.mark\\(\\);\\s*self\\.database\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);[\\s\\S]*?head\\.live\\(\\)\\.freeze\\(cut\\.hi\\)\\?\\.masking_erased\\(&erased,"
+        "at N = 1 today's cut masks its upload under the ledgers it read and holds their mark": "async\\s+fn\\s+cut_upload\\(&mut\\s+self\\)[^\\{]*\\{\\s*self\\.resolve_flush_erasures\\(\\)\\.await\\?;\\s*let\\s+erased\\s*=\\s*self\\.database\\.erasure_reader\\.current\\(\\);\\s*let\\s+mark\\s*=\\s*self\\.database\\.erasure_reader\\.mark\\(\\);\\s*self\\.database\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);[\\s\\S]*?head\\.live\\(\\)\\.freeze\\(cut\\.hi\\)\\?\\.masking_erased\\(&erased,[\\s\\S]*?async\\s+fn\\s+resolve_flush_erasures\\(&mut\\s+self\\)[^\\{]*\\{\\s*let\\s+mut\\s+erasure\\s*=\\s*self\\.database\\.erasure_work\\(\\);\\s*erasure\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*erasure\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\s*\\}"
       }
     }
   ]

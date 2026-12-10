@@ -2544,10 +2544,13 @@ impl WriteView<'_> {
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
     }
 
-    /// A family erase resolution is an erasure: a suspended database admits it.
+    /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
+    /// before it publishes its files.
     fn admit_resolution(&self) -> Result<Admission> {
         self.database.require_admitted(RequestKind::Erasure)?;
-        self.require_available_for_admission()?;
+        if self.database.seat.health.prefix().is_none() {
+            return Err(no_writer());
+        }
         self.reserve_unpublished(std::iter::empty(), 0)
     }
 

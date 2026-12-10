@@ -2791,6 +2791,12 @@ class ShellTests(unittest.TestCase):
              "self.newest(db).min(other.newest(db))", "self.newest(db).max(other.newest(db))"),
             ("an erase needs masking past a mark iff its newest entry is above it",
              "newest_entry > masked_through", "newest_entry > masked_through && false"),
+            ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
+             "erasure.refresh_ledgers_now().await?;\n        erasure.resolve_family_erasures().await?;",
+             "erasure.resolve_family_erasures().await?;"),
+            ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
+             "erasure.refresh_ledgers_now().await?;\n        erasure.resolve_family_erasures().await?;",
+             "erasure.refresh_ledgers_now().await?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

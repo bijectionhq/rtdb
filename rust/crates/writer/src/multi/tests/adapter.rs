@@ -2095,6 +2095,54 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "a member resolves each family erase once");
 }
 
+#[tokio::test]
+async fn family_erasure_is_resolved_and_masked_in_flush_files() {
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom, read_with_limit};
+    use rtdb_format::event::StoredOperation;
+
+    for cut_already_open in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"own", UNIT).await);
+        assert!(!put_refused(&cell, &mut member, member_epoch, 2, b"kept", b"unit/other").await);
+
+        let authority = member.authority().unwrap();
+        let uploaded = if cut_already_open {
+            let upload = member.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+            Some(upload.upload().await.unwrap())
+        } else {
+            None
+        };
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        assert_eq!(resolution_of(&member, CHILD, DATABASE, position).await, None);
+
+        if let Some(uploaded) = uploaded {
+            member.flush_writer().finish_cut(authority, uploaded).await.unwrap().unwrap();
+        } else {
+            member.flush_writer().park().await.unwrap();
+        }
+        assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some());
+
+        let table = adapter_table().table_ref();
+        let head = member.state().transactions.head().with_lineage_erasures(LineageErasures::none());
+        assert!(head.live().tables_through(head.live().latest_completed_tx().unwrap().tx_id)
+            .iter().all(|live| live != &table));
+        let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+        let read = read_with_limit(&head, &member.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
+        let rows = read.range(&table, &[], &[]).unwrap();
+        let owns_put = |key| rows.iter().filter(|(stored, _)| *stored == key)
+            .flat_map(|(_, versions)| versions)
+            .any(|event| matches!(&event.operation, StoredOperation::Put(_)));
+        assert!(!owns_put(adapter_key(b"own")));
+        assert!(owns_put(adapter_key(b"kept")));
+    }
+}
+
 /// R5c: a fork taken later from a cut of a member before the root's erase inherits the member's own row carrying the
 /// unit; the member's resolution masks it there, and the later fork resolves its own history in turn.
 #[tokio::test]

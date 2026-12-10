@@ -244,7 +244,9 @@ rule EveryMemberResolvesTheFamilyErase {
     -- Every write the member decided before the resolution, staged, pipelined or grouped, precedes it in the log and is
     -- erased by it; every write decided after reads the closure and is refused.
     -- The member resolves before deciding a write, before serving a fresh read, when its writer opens, which wakes a
-    -- parked member, and before each erase job pass.
+    -- parked member, before each erase job pass, and before it freezes rows for a flush.
+    -- The writer also checks the family closure before admitting uploaded flush files.
+    -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
     -- A fresh read of a member that cannot resolve, having no writer, is refused Busy until it does.
     -- A suspended member admits the resolution, which is an erasure.
     -- A sharded member is one member whose own log is the single version line (SHARD-v2 R5c).

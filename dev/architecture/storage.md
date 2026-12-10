@@ -17,6 +17,8 @@ An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the
 The root's entries are the fork family's one record of the closure: every family member's `ErasureReader` reads its chain's ledgers into `LineageErasures`, whose closed digests refuse a later write of the unit (spec/erasure.allium, `ErasedUnitsStayClosed`).
 The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.
 Every other family member owes the root's erase by unit a resolution of its own history: `LineageErasures` records each erase another chain ledger issued (`family`) and each one the member's own ledger resolved (`resolved`), and `unresolved()` lists what is still owed.
+The writer resolves the family closure before freezing a flush cut, including on park and on recovery of an open cut.
+Before admitting the uploaded files, it checks the closure again and re-uploads under the new mask if a resolution tainted a table during the upload.
 A member's resolving entry names the erase it resolves (`Entry.resolves`, the issuer and its position) beside the versions it erased and the units' digests, so its own erase job purges them and its own progress records evidence them (spec/erasure.allium, `EveryMemberResolvesTheFamilyErase`).
 `erase_ledger::family_resolutions` lists each live member with its resolving entry; the root's erase status reports `ErasePending.family_masked` once every member resolved, and `Purged` only once each member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
 

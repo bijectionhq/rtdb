@@ -328,6 +328,8 @@ impl FlushWriter<'_> {
             if !self.database.flush_cut.due(head, Timestamp(self.database.options.wall.now().as_micros()), trigger) {
                 return Ok(None);
             }
+            self.resolve_flush_erasures().await?;
+            let head = self.database.state().transactions.head();
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
             let seal = self.seal_tip(writer_epoch).await?;
@@ -339,9 +341,7 @@ impl FlushWriter<'_> {
 
     /// The upload of the open cut's frozen rows, masked under the lineage chain's ledgers as they stand now.
     async fn cut_upload(&mut self) -> Result<CutUpload> {
-        self.database.erasure_work().finish_owed_erasure().await?;
-        // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
-        self.database.erasure_work().refresh_ledgers_now().await?;
+        self.resolve_flush_erasures().await?;
         let erased = self.database.erasure_reader.current();
         let mark = self.database.erasure_reader.mark();
         self.database.erasure_work().masked_under(&mark);
@@ -363,11 +363,20 @@ impl FlushWriter<'_> {
         Ok(upload)
     }
 
+    async fn resolve_flush_erasures(&mut self) -> Result<()> {
+        let mut erasure = self.database.erasure_work();
+        erasure.finish_owed_erasure().await?;
+        erasure.refresh_ledgers_now().await?;
+        erasure.resolve_family_erasures().await?;
+        erasure.require_family_resolved()
+    }
+
     /// `uploaded`, or, where an erase was acknowledged after its cut, the cut uploaded again under the ledgers as they
     /// now stand, the publication of each table that erase touched naming it as the erase it absorbs. The catalog
     /// refuses a publication planned before an erase of its table it does not absorb, on the writer and on every replay
     /// of its log alike.
     async fn absorbing_later_erases(&mut self, uploaded: UploadedCut) -> Result<UploadedCut> {
+        self.resolve_flush_erasures().await?;
         let state = self.database.state();
         let catalog = state.transactions.head().catalog();
         let at = state.stream.version(next(state.head)?)?;
