@@ -23,7 +23,9 @@
         "rust/crates/writer/src/multi/shard/home.rs"
       ],
       "require": {
-        "a seated Place is the one record that carries the seat": "pub\\s+async\\s+fn\\s+place_seated\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*Some\\(seat\\),\\s*true\\)\\.await\\s*\\}"
+        "a seated Place is the one record that carries the seat": "pub\\s+async\\s+fn\\s+place_seated\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*Some\\(seat\\),\\s*true\\)\\.await\\s*\\}",
+        "seating an unseated shard moves nothing: its own places and epoch with the seat, once": "if\\s+placement\\.seat_of\\(shard\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
+        "the seating Place carries the node": "self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*Some\\(node\\.to_owned\\(\\)\\),\\s*true\\)"
       }
     },
     {
@@ -33,7 +35,11 @@
       "require": {
         "a split that runs here seats its receiver on this node in its Place": "split_seated\\(&self\\.home,\\s*giving,\\s*receiver,\\s*places\\.clone\\(\\),\\s*self\\.node\\.clone\\(\\)\\)",
         "a split to another node is home's side of the receiver's birth, then the seating Place": "prepare_own\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*database\\)\\.await\\?;\\s*let\\s+handoff\\s*=\\s*split_remote\\(&self\\.home,\\s*giver,\\s*receiver,\\s*places,\\s*node\\)\\.await\\?;",
-        "a node starts only the shards placement seats on it or on no node": "if\\s+sharded\\.runs_elsewhere\\(&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}"
+        "a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere": "if\\s+sharded\\.runs_elsewhere\\(&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}",
+        "an unseated shard starts on no production node, only in process where no node is named": "\\(Some\\(_\\),\\s*None\\)\\s*=>\\s*false,\\s*\\(None,\\s*_\\)\\s*=>\\s*true,",
+        "a wake seats every unseated shard on its own node before it starts any": "let\\s+placement\\s*=\\s*sharded\\.seat_unseated\\(\\)\\.await\\?;",
+        "a merge of a shard seated on another node is driven from home, not folded in process": "if\\s+self\\.sharded_or_refuse\\(\\)\\?\\.seated_elsewhere\\(shard\\)\\s*\\{\\s*return\\s+self\\.merge_shard_remote\\(shard\\)\\.await;\\s*\\}",
+        "a merge driven from home runs the one remote merge over home's log and writer": "merge_remote\\(&home,\\s*log\\.as_ref\\(\\),\\s*home_writer,\\s*own\\.as_ref\\(\\)"
       }
     },
     {

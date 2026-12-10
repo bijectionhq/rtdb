@@ -42,8 +42,32 @@ use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, adopt_own, child_catalog,
     appended_split, merged_at, dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, prepare_own, restore,
-    roots_for_fork, split_remote, split_seated,
+    roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
+
+/// Whether a runtime on `node` starts the shard seated on `seat` (SHARD-v2 R4): a node starts exactly the shards seated on
+/// it. A shard no `Place` seated starts only in the in-process configuration, which names no node; a production node seats
+/// it on itself first ([`Sharded::seat_unseated`]), so no two nodes start it.
+pub(crate) fn starts_on(node: Option<&str>, seat: Option<&str>) -> bool {
+    match (node, seat) {
+        (Some(node), Some(seat)) => node == seat,
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
+}
+
+/// Home as the merge of a shard on another node reads it: its writer's head at rest and the log it appends.
+struct AtRestHome {
+    head: rtdb_fold_persisted::head::HeadState,
+    tail: Arc<dyn StreamTail>,
+}
+
+#[async_trait::async_trait]
+impl HomeView for AtRestHome {
+    async fn view(&self) -> Result<(rtdb_fold_persisted::head::HeadState, Arc<dyn StreamTail>)> {
+        Ok((self.head.clone(), Arc::clone(&self.tail)))
+    }
+}
 
 /// Chooses the splits a database of shards makes (SHARD-v1 §9 step 1). Stage 1 runs it only when asked
 /// ([`WriterCore::apply_placement_policy`]).
@@ -114,13 +138,33 @@ impl Sharded {
     /// The placement map home holds.
     pub fn placement(&self) -> ShardPlacement { self.home.placement() }
 
-    /// Whether `placement` seats `shard`'s writer on a node other than this one. A runtime that names no node runs every
-    /// shard here.
+    /// Whether `placement` seats `shard`'s writer on a node other than this one. A runtime that names no node is the
+    /// in-process test configuration and runs every shard here; one that names a node runs only the shards seated on it,
+    /// so a shard no `Place` seated is not started here before [`Sharded::seat_unseated`] seats it (SHARD-v2 R4).
     fn runs_elsewhere(&self, placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId) -> bool {
-        match (&self.node, placement.seat_of(shard)) {
+        !starts_on(self.node.as_deref(), placement.seat_of(shard))
+    }
+
+    /// Whether `placement` seats `shard`'s writer on a node other than this one, one that names a node: the shard a merge
+    /// drives from home ([`merge_remote`]) instead of folding in process.
+    pub(crate) fn seated_elsewhere(&self, shard: ShardId) -> bool {
+        match (&self.node, self.home.placement().seat_of(shard)) {
             (Some(node), Some(seat)) => node != seat,
             _ => false,
         }
+    }
+
+    /// Seats every placed shard no `Place` seated on this node, the one that wakes home's writer, so exactly one node
+    /// starts it: a legacy placement, or any production path that placed a shard seatless. A runtime that names no node
+    /// seats nothing. Returns the placement as it stands after.
+    async fn seat_unseated(&self) -> Result<rtdb_fold_persisted::history::ShardPlacement> {
+        if let Some(node) = &self.node {
+            let placement = self.home.placement();
+            for shard in placement.shards().filter(|shard| placement.seat_of(*shard).is_none() && !placement.ranges_of(*shard).is_empty()) {
+                self.home.seat_unseated(shard, node).await?;
+            }
+        }
+        Ok(self.home.placement())
     }
 
     /// Home's endpoint for peers that run a shard of this database on another machine, or a follower that holds no
@@ -861,14 +905,14 @@ impl WriterCore {
     async fn wake_own_shards(&self, sharded: &mut Sharded, home_head: &rtdb_fold_persisted::head::HeadState) -> Result<()> {
         let databases = Arc::clone(&sharded.own);
         let home = Arc::clone(&sharded.home);
-        let placement = home.placement();
+        let placement = sharded.seat_unseated().await?;
         let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         let own: Vec<(ShardId, uuid::Uuid, Version)> = placement.own_streams()
             .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
         for (shard, database, since) in own {
             let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
             // A shard placement seats on another node runs there (SHARD-v2 R4): this node starts only the shards it is
-            // seated for, and the ones no node was recorded for.
+            // seated for; an unseated one was seated here above, and runs in process only where no node is named.
             if sharded.runs_elsewhere(&placement, shard) {
                 continue;
             }
@@ -1196,7 +1240,39 @@ impl WriterCore {
         if let Some(done) = merged_at(&self.sharded_or_refuse()?.placement(), shard) {
             return Ok(done);
         }
+        if self.sharded_or_refuse()?.seated_elsewhere(shard) {
+            return self.merge_shard_remote(shard).await;
+        }
         self.merge_shard(shard).await.map(|merged| merged.handoff.place)
+    }
+
+    /// Merges `shard`, whose writer is seated on another node, into home ([`merge_remote`], SHARD-v2 §2): home gives the
+    /// places back, waits for the giver to be complete through the `Place`, fences it by taking its database over, adopts
+    /// its tail and disposes of it. Answers the `Place`'s version. Each step is skipped once done, so a repeat after a lost
+    /// reply or a restart finishes what is left and answers the same `Place`.
+    async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version> {
+        let memory = Arc::clone(&self.options.memory);
+        let buffers = Arc::clone(&self.buffers);
+        let sharded = self.sharded_or_refuse()?;
+        if shard == ShardId::HOME || sharded.writers.contains_key(&shard) || sharded.lanes.contains_key(&shard) {
+            return Err(invalid("A merge driven from home is of a shard whose writer runs on another node"));
+        }
+        sharded.rest().await?;
+        let database = sharded.home.placement().stream_of(shard).map(|own| own.database())
+            .ok_or_else(|| invalid("The shard has no database of its own"))?;
+        let home_head = sharded.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let tail: Arc<dyn StreamTail> = Arc::clone(&sharded.log) as Arc<dyn StreamTail>;
+        let view = Arc::new(AtRestHome { head: home_head, tail }) as Arc<dyn HomeView>;
+        let heads = DatabaseHeads::new(Arc::clone(&sharded.own), view, memory, buffers);
+        let (home, log, own, unpublished) = (Arc::clone(&sharded.home), Arc::clone(&sharded.log), Arc::clone(&sharded.own), sharded.limits.unpublished_bytes);
+        let home_writer = sharded.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let merged = merge_remote(&home, log.as_ref(), home_writer, own.as_ref(), &heads, shard, database, unpublished).await?;
+        sharded.roots.remove(&shard);
+        sharded.born.remove(&shard);
+        sharded.gates().remove(&shard);
+        sharded.trimmed.remove(&shard);
+        sharded.publish().await?;
+        Ok(merged.handoff.place)
     }
 
     /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).

@@ -889,6 +889,24 @@ impl Home {
         Ok(next)
     }
 
+    /// Seats `shard`'s writer on `node` when no `Place` seated it (a legacy placement, SHARD-v2 R4): a `Place` of the places
+    /// it owns to itself under its own epoch, which moves nothing and records the seat. Done once: a shard that has a seat
+    /// keeps it, and the call answers without a record. Held behind a slot like any Place that is not a fence (a wake holds none).
+    pub async fn seat_unseated(self: &Arc<Self>, shard: ShardId, node: &str) -> Result<()> {
+        let (places, epoch) = {
+            let state = self.lock();
+            let placement = state.meta.shard_placement();
+            if placement.seat_of(shard).is_some() {
+                return Ok(());
+            }
+            let epoch = placement.epoch(shard).filter(|_| shard != ShardId::HOME)
+                .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "Only a placed shard other than home is seated"))?;
+            (placement.ranges_of(shard), epoch)
+        };
+        let places = places.iter().map(place_range).collect();
+        self.place_record(places, shard, epoch, Some(node.to_owned()), true).await.map(drop)
+    }
+
     /// The installed end of `coordinator`'s epochs below `epoch` (SHARD-v2 §4 X6, X7), once home's `Place` that bumped
     /// them is in the log: no `Xact` of theirs lands after it, so an `Xact` the log holds before it decides its
     /// transaction, read back from the log where an append's outcome was lost, and every other transaction they

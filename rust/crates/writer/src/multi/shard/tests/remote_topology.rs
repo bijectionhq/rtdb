@@ -314,6 +314,38 @@ async fn a_merge_before_the_giver_is_complete_is_refused_and_finishes_when_asked
     assert!(merged.handoff.place >= owed);
 }
 
+/// A shard a legacy `Place` left unseated is seated on the node that wakes home once: a repeat appends no second `Place`,
+/// and a shard that has a seat keeps it. A node starts exactly the shards seated on it, and an unseated shard starts only
+/// where no node is named.
+#[tokio::test]
+async fn an_unseated_shard_is_seated_once_and_a_node_starts_only_the_shards_seated_on_it() {
+    use crate::multi::shard::sharded::starts_on;
+    let loopback = Loopback::new();
+    let _ports = loopback.staged(3).await;
+    let (unseated, seated) = (ShardId(1), ShardId(2));
+    let home = &loopback.database.home;
+    home.seat_unseated(seated, "node-b").await.unwrap();
+    assert_eq!(home.placement().seat_of(unseated), None);
+    let places = loopback.count_in_home(|record| matches!(record, ShardRecord::Place { .. }));
+
+    home.seat_unseated(unseated, "node-a").await.unwrap();
+    assert_eq!(home.placement().seat_of(unseated), Some("node-a"), "the wake seats the unseated shard on its own node");
+    assert_eq!(home.placement().epoch(unseated), Some(1), "the seat moves no epoch");
+    home.seat_unseated(unseated, "node-c").await.unwrap();
+    home.seat_unseated(seated, "node-a").await.unwrap();
+    assert_eq!(home.placement().seat_of(unseated), Some("node-a"), "a seated shard keeps its seat");
+    assert_eq!(home.placement().seat_of(seated), Some("node-b"));
+    assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { .. })), places + 1, "one Place seated it, no repeat");
+
+    let placement = home.placement();
+    let started = |node: Option<&str>| placement.shards().filter(|shard| starts_on(node, placement.seat_of(*shard))).collect::<Vec<_>>();
+    assert_eq!(started(Some("node-a")), vec![unseated], "node-a skips the shard seated on node-b and starts its own");
+    assert_eq!(started(Some("node-b")), vec![seated]);
+    assert!(started(Some("node-c")).is_empty());
+    assert_eq!(started(None), vec![unseated, seated], "the in-process configuration starts every shard");
+    assert!(!starts_on(Some("node-a"), None), "a production node starts no unseated shard");
+}
+
 /// A failover repeated after home restarted answers the epoch the persisted map holds, without a second fence.
 #[tokio::test]
 async fn a_failover_repeated_after_a_home_restart_answers_the_epoch_it_holds() {
