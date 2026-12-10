@@ -269,7 +269,7 @@ pub fn derive_write(
                 for (place, mut changes) in labelled_corpus_deltas(at, time, &delta[&target.key], &labels)? {
                     for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                     let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place, visibility_column) {
-                        previous.apply(Version(at), changes, floor)?
+                        previous.apply(Version(at), time, changes, floor)?
                     } else {
                         let previous = if snapshot.contains_table(table) {
                             histories.place_rows(table, &place)?
@@ -281,7 +281,7 @@ pub fn derive_write(
                             Some(previous) => previous.with_restored_successor(baseline),
                             None => baseline,
                         };
-                        baseline.apply(Version(at), changes, floor)?
+                        baseline.apply(Version(at), time, changes, floor)?
                     };
                     meta.install_text_epochs(target.key.clone(), place, next);
                 }
@@ -819,9 +819,9 @@ mod tests {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(30),
         }, histories, &masks, snapshot, None).unwrap();
         assert!(rebuilt.select(Version(2), 0, Some([None]), &terms, 1).unwrap().is_none());
-        let statistics = rebuilt.select(Version(3), 0, Some([None]), &terms, 1).unwrap().unwrap().statistics;
-        assert_eq!(statistics.documents, 1);
-        assert_eq!(statistics.frequencies, [0, 1]);
+        let selection = rebuilt.select(Version(3), 0, Some([None]), &terms, 1).unwrap().unwrap();
+        assert_eq!(selection.statistics.documents, 1);
+        assert_eq!(selection.rare, vec![rtdb_typed::text::epochs::RareTerm::Exact; 2]);
     }
 
     #[test]

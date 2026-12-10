@@ -110,6 +110,11 @@ pub trait SectionSource: Sync {
         &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess<'_>, _limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> { Ok(None) }
 
+    /// The same private label identity used by the captured published axes.
+    fn text_statistics_label(&self, _label: &[u8]) -> Result<[u8; 32]> {
+        Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "The captured corpus has no statistics label identity"))
+    }
+
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<crate::total::KeptTotal>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
 
@@ -1086,11 +1091,11 @@ async fn text_answer<S: SectionSource>(
         }).collect();
     }
     text.expand(sources.iter(), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
-    let published = if query.staged.is_empty()
+    let terms: Vec<_> = text.scoring_terms().collect();
+    let published = if query.staged.is_empty() && !terms.is_empty()
         && !defined.def.valid_time
         && valid.section_window().from < valid.section_window().to
     {
-        let terms: Vec<_> = text.terms().collect();
         epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
             captured.text_statistics(&key, place, &terms, access, remaining)
         })
@@ -1101,16 +1106,34 @@ async fn text_answer<S: SectionSource>(
     let (epochs, corpus) = match published {
         Ok(Some(published)) => {
             let mut epochs = BTreeMap::new();
-            let local = published.into_iter().map(|(place, local)| {
-                epochs.insert((key.clone(), place.to_vec()), local.epochs);
-                local.statistics
-            });
+            let mut local = Vec::new();
+            for ((place, published), source) in published.into_iter().zip(&sources) {
+                let keys = text.mixed_statistics_rows(source, &published)?;
+                let mut labels = BTreeMap::new();
+                if !keys.is_empty() {
+                    let column = captured.visibility_column(&table).ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
+                    })?;
+                    let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
+                    for (version, row) in found.entries.into_iter().flatten() {
+                        let label = match row.0.columns.get(column) {
+                            Some(crate::model::Value::Binary(bytes)) if !bytes.is_empty() =>
+                                Some(captured.text_statistics_label(bytes)?),
+                            _ => None,
+                        };
+                        labels.insert(version, label);
+                    }
+                }
+                epochs.insert((key.clone(), place.to_vec()), published.epochs.clone());
+                local.push(text.complete_statistics(source, published, &labels)?);
+            }
             let corpus = text.combine_statistics(local, additions.iter().copied(), column);
             (Some(epochs), corpus)
         }
         Ok(None) | Err(PartitionLimit) => {
             let local = sources.iter().map(|source| text.statistics(source, &query.staged));
-            (None, text.combine_statistics(local, additions.iter().copied(), column))
+            let epochs = terms.is_empty().then(BTreeMap::new);
+            (epochs, text.combine_statistics(local, additions.iter().copied(), column))
         }
     };
     let mut hits = Vec::new();

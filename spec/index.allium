@@ -145,25 +145,31 @@ rule ReadTotal {
 -- Replacing an admitted version with a hidden version still retracts the admitted version's entry.
 -- A definition or erase invalidation is handled before examining signed ranges.
 
--- R27 and R36: a text statistics epoch is one immutable set of document count, total length and term frequencies for a projection, place and declared visibility label.
+-- R27, R36 and R50: document count, total length and each frequent term have independent epochs for a projection, place and declared visibility label.
+-- A term is frequent at a cut when its live document frequency is at least 4096, where the minimum frequent radius is 64 postings.
+-- A rare term contributes exact document frequency from that label partition's admitted signed posting range.
 -- Rows without a readable binary label form the unlabelled partition.
 -- Apply and replay partition both signs by the label of their source version and publish from the complete corpus change of each label at a commit.
 -- The authenticated head section binds the published image and its accumulated live drift to the projection generation, place, label and cut.
 -- A staged generation maintains and publishes its own epoch directory when a signed corpus change first touches its place.
 -- Its checkpoint follows that projection into activation, with a cold place using its own exact section corpus until publication.
--- Retained reads select the newest version of that image at or before their pinned cut.
+-- Retained reads select the latest publication of each axis at or before their pinned cut.
 -- Restore keeps images through its surviving cap and derives the live corpus again before the first successor update.
 -- Installing a root that admits the epoch schema requires its authenticated checkpoint section.
 -- On each signed integer axis the live value lies within max(1, floor(epoch_axis / 64)) of the published value.
 -- Above the one-count minimum this is at most 1/64 of the published document count, total length or term frequency in each partition.
 -- If the epoch has document count N and total length L, live average length lies between (L - radius(L)) / (N + radius(N)) and (L + radius(L)) / max(1, N - radius(N)), with the lower bound clamped to zero.
--- Leaving the box or crossing zero on a scoring denominator publishes a new immutable epoch.
+-- An axis publishes when its value leaves its own drift interval or a scoring denominator crosses zero.
+-- A frequency starts publishing when the term reaches the threshold and its published interval ends when it becomes rare.
 -- A commit counts each admitted text posting once for document frequency regardless of its within-document term frequency.
--- BM25 uses the sum of the epochs of exactly the visibility partitions admitted by the read and scores admitted postings at the read cut.
--- The summed axis error is bounded by the sum of the admitted partitions' radii for that axis.
+-- BM25 sums the published and exact axes of the admitted visibility partitions and scores admitted postings at the read cut.
+-- Inverse document frequency uses the larger of published document count and combined term frequency as its corpus size so independently published inputs retain nonnegative term weights.
+-- The summed axis error is bounded by the sum of the admitted publication radii for that axis.
+-- The exact rare contributions have zero drift.
 -- A write under an unreadable label cannot publish an epoch in a readable partition.
 -- Scores are exact and deterministic against those epoch statistics and their inputs have the stated drift bound against the live corpus.
 -- A witnessed guard or interest rechecks for an admitted posting change or an advance of any named epoch.
+-- The witness names the scoring denominators and only the frequent-term epochs the query scored with.
 -- Pattern terms also depend on their admitted dictionary range, and a query that can match with no operand depends on its admitted document candidates.
 -- A read combines at most 64 place and label partitions, counting admitted labels with no published image as zero-valued dependencies for a ready place.
 -- A read over that limit reports the fallback and scores its exact admitted section corpus.

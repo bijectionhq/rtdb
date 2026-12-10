@@ -279,7 +279,7 @@ Later and historical reads without an applicable curve can use the generation's 
 
 ## Published text statistics
 
-R27 and R36 publish immutable statistics for each text projection, logical place and R18 visibility label in the authenticated head's `TextEpochsSnapshot`.
+R27, R36 and R50 publish independent document count, total length and frequent-term epochs for each text projection, logical place and R18 visibility label in the authenticated head's `TextEpochsSnapshot`.
 SQL and typed text projections share the corpus checkpoint, publisher and per-read label partition budget.
 The SQL scorer admits its captured places together under one budget and combines their statistics before scoring any candidate.
 SQL apply groups signed corpus changes and valid-time boundaries by the row's canonical place key before updating a label checkpoint.
@@ -294,10 +294,13 @@ The root holds the epoch history independently of posting file flush, compaction
 A restore clips that history at the cap and seeds live drift from the surviving rows before the first successor update.
 A root predating admission of the epoch schema has no published corpus.
 A root that admits it must authenticate the checkpoint section.
-The publisher advances when any integer axis drifts beyond `max(1, floor(epoch_axis / 64))` or document count or total length crosses zero.
-BM25 scores cut-visible postings with the sum of precisely the permitted label images.
+An axis advances when it drifts beyond `max(1, floor(epoch_axis / 64))` or a scoring denominator crosses zero.
+A term enters publication at `df >= 4096`, where the drift allowance reaches 64 postings, and leaves publication when it falls below 4096.
+BM25 combines the permitted label images and counts rare contributions exactly from the matching signed posting ranges.
+When the combined df exceeds the independently published document count, inverse document frequency uses df as its corpus size.
 The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
-The same witnessed guard and live matcher observe posting changes and epoch advances.
+The same witnessed guard and live matcher observe posting changes and advances of the scoring axes named by the read.
+The witness has no epoch dependency for the exact rare-term contribution.
 A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
 Private overlays and valid-time tables use their exact admitted corpus.
 Each label partition records its earliest physically held expiry at each retained cut.

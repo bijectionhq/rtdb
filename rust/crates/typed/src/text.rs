@@ -305,8 +305,59 @@ impl<'a> TextRead<'a> {
         all.add(&removed.negate())
     }
 
-    pub fn terms(&self) -> impl Iterator<Item = &[u8]> {
-        self.terms.iter().map(|term| term.name.as_bytes())
+    pub fn scoring_terms(&self) -> impl Iterator<Item = &[u8]> {
+        self.terms.iter().filter(|term| term.scoring).map(|term| term.name.as_bytes())
+    }
+
+    /// Mixed frequency modes need the labels of only the rows in those posting ranges.
+    pub fn mixed_statistics_rows(
+        &self, source: &impl RankedSectionSource, published: &epochs::PublishedStatistics,
+    ) -> Result<BTreeSet<Vec<u8>>> {
+        let mut keys = BTreeSet::new();
+        let place = ordered_place(source.place());
+        let index = source.sections();
+        for (term, mode) in self.terms.iter().filter(|term| term.scoring).zip(&published.rare) {
+            if !matches!(mode, epochs::RareTerm::Except(_)) { continue; }
+            let range = prefix_range([place.as_slice(), term.prefix.as_slice()].concat());
+            for entry in index.scan_valid(&range, self.window, self.now) {
+                let Posting { place, id, .. } = posting(entry)?;
+                keys.insert(row_key(&place, &id));
+            }
+        }
+        Ok(keys)
+    }
+
+    pub fn complete_statistics(
+        &self, source: &impl RankedSectionSource, published: epochs::PublishedStatistics,
+        labels: &BTreeMap<VersionId, epochs::TextLabel>,
+    ) -> Result<TextStatistics> {
+        let epochs::PublishedStatistics { statistics, rare, .. } = published;
+        let mut scored = statistics.frequencies.into_iter().zip(rare);
+        let mut frequencies = Vec::with_capacity(self.terms.len());
+        let place = ordered_place(source.place());
+        let index = source.sections();
+        for term in &self.terms {
+            if !term.scoring {
+                frequencies.push(0);
+                continue;
+            }
+            let (mut df, mode) = scored.next().ok_or_else(corrupt_posting)?;
+            if mode.needs_postings() {
+                let range = prefix_range([place.as_slice(), term.prefix.as_slice()].concat());
+                match mode {
+                    epochs::RareTerm::Exact => df += i128::from(index.summary_valid(&range, self.window, self.now).rows),
+                    epochs::RareTerm::Except(_) => {
+                        for entry in index.scan_valid(&range, self.window, self.now) {
+                            let label = labels.get(&entry.version).copied().ok_or_else(corrupt_posting)?;
+                            if mode.admits(label) { df += 1; }
+                        }
+                    }
+                    epochs::RareTerm::Published => unreachable!("checked for a posting dependency"),
+                }
+            }
+            frequencies.push(df);
+        }
+        Ok(TextStatistics { frequencies, ..statistics })
     }
 
     /// The exact signed corpus for one admitted place, after retractions and before the row filter.

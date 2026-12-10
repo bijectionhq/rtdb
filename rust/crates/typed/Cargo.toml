@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 arrow-buffer.workspace = true
 bincode = "1"
+imbl.workspace = true
 bytes.workspace = true
 rtdb-budget.workspace = true
 rtdb-text.workspace = true

@@ -332,6 +332,10 @@ impl SectionSource for DurableSections<'_> {
         self.range.text_statistics(key, place, terms, access, limit)
     }
 
+    fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]> {
+        Ok(self.range.text_statistics_label(label))
+    }
+
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_typed::total::KeptTotal> {
         if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
             // The residue of a place lies in the head of the owner it had at the cut.

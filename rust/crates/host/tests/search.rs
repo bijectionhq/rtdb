@@ -348,7 +348,7 @@ async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid
     let statement = "SELECT SEARCH_SCORE(body, 'alpha') AS score FROM docs WHERE _id = 0 ORDER BY score DESC LIMIT 1";
     let cursor = session.query_sql(statement, vec![]).await.unwrap();
     assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint::default()));
-    assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 128, 128, [("alpha", 128)]))]]);
+    assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 128, 128, [("alpha", 129)]))]]);
 
     placed.clock.set(future.0);
     let cursor = session.query_sql(statement, vec![]).await.unwrap();

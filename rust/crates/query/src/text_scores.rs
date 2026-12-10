@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::{
     index::{section_missing, sql::{CapturedSections, SEARCH_KIND, captured_sections, captured_target}},
-    persisted::admit_index_versions,
+    persisted::label_index_versions,
     read::{Partition, published_text_statistics_at_clock},
 };
 use rtdb_plan::{ColumnId, Expr, Relation, RelationNode, ScalarId, Scan, TemporalFilter};
@@ -188,13 +188,14 @@ async fn bind(
         } else {
             Some(captured_sections(owner, &database.storage, &context.memory, &declaration, ordinal, &range).await?)
         };
-        sources.push(CorpusSource { owner, bounds, held, admitted: None });
+        sources.push(CorpusSource { owner, bounds, held, labels: None, admitted: None });
     }
     if hidden {
         return Ok((Scorer::new(query, Statistics::Corpus(&Corpus::default())), TextStatisticsFootprint::default()));
     }
 
-    let mut terms: BTreeSet<String> = query.literal_terms().map(|(term, _)| term.to_owned()).collect();
+    let mut terms: BTreeSet<String> = query.literal_terms().filter(|(_, scoring)| *scoring)
+        .map(|(term, _)| term.to_owned()).collect();
     let mut scratch = context.memory.reserve(0)?;
     let allocation = Arc::get_mut(&mut scratch).expect("opening a scorer owns its scratch");
     let mut published = if epoch_eligible && !query.has_patterns() {
@@ -215,8 +216,10 @@ async fn bind(
                     allocation.grow_to(allocation.bytes().saturating_add(96))?;
                     versions.insert(entry.version);
                 }
-                source.admitted = Some(admit_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
-                    table, label_column, versions, visibility, &context.cancellation).await?);
+                let labels = label_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
+                    table, label_column, versions, visibility, &context.cancellation).await?;
+                source.admitted = Some(labels.keys().copied().collect());
+                source.labels = Some(labels);
             }
             if query.has_patterns() {
                 let section = source.read();
@@ -245,12 +248,52 @@ async fn bind(
     let mut corpus = Corpus::default();
     match published {
         Ok(Some(statistics)) => {
-            for part in statistics {
-                let stats = part.statistics;
-                corpus.documents += u64::try_from(stats.documents).map_err(|_| section_missing(table))?;
-                corpus.tokens += u64::try_from(stats.length).map_err(|_| section_missing(table))?;
-                for (term, count) in terms.iter().zip(stats.frequencies) {
-                    *corpus.frequencies.entry(term.clone()).or_default() += u64::try_from(count).map_err(|_| section_missing(table))?;
+            for (source, statistics) in sources.iter_mut().zip(statistics) {
+                let has_rare = statistics.iter().any(|part| part.rare.iter().any(epochs::RareTerm::needs_postings));
+                if has_rare && source.held.is_none() {
+                    source.held = Some(captured_sections(source.owner, &database.storage, &context.memory, &declaration, ordinal, &range).await?);
+                }
+                let mixed = statistics.iter().any(|part| part.rare.iter().any(|mode| matches!(mode, epochs::RareTerm::Except(_))));
+                if let Some(label_column) = label_column && source.labels.is_none()
+                    && (mixed || (has_rare && visibility.restricts_table(true)))
+                {
+                    let section = source.read();
+                    let mut versions = BTreeSet::new();
+                    for (place, part) in source.places().iter().zip(&statistics) {
+                        for (term, mode) in terms.iter().zip(&part.rare) {
+                            if !mode.needs_postings() { continue; }
+                            for entry in place_entries(&section, source, place, TEXT_TERM, Some(term)) {
+                                context.check_cancelled()?;
+                                allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                                versions.insert(entry.version);
+                            }
+                        }
+                    }
+                    let labels = label_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
+                        table, label_column, versions, visibility, &context.cancellation).await?;
+                    source.admitted = Some(labels.keys().copied().collect());
+                    source.labels = Some(labels);
+                }
+                for (place, part) in source.places().iter().zip(statistics) {
+                    let stats = part.statistics;
+                    corpus.documents += u64::try_from(stats.documents).map_err(|_| section_missing(table))?;
+                    corpus.tokens += u64::try_from(stats.length).map_err(|_| section_missing(table))?;
+                    for ((term, count), mode) in terms.iter().zip(stats.frequencies).zip(part.rare) {
+                        let mut count = u64::try_from(count).map_err(|_| section_missing(table))?;
+                        if mode.needs_postings() {
+                            let section = source.read();
+                            for entry in place_entries(&section, source, place, TEXT_TERM, Some(term)) {
+                                context.check_cancelled()?;
+                                let label = match &mode {
+                                    epochs::RareTerm::Except(_) => source.labels.as_ref().and_then(|labels| labels.get(&entry.version))
+                                        .copied().ok_or_else(|| section_missing(table))?,
+                                    _ => None,
+                                };
+                                if mode.admits(label) { count += 1; }
+                            }
+                        }
+                        *corpus.frequencies.entry(term.clone()).or_default() += count;
+                    }
                 }
             }
         }
@@ -280,6 +323,7 @@ struct CorpusSource<'a> {
     owner: &'a Partition,
     bounds: TemporalBounds,
     held: Option<CapturedSections>,
+    labels: Option<BTreeMap<VersionId, epochs::TextLabel>>,
     admitted: Option<BTreeSet<VersionId>>,
 }
 
@@ -297,19 +341,21 @@ impl CorpusSource<'_> {
 fn corpus_entries<'read, 'section>(
     section: &'read IndexRead<'section>, source: &'read CorpusSource<'_>, kind: u8, term: Option<&'read str>,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    let bounds = source.bounds;
-    let now = source.owner.cut_time().0;
-    source.places().iter().flat_map(move |place| {
-        let mut prefix = ordered_place(place);
-        prefix.push(kind);
-        if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
-        section.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
-    })
+    source.places().iter().flat_map(move |place| place_entries(section, source, place, kind, term))
+}
+
+fn place_entries<'read, 'section>(
+    section: &'read IndexRead<'section>, source: &'read CorpusSource<'_>, place: &[u8], kind: u8, term: Option<&str>,
+) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
+    let mut prefix = ordered_place(place);
+    prefix.push(kind);
+    if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
+    section.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, source.bounds, source.owner.cut_time().0)
 }
 
 fn select_epochs(
     sources: &[CorpusSource<'_>], key: &SectionKey, terms: &BTreeSet<String>, access: RowAccess<'_>,
-) -> std::result::Result<Option<Vec<epochs::PublishedStatistics>>, epochs::PartitionLimit> {
+) -> std::result::Result<Option<Vec<Vec<epochs::PublishedStatistics>>>, epochs::PartitionLimit> {
     let place_count = sources.iter().map(|source| source.places().len()).sum();
     let mut budget = epochs::PartitionBudget::new(access, place_count)?;
     let terms: Vec<_> = terms.iter().map(|term| term.as_bytes()).collect();
@@ -319,14 +365,16 @@ fn select_epochs(
         let read = owner.read();
         let cut = owner.cut();
         let valid_at = source.bounds.valid_time.lower();
+        let mut local = Vec::new();
         for place in source.places() {
             let Some(published) = published_text_statistics_at_clock(
                 read.head(), read.snapshot().lineage_erasures(), key, place, &terms, access,
                 cut.basis.version(), cut.system_time, valid_at, budget.remaining(),
             )? else { return Ok(None); };
             budget.spend(&published.epochs);
-            images.push(published);
+            local.push(published);
         }
+        images.push(local);
     }
     Ok(Some(images))
 }

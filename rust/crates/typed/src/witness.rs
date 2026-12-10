@@ -58,7 +58,7 @@ pub struct WitnessEvidence {
 }
 
 impl WitnessEvidence {
-    const ENCODING: &'static [u8] = b"rtdb.witness\x03";
+    const ENCODING: &'static [u8] = b"rtdb.witness\x04";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: WitnessSelection,

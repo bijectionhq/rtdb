@@ -4,11 +4,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bincode::Options;
 use prost::Message;
-use rtdb_typed::{index::section::SectionKey, text::epochs::{LabelEpochImages, PlaceEpochs, CorpusEpochs}};
+use rtdb_typed::{index::section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, schema::{Ancestor, Schema, SchemaId}};
 
 use super::DbHead;
-use crate::{proto, schemas::{NONEXPIRING_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}};
+use crate::{proto, schemas::{CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEpochs(imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>);
@@ -101,19 +101,25 @@ impl Schema for TextEpochs {
             id: NONEXPIRING_TEXT_EPOCHS_ID,
             decode_and_upgrade: Self::decode_nonexpiring,
         },
+        Ancestor {
+            id: CORPUS_TEXT_EPOCHS_ID,
+            decode_and_upgrade: Self::decode_corpus,
+        },
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let places: BTreeMap<_, _> = self.0.iter().collect();
-        let partitions_with_expiry = codec().serialize(&places).map_err(|_| invalid())?;
-        Ok(proto::TextEpochsSnapshot { places: Vec::new(), partitions: Vec::new(), partitions_with_expiry }.encode_to_vec())
+        let partitions_with_axes = codec().serialize(&places).map_err(|_| invalid())?;
+        Ok(proto::TextEpochsSnapshot { partitions_with_axes, ..Default::default() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty() { return Err(invalid()); }
+        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty() {
+            return Err(invalid());
+        }
         let places: BTreeMap<_, _> = codec()
-            .with_limit(snapshot.partitions_with_expiry.len() as u64).deserialize(&snapshot.partitions_with_expiry).map_err(|_| invalid())?;
+            .with_limit(snapshot.partitions_with_axes.len() as u64).deserialize(&snapshot.partitions_with_axes).map_err(|_| invalid())?;
         Ok(Self(places.into_iter().collect()))
     }
 }
@@ -121,18 +127,30 @@ impl Schema for TextEpochs {
 impl TextEpochs {
     fn decode_unpartitioned(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty() { return Err(invalid()); }
-        let places: BTreeMap<(SectionKey, Vec<u8>), Arc<CorpusEpochs>> = codec()
+        if !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty() { return Err(invalid()); }
+        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Corpus> = codec()
             .with_limit(snapshot.places.len() as u64).deserialize(&snapshot.places).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, epoch)| (key, Arc::new(PlaceEpochs::from_unlabelled(epoch)))).collect()))
+        Ok(Self(places.into_iter().map(|(key, era)| {
+            Ok((key, Arc::new(PlaceEpochs::from_unlabelled(Arc::new(era.upgrade()?)))))
+        }).collect::<Result<_>>()?))
     }
 
     fn decode_nonexpiring(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.places.is_empty() || !snapshot.partitions_with_expiry.is_empty() { return Err(invalid()); }
-        let places: BTreeMap<(SectionKey, Vec<u8>), LabelEpochImages> = codec()
+        if !snapshot.places.is_empty() || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty() { return Err(invalid()); }
+        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Labels> = codec()
             .with_limit(snapshot.partitions.len() as u64).deserialize(&snapshot.partitions).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, images)| (key, Arc::new(PlaceEpochs::from_label_images(images)))).collect()))
+        Ok(Self(places.into_iter().map(|(key, images)| Ok((key, Arc::new(images.upgrade()?))))
+            .collect::<Result<_>>()?))
+    }
+
+    fn decode_corpus(bytes: &[u8]) -> Result<Self> {
+        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
+        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty() || !snapshot.partitions_with_axes.is_empty() { return Err(invalid()); }
+        let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Place> = codec().with_limit(snapshot.partitions_with_expiry.len() as u64)
+            .deserialize(&snapshot.partitions_with_expiry).map_err(|_| invalid())?;
+        Ok(Self(places.into_iter().map(|(key, place)| Ok((key, Arc::new(place.upgrade()?))))
+            .collect::<Result<_>>()?))
     }
 }
 
@@ -148,7 +166,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::text::epochs::{CorpusDelta, PartitionDelta};
+    use rtdb_typed::text::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     #[test]
@@ -189,7 +207,7 @@ mod tests {
         let held = before.select(Version(11), 0, Some([None]), &[term], 1).unwrap().unwrap();
         assert_eq!(held.statistics.documents, 640);
         let delta = PartitionDelta { corpus: drift(), ..PartitionDelta::default() };
-        let after = before.apply(Version(12), BTreeMap::from([(None, delta)]), Version(0))?;
+        let after = before.apply(Version(12), 12, BTreeMap::from([(None, delta)]), Version(0))?;
         assert_eq!(after.first_change(&held.epochs, Version(11), Version(12)), Some(Version(12)));
         assert_eq!(after.select(Version(12), 0, Some([None]), &[term], 1).unwrap().unwrap().statistics.documents, 660);
         assert!(reopened.text_epochs(&key, b"foreign").is_none());

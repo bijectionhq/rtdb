@@ -5,16 +5,7 @@
         "rust/crates/text/src/score/epoch.rs"
       ],
       "require": {
-        "the epoch publishes the complete live corpus on erase or drift outside the bound": "if erased \\|\\| !within_box \\{\\s*self\\.published = Arc::new\\(self\\.live\\.clone\\(\\)\\);",
-        "the drift test includes every changed posting axis": "changed\\.iter\\(\\)\\.all\\(\\|\\(term, _, next\\)\\| within\\(self\\.published\\.frequency\\(term\\), \\*next\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/text/src/score/epoch.rs"
-      ],
-      "require": {
-        "epoch replay checks both the published and live term axes before restoring them": "(?s)pub fn resume\\(checkpoint: StatisticsCheckpoint\\).*?published\\.validate\\(\\)\\?;\\s*live\\.validate\\(\\)\\?;.*?published\\.frequencies\\.keys\\(\\)\\.chain\\(live\\.frequencies\\.keys\\(\\)\\)\\s*\\.all\\(\\|term\\| within\\(published\\.frequency\\(term\\), live\\.frequency\\(term\\)\\)\\).*?Ok\\(Self::from_images\\(published, live\\)\\)"
+        "epoch replay checks both the published and live term axes before restoring them": "(?s)pub fn valid\\(&self\\) -> bool \\{\\s*let Self \\{ published, live \\} = self;\\s*published\\.valid\\(\\) && live\\.valid\\(\\) && live\\.at >= published\\.at.*?published\\.frequencies\\.keys\\(\\)\\.chain\\(live\\.frequencies\\.keys\\(\\)\\)\\s*\\.all\\(\\|term\\| within\\(published\\.frequency\\(term\\), live\\.frequency\\(term\\)\\)\\)"
       }
     },
     {
@@ -47,7 +38,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if query\\.staged\\.is_empty\\(\\).*?epochs::admit\\(access, sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.place\\), \\|place, access, remaining\\| \\{\\s*captured\\.text_statistics\\(&key, place, &terms, access, remaining\\).*?epochs\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\)\\), local\\.epochs\\);\\s*local\\.statistics.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)",
+        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if query\\.staged\\.is_empty\\(\\).*?epochs::admit\\(access, sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.place\\), \\|place, access, remaining\\| \\{\\s*captured\\.text_statistics\\(&key, place, &terms, access, remaining\\).*?epochs\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\)\\), published\\.epochs\\.clone\\(\\)\\);\\s*local\\.push\\(text\\.complete_statistics\\(source, published, &labels\\)\\?\\);.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)",
         "a non-temporal text read selects physical slices at the pinned cut": "(?s)let valid = if defined\\.def\\.valid_time \\{ query\\.predicate\\.valid \\} else \\{ ValidSelect::At\\(cut\\.system_time\\.0\\) \\};\\s*let mut text = TextRead::new\\(\\*analyzer, terms, &valid, cut\\.system_time\\.0\\)\\?"
       }
     },
@@ -113,6 +104,33 @@
         "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, time, entries\\)\\?",
         "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?labelled_corpus_deltas\\(at, time, &delta\\[&target\\.key\\], &labels\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
         "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time;.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/text/epochs.rs"
+      ],
+      "require": {
+        "each scoring denominator independently checks its own drift and zero boundary": "(?s)fn advance_count.*?if \\(published == 0\\) != \\(live == 0\\) \\|\\| !inside_band\\(published, live\\) \\{\\s*axis\\.publish\\(at, live\\);.*?advance_count\\(&mut next\\.documents, at, counts\\.documents\\);\\s*advance_count\\(&mut next\\.length, at, counts\\.length\\);",
+        "only frequent terms publish and each changed term checks its own drift and threshold": "(?s)fn advance_frequency.*?match \\(axis\\.latest\\(\\), live >= FREQUENT_TERM_THRESHOLD\\) \\{\\s*\\(Some\\(_\\), false\\) => axis\\.publish\\(at, None\\),\\s*\\(Some\\(published\\), true\\) if !inside_band\\(published, live\\) => axis\\.publish\\(at, Some\\(live\\)\\),\\s*\\(None, true\\) => axis\\.publish\\(at, Some\\(live\\)\\),.*?for \\(term, change\\) in delta\\.frequencies\\.into_iter\\(\\)\\.filter\\(\\|\\(_, change\\)\\| \\*change != 0\\).*?advance_frequency\\(axis, at, live\\);.*?else if live >= FREQUENT_TERM_THRESHOLD",
+        "replay validates cut ordering and the drift of every live and published frequency axis": "(?s)!self\\.terms\\.values\\(\\)\\.all\\(term_history\\).*?Some\\(published\\) => df >= FREQUENT_TERM_THRESHOLD && inside_band\\(published, df\\),.*?!self\\.terms\\.keys\\(\\)\\.chain\\(live\\.terms\\.keys\\(\\)\\)\\.all\\(term_admitted\\)",
+        "a witness observes changes only to the frequent terms it read and its scoring denominators": "(?s)let terms = selected\\.terms\\.iter\\(\\)\\.filter_map\\(\\|\\(term, at\\)\\| \\{.*?axis\\.first_after\\(since\\)\\s*\\}\\);\\s*self\\.first_after\\(since\\)\\.into_iter\\(\\)\\.chain\\(terms\\)\\.min\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/text.rs"
+      ],
+      "require": {
+        "rare and mixed document frequencies include exactly the admitted posting contributions": "(?s)RareTerm::Exact => df \\+= i128::from\\(index\\.summary_valid\\(&range, self\\.window, self\\.now\\)\\.rows\\),.*?labels\\.get\\(&entry\\.version\\)\\.copied\\(\\)\\.ok_or_else\\(corrupt_posting\\)\\?;\\s*if mode\\.admits\\(label\\) \\{ df \\+= 1; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/text_scores.rs"
+      ],
+      "require": {
+        "SQL reads rare document frequencies from admitted postings at the pinned place": "(?s)let labels = label_index_versions\\(source\\.owner\\.snapshot\\(\\).*?source\\.admitted = Some\\(labels\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\)\\);.*?let section = source\\.read\\(\\);\\s*for entry in place_entries\\(&section, source, place, TEXT_TERM, Some\\(term\\)\\) \\{.*?if mode\\.admits\\(label\\) \\{ count \\+= 1; \\}"
       }
     }
   ]

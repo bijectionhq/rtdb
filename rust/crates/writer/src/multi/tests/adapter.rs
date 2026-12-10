@@ -198,7 +198,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     let epochs = held.meta.text_epochs(&staged, ADAPTER_PLACE).unwrap();
     let before = epochs.select(held.cut().basis.version(), 4_000, Some(allowed), &terms, 1).unwrap().unwrap();
     assert_eq!(before.statistics.documents, 1);
-    assert_eq!(before.statistics.frequencies, [0, 1]);
+    assert_eq!(before.rare, vec![rtdb_typed::text::epochs::RareTerm::Exact; 2]);
     cell.at(5_000);
     let incomplete = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
     assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Refusal::IndexBuilding { .. }))));

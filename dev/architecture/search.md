@@ -20,7 +20,8 @@ Home apply and replay publish text epochs from signed changes under the label of
 SQL publishes a partition's future valid-time boundaries in its authenticated deadline timeline.
 When the statement clock reaches an admitted boundary, exact statistics serve that read until the next table write rebuilds the affected partition.
 An erase clears the home SQL projection's epochs at its cut, so subsequent scoring uses the masked signed corpus until publication resumes.
-The cursor's text statistics footprint records exact statistics and whether the partition limit caused the fallback.
+The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
+A published corpus combines independent document and length axes with frequent-term epochs and exact rare-term posting counts.
 Changing the corpus can therefore change scores and ordering even when a query's filter returns the same documents.
 Dropping the matching search declaration removes the binding for `SEARCH_SCORE`.
 Shared section repair replaces missing or damaged file sections inside the capture.

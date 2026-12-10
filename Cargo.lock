@@ -5917,6 +5917,7 @@ dependencies = [
  "arrow-buffer",
  "bincode",
  "bytes",
+ "imbl",
  "rtdb-budget",
  "rtdb-geometry",
  "rtdb-text",

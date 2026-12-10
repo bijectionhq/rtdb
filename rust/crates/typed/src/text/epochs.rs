@@ -2,7 +2,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_text::score::epoch::{CorpusChange, StatisticsCheckpoint, StatisticsEpoch, StatisticsPublisher};
+use imbl::OrdMap;
+use rtdb_text::score::{epoch::{STATISTICS_DIVISOR, StatisticsCheckpoint, StatisticsEpoch}, stability::CountBand};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, labels::RowAccess};
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,8 @@ pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
 pub type TextLabel = Option<[u8; 32]>;
 
 pub const MAX_STATISTICS_PARTITIONS: usize = 64;
+/// At this frequency a publication's drift radius is at least 64 postings.
+pub const FREQUENT_TERM_THRESHOLD: i128 = 4096;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PartitionLimit;
@@ -61,7 +64,14 @@ pub fn admit<'a>(
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpochSelection {
     all: bool,
-    versions: BTreeMap<TextLabel, Option<Version>>,
+    versions: BTreeMap<TextLabel, Option<PartitionAxes>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct PartitionAxes {
+    documents: Version,
+    length: Version,
+    terms: BTreeMap<[u8; 32], Version>,
 }
 
 pub type TextEpochs = BTreeMap<(crate::index::section::SectionKey, Vec<u8>), EpochSelection>;
@@ -88,6 +98,27 @@ impl PartitionDelta {
 pub struct PublishedStatistics {
     pub epochs: EpochSelection,
     pub statistics: TextStatistics,
+    /// The rest of each queried term's df is read from its signed posting range.
+    pub rare: Vec<RareTerm>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RareTerm {
+    Published,
+    Exact,
+    Except(BTreeSet<TextLabel>),
+}
+
+impl RareTerm {
+    pub fn needs_postings(&self) -> bool { !matches!(self, Self::Published) }
+
+    pub fn admits(&self, label: TextLabel) -> bool {
+        match self {
+            Self::Published => false,
+            Self::Exact => true,
+            Self::Except(frequent) => !frequent.contains(&label),
+        }
+    }
 }
 
 impl EpochSelection {
@@ -101,13 +132,88 @@ pub struct PlaceEpochs {
     expiry: BTreeMap<TextLabel, Arc<ExpiryTimeline>>,
 }
 
-/// Wire image written before expiry timelines were added.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LabelEpochImages {
     visibility: Option<String>,
     since: Version,
     through: Version,
     partitions: BTreeMap<TextLabel, Arc<CorpusEpochs>>,
+}
+
+/// Historical layouts are admitted only through the persisted schema's ancestor decoders.
+pub mod legacy {
+    use super::*;
+
+    #[derive(Deserialize)]
+    pub struct Place {
+        images: Labels,
+        expiry: BTreeMap<TextLabel, Arc<ExpiryTimeline>>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct Labels {
+        visibility: Option<String>,
+        since: Version,
+        through: Version,
+        partitions: BTreeMap<TextLabel, Arc<Corpus>>,
+    }
+
+    #[derive(Deserialize)]
+    pub struct Corpus {
+        checkpoint: StatisticsCheckpoint,
+        older: BTreeMap<Version, Arc<StatisticsEpoch>>,
+    }
+
+    impl Place {
+        pub fn upgrade(self) -> Result<PlaceEpochs> {
+            let mut epochs = self.images.upgrade()?;
+            epochs.expiry = self.expiry;
+            Ok(epochs)
+        }
+    }
+
+    impl Labels {
+        pub fn upgrade(self) -> Result<PlaceEpochs> {
+            let partitions = self.partitions.into_iter().map(|(label, corpus)| {
+                Ok((label, Arc::new(corpus.upgrade()?)))
+            }).collect::<Result<_>>()?;
+            Ok(PlaceEpochs::from_label_images(LabelEpochImages {
+                visibility: self.visibility, since: self.since, through: self.through, partitions,
+            }))
+        }
+    }
+
+    impl Corpus {
+        pub fn upgrade(&self) -> Result<CorpusEpochs> {
+            if !self.checkpoint.valid() { return Err(invalid()); }
+            let (published, live) = self.checkpoint.clone().into_images();
+            let mut axes = None::<CorpusEpochs>;
+            for (at, image) in self.older.iter().map(|(at, image)| (*at, image.as_ref())).chain([(published.at(), &published)]) {
+                if at != image.at() || axes.as_ref().is_some_and(|axes| axes.through >= at) {
+                    return Err(invalid());
+                }
+                let image = CorpusEpochs::from_corpus(at, image.clone().into_summary())?;
+                axes = Some(match axes {
+                    Some(previous) => previous.with_restored_successor(image),
+                    None => image,
+                });
+            }
+            let mut axes = axes.ok_or_else(invalid)?;
+            let at = live.at();
+            if at > axes.through {
+                let current = live.into_summary();
+                let previous = published.into_summary();
+                let mut frequencies = current.frequencies.clone();
+                for (term, count) in previous.frequencies { *frequencies.entry(term).or_default() -= count; }
+                axes = axes.apply(at, CorpusDelta {
+                    documents: current.documents - previous.documents,
+                    length: current.length - previous.length,
+                    frequencies,
+                }, Version(0))?;
+            }
+            Ok(axes)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -204,27 +310,45 @@ impl PlaceEpochs {
         }
         let mut statistics = TextStatistics { documents: 0, length: 0, frequencies: vec![0; terms.len()] };
         let mut versions = BTreeMap::new();
+        let mut frequent = vec![BTreeSet::new(); terms.len()];
+        let mut partitions = 0;
         for label in selected {
-            let published = self.images.partitions.get(&label).and_then(|epochs| epochs.statistics(at, terms));
-            let version = published.map(|(version, local)| {
-                statistics.documents += local.documents;
-                statistics.length += local.length;
-                for (sum, frequency) in statistics.frequencies.iter_mut().zip(local.frequencies) {
-                    *sum += frequency;
+            let published = self.images.partitions.get(&label).and_then(|epochs| {
+                let (documents, n) = epochs.documents.at(at)?;
+                let (length, l) = epochs.length.at(at)?;
+                partitions += 1;
+                statistics.documents += n;
+                statistics.length += l;
+                let mut selected_terms = BTreeMap::new();
+                for (index, term) in terms.iter().enumerate() {
+                    if let Some((version, Some(df))) = epochs.terms.get(term.as_slice()).and_then(|axis| axis.at(at)) {
+                        selected_terms.insert(*term, version);
+                        frequent[index].insert(label);
+                        statistics.frequencies[index] += df;
+                    }
                 }
-                version
+                Some(PartitionAxes { documents, length, terms: selected_terms })
             });
-            versions.insert(label, version);
+            versions.insert(label, published);
         }
-        Ok(Some(PublishedStatistics { epochs: EpochSelection { all, versions }, statistics }))
+        let rare = frequent.into_iter().map(|labels| {
+            if labels.len() == partitions { RareTerm::Published }
+            else if labels.is_empty() { RareTerm::Exact }
+            else { RareTerm::Except(labels) }
+        }).collect();
+        Ok(Some(PublishedStatistics { epochs: EpochSelection { all, versions }, statistics, rare }))
     }
 
     pub fn first_change(&self, selected: &EpochSelection, since: Version, stale: Version) -> Option<Version> {
         if since < self.images.since { return Some(stale); }
         let named = selected.versions.iter().filter_map(|(label, at)| {
             let epochs = self.images.partitions.get(label);
-            if epochs.and_then(|epochs| epochs.version_at(since)) != *at { return Some(stale); }
-            epochs.and_then(|epochs| epochs.first_after(since))
+            match (epochs, at) {
+                (Some(epochs), Some(axes)) => epochs.first_axis_change(axes, since, stale),
+                (Some(epochs), None) => epochs.version_at(since).map(|_| stale).or_else(|| epochs.first_after(since)),
+                (None, Some(_)) => Some(stale),
+                (None, None) => None,
+            }
         });
         let unnamed = self.images.partitions.iter().filter_map(|(label, epochs)| {
             if !selected.all || selected.versions.contains_key(label) { return None; }
@@ -254,9 +378,8 @@ impl PlaceEpochs {
             let mut epoch = CorpusEpochs::from_corpus(at, delta.corpus)?;
             if let Some(previous) = self.images.partitions.get(&label) {
                 epoch = previous.with_restored_successor(epoch);
-                if let Some((&baseline, _)) = epoch.older.range(..=floor).next_back() {
-                    epoch.older = epoch.older.split_off(&baseline);
-                }
+                epoch.documents.prune(floor);
+                epoch.length.prune(floor);
             }
             self.images.partitions.insert(label, Arc::new(epoch));
             let mut timeline = ExpiryTimeline::empty().apply(at, delta.expiries, floor)?;
@@ -274,7 +397,8 @@ impl PlaceEpochs {
         Ok(())
     }
 
-    pub fn apply(&self, at: Version, changes: BTreeMap<TextLabel, PartitionDelta>, floor: Version) -> Result<Self> {
+    /// Folds the owner's signed entries at its commit cut.
+    pub fn apply(&self, at: Version, _clock: i64, changes: BTreeMap<TextLabel, PartitionDelta>, floor: Version) -> Result<Self> {
         let mut next = self.clone();
         next.images.through = at;
         for (label, delta) in changes {
@@ -347,100 +471,276 @@ impl PlaceEpochs {
     }
 }
 
-/// The place's live replay checkpoint and its published statistics at retained cuts.
+/// A history of one integer axis. A term's None entry ends the previous
+/// published interval when that term becomes rare.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct AxisHistory<T: Clone> {
+    values: OrdMap<Version, T>,
+}
+
+impl<T: Copy + PartialEq> AxisHistory<T> {
+    fn new(at: Version, value: T) -> Self {
+        Self { values: std::iter::once((at, value)).collect() }
+    }
+
+    fn at(&self, at: Version) -> Option<(Version, T)> {
+        self.values.range(..=at).next_back().map(|(at, value)| (*at, *value))
+    }
+
+    fn first_after(&self, at: Version) -> Option<Version> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        self.values.range((Excluded(at), Unbounded)).next().map(|(at, _)| *at)
+    }
+
+    fn latest(&self) -> T {
+        self.values.get_max().map(|(_, value)| *value).expect("an axis has a publication")
+    }
+
+    fn publish(&mut self, at: Version, next: T) {
+        self.values.insert(at, next);
+    }
+
+    fn prune(&mut self, floor: Version) {
+        while let Some(oldest) = self.values.get_min().map(|(at, _)| *at) {
+            if !self.first_after(oldest).is_some_and(|next| next <= floor) { break; }
+            self.values.remove(&oldest);
+        }
+    }
+
+    fn rewind(&self, cap: Version) -> Option<Self> {
+        self.at(cap)?;
+        Some(Self { values: self.values.range(..=cap).map(|(at, value)| (*at, *value)).collect() })
+    }
+
+    fn append(&self, successor: &Self) -> Self {
+        let mut result = self.clone();
+        for (&at, &value) in &successor.values {
+            if result.latest() != value { result.publish(at, value); }
+        }
+        result
+    }
+}
+
+fn inside_band(published: i128, live: i128) -> bool {
+    CountBand::around(published, STATISTICS_DIVISOR).contains(live)
+}
+
+fn advance_count(axis: &mut AxisHistory<i128>, at: Version, live: i128) {
+    let published = axis.latest();
+    if (published == 0) != (live == 0) || !inside_band(published, live) {
+        axis.publish(at, live);
+    }
+}
+
+fn advance_frequency(axis: &mut AxisHistory<Option<i128>>, at: Version, live: i128) {
+    match (axis.latest(), live >= FREQUENT_TERM_THRESHOLD) {
+        (Some(_), false) => axis.publish(at, None),
+        (Some(published), true) if !inside_band(published, live) => axis.publish(at, Some(live)),
+        (None, true) => axis.publish(at, Some(live)),
+        _ => {}
+    }
+}
+
+/// One label's independent signed publications and pending live drift.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CorpusEpochs {
-    checkpoint: StatisticsCheckpoint,
-    older: BTreeMap<Version, Arc<StatisticsEpoch>>,
+    through: Version,
+    live: Option<LiveCorpus>,
+    documents: AxisHistory<i128>,
+    length: AxisHistory<i128>,
+    terms: OrdMap<Vec<u8>, AxisHistory<Option<i128>>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LiveCorpus {
+    documents: i128,
+    length: i128,
+    terms: OrdMap<Vec<u8>, i128>,
+    multiplicities: OrdMap<i128, usize>,
+}
+
+impl LiveCorpus {
+    fn new(documents: i128, length: i128, terms: BTreeMap<Vec<u8>, i128>) -> Self {
+        let mut multiplicities = OrdMap::new();
+        for &frequency in terms.values() {
+            let count = multiplicities.get(&frequency).copied().unwrap_or_default();
+            multiplicities.insert(frequency, count + 1);
+        }
+        Self { documents, length, terms: terms.into_iter().collect(), multiplicities }
+    }
+
+    fn set_frequency(&mut self, term: Vec<u8>, previous: i128, next: i128) {
+        if previous != 0 {
+            let count = self.multiplicities[&previous];
+            if count == 1 { self.multiplicities.remove(&previous); }
+            else { self.multiplicities.insert(previous, count - 1); }
+        }
+        if next == 0 { self.terms.remove(&term); }
+        else {
+            let count = self.multiplicities.get(&next).copied().unwrap_or_default();
+            self.multiplicities.insert(next, count + 1);
+            self.terms.insert(term, next);
+        }
+    }
+
+    fn frequency(&self, term: &[u8]) -> i128 { self.terms.get(term).copied().unwrap_or_default() }
 }
 
 impl CorpusEpochs {
-    fn empty(at: Version) -> Self {
-        let epoch = StatisticsEpoch::from_summary(at, 0, 0, BTreeMap::new()).expect("zero corpus");
-        Self { checkpoint: StatisticsPublisher::from_epoch(epoch).checkpoint(), older: BTreeMap::new() }
-    }
+    fn empty(at: Version) -> Self { Self::from_corpus(at, CorpusDelta::default()).expect("zero corpus") }
 
-    fn first(&self) -> Version { self.older.keys().next().copied().unwrap_or(self.checkpoint.published().at()) }
+    fn first(&self) -> Version { self.documents.values.get_min().map(|(at, _)| *at).expect("a corpus has document statistics") }
 
     /// Seeds a new projection or place from its complete admitted corpus.
     pub fn from_corpus(at: Version, corpus: CorpusDelta) -> Result<Self> {
-        let epoch = StatisticsEpoch::from_summary(at, corpus.documents, corpus.length, corpus.frequencies)
-            .map_err(|_| invalid())?;
-        Ok(Self {
-            checkpoint: StatisticsPublisher::from_epoch(epoch).checkpoint(),
-            older: BTreeMap::new(),
-        })
-    }
-
-    pub fn start(&self, at: Version, delta: CorpusDelta) -> Result<Self> {
-        let mut publisher = StatisticsPublisher::resume(self.checkpoint.clone()).map_err(|_| invalid())?;
-        publisher.apply(at, CorpusChange::Erasure(delta)).map_err(|_| invalid())?;
-        Ok(Self { checkpoint: publisher.checkpoint(), older: BTreeMap::new() })
+        let terms = corpus.frequencies.iter().filter(|(_, freq)| **freq >= FREQUENT_TERM_THRESHOLD)
+            .map(|(term, &freq)| (term.clone(), AxisHistory::new(at, Some(freq)))).collect();
+        let result = Self {
+            through: at,
+            live: Some(LiveCorpus::new(corpus.documents, corpus.length, corpus.frequencies)),
+            documents: AxisHistory::new(at, corpus.documents),
+            length: AxisHistory::new(at, corpus.length),
+            terms,
+        };
+        result.validate(at)?;
+        Ok(result)
     }
 
     pub fn apply(&self, at: Version, delta: CorpusDelta, floor: Version) -> Result<Self> {
-        let mut publisher = StatisticsPublisher::resume(self.checkpoint.clone()).map_err(|_| invalid())?;
-        let published = publisher.apply(at, CorpusChange::Writes(delta)).map_err(|_| invalid())?;
-        let mut older = self.older.clone();
-        if published.is_some() {
-            let previous = self.checkpoint.published();
-            older.insert(previous.at(), Arc::new(previous.clone()));
+        if at <= self.through { return Err(invalid()); }
+        let mut next = self.clone();
+        next.through = at;
+        let counts = next.live.as_mut().ok_or_else(invalid)?;
+        counts.documents = add_count(counts.documents, delta.documents)?;
+        counts.length = add_count(counts.length, delta.length)?;
+        if counts.documents == 0 && counts.length != 0 { return Err(invalid()); }
+        advance_count(&mut next.documents, at, counts.documents);
+        advance_count(&mut next.length, at, counts.length);
+        next.documents.prune(floor);
+        next.length.prune(floor);
+        for (term, change) in delta.frequencies.into_iter().filter(|(_, change)| *change != 0) {
+            let previous = counts.frequency(&term);
+            let live = add_count(previous, change)?;
+            counts.set_frequency(term.clone(), previous, live);
+            if let Some(axis) = next.terms.get_mut(&term) {
+                advance_frequency(axis, at, live);
+                axis.prune(floor);
+                let retired = axis.latest().is_none() && axis.values.len() == 1
+                    && axis.values.get_max().is_some_and(|(version, _)| *version <= floor);
+                if retired { next.terms.remove(&term); }
+            } else if live >= FREQUENT_TERM_THRESHOLD {
+                next.terms.insert(term, AxisHistory::new(at, Some(live)));
+            }
         }
-        let baseline = older.range(..=floor).next_back().map(|(at, _)| *at).unwrap_or_default();
-        older = older.split_off(&baseline);
-        Ok(Self { checkpoint: publisher.checkpoint(), older })
+        if counts.multiplicities.get_max().is_some_and(|(df, _)| *df > counts.documents) {
+            return Err(invalid());
+        }
+        Ok(next)
     }
 
-    pub fn statistics(&self, at: Version, terms: &[[u8; 32]]) -> Option<(Version, TextStatistics)> {
-        let epoch = self.epoch(at)?;
-        Some((epoch.at(), epoch.statistics(terms)))
+    fn statistics(&self, at: Version, terms: &[[u8; 32]]) -> Option<(Version, TextStatistics)> {
+        let (version, documents) = self.documents.at(at)?;
+        let (_, length) = self.length.at(at)?;
+        let frequencies = terms.iter().map(|term| self.terms.get(term.as_slice()).and_then(|axis| axis.at(at))
+            .and_then(|(_, count)| count).unwrap_or_default()).collect();
+        Some((version, TextStatistics { documents, length, frequencies }))
     }
 
-    pub fn version_at(&self, at: Version) -> Option<Version> { Some(self.epoch(at)?.at()) }
+    fn version_at(&self, at: Version) -> Option<Version> { Some(self.documents.at(at)?.0) }
 
-    pub fn through(&self) -> Version { self.checkpoint.through() }
+    pub fn through(&self) -> Version { self.through }
 
-    /// The published images at cuts surviving a restore. The next write reconstructs the live corpus.
-    pub fn at_restore_cap(&self, cap: Version) -> Option<Self> {
-        if self.through() <= cap { return Some(self.clone()); }
-        let epoch = self.epoch(cap)?.clone();
-        let older = self.older.range(..epoch.at()).map(|(at, image)| (*at, Arc::clone(image))).collect();
-        Some(Self { checkpoint: StatisticsPublisher::from_epoch(epoch).checkpoint(), older })
+    /// Retain the published intervals that survive the cap. The owner
+    /// reconstructs live drift from the surviving rows before its successor.
+    fn at_restore_cap(&self, cap: Version) -> Option<Self> {
+        if self.through <= cap { return Some(self.clone()); }
+        let documents = self.documents.rewind(cap)?;
+        let length = self.length.rewind(cap)?;
+        let terms: OrdMap<_, _> = self.terms.iter().filter_map(|(term, axis)| {
+            axis.rewind(cap).map(|axis| (term.clone(), axis))
+        }).collect();
+        Some(Self { through: cap, live: None, documents, length, terms })
     }
 
-    /// Keep surviving published cuts when the owner has rebuilt the restored live corpus.
-    pub fn with_restored_successor(&self, mut successor: Self) -> Self {
-        successor.older.clone_from(&self.older);
-        let epoch = self.checkpoint.published();
-        successor.older.insert(epoch.at(), Arc::new(epoch.clone()));
+    fn with_restored_successor(&self, mut successor: Self) -> Self {
+        successor.documents = self.documents.append(&successor.documents);
+        successor.length = self.length.append(&successor.length);
+        for (term, older) in &self.terms {
+            let history = match successor.terms.get(term) {
+                Some(newer) => older.append(newer),
+                None => {
+                    let mut history = older.clone();
+                    if history.latest().is_some() { history.publish(successor.through, None); }
+                    history
+                }
+            };
+            successor.terms.insert(term.clone(), history);
+        }
         successor
     }
 
-    pub fn first_after(&self, at: Version) -> Option<Version> {
-        use std::ops::Bound::{Excluded, Unbounded};
-        self.older.range((Excluded(at), Unbounded)).next().map(|(at, _)| *at)
-            .or_else(|| {
-                let published = self.checkpoint.published().at();
-                (published > at).then_some(published)
-            })
+    fn first_after(&self, at: Version) -> Option<Version> {
+        self.documents.first_after(at).into_iter().chain(self.length.first_after(at)).min()
     }
 
-    fn epoch(&self, at: Version) -> Option<&StatisticsEpoch> {
-        let published = self.checkpoint.published();
-        if published.at() <= at { return Some(published); }
-        self.older.range(..=at).next_back().map(|(_, epoch)| epoch.as_ref())
+    fn first_axis_change(&self, selected: &PartitionAxes, since: Version, stale: Version) -> Option<Version> {
+        if self.documents.at(since).map(|(version, _)| version) != Some(selected.documents)
+            || self.length.at(since).map(|(version, _)| version) != Some(selected.length)
+        {
+            return Some(stale);
+        }
+        let terms = selected.terms.iter().filter_map(|(term, at)| {
+            let Some(axis) = self.terms.get(term.as_slice()) else { return Some(stale); };
+            if axis.at(since).and_then(|(version, value)| value.map(|_| version)) != Some(*at) { return Some(stale); }
+            axis.first_after(since)
+        });
+        self.first_after(since).into_iter().chain(terms).min()
     }
 
     pub fn validate(&self, through: Version) -> Result<()> {
-        StatisticsPublisher::resume(self.checkpoint.clone()).map_err(|_| invalid())?;
-        let published = self.checkpoint.published().at();
-        if self.checkpoint.through() > through || self.older.iter().any(|(at, epoch)| {
-            *at != epoch.at() || *at >= published || epoch.validate().is_err()
-        }) {
+        let count_history = |axis: &AxisHistory<i128>| {
+            !axis.values.is_empty() && axis.values.iter().all(|(at, value)| *at <= self.through && *value >= 0)
+        };
+        let term_history = |axis: &AxisHistory<Option<i128>>| {
+            !axis.values.is_empty() && axis.values.iter().all(|(at, value)| {
+                *at <= self.through && value.is_none_or(|value| value >= FREQUENT_TERM_THRESHOLD)
+            })
+        };
+        if self.through > through || !count_history(&self.documents) || !count_history(&self.length)
+            || !self.terms.values().all(term_history)
+        {
             return Err(invalid());
+        }
+        if let Some(live) = &self.live {
+            let count_admitted = |published, live| inside_band(published, live) && (published == 0) == (live == 0) && live >= 0;
+            let term_admitted = |term: &Vec<u8>| {
+                let df = live.frequency(term);
+                match self.terms.get(term).and_then(|axis| axis.latest()) {
+                    Some(published) => df >= FREQUENT_TERM_THRESHOLD && inside_band(published, df),
+                    None => df < FREQUENT_TERM_THRESHOLD,
+                }
+            };
+            let mut multiplicities = OrdMap::new();
+            for (_, &df) in live.terms.iter() {
+                if !(1..=live.documents).contains(&df) { return Err(invalid()); }
+                let count = multiplicities.get(&df).copied().unwrap_or_default();
+                multiplicities.insert(df, count + 1);
+            }
+            if !count_admitted(self.documents.latest(), live.documents)
+                || !count_admitted(self.length.latest(), live.length)
+                || (live.documents == 0 && live.length != 0)
+                || live.multiplicities != multiplicities
+                || !self.terms.keys().chain(live.terms.keys()).all(term_admitted)
+            {
+                return Err(invalid());
+            }
         }
         Ok(())
     }
+}
+
+fn add_count(count: i128, delta: i128) -> Result<i128> {
+    count.checked_add(delta).filter(|count| *count >= 0).ok_or_else(invalid)
 }
 
 fn invalid() -> Anomaly {
@@ -508,16 +808,64 @@ mod tests {
         let pinned = before.select(Version(10), 0, Some(allowed), &[term], 3).unwrap().unwrap();
         assert_eq!(pinned.statistics.documents, 650);
         assert_eq!(pinned.statistics.length, 6500);
-        assert_eq!(pinned.statistics.frequencies, [68]);
+        assert_eq!(pinned.statistics.frequencies, [0]);
+        assert_eq!(pinned.rare, [RareTerm::Exact]);
         assert!(before.select(Version(10), 0, Some(allowed), &[term], 2).is_err());
-        let hidden_insert = before.apply(Version(11), BTreeMap::from([(hidden, delta(corpus(3, 3)))]), Version(0)).unwrap();
+        let hidden_insert = before.apply(Version(11), 0, BTreeMap::from([(hidden, delta(corpus(3, 3)))]), Version(0)).unwrap();
         let after = hidden_insert.select(Version(11), 0, Some(allowed), &[term], 3).unwrap().unwrap();
         assert_eq!(pinned.epochs, after.epochs);
         assert_eq!(pinned.statistics, after.statistics);
         assert_eq!(hidden_insert.first_change(&pinned.epochs, Version(10), Version(11)), None);
 
-        let started = hidden_insert.apply(Version(12), BTreeMap::from([(vacant, delta(corpus(1, 1)))]), Version(0)).unwrap();
+        let started = hidden_insert.apply(Version(12), 0, BTreeMap::from([(vacant, delta(corpus(1, 1)))]), Version(0)).unwrap();
         assert_eq!(started.first_change(&pinned.epochs, Version(10), Version(12)), Some(Version(12)));
+    }
+
+    #[test]
+    fn frequent_axis_changes_only_invalidate_queries_that_named_it() {
+        let term = [9; 32];
+        let other = [8; 32];
+        let rare = [7; 32];
+        let baseline = PlaceEpochs::from_corpus(Version(10), CorpusDelta {
+            documents: 10_000, length: 10_000,
+            frequencies: BTreeMap::from([(term.to_vec(), 4096), (other.to_vec(), 4500), (rare.to_vec(), 2)]),
+        }).unwrap();
+        let select = |epochs: &PlaceEpochs, at, terms: &[[u8; 32]]| {
+            epochs.select(Version(at), 0, Some([None]), terms, 1).unwrap().unwrap()
+        };
+        let observed = select(&baseline, 10, &[term, rare]);
+        assert_eq!(observed.statistics.frequencies, [4096, 0]);
+        assert_eq!(observed.rare, [RareTerm::Published, RareTerm::Exact]);
+        let change = |term: [u8; 32], count| BTreeMap::from([(None, delta(CorpusDelta {
+            documents: 0, length: 0, frequencies: BTreeMap::from([(term.to_vec(), count)]),
+        }))]);
+        let unrelated = baseline.apply(Version(11), 0, change(other, 72), Version(0)).unwrap();
+        assert_eq!(unrelated.first_change(&observed.epochs, Version(10), Version(11)), None);
+        let dropped = unrelated.apply(Version(12), 0, change(term, -1), Version(0)).unwrap();
+        assert_eq!(dropped.first_change(&observed.epochs, Version(10), Version(12)), Some(Version(12)));
+        assert_eq!(select(&dropped, 12, &[term]).rare, [RareTerm::Exact]);
+        assert_eq!(select(&dropped, 10, &[term]).statistics.frequencies, [4096]);
+        let promoted = dropped.apply(Version(13), 0, change(term, 1), Version(0)).unwrap();
+        assert_eq!(select(&promoted, 13, &[term]).statistics.frequencies, [4096]);
+        assert_eq!(promoted.images.partitions[&None].documents.at(Version(13)).unwrap().0, Version(10));
+    }
+
+    #[test]
+    fn mixed_label_frequencies_require_postings_only_outside_the_published_labels() {
+        let term = [12; 32];
+        let frequent = Some([11; 32]);
+        let rare = Some([13; 32]);
+        let corpus = |documents| CorpusDelta {
+            documents, length: documents * 2, frequencies: BTreeMap::from([(term.to_vec(), documents)]),
+        };
+        let epochs = PlaceEpochs::from_corpora(Version(1), Some("label"), BTreeMap::from([
+            (frequent, corpus(FREQUENT_TERM_THRESHOLD)), (rare, corpus(2)),
+        ])).unwrap();
+        let selected = epochs.select(Version(1), 0, Some([frequent, rare]), &[term], 2).unwrap().unwrap();
+        assert_eq!(selected.statistics.frequencies, [FREQUENT_TERM_THRESHOLD]);
+        assert_eq!(selected.rare, [RareTerm::Except(BTreeSet::from([frequent]))]);
+        assert!(selected.rare[0].admits(rare));
+        assert!(!selected.rare[0].admits(frequent));
     }
 
     #[test]
@@ -536,14 +884,14 @@ mod tests {
         assert!(base.select(Version(10), 20, Some([visible]), &[], 1).unwrap().is_some());
         assert!(base.select(Version(10), 20, Some([hidden]), &[], 1).unwrap().is_none());
         assert!(base.select(Version(10), 30, Some([visible]), &[], 1).unwrap().is_none());
-        let hidden_sweep = base.apply(Version(11), BTreeMap::from([(hidden, corpus(-1, 20, -1))]), Version(0)).unwrap();
+        let hidden_sweep = base.apply(Version(11), 21, BTreeMap::from([(hidden, corpus(-1, 20, -1))]), Version(0)).unwrap();
         assert_eq!(hidden_sweep.first_change(&pinned.epochs, Version(10), Version(11)), None);
-        let visible_sweep = hidden_sweep.apply(Version(12), BTreeMap::from([(visible, corpus(-1, 30, -1))]), Version(0)).unwrap();
+        let visible_sweep = hidden_sweep.apply(Version(12), 31, BTreeMap::from([(visible, corpus(-1, 30, -1))]), Version(0)).unwrap();
         assert_eq!(visible_sweep.first_change(&pinned.epochs, Version(10), Version(12)), None);
         assert_eq!(visible_sweep.earliest_expiry(&pinned.epochs, Version(11)), Some(30));
         assert_eq!(visible_sweep.earliest_expiry(&pinned.epochs, Version(12)), None);
         assert_eq!(visible_sweep.select(Version(12), 31, Some([visible]), &[], 1).unwrap().unwrap().statistics.documents, 10);
-        let another = visible_sweep.apply(Version(13), BTreeMap::from([(visible, delta(CorpusDelta {
+        let another = visible_sweep.apply(Version(13), 31, BTreeMap::from([(visible, delta(CorpusDelta {
             documents: -1, length: -3, frequencies: BTreeMap::new(),
         }))]), Version(0)).unwrap();
         assert_eq!(another.first_change(&pinned.epochs, Version(10), Version(13)), Some(Version(13)));
@@ -566,9 +914,9 @@ mod tests {
         assert_eq!(rewound.first_after(Version(11)), None);
         assert_eq!(rewound.statistics(Version(13), &[term]), within.statistics(Version(11), &[term]));
 
-        let rebuilt = CorpusEpochs::from_corpus(Version(13), CorpusDelta {
-            documents: 650, length: 6500, frequencies: BTreeMap::from([(term.to_vec(), 64)]),
-        }).unwrap().start(Version(14), drift()).unwrap();
+        let rebuilt = CorpusEpochs::from_corpus(Version(14), CorpusDelta {
+            documents: 660, length: 6600, frequencies: BTreeMap::from([(term.to_vec(), 64)]),
+        }).unwrap();
         let resumed = rewound.with_restored_successor(rebuilt);
         assert_eq!(resumed.version_at(Version(13)), Some(Version(10)));
         assert_eq!(resumed.version_at(Version(14)), Some(Version(14)));

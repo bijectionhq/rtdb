@@ -11,4 +11,6 @@ message TextEpochsSnapshot {
   bytes partitions = 2;
   // The label directory and its epoch and expiry timelines, by projection and place.
   bytes partitions_with_expiry = 3;
+  // R50 checkpoint with independent corpus and frequent-term axes per label.
+  bytes partitions_with_axes = 4;
 }

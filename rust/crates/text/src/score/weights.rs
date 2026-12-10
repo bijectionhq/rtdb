@@ -47,6 +47,8 @@ const LENGTHS: [u32; 256] = [
 
 /// BM25's inverse document frequency for one corpus term.
 pub fn idf(documents: i128, frequency: i128) -> f64 {
+    // Independent axes can make the published N smaller than this term's df.
+    let documents = documents.max(frequency);
     (1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5)).ln()
 }
 
@@ -127,6 +129,12 @@ impl Weights {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_statistics_axes_keep_idf_positive_when_df_exceeds_n() {
+        assert_eq!(idf(128, 129), idf(129, 129));
+        assert!(idf(128, 129) > 0.0);
+    }
 
     fn terms(names: &[&str]) -> Vec<String> { names.iter().map(|name| (*name).to_owned()).collect() }
 

@@ -688,16 +688,6 @@ class ShellTests(unittest.TestCase):
 
     def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):
         self.check_rejected_replacements(
-            "text-statistics-epoch", "the epoch publishes the complete live corpus on erase or drift outside the bound",
-            "if erased || !within_box {",
-            ("if !within_box {", "if erased {"),
-        )
-        self.check_rejected_replacements(
-            "text-statistics-epoch", "the drift test includes every changed posting axis",
-            "changed.iter().all(|(term, _, next)| within(self.published.frequency(term), *next))",
-            ("true", "changed.iter().any(|(term, _, next)| within(self.published.frequency(term), *next))"),
-        )
-        self.check_rejected_replacements(
             "text-statistics-epoch", "epoch replay checks both the published and live term axes before restoring them",
             "published.frequencies.keys().chain(live.frequencies.keys())",
             ("live.frequencies.keys()",),
@@ -771,6 +761,28 @@ class ShellTests(unittest.TestCase):
             'None => return Err(invalid("The admitted text statistics snapshot is absent")),',
             ("None => TextEpochs::default(),",),
         )
+
+    def test_text_statistics_axis_publication_and_exact_postings(self):
+        for law, original, mutants in (
+            ("each scoring denominator independently checks its own drift and zero boundary",
+             "advance_count(&mut next.length, at, counts.length);",
+             ("advance_count(&mut next.length, at, counts.documents);", "")),
+            ("only frequent terms publish and each changed term checks its own drift and threshold",
+             "advance_frequency(axis, at, live);", ("", "axis.publish(at, Some(live));")),
+            ("only frequent terms publish and each changed term checks its own drift and threshold",
+             "match (axis.latest(), live >= FREQUENT_TERM_THRESHOLD) {",
+             ("match (axis.latest(), live != 0) {",)),
+            ("replay validates cut ordering and the drift of every live and published frequency axis",
+             "self.terms.keys().chain(live.terms.keys()).all(term_admitted)",
+             ("live.terms.keys().all(term_admitted)",)),
+            ("a witness observes changes only to the frequent terms it read and its scoring denominators",
+             "self.first_after(since).into_iter().chain(terms).min()", ("self.first_after(since)",)),
+            ("rare and mixed document frequencies include exactly the admitted posting contributions",
+             "if mode.admits(label) { df += 1; }", ("df += 1;",)),
+            ("SQL reads rare document frequencies from admitted postings at the pinned place",
+             "if mode.admits(label) { count += 1; }", ("count += 1;",)),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
     def test_text_statistics_epoch_visibility_cannot_be_widened(self):
         shell = "text-statistics-epoch"

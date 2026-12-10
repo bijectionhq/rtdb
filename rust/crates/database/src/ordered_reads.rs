@@ -93,6 +93,10 @@ impl<'a> OrderedRanges<'a> {
         text_statistics(&self.head, &self.erasures, self.cut, key, place, terms, access, limit)
     }
 
+    pub(crate) fn text_statistics_label(&self, label: &[u8]) -> [u8; 32] {
+        self.head.snapshot().lineage_keys().text_statistics_label(label)
+    }
+
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
     pub async fn index_sections(
         &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,

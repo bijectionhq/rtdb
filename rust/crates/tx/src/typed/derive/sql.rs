@@ -112,7 +112,7 @@ pub(super) fn derive_write<'a>(
                         changes.remove(&label);
                         partitions.entry(label).or_default();
                     }
-                    let mut next = previous.apply(Version(at), changes, floor)?;
+                    let mut next = previous.apply(Version(at), time, changes, floor)?;
                     next.replace_partitions(Version(at), floor, partitions)?;
                     next
                 } else {
