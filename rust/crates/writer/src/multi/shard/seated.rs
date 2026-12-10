@@ -28,7 +28,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use uuid::Uuid;
@@ -39,7 +39,7 @@ use super::own_log::{OwnLogPort, ShardDatabases, own_tail};
 use super::port::CommittedFrame;
 use super::remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads};
 use super::remote_topology::{adopt_over, received_handoff};
-use super::sharded::starts_on;
+use super::sharded::{starts_on, trim_due};
 use super::topology::{StreamTail, global_records, invalid, split_receiver_base};
 use super::{Bound, ClaimOpener, FamilyClosure, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
 use crate::multi::{WriterCore, flush::Publications};
@@ -213,6 +213,8 @@ pub(super) struct Flushing {
     pub(super) gate: Arc<UnpublishedGate>,
     /// The version of the shard's `Stream`: a root above it covers frames of its own log.
     pub(super) since: u64,
+    /// The trim of the shard's own log below the root home lists.
+    pub(super) trim: SeatedTrim,
 }
 
 impl Flushing {
@@ -228,8 +230,77 @@ impl Flushing {
                 if root.frontier.0 > self.since {
                     self.gate.rooted(&root);
                 }
+                self.trim(writer).await;
             }
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard's flush did not finish; the next batch asks it again"),
+        }
+    }
+}
+
+impl Flushing {
+    /// Trims the shard's own log below the root home lists, if one is ([`SeatedTrim::after`]).
+    async fn trim(&self, writer: &ShardWriter) {
+        self.trim.after(&self.flush.listed, writer).await;
+    }
+}
+
+/// The root home's root of roots lists for a seated shard, with the seat epoch it was published at: set only by the flush that
+/// saw `PublishShardRoot` answer that home lists it, and read back only for that seat's epoch.
+#[derive(Default)]
+pub(super) struct ListedRoot(std::sync::Mutex<Option<(u64, ShardRoot)>>);
+
+impl ListedRoot {
+    /// Records that home lists `root`, published at `epoch`.
+    pub(super) fn record(&self, epoch: u64, root: &ShardRoot) {
+        *self.0.lock().unwrap_or_else(|error| error.into_inner()) = Some((epoch, root.clone()));
+    }
+
+    /// The listed root, if it was published at `epoch`, the seat's: what a trim of the shard's own log relies on.
+    pub(super) fn at(&self, epoch: u64) -> Option<ShardRoot> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner()).as_ref().filter(|(held, _)| *held == epoch).map(|(_, root)| root.clone())
+    }
+}
+
+/// The trim of a seated shard's own log (SHARD-v2 R1, SHARD-v1 §8 "Trim, stage 2"): the shard's own database, which only the
+/// holder of the seat trims, below the root home lists, through the database's one journalled drop
+/// ([`ShardDatabases::trim`], `drop_journalled_segment`), so the settled extents tile the log and the collection evidence the
+/// shard's history floor receipt waits for advances, as it does for a shard home runs.
+pub(super) struct SeatedTrim {
+    pub(super) databases: Arc<dyn ShardDatabases>,
+    pub(super) database: Uuid,
+    /// The version of the shard's `Stream`: a root at or below it covers none of the shard's own log.
+    pub(super) since: u64,
+    /// The `through` of the last trim, so a root is trimmed below once.
+    pub(super) trimmed: std::sync::Mutex<Option<Lsn>>,
+}
+
+impl SeatedTrim {
+    pub(super) fn new(databases: Arc<dyn ShardDatabases>, database: Uuid, since: u64) -> Self {
+        Self { databases, database, since, trimmed: std::sync::Mutex::new(None) }
+    }
+
+    /// Trims below the root `listed` holds for `writer`'s epoch.
+    ///
+    /// - It trims below a **listed** root only: `listed` holds the root once `PublishShardRoot` answered that home's durable
+    ///   root of roots lists it, and nothing before.
+    /// - It trims only for the seat that listed it: the root is held with the epoch it was published at, and a writer of any
+    ///   other epoch trims nothing. After a transfer the new seat's takeover fences the database's old segments as well.
+    /// - The floors are home's trim's ([`trim_due`](super::sharded::trim_due)): a reader pinned on the shard, the shard's `Stream`
+    ///   and the last trim. The history floor and the compaction horizon the root records already stand below the pins
+    ///   (`reader_lease_floor`), and a cross-shard `Xact` is complete only once every participant's frames are, so a root's
+    ///   `through` names applied frames only (X9).
+    ///
+    /// A trim that fails drops nothing and fails nothing: the next flush tries again.
+    pub(super) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter) {
+        let Some(root) = listed.at(writer.epoch()) else { return };
+        let last = *self.trimmed.lock().unwrap_or_else(|error| error.into_inner());
+        if !trim_due(&root, Version(self.since), last, writer.reader().pinned()) {
+            return;
+        }
+        match self.databases.trim(self.database, &root).await {
+            Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
+            Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,
+                "A seated shard's own log was not trimmed below its root; the next flush tries again"),
         }
     }
 }
@@ -250,6 +321,8 @@ pub(super) struct SeatedFlush {
     home: Arc<dyn HomeSide>,
     shard: ShardId,
     epoch: u64,
+    /// The root home's root of roots lists, with the seat epoch it was published at.
+    listed: ListedRoot,
     /// The flush of the home epoch last seen: its publications are sealed under that epoch.
     current: tokio::sync::Mutex<Option<(rtdb_value::coord::WriterEpoch, Arc<CatalogFlush>)>>,
 }
@@ -258,7 +331,8 @@ impl SeatedFlush {
     fn new(factory: &SeatedFactory, home: Arc<dyn HomeSide>, shard: ShardId, epoch: u64) -> Self {
         Self {
             database: factory.database, factory: Arc::clone(&factory.publications), memory: Arc::clone(&factory.memory),
-            erasures: Arc::clone(&factory.erasure_reader), home, shard, epoch, current: tokio::sync::Mutex::new(None),
+            erasures: Arc::clone(&factory.erasure_reader), home, shard, epoch, listed: ListedRoot::default(),
+            current: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -289,6 +363,7 @@ impl ShardFlush for SeatedFlush {
         let root = flush.flush(writer, through).await?;
         for _ in 0..LISTED_ATTEMPTS {
             if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {
+                self.listed.record(self.epoch, &root);
                 return Ok(root);
             }
             tokio::time::sleep(HOME_RETRY).await;
@@ -463,7 +538,9 @@ pub async fn start_seated(
         let through = writer.applied_through();
         flush.flush(&mut writer, through).await?;
     }
-    Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing { flush, gate, since })))
+    Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing {
+        flush, gate, since, trim: SeatedTrim::new(Arc::clone(&readers), seat.database, since),
+    })))
 }
 
 /// Home's followed head and log as one read, which [`DatabaseHeads`] reads the giver's root and tail through.

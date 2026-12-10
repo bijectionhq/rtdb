@@ -4467,6 +4467,31 @@ class ShellTests(unittest.TestCase):
             "let epoch = 1;\n    let Some(placed) = places_to(placement, home_log, receiver, epoch, Version(0))",
             ("let epoch = 1;\n    let Some(placed) = places_to(placement, home_log, receiver, 2, Version(0))",))
 
+    def test_a_seated_shard_trims_its_own_log_below_a_listed_root_through_the_journalled_drop(self):
+        shell = "seated-trim"
+        listed = "a seated node trims its shard's own log only below a root home's root of roots lists, held with the seat epoch it was published at, and only as that seat (SHARD-v2 R1, R4)"
+        self.check_rejected_replacements(
+            shell, listed, "let Some(root) = listed.at(writer.epoch()) else { return };",
+            ("let Some(root) = listed.at(0) else { return };", "let root = listed.last_root();",
+             "let Some(root) = writer.last_root() else { return };"))
+        self.check_rejected_replacements(
+            shell, "the listed root is recorded only by the flush that saw home list it, and is read back only for the seat's own epoch (SHARD-v2 R1, R4)",
+            ".filter(|(held, _)| *held == epoch)",
+            (".filter(|(_, _)| true)", ".filter(|(held, _)| *held != epoch)"))
+        self.check_rejected_replacements(
+            shell, "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)",
+            "if !trim_due(&root, Version(self.since), last, writer.reader().pinned()) {",
+            ("if !trim_due(&root, Version(self.since), last, false) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned()) {",
+             "if !trim_due(&root, Version(self.since), None, writer.reader().pinned()) {"))
+        self.check_rejected_replacements(
+            shell, "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)",
+            "match self.databases.trim(self.database, &root).await {\n            Ok(()) => *self.trimmed",
+            ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => *self.trimmed",))
+        self.check_rejected_replacements(
+            shell, "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)",
+            "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await?;",
+            ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))?;", ""))
+
     def test_a_seated_shard_publishes_its_root_and_takes_its_givers_base_by_reference(self):
         shell = "seated-root"
         stale = "home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9)"
@@ -4964,9 +4989,14 @@ class ShellTests(unittest.TestCase):
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
              "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
-            (listed, "let covers_own_log = root.frontier > Version(stream.since) && root.through.0 > 0;",
-             "let covers_own_log = root.through.0 > 0;"),
-            (listed, "self.trimmed.get(shard).is_none_or(|through| *through < root.through)", "true"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard))",
+             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), false)"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard))",
+             "trim_due(root, Version(stream.since), None, self.pinned(*shard))"),
+            ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
+             "!pinned && root.frontier > since && root.through.0 > 0", "!pinned && root.through.0 > 0"),
+            ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
+             "trimmed.is_none_or(|through| through < root.through)", "true"),
             ("an own log's trimmed-through advances only after its drop succeeded",
              "match databases.trim(database, &root).await {\n                Ok(()) => { self.trimmed.insert(shard, root.through); }",
              "self.trimmed.insert(shard, root.through);\n            match databases.trim(database, &root).await {\n                Ok(()) => {}"),

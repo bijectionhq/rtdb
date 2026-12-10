@@ -836,13 +836,8 @@ impl Sharded {
         let databases = Arc::clone(&self.own);
         let placement = self.home.placement();
         let due: Vec<(ShardId, uuid::Uuid, ShardRoot)> = self.own_ports.iter().filter_map(|(shard, port)| {
-            // A reader pinned on the shard (SHARD-v2 ix-interface 2) holds its log: the next root of roots trims it.
-            if self.pinned(*shard) {
-                return None;
-            }
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
-            let covers_own_log = root.frontier > Version(stream.since) && root.through.0 > 0;
-            (covers_own_log && self.trimmed.get(shard).is_none_or(|through| *through < root.through))
+            trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard))
                 .then(|| (*shard, port.database(), root.clone()))
         }).collect();
         for (shard, database, root) in due {
@@ -1610,4 +1605,12 @@ impl WriterCore {
         self.writes().install_writer(writer_epoch)?;
         self.flush_writer().park().await
     }
+}
+
+/// Whether the own log of a shard is due a trim below `root` (SHARD-v1 §8 "Trim, stage 2"), the one floor computation home's
+/// trim of the shards it runs ([`Sharded::trim_own`]) and a seated node's trim of its shard ([`super::seated`], SHARD-v2 R1)
+/// both take. A reader pinned on the shard (SHARD-v2 ix-interface 2) holds its log; a root at or below the shard's `Stream`
+/// (`since`) names a position of home's log and covers none of its own; a root no newer than the last trim trims nothing.
+pub(super) fn trim_due(root: &ShardRoot, since: Version, trimmed: Option<Lsn>, pinned: bool) -> bool {
+    !pinned && root.frontier > since && root.through.0 > 0 && trimmed.is_none_or(|through| through < root.through)
 }

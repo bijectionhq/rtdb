@@ -386,3 +386,62 @@ async fn a_raise_advances_the_restorable_floor_once() {
     writer.flush_writer().flush().await.unwrap();
     assert!(!floors.has_changed().unwrap(), "a repeat raise advances nothing more");
 }
+
+/// Shard 1 ran in its own database, flushed, and split `0x60..0x80` onto shard 2 by reference (its files taken over under
+/// the receiver's catalog id), then merged away: the receiver's listed root is the only live reference to a file the giver's
+/// catalog flushed. Returns the writer, the giver's retired database and the receiver's listed root.
+async fn giver_merged_while_the_receiver_references_its_base(cell: &Cell) -> (WriterCore, uuid::Uuid, rtdb_fold_persisted::catalog::ShardRoot) {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::id::Place;
+
+    let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "shared base") };
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    let giver = writer.sharded().unwrap().own_port(ShardId(1)).expect("the giver has a database of its own").database();
+    cell.at(1_000_000);
+    writer.shard_transact(&write(1, Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_transact(&write(2, Place::At([0x70, 0, 0, 0]))).await.unwrap();
+    // The giver's flush writes the base file the receiver will share.
+    writer.shard_flush().await.unwrap();
+    let moved = vec![PlaceRange::Prefixes { start: [0x60, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    writer.split_shard(ShardId(1), ShardId(2), moved, None).await.unwrap();
+    cell.at(2_000_000);
+    writer.shard_transact(&write(3, Place::At([0x70, 0, 0, 0]))).await.unwrap();
+    // The receiver's root lists its base by reference (ObjectRef life edges, 252085a0ab) once home's root of roots lists it.
+    writer.shard_flush().await.unwrap();
+    let receiver = writer.sharded().unwrap().roots().into_iter().find(|root| root.shard == ShardId(2)).expect("home lists the receiver's root");
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    (writer, giver, receiver)
+}
+
+/// SHARD-v2 R1, R5c, ix-guard R28 (unrun; fixtures guessed, see VERIFY-DEBT): the giver is disposed of through
+/// `drive_disposal` (e62e048f30) while a live receiver still references a file of its flushed base. The referenced file
+/// survives, and the giver's disposal receipt stays pending until no live receiver references it.
+#[tokio::test]
+async fn a_giver_disposed_while_its_receiver_references_a_base_file_keeps_the_file_and_its_receipt_pending() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+
+    let cell = Cell::new();
+    let (writer, giver, receiver) = giver_merged_while_the_receiver_references_its_base(&cell).await;
+    let records = CollectionRecords::new(cell.store.as_ref());
+    for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000, 360_000_000, 420_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    assert!(records.disposal_settled(giver).await.unwrap().is_none(),
+        "a file of the giver's catalog is still referenced by the receiver's listed root: the giver's receipt stays pending");
+    assert!(writer.sharded().unwrap().roots().iter().any(|root| root.shard == ShardId(2) && root.root == receiver.root),
+        "the receiver's root, which lists the shared file, is still home's listed one");
+    // The receiver merges into home: nothing live references the giver's files any more, and the disposal settles.
+    writer.merge_shard(ShardId(2)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    for at in [480_000_000, 540_000_000, 600_000_000, 660_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    assert!(records.disposal_settled(giver).await.unwrap().is_some(), "no live receiver references the base: the receipt is published");
+}

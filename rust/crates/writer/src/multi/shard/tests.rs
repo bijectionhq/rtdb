@@ -34,6 +34,7 @@ mod remote_peers;
 mod remote_topology;
 mod seated;
 mod seated_adopt;
+mod seated_trim;
 mod stage2;
 mod stage2b;
 mod sweep;

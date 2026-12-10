@@ -98,3 +98,52 @@ async fn an_erase_by_unit_is_covered_in_home_s_database_and_in_each_shard_s() {
         assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, so the member's purge can reach Purged: {evidence:?}");
     }
 }
+
+/// SHARD-v2 R5c, ix-guard R28 (unrun; fixtures guessed, see VERIFY-DEBT): rows of one unit sit in a base file shard 1 flushed
+/// and shard 2 took over by reference when `0x60..0x80` split off it. The erase by that unit is purged for both shards'
+/// databases: the receiver is an erase-plan member once its root is listed (0896b8cc5f), and the member's purge needs the
+/// receiver's copy rewritten or punctured as well, not only the giver's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erase_by_unit_with_rows_in_a_shared_base_file_is_covered_in_the_giver_and_the_receiver() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+
+    clock.store(105, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    // Rows carrying the unit, in places on both sides of the later split, flushed by shard 1 into the file shard 2 will share.
+    let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
+    clock.store(110, Ordering::SeqCst);
+    let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.flush().await.unwrap();
+    // Shard 2 takes the upper half of shard 1's places by reference: its base is shard 1's flushed image.
+    writer.split_shard(ShardId(1), ShardId(2), vec![PlaceRange::Prefixes { start: [0x60, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    writer.flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.flush().await.unwrap();
+
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap()[0];
+    let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, position).await;
+    let shards = entry.shards();
+    assert_eq!(shards.len(), 2, "the entry names both shards' databases, the receiver's too: {entry:?}");
+
+    let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.get(&position).expect("the erase job ran the erase");
+    assert_eq!(outcome.audit, Some(Default::default()), "neither shard's copy of the shared file still holds an erased version: {outcome:?}");
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test").evidence(DATABASE, position).await.unwrap();
+    for shard in &shards {
+        assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, the receiver's included: {evidence:?}");
+    }
+}
