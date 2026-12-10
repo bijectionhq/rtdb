@@ -29,6 +29,9 @@ The four kinds differ only in key, payload, group bound and residual check.
   `summary` adds signed contributions, so row counts, integer sums, a text index's document count and total length, and a term's document frequency are exact additive summaries at any cut, with no correction at read time and no counter row.
 - `Generations` holds an index's activated generations and at most one staged one (round 27 E4, I5).
   `activate` refuses while the staged generation's backfill does not cover every retained segment, so a committed schema never names an uncovered index, and `active_at` gives a read exactly one generation.
+- `RouterGenerationId` binds a stage version to a `RouterScope`, the table incarnation, projection identity and logical place (round 27 E2, I3).
+  The logical place uses the bytes in the derived key and keeps its identity across owner changes.
+  `RouterGenerationState` has disjoint staged, active, tainted and retired phases.
 - `IndexSurface` names the purge surfaces of an index (I8): segment sections, head sections, and for vectors the router generations.
 
 Derived entries are never logged.

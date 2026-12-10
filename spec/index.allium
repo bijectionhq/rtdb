@@ -47,6 +47,12 @@ value PurgeLine {
     settled: Boolean
 }
 
+-- I3 and E2: a place router keeps its identity across changes of owner.
+-- Its scope is the table incarnation, projection identity and logical place.
+-- Its stage commit identifies the generation within that scope.
+-- Staged, Active, Tainted and Retired are disjoint phases.
+-- A retirement marker carries the generation identity and retirement cut.
+
 ---- Rules
 
 rule DeriveAtApply {

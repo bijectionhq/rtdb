@@ -6,7 +6,7 @@
 //! commits with its release only when that coverage is complete, and activates the generation at its own position.
 //! A committed schema therefore never names an uncovered index, no read mixes generations, and nothing is `Building`.
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 
 use super::projection::Kind;
 
@@ -74,6 +74,50 @@ impl Generations {
     pub fn staged(&self) -> Option<(Generation, Coverage)> { self.staged }
 }
 
+/// A vector index at one logical place, within one incarnation of its table.
+/// Place bytes are the typed index key's place, preserved when that place moves between owners.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RouterScope {
+    pub table: TableRef,
+    pub projection: [u8; 32],
+    pub table_generation: u64,
+    pub place: Vec<u8>,
+}
+
+/// The immutable identity of a committed router stage on the database's version line.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RouterGenerationId {
+    pub scope: RouterScope,
+    pub staged_at: Version,
+}
+
+/// One phase of a committed place router's lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouterGenerationState {
+    Staged,
+    Active { activated_at: Version },
+    Tainted { tainted_at: Version },
+    Retired { retired_at: Version },
+}
+
+/// A place router's committed lifecycle record.
+/// A tainted router cannot serve, and a retirement marker carries no learned state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RouterGeneration {
+    id: RouterGenerationId,
+    state: RouterGenerationState,
+}
+
+impl RouterGeneration {
+    pub fn staged(scope: RouterScope, at: Version) -> Self {
+        Self { id: RouterGenerationId { scope, staged_at: at }, state: RouterGenerationState::Staged }
+    }
+
+    pub fn id(&self) -> &RouterGenerationId { &self.id }
+
+    pub fn state(&self) -> RouterGenerationState { self.state }
+}
+
 /// One physical surface an index keeps, each listed in a `PurgeReceipt` once an erase has rewritten or released it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IndexSurface {
@@ -121,5 +165,23 @@ mod tests {
     fn only_a_vector_index_keeps_a_router_surface() {
         assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned() }).contains(&IndexSurface::Router));
         assert!(!IndexSurface::of(&Kind::Spatial { column: "at".to_owned() }).contains(&IndexSurface::Router));
+    }
+
+    #[test]
+    fn router_identity_distinguishes_place_projection_table_incarnation_and_stage() {
+        let scope = RouterScope {
+            table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 3, place: b"alpha".to_vec(),
+        };
+        let original = RouterGeneration::staged(scope.clone(), Version(10));
+        for other in [
+            RouterScope { table: TableRef::new("app", "other"), ..scope.clone() },
+            RouterScope { projection: [2; 32], ..scope.clone() },
+            RouterScope { table_generation: 4, ..scope.clone() },
+            RouterScope { place: b"beta".to_vec(), ..scope.clone() },
+        ] {
+            assert_ne!(original.id(), RouterGeneration::staged(other, Version(10)).id());
+        }
+        assert_ne!(original.id(), RouterGeneration::staged(scope, Version(11)).id());
+        assert_eq!(original.state(), RouterGenerationState::Staged);
     }
 }
