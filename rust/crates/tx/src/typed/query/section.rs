@@ -1,4 +1,5 @@
 use bincode::Options;
+use rtdb_fold_core::index::section::SectionKey;
 use rtdb_keys::tokens::{SectionCursorToken, TokenPayload};
 use rtdb_value::{coord::Cut, error::Result};
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ impl SectionCursor {
     }
 
     pub fn context(
-        query: &Query, section: &rtdb_fold_persisted::index::SectionKey, scope: [u8; 32], erasures: [u8; 32], incarnation: u64,
+        query: &Query, section: &SectionKey, scope: [u8; 32], erasures: [u8; 32], incarnation: u64,
     ) -> [u8; 32] {
         let mut digest = Sha256::new_with_prefix(b"rtdb.read/section-position/v1\0");
         digest.update(section.identity);
