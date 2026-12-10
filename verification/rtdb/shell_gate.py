@@ -626,6 +626,27 @@ class ShellTests(unittest.TestCase):
             ("index.definitions.restore(cap, head.basis);",),
         )
 
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "erasure replaces the affected text corpus before the same stage is installed",
+            "crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
+            "erasures.erase_version(table, *iid, *version, cut.system_time);",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
+            "meta.clear_text_place_epochs(table, &place);",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
+            "if !self.head.meta.admits_text_statistics(&key.table, &self.erasures) {",
+            ("if false {",),
+        )
+
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",

@@ -232,7 +232,9 @@ impl TransactState {
             };
             keys.extend(iid.map(|iid| ReadKey::Point { table: table.clone(), iid }));
         }
-        if !keys.is_empty() {
+        let erase_statistics = self.head.meta.shard_placement().is_absent()
+            && tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
+        if !keys.is_empty() || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
             router_reads(snapshot, &mut keys);
         }
@@ -278,18 +280,24 @@ impl TransactState {
         }
         let mut keys = BTreeSet::new();
         for effect in &tx.effects {
-            let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
+            let (table, place) = if let Some(erased) = derive::erased_epoch_place(effect) {
+                erased
+            } else {
+                let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
+                let Some((place, _)) = split_key(&id) else { continue; };
+                (table, place.to_vec())
+            };
             let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
             let Some(defined) = definitions.get(&name) else { continue };
             if defined.def.valid_time || defined.def.expires || !self.head.snapshot().contains_table(table) { continue; }
-            let Some((place, _)) = split_key(&id) else { continue; };
             let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                 .or_else(|| self.head.meta.table(table));
             let generation = definition.map_or(0, |definition| definition.generation);
             if index_targets(defined, generation).any(|target| {
-                matches!(target.projection.kind, Kind::Text { .. }) && self.head.meta.text_epochs(&target.key, place).is_none()
+                matches!(target.projection.kind, Kind::Text { .. })
+                    && (effect.is_erase() || self.head.meta.text_epochs(&target.key, &place).is_none())
             }) {
-                let (lo, hi) = derive::epoch_place_range(place);
+                let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });
             }
         }

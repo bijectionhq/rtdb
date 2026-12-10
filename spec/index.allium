@@ -151,7 +151,9 @@ rule ReadTotal {
 -- The whole admitted committed corpus of a non-expiring table with no valid-time slices can share one epoch per place.
 -- Staged, label-restricted and temporal or expiring reads use exact statistics over their own admitted section view.
 -- A place with no published image at the requested cut uses that same exact corpus.
--- An erase invalidates the affected published corpus so a historical read cannot decode erased statistics from a retained image.
+-- A committed erase at an addressable typed place drops the affected epoch history and publishes a new image from the same commit's surviving versions.
+-- Neither the replacement image nor the active checkpoint may carry statistics from its erased versions.
+-- A reader with an ancestor mask ahead of the installed fold uses its exact admitted section corpus, and an affected witnessed epoch is stale.
 -- The retained checkpoint contains private lineage-keyed term identities.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.

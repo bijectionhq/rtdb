@@ -559,6 +559,7 @@ fn witness_part_at(
     };
     let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, at| {
         if !owned(place) { return None; }
+        if !meta.admits_text_statistics(&section.table, erasures) { return Some(Version(latest.max(since))); }
         let Some(epochs) = meta.text_epochs(section, place) else { return Some(Version(latest.max(since))); };
         if epochs.version_at(Version(since)) != Some(at) { return Some(Version(latest.max(since))); }
         epochs.first_after(Version(since))

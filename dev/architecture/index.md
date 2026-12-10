@@ -223,5 +223,7 @@ The bounded staleness is on the integer statistics inputs, as specified in `spec
 The same witnessed guard and live matcher observe posting changes and epoch advances.
 Staged, explicitly temporal, expiring and label-restricted reads still use their exact admitted corpus.
 A new projection or place without a checkpoint uses its exact corpus until its first publication.
+At an addressable typed erase the fold discards the place's previous images, then initializes the checkpoint from the surviving staged and retained histories under the new mask.
+A loaded ancestor mask ahead of the installed fold disqualifies the published corpus for affected tables.
 The SHARD seam is the per-place `DbHead::text_epochs` and `install_text_epochs` checkpoint and the pinned `SectionSource::text_statistics` port.
 A place transfer has to carry the published history and live replay checkpoint alongside the signed sections, and expose epoch advances with the owner's ordered evidence.

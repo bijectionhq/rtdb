@@ -510,8 +510,14 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
     assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, super::db_writer::whole_table(&crate::typed::cells::definitions())]));
-    let erased = Effect::EraseVersions { table: typed, id, iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default() };
-    assert!(state.index_reads(&tx(vec![erased])).is_empty(), "an erase by unit stages no event");
+    let erased = Effect::EraseVersions {
+        table: typed, id: EntityId::Binary(rtdb_value::place::row_key(b"home", b"row")),
+        iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
+    };
+    assert_eq!(
+        state.index_reads(&tx(vec![erased])),
+        BTreeSet::from([super::db_writer::whole_table(&crate::typed::cells::definitions())]),
+    );
     let plain = Effect::Erase { table: TableRef::new("public", "docs"), id: EntityId::String("a".into()) };
     assert!(state.index_reads(&tx(vec![plain])).is_empty(), "a table that is not typed derives no entry");
     Ok(())

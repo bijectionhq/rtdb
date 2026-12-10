@@ -89,7 +89,7 @@ impl<'a> OrderedRanges<'a> {
     pub fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]],
     ) -> Option<(rtdb_value::coord::Version, rtdb_typed::text::epochs::TextStatistics)> {
-        if self.erasures.inherited_t_e(&key.table).is_some_and(|at| at > self.cut.system_time) {
+        if !self.head.meta.admits_text_statistics(&key.table, &self.erasures) {
             return None;
         }
         let epochs = self.head.meta.text_epochs(key, place)?;

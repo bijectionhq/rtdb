@@ -152,24 +152,29 @@ pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange
 }
 
 fn place_corpus(
-    defined: &Defined, target: &IndexTarget<'_>, place: &[u8], at: u64, time: i64,
-    histories: &dyn RowHistories, snapshot: &Snapshot,
+    defined: &Defined, target: &IndexTarget<'_>, place: &[u8], at: TimedCut,
+    histories: impl IntoIterator<Item = Vec<StoredEvent>>, erasures: &LineageErasures, snapshot: &Snapshot,
 ) -> Result<rtdb_typed::text::epochs::PlaceEpochs> {
     use rtdb_typed::text::{epochs::PlaceEpochs, signed_corpus_delta};
-    use rtdb_value::coord::Version;
 
-    let mut baseline = Vec::new();
-    if snapshot.contains_table(&target.key.table) {
-        for history in histories.place_rows(&target.key.table, place)? {
-            for held in asserted(defined, &target.key.table, target.key.generation, &history, snapshot.lineage_erasures())? {
-                signed(target, (at, time), &held.image, Sign::Plus, &held.remaining, true, &mut baseline);
-            }
+    let position = at.basis.position();
+    let mut corpus = rtdb_typed::text::epochs::CorpusDelta::default();
+    let mut entries = Vec::new();
+    for history in histories {
+        for held in asserted(defined, &target.key.table, target.key.generation, &history, erasures)? {
+            signed(target, (position, at.system_time.0), &held.image, Sign::Plus, &held.remaining, true, &mut entries);
+        }
+        let mut places = signed_corpus_delta(position, &entries)?;
+        entries.clear();
+        let Some(mut rows) = places.remove(place) else { continue; };
+        key_terms(&mut rows, snapshot, &target.key, place);
+        corpus.documents += rows.documents;
+        corpus.length += rows.length;
+        for (term, count) in rows.frequencies {
+            *corpus.frequencies.entry(term).or_default() += count;
         }
     }
-    let mut places = signed_corpus_delta(at, &baseline)?;
-    let mut corpus = places.remove(place).unwrap_or_default();
-    key_terms(&mut corpus, snapshot, &target.key, place);
-    PlaceEpochs::from_corpus(Version(at), corpus)
+    PlaceEpochs::from_corpus(at.basis.version(), corpus)
 }
 
 fn key_terms(corpus: &mut rtdb_typed::text::epochs::CorpusDelta, snapshot: &Snapshot, key: &SectionKey, place: &[u8]) {
@@ -234,10 +239,12 @@ pub fn derive_write(
                     let next = if let Some(previous) = meta.text_epochs(&target.key, &place) {
                         previous.apply(Version(at), corpus, floor)?
                     } else {
-                        let before = base.cut();
-                        let baseline = place_corpus(
-                            defined, target, &place, before.basis.position(), before.system_time.0, histories, snapshot,
-                        )?;
+                        let previous = if snapshot.contains_table(table) {
+                            histories.place_rows(table, &place)?
+                        } else {
+                            Vec::new()
+                        };
+                        let baseline = place_corpus(defined, target, &place, base.cut(), previous, erasures, snapshot)?;
                         baseline.start(Version(at), corpus)?
                     };
                     meta.install_text_epochs(target.key.clone(), place, next);
@@ -246,6 +253,104 @@ pub fn derive_write(
         }
     }
     Ok(delta)
+}
+
+/// The typed storage key an erase addresses, when its effect names a logical place.
+pub(crate) fn erased_epoch_place(effect: &crate::transact::Effect) -> Option<(&TableRef, Vec<u8>)> {
+    use crate::transact::Effect;
+    use rtdb_value::{id::EntityId, place::split_key};
+
+    let (table, id) = match effect {
+        Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => (table, id),
+        _ => return None,
+    };
+    TableName::new(&table.schema, &table.table)?;
+    let EntityId::Binary(key) = id else { return None };
+    let (place, _) = split_key(key)?;
+    Some((table, place.to_vec()))
+}
+
+/// A masked payload is absent from both the replacement corpus and its retained epoch history.
+/// Rebuild at the erase cut from the same before-image and staged writes on writer and replay.
+pub(crate) fn republish_erased_corpora(
+    write: &StagedWrite, effects: &[crate::transact::Effect], histories: &dyn RowHistories,
+    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
+) -> Result<()> {
+    use crate::transact::Effect;
+    use rtdb_fold_core::erasure::EraseMark;
+    use std::collections::BTreeSet;
+
+    let mut places = BTreeSet::new();
+    for effect in effects.iter().filter(|effect| effect.is_erase()) {
+        if let Some((table, place)) = erased_epoch_place(effect) {
+            meta.clear_text_place_epochs(table, &place);
+            places.insert((table, place));
+        } else if let Some(table) = effect.written_table() {
+            meta.clear_text_epochs(table);
+        }
+    }
+    if places.is_empty() || !meta.shard_placement().is_absent() { return Ok(()); }
+
+    let snapshot = base.snapshot();
+    let cut = meta.head();
+    let mut erasures = snapshot.lineage_erasures().as_ref().clone();
+    for (table, iid, ordinal) in write.erases()? {
+        erasures.erase_through(&table, iid, EraseMark { time: cut.system_time, ordinal });
+    }
+    for effect in effects {
+        if let Effect::EraseVersions { table, iid, versions, .. } = effect {
+            for version in versions {
+                erasures.erase_version(table, *iid, *version, cut.system_time);
+            }
+        }
+    }
+
+    let definitions = definitions(write, histories)?;
+    for (table, place) in places {
+        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
+        let Some(defined) = definitions.get(&name) else { continue };
+        if defined.def.valid_time || defined.def.expires { continue; }
+        let generation = meta.table(table).map_or(0, |definition| definition.generation);
+        let mut targets = index_targets(defined, generation)
+            .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
+        if targets.peek().is_none() { continue; }
+        let rows = place_after_erase(table, &place, write, snapshot, histories)?;
+        for target in targets {
+            let epoch = place_corpus(defined, &target, &place, cut, rows.values().cloned(), &erasures, snapshot)?;
+            meta.install_text_epochs(target.key, place.clone(), epoch);
+        }
+    }
+    Ok(())
+}
+
+fn place_after_erase(
+    table: &TableRef, place: &[u8], write: &StagedWrite, snapshot: &Snapshot, histories: &dyn RowHistories,
+) -> Result<BTreeMap<Iid, Vec<StoredEvent>>> {
+    use rtdb_value::place::split_key;
+
+    let mut rows = BTreeMap::new();
+    if snapshot.contains_table(table) {
+        for history in histories.place_rows(table, place)? {
+            if let Some(first) = history.first() {
+                rows.insert(first.iid, history);
+            }
+        }
+    }
+    if let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) {
+        for ordinal in 0..batch.len() {
+            let event = batch.view().read_event(ordinal)?;
+            let inserted_here = matches!(&event.operation, StoredOperation::Put(cells)
+                if matches!(cells.get(ID), Some(Stored::Binary(key))
+                    if split_key(key).is_some_and(|(here, _)| here == place)));
+            if inserted_here || rows.contains_key(&event.iid) {
+                rows.entry(event.iid).or_default().push(event);
+            }
+        }
+    }
+    for history in rows.values_mut() {
+        history.sort_unstable_by_key(|event| std::cmp::Reverse((event.system_from, event.header().ordinal())));
+    }
+    Ok(rows)
 }
 
 /// Every event `live` holds, in its batches' order.
@@ -590,6 +695,48 @@ mod tests {
         assert_eq!(total(2, ValidSelect::At(15), 20, &mask), Answer::Total { count: 1, sums: vec![11] });
         assert_eq!(total(2, ValidSelect::All, 25, &mask), Answer::Total { count: 2, sums: vec![14] });
         assert_eq!(total(2, ValidSelect::All, 20, &erased), Answer::Total { count: 1, sums: vec![11] });
+    }
+
+    #[test]
+    fn text_epoch_rebuild_excludes_the_erased_version_and_its_terms() {
+        use rtdb_value::{coord::{Cut, Version}, timestamp::Timestamp};
+
+        let mut defined = parts();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text {
+            column: "part".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+        };
+        let row_with = |id: &[u8], text: &str| {
+            let mut row = row(id, b"");
+            row.columns.insert("part".into(), Value::Utf8(text.into()));
+            row
+        };
+        let erased = put(1, 1, &row_with(b"first", "private"));
+        let kept = put(2, 2, &row_with(b"second", "public"));
+        let target = index_targets(&defined, 0).next().unwrap();
+        let store = rtdb_unit_store::memory::writer();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let head = HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let snapshot = head.snapshot();
+        let terms = [b"private".as_slice(), b"public".as_slice()].map(|term| {
+            snapshot.lineage_keys().text_statistics_term(&target.key.identity, b"home", term)
+        });
+        let mut masks = LineageErasures::default();
+        masks.erase_version(&target.key.table, erased.iid, rtdb_fold_core::erasure::EraseMark {
+            time: erased.system_from, ordinal: erased.header().ordinal(),
+        }, Timestamp(30));
+        let histories = [vec![erased], vec![kept]];
+        let rebuilt = place_corpus(&defined, &target, b"home", TimedCut {
+            basis: Cut::new([1; 16], 3), system_time: Timestamp(30),
+        }, histories, &masks, snapshot).unwrap();
+        assert_eq!(rebuilt.version_at(Version(2)), None);
+        let (_, statistics) = rebuilt.statistics(Version(3), &terms).unwrap();
+        assert_eq!(statistics.documents, 1);
+        assert_eq!(statistics.frequencies, [0, 1]);
     }
 
     #[test]

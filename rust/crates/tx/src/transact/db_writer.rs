@@ -627,9 +627,7 @@ fn stage_over(
         }
     }
     let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta)?;
-    for table in effects.iter().filter(|effect| effect.is_erase()).filter_map(Effect::written_table) {
-        meta.clear_text_epochs(table);
-    }
+    crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }

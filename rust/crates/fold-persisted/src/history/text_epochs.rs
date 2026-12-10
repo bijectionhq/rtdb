@@ -25,13 +25,27 @@ impl DbHead {
         self.index.text_epochs.0.get(&(key.clone(), place.to_vec())).map(Arc::as_ref)
     }
 
+    /// A newly loaded ancestor mask may hide text before the owner can fold its lineage record.
+    pub fn admits_text_statistics(&self, table: &TableRef, masks: &rtdb_fold_core::erasure::LineageErasures) -> bool {
+        !masks.inherits_erase_of(table)
+            || masks.inherited_through(|ancestor| self.erasure().applied_erase_mask(ancestor))
+    }
+
     pub fn install_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs) {
         self.index_mut().text_epochs.0.insert((key, place), Arc::new(epochs));
     }
 
     pub fn clear_text_epochs(&mut self, table: &TableRef) {
+        self.retain_text_epochs(|key, _| &key.table != table);
+    }
+
+    pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {
+        self.retain_text_epochs(|key, held| &key.table != table || held != place);
+    }
+
+    fn retain_text_epochs(&mut self, mut retain: impl FnMut(&SectionKey, &[u8]) -> bool) {
         let epochs = &mut self.index_mut().text_epochs.0;
-        *epochs = epochs.iter().filter(|((key, _), _)| &key.table != table)
+        *epochs = epochs.iter().filter(|((key, place), _)| retain(key, place))
             .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))).collect();
     }
 }

@@ -387,6 +387,11 @@ impl LineageErasures {
         through.is_some_and(|through| through >= at)
     }
 
+    /// Whether all loaded ancestor ledgers were folded into a durable derivative.
+    pub fn inherited_through(&self, mut applied: impl FnMut([u8; 16]) -> Option<u64>) -> bool {
+        self.read_through.iter().all(|(ancestor, version)| applied(*ancestor).is_some_and(|at| at >= *version))
+    }
+
     /// Whether an erase another database issued names `table`, so that its column sketches may hold an erased value.
     pub fn inherits_erase_of(&self, table: &TableRef) -> bool { self.inherited.contains_key(table) }
 
