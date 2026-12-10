@@ -29,6 +29,10 @@ A member's resolving entry names the erase it resolves (`Entry.resolves`, the is
 `erase_ledger::family_resolutions` locates each live member's resolving entry.
 Hosted erase status reads the live masking mark before it opens the issuer's entry and before it counts any member's resolution.
 The root's erase status reports `ErasePending.family_masked` once every member's resolution is published and `Purged` once each member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
+The storage planner and independent audit open the shard catalogs listed by the newest home root, the registered roots, and the fork-edge pins.
+They follow each immutable reference under the home catalog's successor scope, including references to a shard that lost its placement.
+The outside-reach pass reads those catalogs to protect original objects still shared with a database outside the erase scope.
+Retained catalog references cover objects, while retired-log coverage comes from the witnessed disposal receipt.
 
 ## Home and serving accounts
 

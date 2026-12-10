@@ -310,10 +310,11 @@ impl<'a> ErasePlan<'a> {
         Ok(named.into_iter().map(|(through, digest)| root_ref(database, through, digest)).collect())
     }
 
-    /// The member's newest root, the roots its registry names and the roots its open fork edges pin.
-    /// Reads each root through its own successors.
+    /// The member's newest root, the roots its registry names, and the roots its open fork edges pin, together with
+    /// the shard catalogs named by each of those roots. Reads each root through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
-        // A shard stream's database registers no roots of its own and pins none: its catalog is the one it lists.
+        // The separate shard member tracks log coverage for the currently listed shard root.
+        // All of its historical catalog views are reached through the home member, which published them.
         if member.keys != member.database { return Ok(vec![Arc::clone(&member.catalog)]); }
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
@@ -323,7 +324,7 @@ impl<'a> ErasePlan<'a> {
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
-        Ok(catalogs)
+        include_listed_shards(catalogs).await
     }
 
     /// Which of the objects the erase might change are read outside its scope.
@@ -399,6 +400,22 @@ impl<'a> ErasePlan<'a> {
     }
 }
 
+/// Follow the immutable root references from each retained home image.
+/// A retired or reused shard id does not change the catalog an earlier image names.
+async fn include_listed_shards(mut catalogs: Vec<Arc<BoundedCatalog>>) -> Result<Vec<Arc<BoundedCatalog>>> {
+    let mut seen = BTreeSet::new();
+    let mut shards = Vec::new();
+    for home in &catalogs {
+        for listed in home.shard_roots() {
+            if seen.insert((listed.root.name, listed.root.digest)) {
+                shards.push(Arc::new(home.install_listed(listed.root).await?));
+            }
+        }
+    }
+    catalogs.extend(shards);
+    Ok(catalogs)
+}
+
 async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &mut BTreeSet<ObjectKey>) -> Result<()> {
     for table in tables {
         let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
@@ -424,6 +441,40 @@ mod tests {
     use super::*;
 
     const ISSUER: Uuid = Uuid::from_u128(5);
+
+    #[tokio::test]
+    async fn retained_home_images_keep_retired_shard_catalogs_once_per_physical_root() {
+        use rtdb_fold_persisted::catalog::{PageCache, ShardRoot, TableCatalog, database_id, shard_catalog_id};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        use rtdb_value::coord::Lsn;
+
+        let store = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let home_id = database_id(ISSUER);
+        let shard_id = shard_catalog_id(home_id, ShardId(1));
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        let empty_shard = BoundedCatalog::empty(shard_id, TableCatalog::default(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
+        let mut roots = Vec::new();
+        for (frontier, through) in [(Version(40), Lsn(3)), (Version(50), Lsn(4))] {
+            let image = empty_shard.with_places(Some(places.clone())).unwrap().with_frontier(frontier, through);
+            let delta = image.write_delta(&empty_shard, through).unwrap();
+            for (key, bytes) in delta.objects().unwrap() {
+                let name = rtdb_unit_store::unit_name::UnitName::new(key).unwrap();
+                store.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await.unwrap();
+            }
+            roots.push(ShardRoot { shard: ShardId(1), places: places.clone(), root: delta.root().unwrap(), frontier, through });
+        }
+        let newest = BoundedCatalog::empty(home_id, TableCatalog::default(), store, names, cache);
+        assert!(newest.shard_roots().is_empty());
+        let older = Arc::new(newest.with_shard_roots(vec![roots[0].clone()]).unwrap());
+        let recent = Arc::new(newest.with_shard_roots(vec![roots[1].clone()]).unwrap());
+        let catalogs = include_listed_shards(vec![Arc::new(newest), Arc::clone(&recent), older, recent]).await.unwrap();
+        let frontiers: BTreeSet<_> = catalogs.iter().filter(|catalog| catalog.database_id() == shard_id)
+            .map(|catalog| catalog.frontier()).collect();
+        assert_eq!(frontiers, BTreeSet::from([Version(40), Version(50)]));
+        assert_eq!(catalogs.iter().filter(|catalog| catalog.database_id() == shard_id).count(), 2);
+    }
 
     #[test]
     fn a_negative_segment_filter_only_excludes_exact_typed_data_targets() {

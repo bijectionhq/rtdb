@@ -3547,6 +3547,18 @@ class ShellTests(unittest.TestCase):
     def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
         shell = "erase-shards"
         for law, original, replacement in (
+            ("the purge plans objects through every retained home root and its listed shards",
+             "include_listed_shards(catalogs).await", "Ok(catalogs)"),
+            ("the purge plans objects through every retained home root and its listed shards",
+             "for root in self.retained_roots(member.database).await? {", "for root in [member.root] {"),
+            ("retained shard roots are deduplicated by physical reference and opened through their home",
+             "if seen.insert((listed.root.name, listed.root.digest)) {", "if seen.insert(listed.shard) {"),
+            ("retained shard roots are deduplicated by physical reference and opened through their home",
+             "shards.push(Arc::new(home.install_listed(listed.root).await?));", "shards.push(Arc::clone(home));"),
+            ("outside reach also protects shard files named by another reader's retained roots",
+             "for catalog in self.retained_catalogs(&member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
+            ("the independent audit walks each member and all of its retained shard catalogs",
+             "for catalog in plan.retained_catalogs(member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
             ("the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)",
              "members.push(member);\n            members.extend(shards);", "members.push(member);\n            let _ = shards;"),
             ("a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)",

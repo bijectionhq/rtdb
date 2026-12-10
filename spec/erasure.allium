@@ -7,6 +7,9 @@
 -- Whole-row erases and derived model erases keep their own reach rules.
 -- One erase attempt shares exact page matches between retained roots that reference the same physical data view.
 -- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
+-- The planner and audit follow the shard catalogs named in each retained home root, even after the shard leaves placement.
+-- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
+-- An old shard catalog supplies object reach and supplies no terminal log disposal evidence.
 -- Section entries and retractions can reach a version independently of the segment's data.
 -- The content audit checks exact versions independently of the planning filter.
 -- In a deployment with masking registers, physical purge and its audit take the same committed ledger prefix as read admission.

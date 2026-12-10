@@ -5,6 +5,9 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
+        "the purge plans objects through every retained home root and its listed shards": "for root in self\\.retained_roots\\(member\\.database\\)\\.await\\? \\{[\\s\\S]*?catalogs\\.push\\(Arc::new\\(installed\\.with_successors\\(successors\\)\\)\\);\\s*\\}\\s*include_listed_shards\\(catalogs\\)\\.await",
+        "retained shard roots are deduplicated by physical reference and opened through their home": "for home in &catalogs \\{\\s*for listed in home\\.shard_roots\\(\\) \\{\\s*if seen\\.insert\\(\\(listed\\.root\\.name, listed\\.root\\.digest\\)\\) \\{\\s*shards\\.push\\(Arc::new\\(home\\.install_listed\\(listed\\.root\\)\\.await\\?\\)\\);[\\s\\S]*?catalogs\\.extend\\(shards\\);",
+        "outside reach also protects shard files named by another reader's retained roots": "for catalog in self\\.retained_catalogs\\(&member\\)\\.await\\? \\{\\s*reach_tables\\(&catalog, tables, &mut reached\\)\\.await\\?;\\s*\\}",
         "the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*self\\.shard_members\\(&member,\\s*&seen_shards\\)\\.await\\?;[\\s\\S]*?members\\.push\\(member\\);\\s*members\\.extend\\(shards\\);",
         "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)": "let\\s+database\\s*=\\s*stream\\.database\\(\\);\\s*let\\s+Some\\(listed\\)\\s*=\\s*home\\.catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|listed\\|\\s*listed\\.shard\\s*==\\s*shard\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
         "a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)": "BoundedCatalog::install\\(listed\\.root\\.clone\\(\\),\\s*store\\.clone\\(\\),\\s*self\\.storage\\.object_names\\(home\\.database\\)\\.await\\?",
@@ -26,6 +29,7 @@
         "rust/crates/erasure/src/passes/erasure/audit.rs"
       ],
       "require": {
+        "the independent audit walks each member and all of its retained shard catalogs": "for catalog in plan\\.retained_catalogs\\(member\\)\\.await\\? \\{\\s*for page in erased\\.sketch_pages\\(&catalog\\)\\.await\\? \\{",
         "coverage is recorded through each retired shard log's terminal position": "for \\(database, through\\) in retired \\{\\s*progress\\.write\\(erased\\.issuer, erased\\.position, &EraseProgress::Covered \\{ db: \\*database\\.as_bytes\\(\\), through: \\*through \\}\\)\\.await\\?;"
       }
     },
