@@ -305,7 +305,6 @@ struct NodeSettings {
     shard_home: ShardHome,
 }
 
-#[derive(Debug)]
 struct PoolAdapter {
     pool: String,
     memory: Arc<MemoryBudget>,
@@ -313,6 +312,12 @@ struct PoolAdapter {
     /// The client bounded reads this node routes: its share of its pool's read demand.
     demand: Arc<PoolReadDemand>,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
+}
+
+impl std::fmt::Debug for PoolAdapter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("PoolAdapter").field("pool", &self.pool).finish_non_exhaustive()
+    }
 }
 
 impl PoolAdapter {

@@ -74,6 +74,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Conflict(leaf) => match leaf {
             ConflictKind::SerializationFailure
+            | ConflictKind::PublicationMoved
             | ConflictKind::OptimisticConflict
             | ConflictKind::ReadExpired
             | ConflictKind::KeyConflict => SqlState("40001"),
@@ -116,6 +117,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | BusyKind::Overloaded(_)
             | BusyKind::ResourceExhausted
             | BusyKind::BasisAhead
+            | BusyKind::StagingExhausted
             | BusyKind::FlushPressure
             | BusyKind::LogFull
             | BusyKind::NeedReads

@@ -29,6 +29,7 @@ rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
+rtdb-format.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
@@ -120,7 +121,6 @@ rtdb-erasure.workspace = true
 rtdb-eval.workspace = true
 rtdb-flight-sql = { workspace = true, features = ["multi"] }
 rtdb-fold-core.workspace = true
-rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
