@@ -24,7 +24,7 @@ pub fn statement_shards(
         let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
         let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
         let relation = rtdb_plan::prepare(Arc::clone(relation), false)?;
-        let keys = ScanKeys::of(&relation, &NoParameters, |name| Ok(head.row_iids(&name.table)))?;
+        let keys = ScanKeys::of(&relation, &NoParameters, |name| Ok(Arc::new(head.row_iids(&name.table))))?;
         shards.extend(Placement::new(placement).read_shards(keys.places().as_ref()));
     }
     // A shard the placement names that no writer runs for here is kept, so the read is refused rather than short.

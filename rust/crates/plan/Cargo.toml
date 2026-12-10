@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 arrow-array.workspace = true
 arrow-schema.workspace = true
-rtdb-keys.workspace = true
 rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 stacker.workspace = true
@@ -25,4 +24,5 @@ serde_json.workspace = true
 workspace = true
 
 [dev-dependencies]
+rtdb-keys.workspace = true
 rtdb-pg-codec.workspace = true

@@ -77,6 +77,17 @@ pub enum PlacementClass {
     Group { name: String, column: String },
 }
 
+/// Derives places and row keys for one table without exposing its key material.
+pub trait RowKeying: Send + Sync {
+    fn class(&self) -> &PlacementClass;
+    fn place(&self, locality: &EntityId) -> Place;
+    fn iid_at(&self, place: Place, id: &EntityId) -> Iid;
+
+    fn iid(&self, id: &EntityId) -> Iid {
+        self.iid_at(Place::Home, id)
+    }
+}
+
 impl PlacementClass {
     pub fn is_home(&self) -> bool { matches!(self, Self::Home) }
 

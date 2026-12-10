@@ -78,7 +78,7 @@ USES = {
     'erasure': 'maintenance reclaim',
     'sql': 'lang plan xtql',
     'xtql': 'lang plan',
-    'plan': 'keys lang',
+    'plan': 'lang',
     'eval': 'lang plan',
     'query-operators': 'eval keys lang scratch plan',
     'query-scan': 'blob unit-store plan',

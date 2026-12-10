@@ -1,15 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 
 use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use rtdb_keys::{
-    lineage::RowIids,
-};
 use rtdb_value::{
     claim::{ClaimFootprint, ClaimRegion},
     error::Result,
-    id::{EntityId, Iid, Place},
+    id::{EntityId, Iid, Place, RowKeying},
     value::Value,
 };
 
@@ -50,7 +47,7 @@ impl TableKeys {
     pub fn for_scan(
         scan: &Scan,
         parameters: &(impl IdentityParameters + ?Sized),
-        rows: &RowIids,
+        rows: &dyn RowKeying,
     ) -> Self {
         let locality_column = rows.class().column();
         if let Some(iids) = scan.access.points() {
@@ -73,7 +70,7 @@ impl TableKeys {
         let ids = selected_ids(scan, parameters, "_id");
         match locality_column {
             None => Self::bounded(
-                ids.map(|ids| ids.iter().map(|id| rows.table_iids().of(id)).collect()),
+                ids.map(|ids| ids.iter().map(|id| rows.iid(id)).collect()),
                 BTreeSet::from([Place::Home]),
             ),
             Some("_id") => match ids {
@@ -82,7 +79,7 @@ impl TableKeys {
                     let mut places = BTreeSet::new();
                     for id in &ids {
                         let place = rows.place(id);
-                        iids.insert(rows.table_iids().at(place, id));
+                        iids.insert(rows.iid_at(place, id));
                         places.insert(place);
                     }
                     Self::bounded(Some(iids), places)
@@ -104,7 +101,7 @@ impl TableKeys {
                             .flat_map(|id| {
                                 places
                                     .iter()
-                                    .map(move |&place| rows.table_iids().at(place, id))
+                                    .map(move |&place| rows.iid_at(place, id))
                             })
                             .collect()
                     });
@@ -160,7 +157,7 @@ impl ScanKeys {
     pub fn of(
         relation: &Relation,
         parameters: &(impl IdentityParameters + ?Sized),
-        keying: impl Fn(&QualifiedTable) -> Result<RowIids>,
+        keying: impl Fn(&QualifiedTable) -> Result<Arc<dyn RowKeying>>,
     ) -> Result<Self> {
         let mut keys = Self::default();
         let mut pending = vec![relation];
@@ -169,7 +166,7 @@ impl ScanKeys {
                 let name = &scan.table.name;
                 match scan.table.source() {
                     TableSource::Stored => {
-                        let found = TableKeys::for_scan(scan, parameters, &keying(name)?);
+                        let found = TableKeys::for_scan(scan, parameters, keying(name)?.as_ref());
                         match keys.stored.entry(name.clone()) {
                             Entry::Vacant(slot) => {
                                 slot.insert(found);
@@ -456,6 +453,7 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_keys::lineage::RowIids;
     use super::*;
 
     impl IdentityParameters for [Value] {
@@ -701,7 +699,7 @@ mod tests {
     }
 
     #[test]
-    fn a_placed_table_is_read_by_point_once_its_predicates_bind_the_id_and_the_locality_value() {
+    fn plan_access_iids_match_row_iids() {
         use rtdb_value::id::PlacementClass;
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
         let table = crate::TableBinding::new(
@@ -764,7 +762,7 @@ mod tests {
         let acme = keys.place_of(&class, &EntityId::String("acme".into()));
         assert_eq!(
             TableKeys::for_scan(&by_id_and_customer, &[] as &[Value], &placed).into_iids(),
-            Some([iids.at(acme, &EntityId::Integer(7))].into())
+            Some([placed.of(&EntityId::Integer(7), Some(&EntityId::String("acme".into()))).unwrap()].into())
         );
         assert_eq!(
             TableKeys::for_scan(&by_id, &[] as &[Value], &placed).into_iids(),

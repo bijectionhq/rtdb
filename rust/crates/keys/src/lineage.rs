@@ -245,6 +245,14 @@ impl RowIids {
     }
 }
 
+impl rtdb_value::id::RowKeying for RowIids {
+    fn class(&self) -> &PlacementClass { self.class() }
+
+    fn place(&self, locality: &EntityId) -> Place { self.place(locality) }
+
+    fn iid_at(&self, place: Place, id: &EntityId) -> Iid { self.iids.at(place, id) }
+}
+
 #[cfg(test)]
 mod iid_tests {
     use super::*;
@@ -397,6 +405,30 @@ mod iid_tests {
         assert_eq!(placed.locality_column(), Some("customer"));
         assert_eq!(placed.of(&id, None), None, "a row placed by another column needs its locality value");
         assert_eq!(placed.of(&id, Some(&acme)).unwrap().to_string(), "15b7459a606b835a4b2f1f70871ce2b3");
+    }
+
+    #[test]
+    fn row_keying_port_preserves_home_and_placed_iid_bytes() {
+        use rtdb_value::id::RowKeying;
+
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let table = keys.table(&TableRef::new("public", "orders"));
+        let id = EntityId::String("o-1".into());
+        let customer = EntityId::String("acme".into());
+        let cases = [
+            (PlacementClass::Home, &id, "606b835a4b2f1f70871ce2b3ee688910"),
+            (PlacementClass::PlaceBy { column: "_id".into() }, &id, "73d0fe0d606b835a4b2f1f70871ce2b3"),
+            (PlacementClass::PlaceBy { column: "customer".into() }, &customer, "15b7459a606b835a4b2f1f70871ce2b3"),
+            (PlacementClass::Group { name: "customers".into(), column: "customer".into() }, &customer, "4b093819606b835a4b2f1f70871ce2b3"),
+        ];
+        for (class, locality, expected) in cases {
+            let rows = RowIids::new(table.clone(), class.clone());
+            let keying: &dyn RowKeying = &rows;
+            assert_eq!(keying.class(), &class);
+            let derived = keying.iid_at(keying.place(locality), &id);
+            assert_eq!(derived.to_string(), expected);
+            assert_eq!(Some(derived), rows.of(&id, Some(locality)));
+        }
     }
 
     #[test]

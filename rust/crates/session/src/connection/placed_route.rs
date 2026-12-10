@@ -155,7 +155,7 @@ fn relation_places(
     relation: &Arc<Relation>, parameters: &dyn IdentityParameters, rows: &dyn Fn(&TableRef) -> RowIids,
 ) -> Result<Option<BTreeSet<Place>>> {
     let planned = rtdb_plan::prepare(Arc::clone(relation), false)?;
-    Ok(ScanKeys::of(&planned, parameters, |name| Ok(rows(&name.table)))?.places())
+    Ok(ScanKeys::of(&planned, parameters, |name| Ok(Arc::new(rows(&name.table))))?.places())
 }
 
 /// The places of the rows `input` writes into a table keyed as `rows` keys it: `Home` for a home table, and for a
