@@ -7019,6 +7019,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
+            ("a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)",
+             "self.commit_edits(vec![(custodian, edit)], buffers).await?;\n                self.heads(buffers).await?",
+             ("let _ = edit;\n                self.heads(buffers).await?",)),
+            ("a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)",
+             "        self.commit_edits(edits, buffers).await?;\n        Ok(released)", ("        Ok(released)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_rejected_replacements(
+            shell, "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)",
+            "if previous.is_some_and(|part| part.digest == digest) {", ("if false {",))
+        for law, original, mutants in (
             ("only the writer of a shard pulls the staging edits home owes it (SHARD-v2 R37, R4)",
              "q: pb::StagingWorkRequest) -> Result<pb::StagingWorkReply> {\n    role.owns(q.shard)?;",
              ("q: pb::StagingWorkRequest) -> Result<pb::StagingWorkReply> {\n",)),

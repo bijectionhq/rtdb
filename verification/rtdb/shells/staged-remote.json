@@ -31,7 +31,9 @@
         "a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)": "self\\.home\\.staging_settled\\(shard, id\\)\\.await\\?;\\s*if reads\\.durable_head\\(shard\\)\\.await\\?\\.head\\.meta\\.staging_root\\(\\) != &edit\\.next \\{\\s*return Err\\(moved",
         "an edit is built over an owner's head only once its seat appended every edit home posted it (SHARD-v2 R37)": "self\\.home\\.staging_drained\\(shard\\)\\.await\\?;\\s*let reads = match remote\\.take\\(\\)",
         "an Abandon's pages are published before any owner's release is ordered or posted (SHARD-v2 R37)": "if !edits\\.is_empty\\(\\) \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*\\}\\s*self\\.commit_edits\\(edits, buffers\\)\\.await\\?;",
-        "an owner that runs neither here nor on its seat is refused retryably, never skipped (SHARD-v2 R37)": "if !self\\.seated_elsewhere\\(shard\\) \\{\\s*return Err\\(moved"
+        "an owner that runs neither here nor on its seat is refused retryably, never skipped (SHARD-v2 R37)": "if !self\\.seated_elsewhere\\(shard\\) \\{\\s*return Err\\(moved",
+        "a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?",
+        "a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(edits, buffers\\)\\.await\\?;\\s*Ok\\(released\\)"
       }
     },
     {
@@ -49,6 +51,14 @@
       ],
       "forbid": {
         "a follower may neither pull nor acknowledge staging edits (SHARD-v2 R37, R4)": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*STAGING_(?:WORK|DONE)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)": "if previous\\.is_some_and\\(\\|part\\| part\\.digest == digest\\) \\{\\s*return Ok\\(\\(StagedPart \\{ part: digest, manifest: manifest\\(&parts\\) \\}, None\\)\\);"
       }
     }
   ]

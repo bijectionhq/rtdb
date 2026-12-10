@@ -192,3 +192,30 @@ async fn a_publication_across_home_and_an_owner_seated_elsewhere_settles_both_at
     assert_eq!(seat.head().meta.staging_root(), &StagingRoot::EMPTY, "the seat released its part in its copy of the Xact");
     assert_eq!(coordinator.head().meta.staging_root(), &StagingRoot::EMPTY);
 }
+
+/// Home loses its queue after the owner appended: the caller's retry reads the owner's durable head, finds the part held under its
+/// publication key and part name, and builds no edit, so the owner holds exactly one part. (Unrun; the lost queue is a queue that
+/// holds nothing, as a restarted home's does.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stage_retried_after_home_lost_its_queue_lands_one_part() {
+    let Seated { loopback, side, port } = seated().await;
+    let home = Arc::clone(&loopback.database.home);
+    let mut seat = loopback.database.writer_on(SEAT, 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
+    let (ground, id) = (ground(), publication(&seat));
+    let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
+    let edit = stage_edit(&seat, &ground, &id, &place, b"r1", 1).await;
+    home.post_staging(SEAT, &edit).unwrap();
+    assert_eq!(deliver_staging(&mut seat, &*side).await.unwrap(), 1, "the owner appended it");
+    let appended = seat.last_frame().map(|(version, _)| version);
+
+    // Home stops before it answers; its queue is gone. The caller repeats the Stage over the owner's durable head.
+    let key = PartKey { cell: PartCell::at(cell_of(&seat, &place, b"r1")), name: vec![1] };
+    let part = Part::new(Vec::new(), vec![put(&place, b"r1")], None).unwrap();
+    let root = seat.head().meta.staging_root().clone();
+    let (staged, again) = ground.directory().stage(&root, &id, key, None, part, ground.limit, None).await.unwrap();
+    assert!(again.is_none(), "the part is held under its publication key and name: no second edit");
+    assert_eq!(seat.last_frame().map(|(version, _)| version), appended);
+    let holding = ground.directory().holding(&root, &id).await.unwrap();
+    let manifest = manifest_across(&BTreeMap::from([(SEAT, holding)])).unwrap().expect("one part is held");
+    assert_eq!(staged.manifest, manifest, "the retry answers the manifest of the one part");
+}
