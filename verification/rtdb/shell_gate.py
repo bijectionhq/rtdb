@@ -8447,6 +8447,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
+    def test_withdrawn_drop_holds_collection_until_readmitted_and_key_settled(self):
+        state = "a refused intent preserves its extent and cannot settle without a new admission"
+        resume = "resuming a pending drop requires regional key deletion before it settles"
+        for law, original, replacement in (
+            (state, "record.state = SegmentRetirementState::Withdrawn;",
+             "return self.store.delete_tagged(&key, &tag).await.map(|_| ()).map_err(Into::into);"),
+            (state, "SegmentRetirementState::Withdrawn => return Err(malformed_retirement()),",
+             "SegmentRetirementState::Withdrawn => {}"),
+            (state, "if current.state != SegmentRetirementState::Withdrawn {", "if true {"),
+            ("a still-needed refusal withdraws only the intent it started",
+             "if started {\n                records.withdraw_segment_drop", "if true {\n                records.withdraw_segment_drop"),
+            ("the collection frontier stops before an overlapping withdrawn or unexpired copy",
+             "SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,",
+             "SegmentRetirementState::Pending => true,\n            SegmentRetirementState::Withdrawn => false,"),
+            ("the collection receipt is bounded by the settled segment frontier",
+             "candidate = candidate.min(segment_collection_frontier(history.collected_before, now, retirements));", ""),
+            ("only settled extents can prepare a whole-log disposal receipt",
+             "let SegmentRetirementState::Settled(until) = record.state else { return None };",
+             "let until = match record.state { SegmentRetirementState::Settled(until) => until,\n"
+             "            _ => rtdb_log::WitnessedDeadline::from_micros(i64::MIN) };"),
+            (resume, "SegmentRetirementState::Withdrawn => continue,", "SegmentRetirementState::Withdrawn => {}"),
+            (resume, "Err(WriteError::Definite(_)) => false,", "Err(WriteError::Definite(_)) => true,"),
+            (resume, "if !key_deletion_acknowledged {\n                        log.settle_admitted_segment_drop(segment).await?;\n                    }", ""),
+            ("the key-only drop retries deletion at the regional key home",
+             "self.segment_keys.delete(&self.db, logkeeper_contract::SegmentId(segment.as_u128())).await.map_err",
+             "Ok(()).map_err"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
+
     def test_inherited_rewind_uses_the_reported_floor_and_persisted_proof(self):
         inherited_floor = "return Ok(RestorableFloor::default());\n        }\n        for restore in head.meta.restores() {"
         for law, original, replacement in (

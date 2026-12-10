@@ -23,10 +23,13 @@ The timer returns an idle writer it woke to its parked state and continues waiti
 The collection catalog records each admitted log drop by database, segment identity and fenced extent.
 An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
 At Logkeeper pin `643e1c5f`, drop admission requires a fenced segment and a verified checkpoint covering its end.
-The key home retries an existing tombstone into the recovery region, while the full keeper drop can lose the description it needs to recheck admission.
-On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions.
+The key home retries an existing tombstone into the recovery region, while a full Logkeeper drop can lose the description it needs to recheck admission.
+On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions, through a successful full Logkeeper drop or a direct retry at the key home.
 Keeper byte removal is best effort.
-Collection advances through contiguous settled segment extents and stops at the first missing extent or outstanding lease.
+When the drop's second admission refuses a new intent as still needed, RTDB retains the fenced extent as withdrawn.
+Replay skips it, and only a new admission can reopen it as pending.
+Collection advances through contiguous settled segment extents and stops at the first gap, pending or withdrawn extent, or outstanding lease.
+An overlapping settled extent cannot establish collection of a withdrawn extent's copy.
 An admitted genesis identifies the first local log position even when a fork's parent publication and the child's birth cut differ.
 The bound also requires complete-table pruning, retired-object settlement and evidence from every required shard storage incarnation.
 At N > 1 home supplies that evidence from the shards' own Logkeeper databases (SHARD-v2 R1, A21).
@@ -73,6 +76,7 @@ The regional layout itself is the storage record's ([storage.md](storage.md), "R
 The final retirement and the disposal tombstone record the checked terminal position before collection.
 Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
 A complete tile starts at an admitted local genesis, reaches the exact terminal position, and carries the maximum regional settlement lease deadline.
+Only settled extents can form the tile.
 A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.

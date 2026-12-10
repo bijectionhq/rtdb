@@ -2,6 +2,41 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
+      ],
+      "require": {
+        "a refused intent preserves its extent and cannot settle without a new admission": "pub async fn begin_segment_drop\\([\\s\\S]*?if current\\.extent != extent \\{\\s*return Err\\(malformed_retirement\\(\\)\\);\\s*\\}\\s*if current\\.state != SegmentRetirementState::Withdrawn \\{\\s*return Ok\\(\\(current, false\\)\\);\\s*\\}\\s*if matches!\\(self\\.store\\.replace\\(&key, &tag, pending_bytes\\.clone\\(\\)\\)\\.await\\?, ReplaceOutcome::Replaced\\(_\\)\\) \\{\\s*return Ok\\(\\(pending, true\\)\\);[\\s\\S]*?pub async fn withdraw_segment_drop\\([\\s\\S]*?if record\\.state != SegmentRetirementState::Pending \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*record\\.state = SegmentRetirementState::Withdrawn;\\s*if matches!\\(self\\.store\\.replace\\(&key, &tag, record\\.encode\\(\\)\\?\\)\\.await\\?, ReplaceOutcome::Replaced\\(_\\)\\) \\{[\\s\\S]*?pub async fn settle_segment_drop\\([\\s\\S]*?match record\\.state \\{\\s*SegmentRetirementState::Pending => \\{\\}\\s*SegmentRetirementState::Withdrawn => return Err\\(malformed_retirement\\(\\)\\),\\s*SegmentRetirementState::Settled\\(_\\) => return Ok\\(\\(\\)\\),\\s*\\}\\s*record\\.state = SegmentRetirementState::Settled\\(leases_until\\);",
+        "the collection frontier stops before an overlapping withdrawn or unexpired copy": "pub fn segment_collection_frontier\\([\\s\\S]*?let unsettled = retirements\\.iter\\(\\)\\.filter\\(\\|record\\| record\\.extent\\.base <= record\\.extent\\.end\\)\\s*\\.filter\\(\\|record\\| match record\\.state \\{\\s*SegmentRetirementState::Pending \\| SegmentRetirementState::Withdrawn => true,\\s*SegmentRetirementState::Settled\\(until\\) => until\\.judge\\(now\\) != rtdb_log::Verdict::Past,\\s*\\}\\)\\s*\\.filter\\(\\|record\\| record\\.extent\\.end >= start\\)\\s*\\.map\\(\\|record\\| record\\.extent\\.base\\)\\s*\\.min\\(\\)\\s*\\.unwrap_or\\(u64::MAX\\);[\\s\\S]*?through\\.min\\(unsettled\\)\\.max\\(already_collected\\)",
+        "only settled extents can prepare a whole-log disposal receipt": "fn tiled_log_deadline\\([\\s\\S]*?for \\(_, record\\) in retirements \\{\\s*if record\\.extent\\.base != through\\.checked_add\\(1\\)\\? \\|\\| record\\.extent\\.end > end \\{\\s*return None;\\s*\\}\\s*let SegmentRetirementState::Settled\\(until\\) = record\\.state else \\{ return None \\};\\s*through = record\\.extent\\.end;\\s*lease_deadline = lease_deadline\\.max\\(until\\);\\s*\\}\\s*\\(through == end\\)\\.then_some\\(lease_deadline\\)[\\s\\S]*?pub async fn prepare_disposal_completion\\([\\s\\S]*?let retirements = self\\.segment_retirements\\(database\\)\\.await\\?;\\s*let lease_deadline = if empty_log && retirements\\.is_empty\\(\\) \\{\\s*rtdb_log::WitnessedDeadline::from_micros\\(i64::MIN\\)\\s*\\} else \\{\\s*let Some\\(deadline\\) = tiled_log_deadline\\(end, retirements\\) else \\{ return Ok\\(false\\) \\};\\s*deadline\\s*\\};\\s*self\\.write_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}, DisposalSettled \\{ end, lease_deadline \\}\\)\\.await\\?;[\\s\\S]*?pub async fn finish_disposal\\([\\s\\S]*?let Some\\(record\\) = self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}\\)\\.await\\? else \\{\\s*return Ok\\(None\\);\\s*\\};[\\s\\S]*?self\\.write_disposal_completion\\(CollectionKey::DisposalSettled \\{ database \\}, record\\)\\.await\\?;",
+        "resuming a pending drop requires regional key deletion before it settles": "pub async fn acknowledge_segment_drop\\([\\s\\S]*?let until = log\\.segment_key_lease_deadline\\(\\)\\.await\\?;\\s*self\\.settle_segment_drop\\(log\\.database\\(\\), segment, until\\)\\.await[\\s\\S]*?pub async fn resume_segment_drops\\([\\s\\S]*?match retirement\\.state \\{\\s*SegmentRetirementState::Withdrawn => continue,\\s*SegmentRetirementState::Settled\\(_\\) => \\{\\}\\s*SegmentRetirementState::Pending => \\{[\\s\\S]*?let key_deletion_acknowledged = match described \\{\\s*Some\\(\\(described, coverage\\)\\) => match log\\.maintenance\\.drop_segment\\(&described, coverage\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => true,\\s*Err\\(WriteError::Definite\\(_\\)\\) => false,\\s*Err\\(error\\) => return Err\\(rtdb_log::write_error\\(error\\)\\),\\s*\\},\\s*None => false,\\s*\\};\\s*if !key_deletion_acknowledged \\{\\s*log\\.settle_admitted_segment_drop\\(segment\\)\\.await\\?;\\s*\\}\\s*self\\.acknowledge_segment_drop\\(log, segment\\)\\.await\\?;\\s*\\}\\s*\\}\\s*dropped\\.push\\(segment\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/history_floor.rs"
+      ],
+      "require": {
+        "the collection receipt is bounded by the settled segment frontier": "let retirements = records\\.segment_retirements\\(db\\)\\.await\\?\\.into_iter\\(\\)\\.map\\(\\|\\(_, record\\)\\| record\\)\\.collect\\(\\);\\s*candidate = candidate\\.min\\(segment_collection_frontier\\(history\\.collected_before, now, retirements\\)\\);\\s*if candidate <= history\\.collected_before \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let settled = log\\.record_collection\\(head, candidate\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
+      "require": {
+        "the key-only drop retries deletion at the regional key home": "pub async fn settle_admitted_segment_drop\\([\\s\\S]*?self\\.segment_keys\\.delete\\(&self\\.db, logkeeper_contract::SegmentId\\(segment\\.as_u128\\(\\)\\)\\)\\.await\\.map_err"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "a still-needed refusal withdraws only the intent it started": "let \\(retirement, started\\) = records\\.begin_segment_drop\\(log\\.database\\(\\), segment_id, extent\\)[\\s\\S]*?Err\\(logkeeper_contract::WriteError::Definite\\(Refusal::Needed \\{ \\.\\. \\}\\)\\) => \\{\\s*if started \\{\\s*records\\.withdraw_segment_drop\\(log\\.database\\(\\), segment_id\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*\\}\\s*return Ok\\(DropDisposition::StillNeeded\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/restorable_floor.rs"
       ],
       "require": {

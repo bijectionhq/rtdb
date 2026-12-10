@@ -233,6 +233,9 @@ entity DisposalSettled {
     -- A checked disposal admission persists the final log position before collection can sweep its roots.
     -- A disposed log with segments requires settled extents forming one contiguous tile from local genesis through that end.
     -- A terminal head with no local segments or a checked unborn fence witnesses an empty tile.
+    -- A refused drop's withdrawn extent cannot tile the log or be resumed.
+    -- A new admission can reopen the extent as pending.
+    -- Settlement needs regional key deletion acknowledgement even when keepers have already removed the ciphertext.
     -- A missing tombstone or a declared loss without a certified tail does not prove a settled disposal.
     -- The collector persists the tile's maximum witnessed lease deadline before removing the tombstone.
     -- It publishes the permanent, create-only receipt after the tombstone, roots and final retirement have gone.

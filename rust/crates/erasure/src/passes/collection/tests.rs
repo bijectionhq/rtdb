@@ -44,6 +44,9 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
 
     records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
     assert_eq!(segment_collection_frontier(0, now, extents().await), 9);
+    records.withdraw_segment_drop(DATABASE, crossing).await.unwrap();
+    assert_eq!(segment_collection_frontier(0, now, extents().await), 9);
+    records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
     records.settle_segment_drop(DATABASE, crossing, expired).await.unwrap();
     assert_eq!(segment_collection_frontier(0, now, extents().await), 21);
 }

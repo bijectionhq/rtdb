@@ -712,6 +712,8 @@ impl SegmentExtent {
 #[serde(rename_all = "snake_case")]
 pub enum SegmentRetirementState {
     Pending,
+    /// A refusal withdrew this attempt's authority to delete the key.
+    Withdrawn,
     Settled(rtdb_log::time::WitnessedDeadline),
 }
 
@@ -746,7 +748,7 @@ impl SegmentRetirement {
 }
 
 /// The first position without a gap-free covering set of settled, expired segment keys.
-/// A pending overlapping extent still holds its own copy of the range.
+/// A pending or withdrawn overlapping extent can still hold its own copy of the range.
 pub fn segment_collection_frontier(
     already_collected: u64,
     now: rtdb_log::Witnessed,
@@ -757,7 +759,7 @@ pub fn segment_collection_frontier(
     let start = already_collected.max(first_local_position);
     let unsettled = retirements.iter().filter(|record| record.extent.base <= record.extent.end)
         .filter(|record| match record.state {
-            SegmentRetirementState::Pending => true,
+            SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
             SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::Verdict::Past,
         })
         .filter(|record| record.extent.end >= start)
@@ -950,39 +952,45 @@ impl<'a> CollectionRecords<'a> {
         self.begin_segment_drop(database, segment, extent).await.map(|(retirement, _)| retirement)
     }
 
-    /// [`Self::record_segment_drop`], also answering whether this call created the record: only a record no earlier
-    /// attempt left can be withdrawn ([`Self::withdraw_segment_drop`]), since an earlier attempt may have sent the key
-    /// deletion before it failed.
+    /// [`Self::record_segment_drop`], also answering whether this call started a new intent.
+    /// A new admission can reopen a withdrawn extent.
+    /// An existing pending intent may already have sent the key deletion, so the caller may withdraw only a new intent.
     pub async fn begin_segment_drop(
         &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
     ) -> Result<(SegmentRetirement, bool)> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         let pending = SegmentRetirement::pending(extent)?;
-        match self.store.create(&key, pending.encode()?).await? {
-            CreateOutcome::Created(_) => Ok((pending, true)),
-            CreateOutcome::Occupied => {
-                let bytes = self.store.read_object(&key, ObjectRead::Fresh).await?;
-                let current = SegmentRetirement::decode(&bytes)?;
-                if current.extent != extent {
-                    return Err(malformed_retirement());
-                }
-                Ok((current, false))
+        let pending_bytes = pending.encode()?;
+        loop {
+            if matches!(self.store.create(&key, pending_bytes.clone()).await?, CreateOutcome::Created(_)) {
+                return Ok((pending, true));
+            }
+            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { continue };
+            let current = SegmentRetirement::decode(&bytes)?;
+            if current.extent != extent {
+                return Err(malformed_retirement());
+            }
+            if current.state != SegmentRetirementState::Withdrawn {
+                return Ok((current, false));
+            }
+            if matches!(self.store.replace(&key, &tag, pending_bytes.clone()).await?, ReplaceOutcome::Replaced(_)) {
+                return Ok((pending, true));
             }
         }
     }
 
-    /// Withdraws the pending drop this attempt recorded when Logkeeper refused it as still needed: the refusal comes
-    /// from the drop's admission, before `K_S` is deleted, so nothing is left to resume, and a later admission records
-    /// the drop afresh. A pending record must not outlive a refused admission, since a resume deletes `K_S`.
-    /// A settled record is kept.
+    /// Withdraws an attempt Logkeeper refused before deleting `K_S`.
+    /// Keeps the extent so collection still accounts for the refused segment even if a settled extent overlaps it.
     pub async fn withdraw_segment_drop(&self, database: Uuid, segment: Uuid) -> Result<()> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         loop {
             let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(()) };
-            if matches!(SegmentRetirement::decode(&bytes)?.state, SegmentRetirementState::Settled(_)) {
+            let mut record = SegmentRetirement::decode(&bytes)?;
+            if record.state != SegmentRetirementState::Pending {
                 return Ok(());
             }
-            if self.store.delete_tagged(&key, &tag).await? {
+            record.state = SegmentRetirementState::Withdrawn;
+            if matches!(self.store.replace(&key, &tag, record.encode()?).await?, ReplaceOutcome::Replaced(_)) {
                 return Ok(());
             }
         }
@@ -997,8 +1005,10 @@ impl<'a> CollectionRecords<'a> {
         loop {
             let (bytes, tag) = self.store.get_tagged(&key).await?.ok_or_else(malformed_retirement)?;
             let mut record = SegmentRetirement::decode(&bytes)?;
-            if matches!(record.state, SegmentRetirementState::Settled(_)) {
-                return Ok(());
+            match record.state {
+                SegmentRetirementState::Pending => {}
+                SegmentRetirementState::Withdrawn => return Err(malformed_retirement()),
+                SegmentRetirementState::Settled(_) => return Ok(()),
             }
             record.state = SegmentRetirementState::Settled(leases_until);
             if matches!(self.store.replace(&key, &tag, record.encode()?).await?, ReplaceOutcome::Replaced(_)) {
@@ -1044,28 +1054,32 @@ impl<'a> CollectionRecords<'a> {
 
         let mut dropped = Vec::new();
         for (segment, retirement) in self.segment_retirements(log.database()).await? {
-            if retirement.state == SegmentRetirementState::Pending {
-                let described = match coverage {
-                    Some(coverage) if retirement.extent.end <= coverage.through.0 => {
-                        match log.segment_holding(Lsn(retirement.extent.base)).await {
-                            Ok(Some(described)) if described.id.0 == segment.as_u128() => Some((described, coverage)),
-                            _ => None,
+            match retirement.state {
+                SegmentRetirementState::Withdrawn => continue,
+                SegmentRetirementState::Settled(_) => {}
+                SegmentRetirementState::Pending => {
+                    let described = match coverage {
+                        Some(coverage) if retirement.extent.end <= coverage.through.0 => {
+                            match log.segment_holding(Lsn(retirement.extent.base)).await {
+                                Ok(Some(described)) if described.id.0 == segment.as_u128() => Some((described, coverage)),
+                                _ => None,
+                            }
                         }
+                        _ => None,
+                    };
+                    let key_deletion_acknowledged = match described {
+                        Some((described, coverage)) => match log.maintenance.drop_segment(&described, coverage).await {
+                            Ok(()) => true,
+                            Err(WriteError::Definite(_)) => false,
+                            Err(error) => return Err(rtdb_log::write_error(error)),
+                        },
+                        None => false,
+                    };
+                    if !key_deletion_acknowledged {
+                        log.settle_admitted_segment_drop(segment).await?;
                     }
-                    _ => None,
-                };
-                let keepers_dropped = match described {
-                    Some((described, coverage)) => match log.maintenance.drop_segment(&described, coverage).await {
-                        Ok(()) => true,
-                        Err(WriteError::Definite(_)) => false,
-                        Err(error) => return Err(rtdb_log::write_error(error)),
-                    },
-                    None => false,
-                };
-                if !keepers_dropped {
-                    log.settle_admitted_segment_drop(segment).await?;
+                    self.acknowledge_segment_drop(log, segment).await?;
                 }
-                self.acknowledge_segment_drop(log, segment).await?;
             }
             dropped.push(segment);
         }
@@ -1420,6 +1434,13 @@ mod tests {
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
 
         records.record_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false }).await.unwrap();
+        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        records.withdraw_segment_drop(db, middle).await.unwrap();
+        assert!(records.settle_segment_drop(db, middle, first).await.is_err());
+        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        let (_, restarted) = records.begin_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false }).await.unwrap();
+        assert!(restarted);
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         records.settle_segment_drop(db, middle, first).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());

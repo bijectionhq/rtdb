@@ -871,8 +871,13 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
     let records = CollectionRecords::new(cell.store.as_ref());
-    assert!(records.segment_retirements(DATABASE).await.unwrap().is_empty());
+    let withdrawn = records.segment_retirements(DATABASE).await.unwrap();
+    assert_eq!(withdrawn.len(), 1);
+    assert_eq!(withdrawn[0].0, Uuid::from_u128(segment.id.0));
+    assert_eq!(withdrawn[0].1.state, SegmentRetirementState::Withdrawn);
+    assert!(records.resume_segment_drops(&log, Some(coverage)).await.unwrap().is_empty());
     assert!(world.holds_key(segment.id));
+    assert!(log.segments.genesis(segment.id, &segment.genesis.members).await.is_ok());
 
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
     assert!(!world.holds_key(segment.id));

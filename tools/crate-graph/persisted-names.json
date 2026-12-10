@@ -8178,6 +8178,7 @@
    "SegmentModel::great_elliptic",
    "SegmentRetirementState::pending",
    "SegmentRetirementState::settled",
+   "SegmentRetirementState::withdrawn",
    "Selector::family",
    "Selector::places",
    "Service::Resuming",

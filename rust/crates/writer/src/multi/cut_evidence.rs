@@ -272,7 +272,7 @@ impl WriteView<'_> {
         self.puncture_parked_records(log, segment, coverage).await?;
         match self.drop_admitted_history(log, segment, coverage.through, coverage).await {
             Ok(DropDisposition::Dropped) => Ok(()),
-            // No pending record is left behind; the refusal stays the park's, as it was before the journal.
+            // The refused intent stays withdrawn; the park still receives the refusal.
             Ok(DropDisposition::StillNeeded) => {
                 Err(segment_log_error(rtdb_log::segment_log::log_error(Refusal::Needed { through: coverage.through })))
             }
@@ -356,7 +356,7 @@ pub(super) async fn drop_journalled_segment(
     let segment_id = Uuid::from_u128(segment.id.0);
     let records = CollectionRecords::new(store);
     let extent = SegmentExtent::fenced(&segment.genesis, end);
-    let (retirement, created) = records.begin_segment_drop(log.database(), segment_id, extent).await
+    let (retirement, started) = records.begin_segment_drop(log.database(), segment_id, extent).await
         .map_err(DropCoveredError::Evidence)?;
     if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
         return Ok(DropDisposition::Dropped);
@@ -367,7 +367,7 @@ pub(super) async fn drop_journalled_segment(
             log.settle_admitted_segment_drop(segment_id).await.map_err(DropCoveredError::Evidence)?;
         }
         Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => {
-            if created {
+            if started {
                 records.withdraw_segment_drop(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)?;
             }
             return Ok(DropDisposition::StillNeeded);
