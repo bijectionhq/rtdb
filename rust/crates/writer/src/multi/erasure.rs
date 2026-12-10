@@ -128,6 +128,7 @@ impl ErasureWork<'_> {
                 } else {
                     Box::pin(self.database.writes().apply_resolution(&resolution)).await?
                 };
+                self.database.discard_stages_closed_at(receipt.basis.position()).await?;
                 self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
             }
             self.refresh_ledgers_now().await?;
@@ -177,6 +178,7 @@ impl ErasureWork<'_> {
                 self.database.flush_writer().publish_catalog(writer_epoch).await?;
                 self.resolve_family_erasures().await?;
                 self.database.apply_lineage_masks().await?;
+                self.database.retire_staged_payload_keys().await?;
                 Ok(())
             }.await;
             self.database.erasure().report_due().await;
@@ -197,6 +199,7 @@ impl ErasureWork<'_> {
                 return Ok(());
             }
             let finished = async {
+                self.database.discard_stages_closed_at(position).await?;
                 self.database.erasure().ensure_owed_ledger_entry(position).await?;
                 self.refresh_ledgers_now().await?;
                 self.database.publish_exact_mirror();

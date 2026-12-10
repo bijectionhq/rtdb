@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
-    allocation::ObjectAllocator, reclaim_ledger::CollectionRecords, unit_name::UnitName, unit_store::UnitStore,
+    allocation::ObjectAllocator, reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
 };
 use rtdb_value::{error::Result, object::PhysicalObjectName};
 use uuid::Uuid;
@@ -22,10 +22,62 @@ pub(super) struct PublicationPages {
     output: Publication,
     allocator: ObjectAllocator,
     database: Uuid,
+    epoch: u64,
     next: Lsn,
 }
 
 impl WriterCore {
+    /// The caller holds the single-log order point after settling all ambiguous appends.
+    /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
+    pub(in crate::multi) async fn retire_staged_payload_keys(&self) -> Result<()> {
+        if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
+        let authority = self.authority()?;
+        if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }
+        let database = self.options.database;
+        let records = CollectionRecords::new(&self.store);
+        let mut after = None;
+        let mut held = None;
+        loop {
+            let (page, next) = records.staged_payload_page(database, after.as_ref()).await?;
+            if held.is_none() && !page.is_empty() {
+                let root = self.state().transactions.head().meta.staging_root();
+                held = Some(root.protected_payloads(&StagingPageReader::new(&self.store)).await?);
+            }
+            for payload in page {
+                if payload.epoch > authority.epoch.0 || held.as_ref().is_some_and(|held| held.contains(&payload.address)) {
+                    continue;
+                }
+                if payload.seal.lineage != self.options.units.lineage() {
+                    return Err(rtdb_value::error::Anomaly::from_code(
+                        rtdb_unit_store::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
+                }
+                records.retire_staged_payload(database, payload).await?;
+            }
+            let Some(cursor) = next else { return Ok(()); };
+            after = Some(cursor);
+        }
+    }
+
+    /// Removes active parts that carry a unit closed by an ordered erase, then settles their keys and orphan allocations.
+    pub(in crate::multi) async fn discard_stages_closed_at(&mut self, position: u64) -> Result<()> {
+        if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
+        let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position) else {
+            return Ok(());
+        };
+        let closed: std::collections::BTreeSet<_> = owed.units().iter().copied()
+            .map(rtdb_value::unit_digest::UnitDigest).collect();
+        if closed.is_empty() { return Ok(()); }
+        let pages = self.publication_pages()?;
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
+        let root = self.state().transactions.head().meta.staging_root();
+        if let Some(removal) = directory.discard_closed_units(root, &closed).await? {
+            pages.finish().await?;
+            let epoch = self.authority()?;
+            self.writes().append_sections(epoch, rtdb_history::Entry::single(&removal.edit)?).await?;
+        }
+        self.retire_staged_payload_keys().await
+    }
+
     pub(super) fn publication_pages(&self) -> Result<PublicationPages> {
         let authority = self.authority()?;
         if !self.flush_read().settled_for_flush(authority)? {
@@ -36,6 +88,7 @@ impl WriterCore {
             output: self.flush_read().publications()?.publication(),
             allocator: ObjectAllocator::fresh(),
             database: self.options.database,
+            epoch: authority.epoch.0,
             next: rtdb_log::segment_log::next(self.state().head)?,
         })
     }
@@ -43,6 +96,21 @@ impl WriterCore {
 
 impl PublicationPages {
     pub(super) async fn finish(&self) -> Result<()> { self.output.keys.publish().await }
+
+    async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: bool) -> Result<PhysicalObjectName> {
+        descriptor.validate()?;
+        let address = self.allocator.allocate()?;
+        let key = ObjectKey::new(address.to_string())?;
+        let records = CollectionRecords::new(&self.reader);
+        // The next uncheckpointed position protects the allocation across a lost append acknowledgement or writer change.
+        records.claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;
+        if protected {
+            let seal = self.output.keys.assign(&key).await?.seal;
+            records.claim_staged_payload(self.database, StagedPayloadKey { address, epoch: self.epoch, seal }).await?;
+        }
+        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_seal::layout::FIXED, bytes).await?;
+        Ok(address)
+    }
 }
 
 #[async_trait::async_trait]
@@ -55,14 +123,11 @@ impl PageReader for PublicationPages {
 #[async_trait::async_trait]
 impl AllocatedPageStore for PublicationPages {
     async fn put_allocated(&self, descriptor: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
-        descriptor.validate()?;
-        let address = self.allocator.allocate()?;
-        let key = ObjectKey::new(address.to_string())?;
-        // The writer holds the order point while it prepares this root. Its next uncheckpointed
-        // position protects the allocation across a lost append acknowledgement or writer change.
-        CollectionRecords::new(&self.reader).claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;
-        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_seal::layout::FIXED, bytes).await?;
-        Ok(address)
+        self.upload(descriptor, bytes, false).await
+    }
+
+    async fn put_staged_payload(&self, descriptor: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
+        self.upload(descriptor, bytes, true).await
     }
 }
 

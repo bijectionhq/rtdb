@@ -12,6 +12,7 @@
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
 //!   claims per object allowed; [`CollectionRecords::claim`] returns the [`Claimed<ObjectKey>`] ticket.
+//! - [`StagedPayloadKey`] (`collection/staged-payload/<db>/<object>`): write-ahead key custody for a protected staged page.
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
@@ -215,6 +216,7 @@ pub enum CollectionKey {
     RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
+    StagedPayload { database: Uuid, address: rtdb_value::object::PhysicalObjectName },
     Tombstone { database: Uuid, version: Uuid },
     DisposalReady { database: Uuid },
     DisposalSettled { database: Uuid },
@@ -229,6 +231,7 @@ impl CollectionKey {
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::Claim { database, .. }
+            | Self::StagedPayload { database, .. }
             | Self::Tombstone { database, .. }
             | Self::DisposalReady { database }
             | Self::DisposalSettled { database } => database,
@@ -260,6 +263,7 @@ impl CollectionKey {
                 )
             }
             Self::DisposalReady { database } => format!("disposal-ready/{}", database.simple()),
+            Self::StagedPayload { database, address } => format!("staged-payload/{}/{address}", database.simple()),
             Self::DisposalSettled { database } => format!("disposal-settled/{}", database.simple()),
             Self::Tombstone { database, version } => {
                 format!("tombstone/{}/{}", database.simple(), version.simple())
@@ -319,6 +323,12 @@ impl CollectionKey {
             "disposal-ready" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
                 Self::DisposalReady { database }
+            }
+            "staged-payload" => {
+                let (db, object) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing staged payload address"))?;
+                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid staged payload database"))?;
+                let address = object.parse().map_err(|_| bad_key(key, "invalid staged payload address"))?;
+                Self::StagedPayload { database, address }
             }
             "disposal-settled" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
@@ -683,6 +693,9 @@ impl Tombstone {
 pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
+
+mod staged_payload;
+pub use staged_payload::StagedPayloadKey;
 
 /// One fenced log segment, admitted for drop under a covering checkpoint.
 /// The immutable extent is on the physical log's position line.

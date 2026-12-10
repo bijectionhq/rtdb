@@ -282,6 +282,9 @@ impl WriterCore {
         let pages = self.publication_pages()?;
         // A database of shards stages the part at the owner of its cells, through its shard runtime (SHARD-v2 R37, R57 §7).
         if self.is_sharded() {
+            if !units.is_empty() {
+                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "Protected staging requires custody at the shard owners"));
+            }
             let ground = self.ground_of(pages, staging_limit);
             let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part };
             return match self.plane().publication(self, ground, op).await? {
@@ -296,6 +299,9 @@ impl WriterCore {
         if let Some(edit) = edit {
             pages.finish().await?;
             self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;
+        }
+        if expected.is_some() {
+            self.retire_staged_payload_keys().await?;
         }
         Ok(staged)
     }
@@ -326,6 +332,7 @@ impl WriterCore {
             pages.finish().await?;
             self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;
         }
+        self.retire_staged_payload_keys().await?;
         Ok(released)
     }
 
@@ -354,6 +361,7 @@ impl WriterCore {
         }).await?;
         if let Some(receipt) = retry {
             self.erasure_work().finish_owed_erasure().await?;
+            self.retire_staged_payload_keys().await?;
             return Ok(receipt);
         }
         let pages = self.publication_pages()?;
@@ -376,7 +384,9 @@ impl WriterCore {
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
         pages.finish().await?;
-        self.apply_serial_transaction(&request, order, None).await.map(|resolved| resolved.receipt)
+        let resolved = self.apply_serial_transaction(&request, order, None).await?;
+        self.retire_staged_payload_keys().await?;
+        Ok(resolved.receipt)
     }
 
     async fn begin_publication(
@@ -548,6 +558,7 @@ impl WriterCore {
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
         if request.uses_erasure() {
+            self.discard_stages_closed_at(receipt.basis.position()).await?;
             self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
             // the erase is acknowledged.
@@ -4110,6 +4121,58 @@ mod waiting_tests {
         assert_eq!(error.code, crate::errors::WORKLOAD_GRANT);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), cut);
+    }
+
+    #[tokio::test]
+    async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_blob::{error::Error, key::ObjectKey};
+        use rtdb_fold_persisted::history::StagingPageReader;
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::Submit;
+        use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let bind = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: bind, grant: None };
+        let publication = |key| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![key; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let protected = |unit: &[u8]| Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+            units_on_create: [unit.to_vec()].into(), ..add()
+        })], None).unwrap();
+        let store = cell.units();
+        let read = StagingPageReader::new(&store);
+        let before = writer.head().cut();
+        let abandoned = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"other"), 4096).await.unwrap();
+        let first = writer.head().meta.staging_root().protected_payloads(&read).await.unwrap();
+        assert_eq!(first.len(), 1);
+        let erased = writer.stage_publication_part(admission, &publication(3), key.clone(), None, protected(b"subject"), 4096).await.unwrap();
+        assert_ne!(abandoned.manifest, erased.manifest);
+        assert_eq!(writer.head().cut(), before);
+        let both = writer.head().meta.staging_root().protected_payloads(&read).await.unwrap();
+        let abandoned_object = ObjectKey::new(first.first().unwrap().to_string()).unwrap();
+        let erased_object = ObjectKey::new(both.difference(&first).next().unwrap().to_string()).unwrap();
+
+        drop(writer);
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let charge = writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap();
+        assert_eq!(writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap(), charge);
+        assert!(matches!(store.read_object(&abandoned_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
+        assert!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+
+        let request = GuardedWrite::adapter([1; 32], Submit {
+            database_id: bind.db_log.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
+            alternative: None, within: None,
+        });
+        assert!(writer.apply_transaction(&request).await.unwrap().erasure.is_some());
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        assert!(matches!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
+        assert!(CollectionRecords::new(&store).staged_payload_page(DATABASE, None).await.unwrap().0.is_empty());
+        let refusal = writer.stage_publication_part(admission, &publication(3), key, None, protected(b"subject"), 4096).await.unwrap_err();
+        assert_eq!(refusal.erased_unit(), Some(b"subject".as_slice()));
     }
 
     #[tokio::test]

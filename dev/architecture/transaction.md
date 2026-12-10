@@ -162,7 +162,8 @@ PublicationMoved means the supplied digest or manifest differs from the held one
 Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.
 Its inputs are the manifest and optional history window.
 Abandon returns the released bytes and preserves the visible row cut.
-The hosted single-log path refuses staged erasure and protected payloads while staged-key erasure custody is incomplete.
+Hosted single-log Stage accepts protected payloads under retirable staged keys.
+An erase belongs to the terminal transaction.
 SHARD owns the corresponding participant-plane integration.
 
 A publication has one receipt key per authenticated principal and client publication key within its database.

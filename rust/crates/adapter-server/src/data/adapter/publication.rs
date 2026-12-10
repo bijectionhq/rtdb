@@ -81,12 +81,8 @@ fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_byt
     if ops.into_iter().any(|op| matches!(op, Mutation::Erase(_))) {
         return Err(unsupported_status("publication-erase", "A staged part cannot carry erasure"));
     }
-    let part = Part::new(lowered.guards, lowered.ops, lowered.alternative)
-        .map_err(|_| invalid_request_status("Stage accepts transaction parts"))?;
-    if !part.new_units().is_empty() {
-        return Err(unsupported_status("publication-unit-custody", "Protected staging requires staged-key erasure custody"));
-    }
-    Ok(part)
+    Part::new(lowered.guards, lowered.ops, lowered.alternative)
+        .map_err(|_| invalid_request_status("Stage accepts transaction parts"))
 }
 
 impl WriteCall {

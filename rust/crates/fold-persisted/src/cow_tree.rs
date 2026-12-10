@@ -58,6 +58,11 @@ pub trait PageReader: Send + Sync {
 pub trait AllocatedPageStore: PageReader {
     /// Commits the allocation and its child edges before writing the immutable page bytes.
     async fn put_allocated(&self, page: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName>;
+
+    /// Commits a protected staged body's key custody before writing its immutable page.
+    async fn put_staged_payload(&self, _page: PageDescriptor, _bytes: Bytes) -> Result<PhysicalObjectName> {
+        Err(invalid("This page store does not hold staged payload keys"))
+    }
 }
 
 async fn load(
@@ -578,6 +583,10 @@ impl AllocatedPageStore for PackedPageStore {
         let offset = u64::try_from(buffer.len()).map_err(|_| invalid("Packed object exceeded u64 offset"))?;
         buffer.extend_from_slice(&bytes);
         Ok(PhysicalObjectName { database_id: uuid::Uuid::nil(), sequence: offset })
+    }
+
+    async fn put_staged_payload(&self, page: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
+        self.put_allocated(page, bytes).await
     }
 }
 

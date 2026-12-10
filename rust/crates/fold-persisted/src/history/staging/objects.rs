@@ -29,6 +29,20 @@ impl PageReader for StagingPageReader<'_> {
 }
 
 impl StagingRoot {
+    /// Current protected allocations, read from the authenticated directory without opening any staged body.
+    pub async fn protected_payloads(&self, pages: &dyn PageReader) -> Result<BTreeSet<rtdb_value::object::PhysicalObjectName>> {
+        let mut held = BTreeSet::new();
+        if let Some(directory) = self.directory() {
+            cow_tree::reachable_with_rows(pages, directory, |row| {
+                if let PartBody::Protected(chunks) = StagingPartRef::decode(&row.value)?.body {
+                    held.extend(chunks.into_iter().map(|chunk| chunk.address));
+                }
+                Ok(())
+            }).await?;
+        }
+        Ok(held)
+    }
+
     /// Includes every directory page, authenticated part body page and abandonment receipt page.
     pub async fn reachable_objects(&self, pages: &dyn PageReader) -> Result<BTreeSet<ObjectKey>> {
         let mut objects = BTreeSet::new();

@@ -531,6 +531,7 @@ impl WriterCore {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().admit_schemas(writer_epoch).await?;
+            self.retire_staged_payload_keys().await?;
             self.erasure_work().finish_owed_erasure().await
         }.await;
         if started.is_err() {

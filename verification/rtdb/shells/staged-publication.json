@@ -84,7 +84,7 @@
         "a staging directory install compares the predecessor and spends only the balance increase": "(?s)if current != &edit\\.predecessor \\{.*?if edit\\.next\\.charged_bytes\\(\\).saturating_sub\\(charged\\) > staging_limit\\.saturating_sub\\(charged\\) \\{.*?self\\.writes\\(\\).append_sections\\(epoch, sections\\).await",
         "Publish checks the binding before consulting the terminal receipt": "let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*let key = receipt_key\\(&id\\.principal, &id\\.key\\);",
         "queued publication checks both the bound epoch and grant expiry": "let epoch = admission\\.writer\\.epoch;\\s*match admission\\.grant \\{\\s*Some\\(rtdb_typed::submit::SubmitGrant \\{ expiry, erases \\}\\) => \\{\\s*self\\.require_scope_admitting\\(epoch, None, RequestKind::Write\\)\\.await\\?;\\s*self\\.require_grant_unexpired\\(expiry\\)\\?;\\s*Ok\\(TransactionOrder::Granted \\{ epoch, expiry, erases \\}\\)\\s*\\}\\s*None => \\{\\s*self\\.write_view\\(\\)\\.require_adapter_epoch\\(admission\\.writer\\.epoch\\)\\?;",
-        "an exact Publish retry answers before opening released staging pages": "(?s)state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*return Ok\\(receipt\\);\\s*\\}\\s*let pages = self\\.publication_pages\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*if self\\.is_sharded\\(\\) \\{.*?return match self\\.plane\\(\\)\\.publication\\(self, ground, op\\)\\.await\\? \\{.*?\\};\\s*\\}\\s*let directory = crate::publication::Directory::new\\(&pages, &self\\.options\\.memory\\);\\s*let current = .*?;\\s*let request = directory\\.prepare_publish",
+        "an exact Publish retry answers before opening released staging pages": "(?s)state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*return Ok\\(receipt\\);\\s*\\}\\s*let pages = self\\.publication_pages\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*if self\\.is_sharded\\(\\) \\{.*?return match self\\.plane\\(\\)\\.publication\\(self, ground, op\\)\\.await\\? \\{.*?\\};\\s*\\}\\s*let directory = crate::publication::Directory::new\\(&pages, &self\\.options\\.memory\\);\\s*let current = .*?;\\s*let request = directory\\.prepare_publish",
         "the staging keyring publishes before ordering the root edit": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Stage \\{ units: &units, staging_limit \\}\\)\\.await\\?;",
         "Abandon publishes its keyring before ordering its release": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;",
         "staging root installation rechecks publication admission before append": "(?s)async fn commit_staging_root\\(.*?\\) -> Result<\\(\\)> \\{\\s*let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;[^{}]*match install \\{.*?\\};\\s*let epoch = self\\.authority\\(\\)\\?;",
@@ -136,7 +136,7 @@
         "rust/crates/writer/src/multi/writer/publication.rs"
       ],
       "require": {
-        "a tail claim protects each stage allocation before its sealed upload": "CollectionRecords::new\\(&self\\.reader\\)\\.claim_log_tail\\(self\\.database, self\\.next\\.0, std::slice::from_ref\\(&key\\)\\)\\.await\\?;\\s*self\\.output\\.store\\.put_unit"
+        "a tail claim protects each stage allocation before its sealed upload": "(?s)records\\.claim_log_tail\\(self\\.database, self\\.next\\.0, std::slice::from_ref\\(&key\\)\\)\\.await\\?;.*?self\\.output\\.store\\.put_unit"
       }
     },
     {
@@ -201,7 +201,7 @@
       "require": {
         "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(pre\\(rebound\\(self\\.database_id\\(\\)\\)\\)\\);\\s*\\}\\s*let binding = self\\.bind_writer\\(None\\)\\.await\\.map_err\\(pre\\)\\?;",
         "hosted Stage lowers its part through the Submit envelope": "(?s)let lowered = lower_publication_part\\(&proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\)",
-        "hosted Stage refuses erasure and protected payloads before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?if !part\\.new_units\\(\\)\\.is_empty\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?;.*?\\.adapter_stage_publication",
+        "hosted Stage refuses erasure before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?;.*?\\.adapter_stage_publication",
         "hosted Publish requires a current writer scope for the staged guards": "(?s)if target\\.writer_epoch\\.is_some_and\\(\\|epoch\\| epoch != binding\\.epoch\\.0\\) \\{\\s*return Err.*?pub\\(in crate::data\\) async fn publish_parts.*?fields::require\\(target\\.writer_epoch\\.is_some\\(\\),"
       }
     },
@@ -227,6 +227,34 @@
       ],
       "require": {
         "publication routing passes the admitted target to the local call": "(?s)let target = publication_target\\(target\\(&body\\)\\)\\?;.*?match self\\.writer\\(&admitted, &target\\.name, target\\.writer_epoch, Right::Write, WriterPurpose::Serving\\)\\.await\\? \\{.*?local\\(call, target, body, wire_bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/publication.rs"
+      ],
+      "require": {
+        "protected payload keys are registered before uploading sealed pages": "(?s)if protected \\{\\s*let seal = self\\.output\\.keys\\.assign\\(&key\\)\\.await\\?\\.seal;\\s*records\\.claim_staged_payload\\(self\\.database, StagedPayloadKey \\{ address, epoch: self\\.epoch, seal \\}\\)\\.await\\?;\\s*\\}\\s*self\\.output\\.store\\.put_unit",
+        "only a settled root can release an unheld staged payload at or below the writer epoch": "(?s)if !self\\.flush_read\\(\\)\\.settled_for_flush\\(authority\\)\\? \\{ return Err.*?root\\.protected_payloads\\(&StagingPageReader::new\\(&self\\.store\\)\\)\\.await\\?.*?if payload\\.epoch > authority\\.epoch\\.0 \\|\\| held\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| held\\.contains\\(&payload\\.address\\)\\) \\{\\s*continue;\\s*\\}.*?records\\.retire_staged_payload",
+        "an erased staged part is removed from the ordered root before puncture": "(?s)if let Some\\(removal\\) = directory\\.discard_closed_units\\(root, &closed\\)\\.await\\? \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*let epoch = self\\.authority\\(\\)\\?;\\s*self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&removal\\.edit\\)\\?\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/reclaim_ledger/staged_payload.rs"
+      ],
+      "require": {
+        "staged payload custody survives until the puncture has settled in both regions": "(?s)KeyringRegions::Live => \\{\\s*self\\.store\\.puncture_object\\(&object, payload\\.seal\\)\\.await\\?;\\s*if !matches!\\(self\\.store\\.keys\\(\\)\\.settle\\(ring\\)\\.await\\?, KeyringRegions::Live \\| KeyringRegions::Retired\\) \\{\\s*return Err\\(unavailable\\(\\)\\);\\s*\\}\\s*\\}\\s*KeyringRegions::Absent \\| KeyringRegions::Behind => return Err\\(unavailable\\(\\)\\),.*?delete_missing_ok"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
+        "a unit erase retires closed staging before it publishes its ledger entry": "(?s)self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry",
+        "protected sharded parts wait for owner custody": "(?s)if self\\.is_sharded\\(\\) \\{\\s*if !units\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED.*?let op = crate::publication::PublicationOp::Stage"
       }
     }
   ]

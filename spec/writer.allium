@@ -89,6 +89,13 @@ rule ReleaseAbandonedPublication {
 -- A retained Abandon receipt answers an exact retry with the released byte count and precludes reuse of its key.
 -- Each later staging edit can prune a bounded page of Abandon receipts whose expiry has passed under witnessed time.
 -- The single-log writer claims each new allocation at its next uncheckpointed position before uploading the sealed page.
+-- It records each protected page's assigned key and writer epoch before uploading the body.
+-- Protected page custody survives a failed append, a lost reply and a settled directory edit.
+-- Only an applied single-log root and a settled writer prefix can prove that a page is no longer staged.
+-- An older writer cannot retire allocations claimed by a newer writer epoch.
+-- Replacement, Publish, Abandon, erasure and writer recovery puncture detached payload keys.
+-- Recovery and reclaim retry custody until both regions hold the puncture or the keyring's retirement.
+-- A single-log unit erase or family resolution removes matching parts and settles their staged keys before its ledger mark.
 -- The page keyring publishes before the root edit can enter the ordered log.
 -- The single-log entrypoint refuses a request that belongs to the shard participant plane.
 

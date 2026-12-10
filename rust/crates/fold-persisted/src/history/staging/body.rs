@@ -44,7 +44,7 @@ impl StagingPartRef {
                 let descriptor = PageDescriptor {
                     digest: cow_page::digest(chunk), length: chunk.len() as u64, height: 0,
                 };
-                let address = pages.put_allocated(descriptor, Bytes::copy_from_slice(chunk)).await?;
+                let address = pages.put_staged_payload(descriptor, Bytes::copy_from_slice(chunk)).await?;
                 chunks.push(RootRef {
                     address, digest: descriptor.digest, length: descriptor.length, height: 0, summary: Vec::new(),
                 });
