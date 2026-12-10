@@ -892,7 +892,7 @@ message Query {
     string index = 1;
     string query = 2;
     Projection project = 3;
-    // At most 4096 hits. Zero selects 4096.
+    // At most 128 hits. Zero selects 128.
     uint32 limit = 4;
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 5;
@@ -901,7 +901,7 @@ message Query {
     string index = 1;
     repeated float vector = 2;
     Projection project = 3;
-    // At most 4096 hits. Zero selects 4096.
+    // At most 128 hits. Zero selects 128.
     uint32 limit = 4;
     // Required. Recall is a target in (0, 1]; 1 examines every candidate.
     oneof nearness {
@@ -939,7 +939,7 @@ message Query {
       Knn knn = 7;
     }
     Projection project = 4;
-    // At most 4096 hits. Zero selects 4096.
+    // At most 128 hits. Zero selects 128.
     uint32 limit = 5;
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 8;

@@ -103,7 +103,7 @@ rule RankTextAtCut {
     -- The row filter selects hits after statistics are established, and callers cannot supply statistics.
     -- The projection's declared scalar filter fields enter its identity and every posting payload.
     -- Covered predicate terms are checked from those payloads during scoring, after computing the same corpus statistics.
-    -- A page includes at most 4096 hits.
+    -- A page includes at most 128 hits.
     -- A continuation uses the same cut, generation and candidate ranking, ordered by score descending and id, place, version and valid-time start ascending.
     when: TextRanked(state, selected_corpus, statistics_corpus, hit_versions)
 

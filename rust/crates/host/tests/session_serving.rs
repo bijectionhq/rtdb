@@ -1399,13 +1399,13 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
         index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 0, after: None,
     });
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
-    let (all, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
-    let Answer::Ranked(all) = &all.answers[0].answer else { panic!("expected text hits") };
-    assert_eq!(all.rows.len(), 130);
-    assert!(all.resume.is_none());
+    let (default, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let Answer::Ranked(default) = &default.answers[0].answer else { panic!("expected text hits") };
+    assert_eq!(default.rows.len(), 128);
+    assert!(default.resume.is_some());
 
     let Shape::Text { limit, .. } = &mut query.shape else { unreachable!() };
-    *limit = 128;
+    *limit = 1000;
     let (page, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
     let Answer::Ranked(page) = &page.answers[0].answer else { panic!("expected text hits") };
     let resume = page.resume.as_ref().expect("expected a ranked continuation");

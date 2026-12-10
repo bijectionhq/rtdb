@@ -37,7 +37,7 @@ The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
 The page returns each queried table's definition at the cut.
-A ranked page contains at most 4096 hits and carries the query's whole-place footprint even when empty.
+A ranked page contains at most 128 hits and carries the query's whole-place footprint even when empty.
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.

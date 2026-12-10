@@ -42,7 +42,7 @@ use rtdb_tx::typed::{
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::Keyset,
-    query::{AggregateFold, Answer, Query, RankedCursor, Shape, effective_limit, ranked_limit},
+    query::{AggregateFold, Answer, Query, Shape, effective_limit},
     text::{Document, Hit, TextRead},
 };
 use rtdb_format::place::{family_of, row_key, split_key};

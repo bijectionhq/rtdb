@@ -3,8 +3,10 @@ use std::{cmp::Ordering, collections::{BTreeSet, BinaryHeap}};
 use rtdb_value::coord::Cut;
 use serde::{Deserialize, Serialize};
 
-use super::{Projection, effective_limit};
+use super::Projection;
 use crate::typed::{derive::VersionId, filter::Predicate, model::{F64, Row, TableName}};
+
+const MAX_RANKED_HITS: usize = 128;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RankedPosition {
@@ -124,7 +126,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         }
         Ok(Self {
             direction, cut, generation, ranking, after: after.map(|cursor| &cursor.position), project,
-            limit: effective_limit(limit), footprint, best: BinaryHeap::new(),
+            limit: if limit == 0 { MAX_RANKED_HITS } else { (limit as usize).min(MAX_RANKED_HITS) },
+            footprint, best: BinaryHeap::new(),
         })
     }
 
