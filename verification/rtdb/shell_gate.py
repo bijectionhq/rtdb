@@ -6068,8 +6068,8 @@ class ShellTests(unittest.TestCase):
             ("the hosted submit orders under exactly its decoded opaque yield set",
              "let turn = yielded_turn(&request.yields_to)?;", ("let turn = yielded_turn(&[])?;",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn).await?",
-             ("self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?",)),
+             "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?",
+             ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), speculation).await?",)),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "defer: state.reservations.book.next_turn(own, &turn.yields_to, changes, delta),",
              ("defer: None,", "defer: state.reservations.book.next_turn(None, &turn.yields_to, changes, delta),")),
@@ -13903,8 +13903,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.reader_scope(self.database.name()).for_decision(), turn, &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, &self.cancellation"),
+             "self.principal.reader_scope(self.database.name()).for_decision(), turn, speculation, &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, speculation, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
