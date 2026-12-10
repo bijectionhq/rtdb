@@ -26,7 +26,7 @@ use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_tx::publication::{Part, PartCell, PartKey};
 use rtdb_value::{cell::CellRange, error::{Anomaly, Result}};
 
-use super::{Directory, custody_edits, custody_key, exhausted, expiry_key, invalid, moved, part_charge};
+use super::{Directory, custody_edits, exhausted, expiry_key, invalid, moved, parse_entry, part_charge};
 
 /// Where a staged part's cells lie against the cells a `Place` moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -119,18 +119,8 @@ impl Directory<'_> {
         if gone.is_empty() {
             return Ok(None);
         }
-        let released = gone.iter().try_fold(0u64, |sum, held| sum.checked_add(held.charge()?))
-            .ok_or_else(|| invalid("The retired parts' charge overflowed"))?;
-        let remaining = giver.charged_bytes().checked_sub(released)
-            .ok_or_else(|| invalid("The retired parts exceed the staging balance"))?;
-        let edits = gone.iter().map(|held| Edit::Delete(held.key.clone())).collect();
-        let custody: BTreeMap<Vec<u8>, Edit> = gone.iter().flat_map(|held| {
-            held.part.units.iter().map(|unit| {
-                let key = custody_key(*unit, &held.key);
-                (key.clone(), Edit::Delete(key))
-            })
-        }).collect();
-        Ok(Some(self.edit(giver, edits, custody.into_values().collect(), remaining, giver.abandoned().cloned()).await?))
+        let (_, edit) = self.remove_leaves(giver, gone.iter().map(|held| (held.key.clone(), &held.address, &held.part))).await?;
+        Ok(Some(edit))
     }
 
     /// Every leaf of `root`'s directory with its reach against `moved`, in key order.
@@ -147,14 +137,6 @@ impl Directory<'_> {
             let reach = Reach::of(address.cell, moved);
             Ok(Held { key: row.key, address, part, reach })
         }).collect()
-    }
-
-    async fn leaf(&self, root: &StagingRoot, key: &[u8]) -> Result<Option<StagingPartRef>> {
-        let Some(directory) = root.directory() else { return Ok(None); };
-        let mut end = key.to_vec();
-        end.push(0);
-        let rows = cow_tree::scan(self.pages, directory, key.to_vec()..end, self.memory).await?;
-        rows.first().map(|row| StagingPartRef::decode(&row.value)).transpose()
     }
 
     /// The body is the one the giver's leaf commits to, its units are the leaf's custody, and every row it writes lies in the
@@ -195,18 +177,6 @@ impl Directory<'_> {
         }
         self.edit_abandons(receiver, edits.into_values().collect()).await
     }
-}
-
-/// The address a directory key names: `receipt key (32) | 0 | cell | name`.
-fn parse_entry(key: &[u8]) -> Result<PartKey> {
-    if key.len() <= 33 || key[32] != 0 {
-        return Err(invalid("A staged part key is malformed"));
-    }
-    let (cell, name) = PartCell::decode_prefix(&key[33..]).map_err(|_| invalid("A staged part key lacks its cell range"))?;
-    if name.is_empty() || name.len() > rtdb_typed::model::MAX_KEY_BYTES {
-        return Err(invalid("A staged part name is outside its bounds"));
-    }
-    Ok(PartKey { cell, name: name.to_vec() })
 }
 
 fn moved_part() -> Anomaly { moved() }

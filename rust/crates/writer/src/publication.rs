@@ -8,7 +8,7 @@ use rtdb_tx::{publication::{self, Change, Edit, Part, PartError, PartKey, Public
 use rtdb_value::{coord::LogId, hash::Digest, labels::DecisionVisibility};
 
 mod directory;
-pub use directory::{Directory, Reach, StagedPart};
+pub use directory::{Directory, Reach, StagedPart, StagedUnitRemoval};
 
 /// Writer binding and scoped grant established by the adapter before enqueueing an operation.
 #[derive(Clone, Copy, Debug)]

@@ -132,6 +132,10 @@ The directory stores small part references in its keyed copy-on-write tree and k
 The same staging root orders a reverse index from protected unit digests to the directory addresses of staged bodies.
 Replacement and settlement change both trees and the charge in the same root edit.
 Condition adds that can create a protected counter contribute its unit digests before Stage.
+`Directory::discard_closed_units` prepares the staged-part removal for an R56 scoped-erase participant at its grant.
+It confirms each reverse-index hit against the authenticated directory leaf without opening the staged payload.
+Each matched part releases its charge and all of its custody entries once, even when the scope closes several of its units.
+The participant installs the edit with the closure and retains the returned payload references for purge.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 The single-log writer allocates immutable sealed units and records their log-tail claims before uploading them.

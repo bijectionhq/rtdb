@@ -61,6 +61,9 @@ rule ReleaseAbandonedPublication {
 -- Stage indexes the protected units of row data contributed by either arm and by the condition's counter creations.
 -- Stage refuses known closed units before allocating the part body.
 -- Replacement and settlement update the directory, unit custody and stock balance in one root edit.
+-- A scoped erase participant finds staged parts by the closed digests in the reverse custody index.
+-- It verifies each hit against the part descriptor and releases a part's charge and all of its custody entries once.
+-- The participant orders the prepared root edit with the closure and carries the retired payload references into purge custody.
 -- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
 -- Stage growth is charged under the deployment's database staging stock at the ordered writer.
 -- An ingress call cannot choose the database's staging-stock ceiling.

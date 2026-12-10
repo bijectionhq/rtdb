@@ -9578,6 +9578,29 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
+    def test_scoped_erasure_removes_staged_unit_custody(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("scoped erasure confirms each reverse hit in the directory before releasing it",
+             "matches.entry(key).or_default().insert(unit);", "matches.entry(key).or_default();"),
+            ("scoped erasure confirms each reverse hit in the directory before releasing it",
+             "if !indexed.is_subset(&part.units) {", "if false {"),
+            ("scoped erasure gives the order point both the removal and retired payload inventory",
+             "retired_parts: retired.into_iter().map(|(_, _, part)| part).collect()", "retired_parts: Vec::new()"),
+            ("retiring a staging leaf releases its stock and all its reverse entries together",
+             "remaining = remaining.checked_sub(charge)", "remaining = remaining.checked_sub(0)"),
+            ("retiring a staging leaf releases its stock and all its reverse entries together",
+             "            custody.extend(part.units.iter().map(|unit| custody_key(*unit, &key)));\n", ""),
+            ("retiring a staging leaf releases its stock and all its reverse entries together",
+             "if !keys.insert(key) {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "scoped erasure opens no staged body while preparing removal",
+            "            retired.push((key, address, part));",
+            ("            self.read_body(&part).await?;\n            retired.push((key, address, part));",),
+        )
+
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
         select = "a bounded add's headroom and refusal read the evolving state"

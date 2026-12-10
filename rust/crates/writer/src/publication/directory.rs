@@ -30,6 +30,13 @@ pub struct StagedPart {
     pub manifest: Digest,
 }
 
+/// A participant's staging-root transition and the payload references it passes to erasure custody.
+#[derive(Debug)]
+pub struct StagedUnitRemoval {
+    pub edit: StagingRootEdit,
+    pub retired_parts: Vec<StagingPartRef>,
+}
+
 impl<'a> Directory<'a> {
     pub fn new(pages: &'a dyn AllocatedPageStore, memory: &'a Arc<MemoryBudget>) -> Self {
         Self { pages, memory }
@@ -113,16 +120,27 @@ impl<'a> Directory<'a> {
     async fn remove(
         &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, StagingPartRef>,
     ) -> Result<(u64, StagingRootEdit)> {
-        let released = parts.iter().try_fold(0u64, |sum, (key, part)| {
-            sum.checked_add(part_charge(key, part.body_bytes, part.units.len(), part.protected_reference_bytes())?)
-        }).ok_or_else(|| invalid("The publication charge overflowed"))?;
-        let remaining = root.charged_bytes().checked_sub(released).ok_or_else(|| invalid("The publication exceeds its staging balance"))?;
-        let edits = parts.keys().map(|key| Edit::Delete(entry_key(id, key))).collect();
-        let custody: BTreeSet<_> = parts.iter().flat_map(|(key, part)| {
-            let address = entry_key(id, key);
-            part.units.iter().map(move |unit| custody_key(*unit, &address))
-        }).collect();
-        let edit = self.edit(root, edits, custody.into_iter().map(Edit::Delete).collect(), remaining, root.abandoned().cloned()).await?;
+        self.remove_leaves(root, parts.iter().map(|(key, part)| (entry_key(id, key), key, part))).await
+    }
+
+    async fn remove_leaves<'p>(
+        &self, root: &StagingRoot, parts: impl IntoIterator<Item = (Vec<u8>, &'p PartKey, &'p StagingPartRef)>,
+    ) -> Result<(u64, StagingRootEdit)> {
+        let mut remaining = root.charged_bytes();
+        let mut keys = BTreeSet::new();
+        let mut custody = BTreeSet::new();
+        for (key, address, part) in parts {
+            let charge = part_charge(address, part.body_bytes, part.units.len(), part.protected_reference_bytes())
+                .ok_or_else(|| invalid("The staged part charge overflowed"))?;
+            remaining = remaining.checked_sub(charge).ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
+            custody.extend(part.units.iter().map(|unit| custody_key(*unit, &key)));
+            if !keys.insert(key) { return Err(invalid("The same staged part is being retired twice")); }
+        }
+        let released = root.charged_bytes() - remaining;
+        let edit = self.edit(
+            root, keys.into_iter().map(Edit::Delete).collect(), custody.into_iter().map(Edit::Delete).collect(),
+            remaining, root.abandoned().cloned(),
+        ).await?;
         Ok((released, edit))
     }
 
@@ -168,15 +186,37 @@ impl<'a> Directory<'a> {
         let prefix = range.start.clone();
         let entries = cow_tree::scan(self.pages, directory, range, self.memory).await?;
         entries.into_iter().map(|row| {
-            let key = row.key.strip_prefix(prefix.as_slice()).ok_or_else(|| invalid("A staged part key is outside its publication"))?;
-            let (cell, name) = PartCell::decode_prefix(key).map_err(|_| invalid("A staged part key lacks its cell range"))?;
-            if name.is_empty() || name.len() > rtdb_typed::model::MAX_KEY_BYTES {
-                return Err(invalid("A staged part name is outside its bounds"));
-            }
-            let address = PartKey { cell, name: name.to_vec() };
+            if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
+            let address = parse_entry(&row.key)?;
             let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
             Ok((address, part))
         }).collect()
+    }
+
+    /// Prepares the local K6 removal against the root held at the scoped erase's grant.
+    /// The caller orders this edit with the closure and retains the returned inventory until purge settles.
+    pub async fn discard_closed_units(
+        &self, root: &StagingRoot, closed: &BTreeSet<UnitDigest>,
+    ) -> Result<Option<StagedUnitRemoval>> {
+        let mut matches: BTreeMap<Vec<u8>, BTreeSet<UnitDigest>> = BTreeMap::new();
+        for &unit in closed {
+            for key in self.part_keys_for_unit(root, unit).await? {
+                matches.entry(key).or_default().insert(unit);
+            }
+        }
+        if matches.is_empty() { return Ok(None); }
+
+        let mut retired = Vec::with_capacity(matches.len());
+        for (key, indexed) in matches {
+            let address = parse_entry(&key)?;
+            let part = self.leaf(root, &key).await?.ok_or_else(|| invalid("Staging custody names an absent part"))?;
+            if !indexed.is_subset(&part.units) {
+                return Err(invalid("Staging custody names a part outside its units"));
+            }
+            retired.push((key, address, part));
+        }
+        let (_, edit) = self.remove_leaves(root, retired.iter().map(|(key, address, part)| (key.clone(), address, part))).await?;
+        Ok(Some(StagedUnitRemoval { edit, retired_parts: retired.into_iter().map(|(_, _, part)| part).collect() }))
     }
 
     /// Opaque directory keys indexed under a unit digest at the held root.
@@ -201,6 +241,14 @@ impl<'a> Directory<'a> {
         let custody = cow_tree::apply(self.pages, root.unit_custody(), custody_edits, &NoSummary, self.memory).await?;
         let next = StagingRoot::new(directory, charge, abandoned, custody)?;
         Ok(StagingRootEdit { predecessor: root.clone(), next })
+    }
+
+    async fn leaf(&self, root: &StagingRoot, key: &[u8]) -> Result<Option<StagingPartRef>> {
+        let Some(directory) = root.directory() else { return Ok(None); };
+        let mut end = key.to_vec();
+        end.push(0);
+        let rows = cow_tree::scan(self.pages, directory, key.to_vec()..end, self.memory).await?;
+        rows.first().map(|row| StagingPartRef::decode(&row.value)).transpose()
     }
 
     async fn abandoned(&self, root: &StagingRoot, key: &[u8]) -> Result<Option<StagingAbandonReceipt>> {
@@ -304,6 +352,18 @@ fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
     key
 }
 
+/// The address a directory key names: receipt key (32 bytes), separator, cell and name.
+fn parse_entry(key: &[u8]) -> Result<PartKey> {
+    if key.len() <= 33 || key[32] != 0 {
+        return Err(invalid("A staged part key is malformed"));
+    }
+    let (cell, name) = PartCell::decode_prefix(&key[33..]).map_err(|_| invalid("A staged part key lacks its cell range"))?;
+    if name.is_empty() || name.len() > rtdb_typed::model::MAX_KEY_BYTES {
+        return Err(invalid("A staged part name is outside its bounds"));
+    }
+    Ok(PartKey { cell, name: name.to_vec() })
+}
+
 fn exhausted() -> Anomaly {
     Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes")
 }
@@ -365,6 +425,71 @@ mod tests {
         let settled = abandoned.unwrap().next;
         assert!(settled.unit_custody().is_none());
         assert!(!settled.reachable_objects(&pages).await.unwrap().contains(&custody));
+    }
+
+    #[tokio::test]
+    async fn scoped_erase_retires_each_staged_part_once_without_opening_its_payload() {
+        use rtdb_index::total::Overflow;
+        use rtdb_typed::{model::TableName, submit::{BoundedAdd, Mutation}};
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let target = PartKey { cell: PartCell::HOME, name: vec![4] };
+        let unrelated = PartKey { cell: PartCell::HOME, name: vec![5] };
+        let body = |units_on_create| Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
+            table: TableName::new("app", "counts").unwrap(), place: vec![6], id: vec![7], column: "count".into(),
+            delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create,
+        })], None).unwrap();
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, unrelated.clone(), None, body([b"kept".to_vec()].into()), 4096, None).await.unwrap();
+        let kept = edit.unwrap().next;
+        let (staged, edit) = directory.stage(&kept, &id, target.clone(), None, body(
+            [b"first".to_vec(), b"second".to_vec(), b"also-indexed".to_vec()].into(),
+        ), 4096, None).await.unwrap();
+        let root = edit.unwrap().next;
+        let target = directory.entries(&root, &id).await.unwrap().remove(&target).unwrap();
+        let inventory = target.reachable_pages(&pages).await.unwrap();
+        assert_eq!(target.digest, staged.part);
+        assert!(!inventory.is_empty());
+        drop(directory);
+        let mut bytes = pages.into_bytes();
+        for page in &inventory {
+            let start = page.address.sequence as usize;
+            bytes[start..start + page.length as usize].fill(0);
+        }
+        let pages = PackedPageStore::from_bytes(bytes);
+        let directory = Directory::new(&pages, &memory);
+        assert!(target.open_body(&pages, &memory).await.is_err());
+
+        let closed = [UnitDigest::of(b"first"), UnitDigest::of(b"second")].into();
+        let removal = directory.discard_closed_units(&root, &closed).await.unwrap().unwrap();
+        assert_eq!(removal.edit.predecessor, root);
+        assert_eq!(removal.retired_parts, [target]);
+        assert_eq!(removal.retired_parts[0].reachable_pages(&pages).await.unwrap(), inventory);
+        let next = removal.edit.next;
+        assert_eq!(next.charged_bytes(), kept.charged_bytes());
+        assert_eq!(directory.entries(&next, &id).await.unwrap().into_keys().collect::<Vec<_>>(), [unrelated]);
+        assert!(directory.part_keys_for_unit(&next, UnitDigest::of(b"also-indexed")).await.unwrap().is_empty());
+        assert!(directory.discard_closed_units(&next, &closed).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn scoped_erase_rejects_a_custody_entry_that_names_an_unrelated_part() {
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let address = PartKey { cell: PartCell::HOME, name: vec![4] };
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096, None).await.unwrap();
+        let root = edit.unwrap().next;
+        let unit = UnitDigest::of(b"unrelated");
+        let forged = directory.edit(&root, Vec::new(), vec![Edit::Put(Row {
+            key: custody_key(unit, &entry_key(&id, &address)), value: Vec::new(),
+        })], root.charged_bytes(), None).await.unwrap().next;
+        let error = directory.discard_closed_units(&forged, &[unit].into()).await.unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::INVALID_SECTION);
     }
 
     #[tokio::test]
