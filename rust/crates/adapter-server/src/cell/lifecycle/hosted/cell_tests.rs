@@ -16,7 +16,7 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use super::*;
-use crate::cell::decode::{DecodedCreate, DecodedDrop};
+use crate::cell::decode::{DecodedCreate, DecodedDrop, DecodedSealTerminal};
 use crate::protocol::proto;
 
 #[derive(Default)]
@@ -186,7 +186,8 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
             source: None,
         })),
     };
-    let Done::TerminalSealed(sealed) = api.dispatch(&caller, Request::SealTerminal(req)).await.unwrap() else {
+    let decoded = DecodedSealTerminal::try_from(&req).unwrap();
+    let Done::TerminalSealed(sealed) = api.dispatch(&caller, Request::SealTerminal(decoded)).await.unwrap() else {
         panic!("expected TerminalSealed");
     };
     assert_eq!(sealed.retain_for, Some(3_600));

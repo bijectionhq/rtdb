@@ -21,6 +21,8 @@ It retains the invitation while the head is Hot or suspended, wakes a Cold servi
 Restore re-arms inspection from the restored head.
 Cell.Restore decodes the serving scope, same-database target, retry key and optional kept name before lifecycle dispatch.
 The adapter checks the returned predecessor scope and signed rewind evidence against that admission.
+Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
+Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
 ## Pool membership as a log
 

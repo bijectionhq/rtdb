@@ -20,7 +20,8 @@ use tonic::Status;
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
-    DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
+    DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal,
+    DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
@@ -1463,16 +1464,19 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
     use proto::seal_terminal_reply::Outcome;
     let verb = Verb::SealTerminal;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::seal_terminal(&request)?;
-    let asked = request.clone();
-    let outcome = match backend.seal_terminal(request).await {
+    let result = match DecodedSealTerminal::try_from(&request) {
+        Ok(decoded) => backend.seal_terminal(decoded).await,
+        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
+        Err(LifecycleDecodeError::Invalid { error, .. }) => Err(backend.refuse_decoding(LifecycleVerb::SealTerminal, &error)),
+    };
+    let outcome = match result {
         Ok(sealed) => {
-            lifecycle::terminal_sealed(&sealed, &asked).map_err(post)?;
+            lifecycle::terminal_sealed(&sealed, &request).map_err(post)?;
             Outcome::Sealed(sealed)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
-    Ok(proto::SealTerminalReply { database_id: asked.database_id, outcome: Some(outcome) })
+    Ok(proto::SealTerminalReply { database_id: request.database_id, outcome: Some(outcome) })
 }
 
 pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {

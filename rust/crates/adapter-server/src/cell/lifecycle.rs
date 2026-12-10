@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -73,7 +73,7 @@ enum Request {
     Restore(DecodedRestore),
     BindSource(DecodedBindSource),
     UnbindSource(DecodedUnbindSource),
-    SealTerminal(proto::SealTerminalRequest),
+    SealTerminal(DecodedSealTerminal),
     Suspend(DecodedSuspend),
     ReadSuspension(DecodedReadSuspension),
     Resume(DecodedResume),
@@ -239,7 +239,7 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
+    pub(crate) async fn seal_terminal(&self, request: DecodedSealTerminal) -> Reply<proto::TerminalSealed> {
         match self.run(Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
             _ => Err(unavailable()),

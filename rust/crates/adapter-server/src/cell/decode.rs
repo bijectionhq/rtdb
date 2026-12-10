@@ -5,7 +5,11 @@ use std::{collections::BTreeSet, time::Duration};
 use bytes::Bytes;
 use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::DatabaseClass};
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_cell::{lifecycle::source_declaration::SourceDeclaration, records::{Db, Pool, RoutePosition, ScopeRef}};
+use rtdb_cell::{
+    lifecycle::source_declaration::SourceDeclaration,
+    records::{Db, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
+};
+use rtdb_log::terminal_register::TerminalSource;
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
 use tonic::Status;
 
@@ -393,6 +397,84 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
             keep_name,
             retry_key: request.retry_key,
         })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedSealTerminal {
+    pub(super) evidence: TerminalSealEvidenceRecord,
+    pub(super) mode: Option<proto::LifecycleMode>,
+    pub(super) retry_key: Bytes,
+}
+
+impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
+    type Error = LifecycleDecodeError;
+
+    fn try_from(request: &proto::SealTerminalRequest) -> Result<Self, Self::Error> {
+        use crate::protocol::verbs::lifecycle::reserved_uuid;
+        use proto::seal_terminal_request::Cause;
+        use LifecycleDecodeError::{Invalid, Malformed};
+
+        let database = Db(uuid::Uuid::from_bytes(decode_database_id(&request.database_id).map_err(Malformed)?.0));
+        retry_key(&request.retry_key).map_err(Malformed)?;
+        let capture_digest = request.capture_digest.as_ref().try_into()
+            .map_err(|_| Malformed(invalid_request_status("adapter seal_terminal requires a 32-byte capture digest")))?;
+        let retain_for = request.retain_for
+            .ok_or_else(|| Malformed(invalid_request_status("adapter seal_terminal requires a retention duration in seconds")))?;
+        let cut = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
+            .ok_or_else(|| Malformed(invalid_request_status("adapter seal_terminal requires the expected head of the same database")))?;
+        let mode = proto::LifecycleMode::try_from(request.mode).ok();
+        let (successor, split_children, split_source) = match &request.cause {
+            Some(Cause::SuccessorDatabaseId(successor)) => {
+                let successor = uuid::Uuid::from_bytes(decode_database_id(successor).map_err(Malformed)?.0);
+                require(database.0 != successor, "adapter seal_terminal names the database as its own successor")
+                    .map_err(Malformed)?;
+                if successor.is_nil() && mode == Some(proto::LifecycleMode::Order) {
+                    let error = Anomaly::from_code(crate::errors::DATABASE_ID, "A terminal successor requires a nonzero database id");
+                    return Err(Invalid { database, error });
+                }
+                (successor, Vec::new(), None)
+            }
+            Some(Cause::Split(split)) => {
+                require(cut.position > 0 && cut.time_micros.is_some(), "adapter split requires a positive cut and its recorded time")
+                    .map_err(Malformed)?;
+                let split_source = split.source.as_ref().map(|source| {
+                    let database = reserved_uuid(&source.database_id)?;
+                    require(source.position > 0 && source.time_micros.is_some(), "adapter split source requires a positive cut and its recorded time")?;
+                    Ok(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
+                }).transpose().map_err(Malformed)?;
+                let min_children = if split_source.is_some() { 1 } else { 2 };
+                require(split.children.len() >= min_children, "adapter split has an invalid number of children").map_err(Malformed)?;
+                let limit = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
+                require_limit(split.children.len() <= limit, proto::refusal::LimitKind::SplitChildren,
+                    limit as u64, "adapter split has an invalid number of children").map_err(Malformed)?;
+                let mut ids = BTreeSet::new();
+                let mut children = Vec::with_capacity(split.children.len());
+                for child in &split.children {
+                    let child_db = reserved_uuid(&child.database_id).map_err(Malformed)?;
+                    require(child_db != database && ids.insert(child_db), "adapter split requires distinct child databases")
+                        .map_err(Malformed)?;
+                    let digest = child.filter_digest.as_ref().try_into()
+                        .map_err(|_| Malformed(invalid_request_status("adapter split child requires a 32-byte filter digest")))?;
+                    children.push((child_db, digest));
+                }
+                (uuid::Uuid::nil(), children, split_source)
+            }
+            None => return Err(Malformed(invalid_request_status("adapter seal_terminal requires a cause"))),
+        };
+        let evidence = TerminalSealEvidenceRecord {
+            database,
+            successor,
+            cut_position: cut.position,
+            cut_time_micros: cut.time_micros,
+            capture_digest,
+            sealed_batch: None,
+            split_children,
+            split_source,
+            retain_for,
+            retain_until_micros: None,
+        };
+        Ok(Self { evidence, mode, retry_key: request.retry_key.clone() })
     }
 }
 

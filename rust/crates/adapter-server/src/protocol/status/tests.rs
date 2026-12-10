@@ -4,7 +4,7 @@ use std::path::Path;
 use super::*;
 use crate::protocol::{
     proto::{self, Cut, refusal},
-    verbs::{directory, lifecycle},
+    verbs::directory,
 };
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
@@ -475,31 +475,34 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     );
 
     let max_split_children = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
-    assert_refusal(
-        lifecycle::seal_terminal(&proto::SealTerminalRequest {
+    let decoded = crate::cell::decode::DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
+        database_id: Bytes::from_static(&[1; 16]),
+        expected_head: Some(Cut {
             database_id: Bytes::from_static(&[1; 16]),
-            expected_head: Some(Cut {
-                database_id: Bytes::from_static(&[1; 16]),
-                position: 1,
-                time_micros: Some(10),
-            }),
-            capture_digest: Bytes::from_static(&[9; 32]),
-            retry_key: Bytes::from_static(&[2; 16]),
-            mode: proto::LifecycleMode::Order.into(),
-            retain_for: Some(0),
-            cause: Some(proto::seal_terminal_request::Cause::Split(
-                proto::TerminalSplit {
-                    source: None,
-                    children: (2u128..=(max_split_children as u128 + 2))
-                        .map(|id| proto::SplitChild {
-                            database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
-                            filter_digest: Bytes::from_static(&[3; 32]),
-                        })
-                        .collect(),
-                },
-            )),
-        })
-        .unwrap_err(),
+            position: 1,
+            time_micros: Some(10),
+        }),
+        capture_digest: Bytes::from_static(&[9; 32]),
+        retry_key: Bytes::from_static(&[2; 16]),
+        mode: proto::LifecycleMode::Order.into(),
+        retain_for: Some(0),
+        cause: Some(proto::seal_terminal_request::Cause::Split(
+            proto::TerminalSplit {
+                source: None,
+                children: (2u128..=(max_split_children as u128 + 2))
+                    .map(|id| proto::SplitChild {
+                        database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
+                        filter_digest: Bytes::from_static(&[3; 32]),
+                    })
+                    .collect(),
+            },
+        )),
+    });
+    let Err(crate::cell::decode::LifecycleDecodeError::Malformed(status)) = decoded else {
+        panic!("an oversized split must fail transport admission");
+    };
+    assert_refusal(
+        status,
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::SplitChildren.into(),
             limit: Some(max_split_children as u64),

@@ -40,46 +40,6 @@ pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_fee
     Ok(())
 }
 
-pub(crate) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
-    use proto::seal_terminal_request::Cause;
-    database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
-    require(request.capture_digest.len() == 32, "adapter seal_terminal requires a 32-byte capture digest")?;
-    require(request.retain_for.is_some(), "adapter seal_terminal requires a retention duration in seconds")?;
-    let cut = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
-        .ok_or_else(|| invalid_request_status("adapter seal_terminal requires the expected head of the same database"))?;
-    match &request.cause {
-        Some(Cause::SuccessorDatabaseId(successor)) => {
-            database(successor)?;
-            require(&request.database_id != successor, "adapter seal_terminal names the database as its own successor")
-        }
-        Some(Cause::Split(split)) => {
-            require(cut.position > 0 && cut.time_micros.is_some(), "adapter split requires a positive cut and its recorded time")?;
-            if let Some(source) = &split.source {
-                reserved_uuid(&source.database_id)?;
-                require(source.position > 0 && source.time_micros.is_some(), "adapter split source requires a positive cut and its recorded time")?;
-            }
-            let min_children = if split.source.is_some() { 1 } else { 2 };
-            require(split.children.len() >= min_children, "adapter split has an invalid number of children")?;
-            require_limit(
-                split.children.len() <= logkeeper_contract::MAX_SPLIT_SUCCESSORS,
-                proto::refusal::LimitKind::SplitChildren,
-                logkeeper_contract::MAX_SPLIT_SUCCESSORS as u64,
-                "adapter split has an invalid number of children",
-            )?;
-            let mut ids = std::collections::BTreeSet::new();
-            for child in &split.children {
-                reserved_uuid(&child.database_id)?;
-                require(child.database_id != request.database_id && ids.insert(&child.database_id),
-                    "adapter split requires distinct child databases")?;
-                require(child.filter_digest.len() == 32, "adapter split child requires a 32-byte filter digest")?;
-            }
-            Ok(())
-        }
-        None => Err(invalid_request_status("adapter seal_terminal requires a cause")),
-    }
-}
-
 /// A seal answers the decision asked for, with Exact or FenceBacked evidence at a positive cut.
 pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
     if sealed.database_id != asked.database_id || sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)
@@ -365,6 +325,7 @@ mod restore_tests {
 #[cfg(test)]
 mod seal_terminal_tests {
     use super::*;
+    use crate::cell::decode::DecodedSealTerminal;
     use proto::terminal_sealed::Evidence;
 
     fn request() -> proto::SealTerminalRequest {
@@ -381,11 +342,37 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_seal_terminal_names_two_databases_a_digest_and_the_head_it_expects() {
-        assert!(seal_terminal(&request()).is_ok());
-        assert!(seal_terminal(&proto::SealTerminalRequest { capture_digest: vec![7; 31].into(), ..request() }).is_err());
-        assert!(seal_terminal(&proto::SealTerminalRequest { expected_head: None, ..request() }).is_err());
-        assert!(seal_terminal(&proto::SealTerminalRequest { cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(vec![1; 16].into())), ..request() }).is_err());
-        assert!(seal_terminal(&proto::SealTerminalRequest { retry_key: vec![9; 8].into(), ..request() }).is_err());
+        assert!(DecodedSealTerminal::try_from(&request()).is_ok());
+        assert!(DecodedSealTerminal::try_from(&proto::SealTerminalRequest { capture_digest: vec![7; 31].into(), ..request() }).is_err());
+        assert!(DecodedSealTerminal::try_from(&proto::SealTerminalRequest { expected_head: None, ..request() }).is_err());
+        assert!(DecodedSealTerminal::try_from(&proto::SealTerminalRequest { cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(vec![1; 16].into())), ..request() }).is_err());
+        assert!(DecodedSealTerminal::try_from(&proto::SealTerminalRequest { retry_key: vec![9; 8].into(), ..request() }).is_err());
+    }
+
+    #[test]
+    fn terminal_decode_preserves_the_explicit_source_cut_and_ordered_child_digests() {
+        let asked = proto::SealTerminalRequest {
+            cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
+                children: vec![
+                    proto::SplitChild { database_id: vec![4; 16].into(), filter_digest: vec![9; 32].into() },
+                    proto::SplitChild { database_id: vec![2; 16].into(), filter_digest: vec![8; 32].into() },
+                ],
+                source: Some(proto::Cut { database_id: vec![3; 16].into(), position: 3, time_micros: Some(31) }),
+            })),
+            retain_for: Some(8),
+            ..request()
+        };
+        let decoded = DecodedSealTerminal::try_from(&asked).unwrap();
+        let evidence = decoded.evidence;
+        let db = |id| Db(uuid::Uuid::from_bytes([id; 16]));
+        assert_eq!(evidence.database, db(1));
+        assert_eq!(evidence.capture_digest, [7; 32]);
+        assert_eq!(evidence.cut_position, 4);
+        assert_eq!(evidence.cut_time_micros, Some(40));
+        assert_eq!(evidence.retain_for, 8);
+        assert_eq!(evidence.split_source.unwrap().database, db(3));
+        assert_eq!(evidence.split_source.unwrap().cut, TerminalCut { position: 3, time_micros: Some(31) });
+        assert_eq!(evidence.split_children, vec![(db(4), [9; 32]), (db(2), [8; 32])]);
     }
 
     #[test]

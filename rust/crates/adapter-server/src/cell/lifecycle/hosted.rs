@@ -2,7 +2,6 @@
 //! for [`LifecycleDesk`] and renders [`LifecycleOutcome`] / [`LifecycleReadAnswer`] into proto
 //! replies (Pass C §3.5, I09-48).
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -330,10 +329,9 @@ impl LifecycleApi {
                 }
             }
             Request::SealTerminal(req) => {
-                let db = database_id(&req.database_id).map_err(|e| refusal(&e))?;
+                let db = req.evidence.database;
                 let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
-                let mode = proto::LifecycleMode::try_from(req.mode)
-                    .map_err(|_| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
+                let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let read_req = LifecycleReadRequest {
                         name,
@@ -348,7 +346,7 @@ impl LifecycleApi {
                         Err(error) => Err(refusal(&error)),
                     };
                 }
-                let evidence = terminal_evidence(db, &req).map_err(|e| refusal(&e))?;
+                let evidence = req.evidence;
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::SealTerminal {
                     name,
@@ -718,12 +716,6 @@ fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retr
     ForkDiscard { reservation, decision }
 }
 
-fn database_id(bytes: &[u8]) -> Result<Db> {
-    uuid::Uuid::from_slice(bytes)
-        .map(Db)
-        .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))
-}
-
 fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -> proto::TerminalSplit {
     proto::TerminalSplit {
         children: children
@@ -738,91 +730,6 @@ fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -
             position: source.cut.position,
             time_micros: source.cut.time_micros,
         }),
-    }
-}
-
-fn terminal_evidence(db: Db, request: &proto::SealTerminalRequest) -> Result<TerminalSealEvidenceRecord> {
-    use proto::seal_terminal_request::Cause;
-    let incorrect = |message: &str| Anomaly::from_code(rtdb_cell::errors::SEAL_TERMINAL, message.to_owned());
-    let expected = request
-        .expected_head
-        .as_ref()
-        .filter(|cut| cut.database_id == request.database_id)
-        .ok_or_else(|| incorrect("A terminal seal names the expected head of the same database"))?;
-    let capture_digest =
-        <[u8; 32]>::try_from(request.capture_digest.as_ref()).map_err(|_| incorrect("A capture digest is 32 bytes"))?;
-    let retain_for = request
-        .retain_for
-        .ok_or_else(|| incorrect("A terminal seal requires a retention duration in seconds"))?;
-    match &request.cause {
-        Some(Cause::SuccessorDatabaseId(successor)) => {
-            let successor = chosen_id(successor)?;
-            if wire(successor) == request.database_id {
-                return Err(incorrect("A successor is a distinct database"));
-            }
-            Ok(TerminalSealEvidenceRecord {
-                database: db,
-                successor: successor.0,
-                cut_position: expected.position,
-                cut_time_micros: expected.time_micros,
-                capture_digest,
-                sealed_batch: None,
-                split_children: Vec::new(),
-                split_source: None,
-                retain_for,
-                retain_until_micros: None,
-            })
-        }
-        Some(Cause::Split(split)) => {
-            let min_children = if split.source.is_some() { 1 } else { 2 };
-            if expected.position == 0
-                || expected.time_micros.is_none()
-                || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&split.children.len())
-            {
-                return Err(incorrect("A split requires a positive timed cut and a bounded list of children"));
-            }
-            let source = if let Some(source) = &split.source {
-                if source.position == 0 || source.time_micros.is_none() {
-                    return Err(incorrect("A split source requires a positive timed cut"));
-                }
-                Some(TerminalSource {
-                    database: chosen_id(&source.database_id)?,
-                    cut: TerminalCut { position: source.position, time_micros: source.time_micros },
-                })
-            } else {
-                None
-            };
-            let mut ids = BTreeSet::new();
-            let children = split
-                .children
-                .iter()
-                .map(|child| {
-                    let child_db = chosen_id(&child.database_id)?;
-                    if child.database_id == request.database_id || !ids.insert(child_db) {
-                        return Err(incorrect("The split children must be distinct from the parent and from one another"));
-                    }
-                    let digest = child
-                        .filter_digest
-                        .as_ref()
-                        .try_into()
-                        .map_err(|_| incorrect("A split child requires a 32-byte filter digest"))?;
-                    Ok((child_db, digest))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            Ok(TerminalSealEvidenceRecord {
-                database: db,
-                successor: uuid::Uuid::nil(),
-                cut_position: expected.position,
-                cut_time_micros: expected.time_micros,
-                capture_digest,
-                sealed_batch: None,
-                split_children: children,
-                split_source: source,
-                retain_for,
-                retain_until_micros: None,
-            })
-        }
-        None => Err(incorrect("A terminal seal requires a cause")),
     }
 }
 
