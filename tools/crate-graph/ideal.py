@@ -80,11 +80,11 @@ USES = {
     'query-operators': 'eval keys lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
-    'edge': 'cell identity',
+    'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
     'auth': 'trust',
     'session': 'auth cell keys log tx',
     'adapter-api': 'trust',
-    'adapter-server': 'grpc native-api trust log tx',
+    'adapter-server': 'grpc native-api trust log net tx',  # Peer relays carry NetStream.
     'shard-api': 'tx writer',
     'flight-sql': 'grpc net trust',
     'grpc': 'net tx',

@@ -209,7 +209,8 @@ The cell owns the peer protocol, including adapter and shard relay admission.
 The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.
 
 **Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index and Write path to carry out lifecycle work.
-`rtdb-edge` may use Foundation, `rtdb-cell` for routing, `rtdb-identity` for peer authentication, and `rtdb-net` for listener supervision.
+`rtdb-edge` may use Foundation, `rtdb-cell` for routing and `rtdb-identity` for peer authentication.
+`rtdb-edge` uses `rtdb-net` for sockets, TLS and listener supervision.
 
 ## 8. Data plane
 
@@ -249,6 +250,7 @@ Route data operations through the session and lifecycle operations through the c
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
 The servers use auth, session and cell for admission and requests, and native-api and adapter-api for messages and framing.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
+`rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
 
 ## 10. Roots
