@@ -320,6 +320,25 @@ impl DerivedFootprint {
 
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
 
+    pub fn fixed_summary_section(&self) -> Option<&SectionKey> {
+        self.fixed_summary_projection().map(|(section, _)| section)
+    }
+
+    fn fixed_summary_projection(&self) -> Option<(&SectionKey, &Arc<Footprint>)> {
+        if self.total_time.is_some_and(|time| time.frame.moving_valid_time) { return None; }
+        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
+            Sections::Summary(section, _) => Some((section, &projection.keys)),
+            _ => None,
+        })
+    }
+
+    pub fn summary_clock(
+        &self, start: Timestamp, valid: ValidSelect, expirations: impl IntoIterator<Item = SignedEntry>,
+    ) -> Option<SummaryClock> {
+        let (section, keys) = self.fixed_summary_projection()?;
+        Some(SummaryClock::new(section.clone(), Arc::clone(keys), start, valid, expirations))
+    }
+
     /// Pair an ordered transfer to a kept count with its signed row retractions.
     /// These count-only entries belong to this judgment and never enter a stored index.
     pub fn with_kept_counts<'a>(
@@ -425,6 +444,64 @@ impl DerivedFootprint {
 
 pub struct DerivedMatcher {
     projections: Vec<(Arc<Sections>, MatchRule, Arc<TextEpochs>)>,
+}
+
+/// Passive clock fold for a live summary with a fixed valid window.
+/// Each expiration and each ordered write changes the same signed accumulator.
+pub struct SummaryClock {
+    section: SectionKey,
+    keys: Arc<Footprint>,
+    start: Timestamp,
+    valid: crate::index::section::ValidSlice,
+    pending: BTreeMap<Timestamp, Vec<SignedEntry>>,
+}
+
+impl SummaryClock {
+    fn new(
+        section: SectionKey, keys: Arc<Footprint>, start: Timestamp, valid: ValidSelect,
+        expirations: impl IntoIterator<Item = SignedEntry>,
+    ) -> Self {
+        let valid = valid.section_window();
+        let mut pending = BTreeMap::<_, Vec<_>>::new();
+        for entry in expirations.into_iter().filter(|entry| keys.contains_candidate(&entry.key) && !entry.outside_valid_window(valid)) {
+            if let Some(expiry) = entry.expiry().map(Timestamp).filter(|expiry| *expiry > start) {
+                pending.entry(expiry).or_default().push(entry);
+            }
+        }
+        Self { section, keys, start, valid, pending }
+    }
+
+    pub fn next(&self) -> Option<Timestamp> { self.pending.first_key_value().map(|(when, _)| *when) }
+
+    pub fn advance(&mut self, through: Timestamp, matcher: &mut DerivedMatcher) -> Effect {
+        while self.next().is_some_and(|when| when <= through) {
+            let (_, entries) = self.pending.pop_first().expect("a clock boundary is present");
+            let writes = IndexDelta::from([(self.section.clone(), entries)]);
+            if matcher.commit(&writes, false, |_, _| true, |_| true) == Effect::Recheck {
+                return Effect::Recheck;
+            }
+        }
+        Effect::Stable
+    }
+
+    pub fn commit(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher) -> Effect {
+        let time = time.max(self.start);
+        if time.0.checked_sub(1).is_some_and(|before| self.advance(Timestamp(before), matcher) == Effect::Recheck) {
+            return Effect::Recheck;
+        }
+        let entries = writes.entry(self.section.clone()).or_default();
+        entries.retain(|entry| self.keys.contains_candidate(&entry.key)
+            && !entry.outside_valid_window(self.valid) && entry.expiry().is_none_or(|expires| time.0 < expires));
+        for entry in entries.iter() {
+            if let Some(expires) = entry.expiry() {
+                let mut inverse = entry.clone();
+                inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };
+                self.pending.entry(Timestamp(expires)).or_default().push(inverse);
+            }
+        }
+        entries.extend(self.pending.remove(&time).into_iter().flatten());
+        matcher.commit(&writes, invalidated, |_, _| true, |_| true)
+    }
 }
 
 enum MatchRule {

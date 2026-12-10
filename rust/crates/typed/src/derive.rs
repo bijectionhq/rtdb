@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, SumColumn, VectorRouting, VersionId}, router::CommittedRouter, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice}},
-    model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, TableDef, Value},
+    model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, TableDef, Value},
 };
 
 /// The projection the typed store maintains for a declared or staged index.
@@ -280,6 +280,15 @@ pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> R
     let Some((_, projection, added, _)) = maintained_keys(defined, scope.table_generation)
         .find(|(.., key)| key.identity == scope.projection) else { return Ok(None) };
     IndexTarget::routed(projection, added, router).map(Some)
+}
+
+/// Seed a live summary's clock with one visible slice from its captured cut.
+pub fn summary_expiry(target: &IndexTarget<'_>, row: Row, at: u64, entries: &mut Vec<SignedEntry>) {
+    let Some(expires) = row.expires else { return; };
+    if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) { return; }
+    let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
+    let image = Image { row, version: VersionId { iid: [0; 16], system_from: expires, ordinal: 0 } };
+    signed(target, (at, expires), &image, Sign::Minus, &[slice], true, entries);
 }
 
 /// One version's entries for the valid-time slices that an event asserts or ends.

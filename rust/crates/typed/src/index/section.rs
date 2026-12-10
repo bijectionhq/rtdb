@@ -102,6 +102,14 @@ pub struct SignedEntry {
 }
 
 impl SignedEntry {
+    pub(crate) fn expiry(&self) -> Option<i64> {
+        temporal_bounds(self).map(|(_, expiry)| expiry).filter(|expiry| *expiry < i64::MAX)
+    }
+
+    pub(crate) fn outside_valid_window(&self, window: ValidSlice) -> bool {
+        temporal_bounds(self).is_some_and(|(slice, _)| slice.within(window) == 0)
+    }
+
     /// The entry's contribution to a summary: its summary, negated for a retraction.
     pub fn signed_summary(&self) -> WideSummary {
         let summary = self.summary.widen();

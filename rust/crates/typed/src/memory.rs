@@ -36,7 +36,7 @@ use crate::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
     },
-    witness::{RecordedAnswer, WitnessEvidence, WitnessSelection},
+    witness::{RecordedAnswer, SummaryClock, WitnessEvidence, WitnessSelection},
 };
 
 mod deadlines;
@@ -535,7 +535,7 @@ impl MemoryDatabase {
 
     fn match_witness(&self, witness: &WitnessEvidence, use_as: Use, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
         let since = witness.cut().basis.position();
-        self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
+        let basis = self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
         let mut matcher = witness.footprint().matcher(use_as);
         let selection = witness.selection();
         let predicate = selection.predicate();
@@ -543,6 +543,8 @@ impl MemoryDatabase {
         let membership_table = membership.and_then(|index| TableName::new(&index.section.table.schema, &index.section.table.table));
         let time = witness.footprint().total_time();
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
+        let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope) } else { None };
+        let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
             let changed = entry.changes.get(&selection.table);
             let new_place = membership.is_none() && !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
@@ -561,7 +563,7 @@ impl MemoryDatabase {
                 let (table, valid, live_at) = if membership.is_some_and(|membership| &membership.section == section) {
                     (membership_table.as_ref().and_then(|table| entry.state.tables.get(table)), ValidSelect::All, None)
                 } else {
-                    (table, valid, time.map(|time| time.frame.live_at))
+                    (table, valid, captured_liveness)
                 };
                 let label = table.and_then(|table| table.visibility.as_ref());
                 let access = scope.for_table(label.is_some());
@@ -579,11 +581,49 @@ impl MemoryDatabase {
             } else {
                 std::borrow::Cow::Borrowed(&entry.delta)
             };
-            if matcher.commit(&writes, invalidated, admitted, |_| true) == Effect::Recheck {
+            let matched = if let Some(clock) = &mut clock {
+                let mut writes = writes.into_owned();
+                for (section, entries) in &mut writes { entries.retain(|entry| admitted(section, entry)); }
+                clock.commit(self.timed_cut(at, &entry.state).system_time, writes, invalidated, &mut matcher)
+            } else {
+                matcher.commit(&writes, invalidated, admitted, |_| true)
+            };
+            if matched == Effect::Recheck {
                 return Ok(Some(Version(at)));
             }
         }
+        if let Some(clock) = &mut clock {
+            return Ok((clock.advance(now, &mut matcher) == Effect::Recheck).then_some(Version(self.head)));
+        }
         Ok(time.and_then(|time| time.recheck_at).filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
+    }
+
+    fn summary_clock(&self, witness: &WitnessEvidence, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {
+        let section = witness.footprint().fixed_summary_section()?;
+        let selection = witness.selection();
+        let table = basis.tables.get(&selection.table)?;
+        if !table.def.def.expires { return None; }
+        let target = index_targets(&table.def, table.generation).find(|target| target.key == *section)?;
+        let access = scope.for_table(table.visibility.is_some());
+        let predicate = selection.predicate();
+        let cut = witness.cut();
+        let start = witness.footprint().total_time().map_or(cut.system_time, |time| time.frame.live_at);
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        let mut expirations = Vec::new();
+        let expiring: BTreeSet<_> = basis.expiries.iter().filter_map(|(expiry, table, key)| {
+            (*expiry > start.0 && table == &selection.table).then_some(key)
+        }).collect();
+        for key in expiring {
+            let Some(events) = table.rows.get(key) else { continue; };
+            for (row, _) in table.visible(events, |event| event.erased(&erased)) {
+                if predicate.admits_place(&row.place) && row.live_at(start.0)
+                    && access.admits(table.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
+                {
+                    crate::derive::summary_expiry(&target, row, cut.basis.position(), &mut expirations);
+                }
+            }
+        }
+        witness.footprint().summary_clock(start, selection.valid, expirations)
     }
 }
 
@@ -1868,6 +1908,41 @@ mod tests {
 
         apply(&mut db, 5, vec![put_n(4, 7)]);
         assert_eq!(db.witness_changes(&count, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
+    fn a_group_witness_folds_all_expirations_and_same_time_writes_before_waking() {
+        use crate::query::Measure;
+        use crate::submit::Instant;
+
+        let scope = ReaderScope::Unrestricted;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+        def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let expiring = |id, n, expires| {
+            let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
+            row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
+            row.expires = Some(Instant::At(expires));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![expiring(1, 1, 8), expiring(2, 1, 8), expiring(3, 5, 20), expiring(4, 2, 5)]);
+        let query = Query { shape: Shape::Aggregate {
+            group_by: vec!["body".into()], measures: vec![Measure::Min("n".into())],
+        }, ..text() };
+        let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let watch = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), None);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(7)).unwrap(), None);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(8)).unwrap(), Some(db.cut().basis.version()));
+
+        apply(&mut db, 8, vec![expiring(5, 1, 12)]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(8)).unwrap(), None);
+        apply(&mut db, 10, vec![expiring(5, 1, 16)]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(12)).unwrap(), None);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(16)).unwrap(), Some(db.cut().basis.version()));
     }
 
     #[test]

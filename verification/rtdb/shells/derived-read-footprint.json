@@ -73,7 +73,16 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the live evaluator consumes the same ordered evidence with the live matcher": "witnessed_changes\\(view, &definitions\\(view\\)\\?, witness, scope, Use::Live\\)"
+        "the live evaluator consumes the same ordered evidence with the live matcher": "(?s)witness_part_at\\(view, &definitions\\(view\\)\\?, witness, scope, Use::Live, None\\).*?judge_witness_parts\\(witness, vec!\\[part\\], head\\.cut\\(\\)\\.basis\\.version\\(\\), now\\)",
+        "all owners' summary expirations and commits reach the same live clock fold": "(?s)summary_expirations\\.extend\\(part\\.summary_expirations\\);\\s*\\}.*?\\.summary_clock\\(start, witness\\.selection\\(\\)\\.valid, summary_expirations\\).*?clock\\.commit\\(time, writes, new_member, &mut matcher\\) == Matched::Recheck.*?clock\\.advance\\(now, &mut matcher\\) == Matched::Recheck"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/witness.rs"
+      ],
+      "require": {
+        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)pub fn commit\\(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher\\).*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?!entry\\.outside_valid_window\\(self\\.valid\\) && entry\\.expiry\\(\\)\\.is_none_or\\(\\|expires\\| time\\.0 < expires\\).*?inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?entries\\.extend\\(self\\.pending\\.remove\\(&time\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\);\\s*matcher\\.commit\\(&writes, invalidated,"
       }
     },
     {

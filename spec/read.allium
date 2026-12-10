@@ -171,6 +171,8 @@ entity TypedRead {
     -- For each complete admitted signed commit, the live matcher compares the returned summary value after combining every selected sign.
     -- An equal count, total or grouped result stays quiet across that commit, including a clamped sum that stays at its bound or an extremum unaffected by replacement.
     -- For a total that folds expiry, ordered removal and its admitted kept count contribute to the same commit, so the transfer alone stays quiet.
+    -- For a fixed valid window the live summary combines expirations at the same instant, including the signed writes ordered at that instant.
+    -- An earlier retraction cancels the future expiration of that contribution.
     -- Independently proven structural invalidations still apply, and a partial aggregate page keeps its frontier dependency.
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.

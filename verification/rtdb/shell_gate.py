@@ -811,9 +811,26 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
-            "witnessed_changes(view, &definitions(view)?, witness, scope, Use::Live)",
-            ("Ok(WitnessCheck::Checked { first: None, expiry: None })",),
+            "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)",
+            ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None)", "Ok(None)"),
         )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
+            "judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)",
+            ("judge_witness_parts(witness, Vec::new(), head.cut().basis.version(), now)",),
+        )
+
+    def test_a_live_summary_compares_the_net_clock_and_commit(self):
+        fixed = "a fixed-window clock nets expirations at a commit with the signed writes before comparing"
+        merged = "all owners' summary expirations and commits reach the same live clock fold"
+        for law, original, mutants in (
+            (fixed, "time.0 < expires", ("time.0 <= expires",)),
+            (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
+            (fixed, "entries.extend(self.pending.remove(&time).into_iter().flatten());", ("self.pending.remove(&time);",)),
+            (merged, "summary_expirations.extend(part.summary_expirations);", ("drop(part.summary_expirations);",)),
+            (merged, "clock.advance(now, &mut matcher) == Matched::Recheck", ("false",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
     def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):
         self.check_rejected_replacements(
@@ -7380,9 +7397,11 @@ class ShellTests(unittest.TestCase):
             ("an add whose row would be expired at the commit refuses Expired",
              "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
-             "changes.expiring = expiring_rows(view, defined, predicate, after)?;", ""),
+             "changes.expiring = expiring_rows(view, defined, predicate, after, after)?;", ""),
             ("an unchanged guard's changes carry the rows live with an expiry at its basis",
-             "row.expires.is_some() && row.live_at(after.0)", "row.expires.is_some()"),
+             "row.expires.is_some() && row.live_at(live_at.0)", "row.expires.is_some()"),
+            ("an unchanged guard's changes carry the rows live with an expiry at its basis",
+             "event.system_from <= basis).collect();", "event.system_from <= live_at).collect();"),
             ("a typed change read drops a row expired at its batch's time",
              "if visible && after.live_at(at) && selection.matches(after) {", "if visible && selection.matches(after) {"),
             ("the hosted change projection takes its batch time from the touch position",

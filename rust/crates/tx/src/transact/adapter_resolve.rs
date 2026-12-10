@@ -26,7 +26,7 @@ use {
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
 };
 use crate::erased_units;
-use rtdb_typed::index::{section::SectionKey, witness::Use};
+use rtdb_typed::index::{section::{SectionKey, SignedEntry}, witness::{Effect as Matched, Use}};
 use rtdb_typed::witness::{RecordedAnswer, WitnessEvidence};
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
@@ -424,13 +424,14 @@ impl Predecessor for ViewPredecessor {
 pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
 
 /// One owner's observation of a witness since its cut: the complete signed commits that touched the places it owns, with
-/// whether each wrote a new family member, the first router lifecycle change and the first matching row expiry. The
-/// matcher has not seen them: [`judge_witness_parts`] feeds every owner's commits to one matcher, in version order.
+/// whether each wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
+/// [`judge_witness_parts`] folds the complete version line and the captured expirations from every owner together.
 pub struct WitnessPart {
     commits: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)>,
     router: Option<Version>,
     epoch: Option<Version>,
     expiry: Option<Timestamp>,
+    summary_expirations: Vec<SignedEntry>,
     /// A change the part observed that is not a signed commit (a definition, an erase, a restore): the witness is stale.
     conflict: Option<Version>,
 }
@@ -445,7 +446,6 @@ fn first_recheck(
     witness: &WitnessEvidence, use_as: Use,
     commits: impl IntoIterator<Item = (u64, (rtdb_typed::index::section::IndexDelta, bool))>,
 ) -> Option<Version> {
-    use rtdb_typed::index::witness::Effect as Matched;
     let mut matcher = witness.footprint().matcher(use_as);
     commits.into_iter().find_map(|(position, (writes, new_member))| {
         (matcher.commit(&writes, new_member, |_, _| true, |_| true) == Matched::Recheck).then_some(Version(position))
@@ -534,7 +534,7 @@ fn witness_part_at(
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
-        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, conflict: Some(conflict),
+        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_expirations: Vec::new(), conflict: Some(conflict),
     }));
     let conflict = Version(latest);
     let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
@@ -637,10 +637,24 @@ fn witness_part_at(
         corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
         epochs.first_change(selected, Version(since), Version(latest.max(since)))
     });
-    let expiry = if let Some(time) = witness.footprint().total_time() {
+    let summary = (use_as == Use::Live).then(|| witness.footprint().fixed_summary_section()).flatten();
+    let mut summary_expirations = Vec::new();
+    let expiry = if let Some(section) = summary {
+        if !data_empty && defined.def.expires && let Some(target) = rtdb_typed::derive::index_targets(defined, generation)
+            .find(|target| target.key == *section)
+        {
+            let live_at = witness.footprint().total_time().map_or(at.system_time, |time| time.frame.live_at);
+            for row in expiring_rows(view, defined, admitted_places, at.system_time, live_at)? {
+                if owned(&row.place) && access.admits(label.and_then(|column| row.visibility_label(column))) {
+                    rtdb_typed::derive::summary_expiry(&target, row, latest, &mut summary_expirations);
+                }
+            }
+        }
+        None
+    } else if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
     } else if !data_empty && defined.def.expires {
-        expiring_rows(view, defined, admitted_places, at.system_time)?.into_iter().filter_map(|row| {
+        expiring_rows(view, defined, admitted_places, at.system_time, at.system_time)?.into_iter().filter_map(|row| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| row.visibility_label(column));
             let expiry = row.expires?;
@@ -654,7 +668,7 @@ fn witness_part_at(
         None
     };
     let expiry = expiry.into_iter().chain(corpus_expiry).min();
-    Ok(Some(WitnessPart { commits, router, epoch, expiry, conflict: None }))
+    Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_expirations, conflict: None }))
 }
 
 fn history_erased_since<'a>(
@@ -743,6 +757,7 @@ pub fn judge_witness_parts(
     }
     let mut merged: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)> = BTreeMap::new();
     let (mut router, mut epoch, mut expiry) = (None, None, None);
+    let mut summary_expirations = Vec::new();
     for part in parts {
         for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
             let slot = merged.entry(position).or_default();
@@ -754,6 +769,22 @@ pub fn judge_witness_parts(
         router = router.into_iter().chain(part.router.filter(|version| *version <= through)).min();
         epoch = epoch.into_iter().chain(part.epoch.filter(|version| *version <= through)).min();
         expiry = expiry.into_iter().chain(part.expiry).min();
+        summary_expirations.extend(part.summary_expirations);
+    }
+    let start = witness.footprint().total_time().map_or(witness.cut().system_time, |time| time.frame.live_at);
+    if let Some(mut clock) = witness.footprint().summary_clock(start, witness.selection().valid, summary_expirations) {
+        let mut matcher = witness.footprint().matcher(Use::Live);
+        for (_, (writes, new_member)) in merged {
+            if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
+                && clock.commit(time, writes, new_member, &mut matcher) == Matched::Recheck
+            {
+                return Ok(super::LiveWitness::Invalidated);
+            }
+        }
+        if router.is_some() || epoch.is_some() || clock.advance(now, &mut matcher) == Matched::Recheck {
+            return Ok(super::LiveWitness::Invalidated);
+        }
+        return Ok(super::LiveWitness::Stable { expiry: clock.next() });
     }
     let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).chain(epoch).min();
     Ok(match (first, expiry) {
@@ -770,20 +801,16 @@ pub async fn live_witness(
     scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
-    let (checked, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
+    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witnessed_changes(view, &definitions(view)?, witness, scope, Use::Live)
+            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)
         })
     }).await?;
-    match checked {
-        WitnessCheck::Invalid => {
-            use rtdb_value::read_token::TokenPayload;
-            Err(rtdb_value::read_token::DerivedReadToken::invalid())
-        }
-        WitnessCheck::Checked { first: Some(_), .. } => Ok(super::LiveWitness::Invalidated),
-        WitnessCheck::Checked { first: None, expiry: Some(expiry) } if expiry <= now => Ok(super::LiveWitness::Invalidated),
-        WitnessCheck::Checked { first: None, expiry } => Ok(super::LiveWitness::Stable { expiry }),
-    }
+    let Some(part) = part else {
+        use rtdb_value::read_token::TokenPayload;
+        return Err(rtdb_value::read_token::DerivedReadToken::invalid());
+    };
+    judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)
 }
 
 /// An activation or taint can change the ranking without writing a signed row in the selected table.
@@ -1092,7 +1119,7 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
         changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
     }
     if def.expires {
-        changes.expiring = expiring_rows(view, defined, predicate, after)?;
+        changes.expiring = expiring_rows(view, defined, predicate, after, after)?;
     }
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
     let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
@@ -1106,18 +1133,17 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
     Ok(Ok(changes))
 }
 
-/// The versions at a predicate's places, or at every place, that were visible at the basis time `after` and still live
-/// then with an expiry: those whose expiry by a commit's time takes them out of the predicate's answer without a write.
-fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, after: Timestamp) -> Result<Vec<typed::Row>> {
+/// Versions visible at a predicate's places at `basis` with an expiration after the read's evaluation time.
+fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Timestamp, live_at: Timestamp) -> Result<Vec<typed::Row>> {
     let def = &defined.def;
     let table = def.table.table_ref();
     let keys = seeks(view, &Index::Expires.of(&def.table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
         .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
     let mut rows = Vec::new();
     for (id, events) in points(view, &table, keys)? {
-        let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| event.system_from <= after).collect();
+        let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| event.system_from <= basis).collect();
         rows.extend(cells::visible_rows(defined, &id, at_basis.iter())?.into_iter()
-            .filter(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(after.0)));
+            .filter(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(live_at.0)));
     }
     Ok(rows)
 }
@@ -1727,7 +1753,7 @@ mod tests {
             (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
         };
         let part = |commits: Vec<(u64, (IndexDelta, bool))>| WitnessPart {
-            commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, conflict: None,
+            commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_expirations: Vec::new(), conflict: None,
         };
         let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
         let invalidated = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Invalidated));
