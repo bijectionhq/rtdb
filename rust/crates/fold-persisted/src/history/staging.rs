@@ -29,12 +29,13 @@ pub struct StagingPartRef {
     pub decision_fold_set: Option<StagedFoldSet>,
 }
 
-/// A checked prefix of the named part's Unchanged guards, at its staged predecessor.
+/// A checked prefix of the named part's Unchanged and Absent guards, at its staged predecessor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StagedUnchangedPrefix {
     pub through: u64,
     pub mask: Digest,
     pub guards: BTreeSet<u32>,
+    pub absent_guards: BTreeSet<u32>,
 }
 
 impl StagedUnchangedPrefix {
@@ -43,17 +44,23 @@ impl StagedUnchangedPrefix {
             through: Some(self.through),
             mask: Some(self.mask.to_vec()),
             guards: self.guards.iter().copied().collect(),
+            absent_guards: self.absent_guards.iter().copied().collect(),
         }
     }
 
     fn from_wire(wire: part_proto::publication_part_ref::UnchangedPrefix) -> Result<Self> {
-        if wire.guards.is_empty() || wire.guards.windows(2).any(|pair| pair[0] >= pair[1]) {
+        if wire.guards.is_empty() && wire.absent_guards.is_empty()
+            || wire.guards.windows(2).any(|pair| pair[0] >= pair[1])
+            || wire.absent_guards.windows(2).any(|pair| pair[0] >= pair[1])
+            || wire.absent_guards.iter().any(|guard| wire.guards.binary_search(guard).is_ok())
+        {
             return Err(invalid());
         }
         Ok(Self {
             through: wire.through.ok_or_else(invalid)?,
             mask: wire.mask.and_then(|mask| mask.try_into().ok()).ok_or_else(invalid)?,
             guards: wire.guards.into_iter().collect(),
+            absent_guards: wire.absent_guards.into_iter().collect(),
         })
     }
 
@@ -331,13 +338,16 @@ mod tests {
             }),
             digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None,
         };
-        let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into() };
+        let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into(), absent_guards: [2, 6].into() };
         let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix.clone()), ..part.clone() };
         let encoded = with_prefix.encode();
         assert_eq!(encoded.len() as u64 - part.encode().len() as u64, prefix.charged_bytes());
         assert_eq!(StagingPartRef::decode(&encoded).unwrap(), with_prefix);
         let mut wire = part_proto::PublicationPartRef::decode(encoded.as_slice()).unwrap();
         wire.unchanged_prefix.as_mut().unwrap().guards.push(0);
+        assert!(StagingPartRef::decode(&wire.encode_to_vec()).is_err());
+        let mut wire = part_proto::PublicationPartRef::decode(encoded.as_slice()).unwrap();
+        wire.unchanged_prefix.as_mut().unwrap().absent_guards.push(7);
         assert!(StagingPartRef::decode(&wire.encode_to_vec()).is_err());
     }
 

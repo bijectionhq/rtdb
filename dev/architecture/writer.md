@@ -142,6 +142,9 @@ The participant installs the edit with the closure and retains the returned payl
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 Each single-log Stage can authenticate a checked change prefix for public, non-expiring `Unchanged` guards.
+Stage can also certify a public, non-expiring `Absent` range whose local table definition is already held.
+For a certified range, Publish reads only current versions of keys changed since Stage.
+It evaluates the ordinary range if the checked prefix loses its table definition, mask, retained basis or restore continuity.
 The directory charges its version, erasure admission and guard positions along with the part.
 At Publish the change scan selects only candidate keys changed since the staged predecessor, while their before-images still come from the original guard basis and obey its retention window.
 When erasure admission, table definition, restore or visibility invalidates the prefix, the writer judges the full guard.

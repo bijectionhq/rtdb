@@ -271,7 +271,8 @@ impl WriterCore {
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.require_open_publication(reads, &receipt_key)
         }).await?;
-        let unchanged_prefix = if part.guards().any(|guard| matches!(guard, rtdb_typed::submit::Guard::Unchanged { .. })) {
+        let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
+            rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
             let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
                 state.check_staged_guards(reads, &part)
             }).await?;
@@ -4257,21 +4258,34 @@ mod waiting_tests {
                 table: table(), places: [b"guarded".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
             },
             since: before,
+        }, adapter::Guard::Absent {
+            predicate: Predicate {
+                table: table(), places: [b"empty".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+            },
         }], vec![], None).unwrap();
         let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
         let first = writer.stage_publication_part(admission, &publication(5), key.clone(), None, part.clone(), 4096).await.unwrap();
-        let second = writer.stage_publication_part(admission, &publication(6), key, None, part, 4096).await.unwrap();
+        let second = writer.stage_publication_part(admission, &publication(6), key.clone(), None, part, 4096).await.unwrap();
         drop(writer);
 
         let mut writer = cell.writer(DATABASE, 2).await;
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let pages = writer.publication_pages().unwrap();
+        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+        let held = directory.held_part(writer.head().meta.staging_root(), &publication(6), &key).await.unwrap().unwrap();
+        let prefix = held.unchanged_prefix.unwrap();
+        assert_eq!(prefix.guards, [0].into());
+        assert_eq!(prefix.absent_guards, [1].into());
         writer.apply_transaction(&write(7, vec![row(b"later-unrelated")])).await.unwrap();
         let applied = writer.publish_publication(admission, &publication(5), first.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
         let charge = writer.head().meta.staging_root().charged_bytes();
         assert!(charge > 0);
 
-        writer.apply_transaction(&write(8, vec![row(b"guarded")])).await.unwrap();
+        writer.apply_transaction(&write(8, vec![row(b"empty")])).await.unwrap();
+        let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 1 }))));
+        writer.apply_transaction(&write(9, vec![row(b"guarded")])).await.unwrap();
         let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), charge);

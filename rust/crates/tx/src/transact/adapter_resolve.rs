@@ -112,6 +112,11 @@ pub(super) fn read_keys(
         match guard {
             adapter::Guard::Absent { predicate } => match predicate.pinned_keys() {
                 Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
+                None if request.staged_absent.contains_key(predicate) => {
+                    let (through, _) = request.staged_absent[predicate];
+                    keys.extend(change_keys(predicate, through));
+                    keys.insert(ReadKey::BatchTime { pos: through });
+                }
                 None => keys.extend(sought_keys(predicate)),
             },
             adapter::Guard::Unchanged { predicate, since } => {
@@ -309,7 +314,10 @@ impl ViewPredecessor {
                 adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
                     Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
                     None => if !predecessor.sought.contains_key(predicate) {
-                        let rows = sought_rows(view, def, predicate)?;
+                        let rows = match staged_absence_rows(view, def, predicate, request.staged_absent.get(predicate))? {
+                            Some(rows) => rows,
+                            None => sought_rows(view, def, predicate)?,
+                        };
                         predecessor.sought.insert(predicate.clone(), rows);
                     },
                 },
@@ -428,7 +436,19 @@ impl super::TransactState {
             let through = view.cut.basis.position();
             let definitions = definitions(view)?;
             let mut guards = BTreeSet::new();
+            let mut absent_guards = BTreeSet::new();
             for (index, guard) in part.guards().enumerate() {
+                if let adapter::Guard::Absent { predicate } = guard {
+                    let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
+                    if !predicate.has_membership() && predicate.pinned_keys().is_none()
+                        && definition_at_or_before(view, &predicate.table.table_ref(), through)
+                        && predicate.check(&def.def).is_ok()
+                        && !sought_rows(view, def, predicate)?.iter().any(|row| predicate.matches(row))
+                    {
+                        absent_guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
+                    }
+                    continue;
+                }
                 let adapter::Guard::Unchanged { predicate, since } = guard else { continue; };
                 let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
                 if *since > through || predicate.check(&def.def).is_err() { continue; }
@@ -440,8 +460,8 @@ impl super::TransactState {
                     guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
                 }
             }
-            Ok((!guards.is_empty()).then(|| StagedUnchangedPrefix {
-                through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards,
+            Ok((!guards.is_empty() || !absent_guards.is_empty()).then(|| StagedUnchangedPrefix {
+                through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards, absent_guards,
             }))
         })
     }
@@ -1355,6 +1375,35 @@ fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
     !view.meta().shard_placement().has_placed_owners()
         && !definition.def.expires
         && view.meta().visibility(&definition.def.table.table_ref()).is_none()
+}
+
+fn definition_at_or_before(view: &View<'_>, table: &TableRef, through: u64) -> bool {
+    view.meta().defined_at(table).is_some_and(|basis| {
+        basis.database_id() == view.cut.basis.database_id() && basis.position() <= through
+    })
+}
+
+/// A checked absence only needs the current versions of keys changed since its known-empty cut.
+fn staged_absence_rows(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, prefix: Option<&(u64, [u8; 32])>,
+) -> Result<Option<Vec<typed::Row>>> {
+    let Some(&(through, mask)) = prefix else { return Ok(None); };
+    let table = predicate.table.table_ref();
+    if through > view.cut.basis.position()
+        || !prefix_eligible(view, defined)
+        || !definition_at_or_before(view, &table, through)
+        || view.meta().restores().iter().any(|restore| restore.at > through)
+        || mask != view.head.snapshot().lineage_erasures().read_fingerprint()
+        || change_basis_time(view, Version(through))?.is_err()
+    {
+        return Ok(None);
+    }
+    let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;
+    let mut rows = Vec::new();
+    for (id, events) in points(view, &table, keys)? {
+        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
+    }
+    Ok(Some(rows))
 }
 
 fn staged_place_changes(
@@ -2624,7 +2673,7 @@ mod tests {
         };
         let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![], None).unwrap();
         let submit = publication::join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&part]).unwrap();
-        let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into() };
+        let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into(), absent_guards: Default::default() };
         let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
             .reuse_staged_guards([(&part, &prefix)]).unwrap();
         let mut keys = BTreeSet::new();
@@ -2633,6 +2682,28 @@ mod tests {
         assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
         assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
         assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
+    }
+
+    #[test]
+    fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
+        use crate::publication::{self, Part};
+        use rtdb_fold_persisted::history::StagedUnchangedPrefix;
+
+        let predicate = Predicate {
+            table: table(), places: [b"solo".to_vec()].into(), families: BTreeSet::new(),
+            valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        };
+        let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![], None).unwrap();
+        let submit = publication::join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&part]).unwrap();
+        let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: Default::default(), absent_guards: [0].into() };
+        let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+            .reuse_staged_guards([(&part, &prefix)]).unwrap();
+        let mut keys = BTreeSet::new();
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+            request.adapter.as_ref().unwrap(), &mut keys);
+        assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
+        assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
+        assert!(sought_keys(&predicate).iter().all(|key| !keys.contains(key)));
     }
 
     #[test]

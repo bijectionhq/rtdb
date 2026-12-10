@@ -87,6 +87,7 @@ pub struct AdapterSubmission {
     pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
     /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
     pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
+    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed::filter::Predicate, (u64, [u8; 32])>,
     /// The settlement of each owner of a database of shards that holds parts of the publication (SHARD-v2 R37, R57 §7): its
     /// staging-root edit, prepared at the root it held, and the units of the parts it releases. The shard runtime judges each
     /// at its owner's state at the granted predecessor and installs each in that owner's share of the one `Xact`. Request-local,
@@ -274,6 +275,13 @@ impl GuardedWrite {
                 let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
                 if prefix.through > cached.0 { *cached = (prefix.through, prefix.mask); }
             }
+            for &index in &prefix.absent_guards {
+                let Some(rtdb_typed::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
+                    else { return Err(invalid_record()); };
+                if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
+                let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
+                if prefix.through > cached.0 { *cached = (prefix.through, prefix.mask); }
+            }
         }
         Ok(self)
     }
@@ -330,7 +338,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, submit, publication_manifest, publication_intent, publication_settlement: None, owner_settlements: None,
-                staged_unchanged: Default::default(), visibility,
+                staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,
             }),

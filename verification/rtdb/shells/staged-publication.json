@@ -304,6 +304,24 @@
       "require": {
         "a publication with any false-arm mutations must have a joint condition": "(?s)Self::None if on_false\\.is_empty\\(\\) => return Ok\\(None\\),\\s*Self::None => return Err\\(PartError::MissingCondition\\),.*?Ok\\(Some\\(Alternative \\{ condition, on_false \\}\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "Stage certifies only a proven absence on its local public non-expiring definition": "(?s)if let adapter::Guard::Absent \\{ predicate \\} = guard \\{\\s*let Some\\(def\\) = definitions\\.get\\(&predicate\\.table\\)\\.filter\\(\\|def\\| prefix_eligible\\(view, def\\)\\).*?if !predicate\\.has_membership\\(\\) && predicate\\.pinned_keys\\(\\)\\.is_none\\(\\)\\s*&& definition_at_or_before\\(view, &predicate\\.table\\.table_ref\\(\\), through\\)\\s*&& predicate\\.check\\(&def\\.def\\)\\.is_ok\\(\\)\\s*&& !sought_rows\\(view, def, predicate\\)\\?\\.iter\\(\\)\\.any\\(\\|row\\| predicate\\.matches\\(row\\)\\).*?absent_guards\\.insert",
+        "a certified absence reads only changed keys while its prerequisites still hold": "(?s)fn staged_absence_rows\\(.*?if through > view\\.cut\\.basis\\.position\\(\\)\\s*\\|\\| !prefix_eligible\\(view, defined\\)\\s*\\|\\| !definition_at_or_before\\(view, &table, through\\)\\s*\\|\\| view\\.meta\\(\\)\\.restores\\(\\)\\.iter\\(\\)\\.any\\(\\|restore\\| restore\\.at > through\\)\\s*\\|\\| mask != view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.read_fingerprint\\(\\)\\s*\\|\\| change_basis_time\\(view, Version\\(through\\)\\)\\?\\.is_err\\(\\).*?return Ok\\(None\\);.*?let keys = changed_rows\\(view, &predicate\\.table, predicate, Version\\(through\\)\\)\\?;",
+        "an invalidated absence prefix uses the ordinary range judge": "(?s)match staged_absence_rows\\(view, def, predicate, request\\.staged_absent\\.get\\(predicate\\)\\)\\? \\{\\s*Some\\(rows\\) => rows,\\s*None => sought_rows\\(view, def, predicate\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a checked absence ordinal can only certify its corresponding range guard": "(?s)for &index in &prefix\\.absent_guards \\{\\s*let Some\\(rtdb_typed::submit::Guard::Absent \\{ predicate \\}\\) = guards\\.get\\(index as usize\\)\\.copied\\(\\)\\s*else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*if predicate\\.pinned_keys\\(\\)\\.is_some\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}.*?submission\\.staged_absent\\.entry\\(predicate\\.clone\\(\\)\\)"
+      }
     }
   ]
 }

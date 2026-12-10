@@ -69,6 +69,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, owner_settlements: None,
                 staged_unchanged: Default::default(),
+                staged_absent: Default::default(),
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted().with_reader_scope_token(
                     adapter.reader_scope_token.map(|bytes| array(bytes, "admitted reader scope").map(rtdb_value::labels::ReaderScopeToken)).transpose()?,
                 ),

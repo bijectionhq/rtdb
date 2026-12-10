@@ -10764,6 +10764,21 @@ class ShellTests(unittest.TestCase):
             ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
              "changed_rows(view, &def.table, predicate, changed_after)?",
              "changed_rows(view, &def.table, predicate, since)?"),
+            ("Stage certifies only a proven absence on its local public non-expiring definition",
+             "&& !sought_rows(view, def, predicate)?.iter().any(|row| predicate.matches(row))", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "|| mask != view.head.snapshot().lineage_erasures().read_fingerprint()", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "|| view.meta().restores().iter().any(|restore| restore.at > through)", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "|| !definition_at_or_before(view, &table, through)", ""),
+            ("a certified absence reads only changed keys while its prerequisites still hold",
+             "let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;",
+             "let keys = changed_rows(view, &predicate.table, predicate, Version(0))?;"),
+            ("an invalidated absence prefix uses the ordinary range judge",
+             "None => sought_rows(view, def, predicate)?,", "None => Vec::new(),"),
+            ("a checked absence ordinal can only certify its corresponding range guard",
+             "if predicate.pinned_keys().is_some() { return Err(invalid_record()); }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

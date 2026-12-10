@@ -5431,6 +5431,7 @@
    "rtdb.tx.PublicationPartRef.DecisionFoldSet.lineage=3",
    "rtdb.tx.PublicationPartRef.LedgerPrefix.database=1",
    "rtdb.tx.PublicationPartRef.LedgerPrefix.through=2",
+   "rtdb.tx.PublicationPartRef.UnchangedPrefix.absent_guards=4",
    "rtdb.tx.PublicationPartRef.UnchangedPrefix.guards=3",
    "rtdb.tx.PublicationPartRef.UnchangedPrefix.mask=2",
    "rtdb.tx.PublicationPartRef.UnchangedPrefix.through=1",
