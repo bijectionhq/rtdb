@@ -81,7 +81,7 @@ entity LogTier {
     quiet_ms: Integer
     keepers_quiet_ms: Integer
     call_timeout_ms: Integer
-    -- How many appends each writer on the tier keeps claimed and undelivered (Logkeeper API-v1 §5.4, LogConfig::pipeline_depth).
+    -- The configured maximum of appends each writer on the tier may keep claimed and undelivered (Logkeeper API-v1 §5.4, LogConfig::pipeline_depth).
     -- The node's pipelineDepth names it (Scale::pipeline_depth); Logkeeper's default is 16.
     pipeline_depth: Integer
     open: Boolean
@@ -117,11 +117,23 @@ rule SeatWriterAppendsFrame {
         seat.next_position.value = frame.position.value + 1
 }
 
+rule AdaptiveAppendDepth {
+    -- A pool node starts at depth one and uses the same current depth for admission on each of its seats.
+    -- A send that would exceed the depth waits for previously claimed rounds to return, including after the depth falls.
+    -- A successful positive-time round that filled the current depth opens one additional slot, up to pipeline_depth.
+    -- At twice the smoothed round time or on Unknown, halve the depth, rounding down to at least one.
+    -- Outcomes sent at a superseded depth cannot adjust the new depth.
+    when: LogAppendDepthAdjusted(tier, effective_depth)
+    requires: tier.open
+    ensures:
+        effective_depth >= 1 and effective_depth <= tier.pipeline_depth
+}
+
 rule WriterAppendCapacityEstimated {
     -- For each node's own pool, sample one round per successful nonempty Logkeeper send whose Pending returns an acknowledgement to the seat.
     -- Measure from just before send to the observed acknowledgement on the node's monotonic clock, including ordered delivery.
     -- Use positive round times in the current one-second completion bucket and the 59 preceding buckets.
-    -- Divide the configured per-writer pipeline depth by their arithmetic mean in seconds and round down to whole Logkeeper batches per second.
+    -- Divide the pool node's effective per-seat depth by their arithmetic mean in seconds and round down to whole Logkeeper batches per second.
     -- With no samples in the window the estimate is absent.
     when: AppendCapacityRead(tier, appends_per_second, acknowledged_rounds)
     requires: tier.open

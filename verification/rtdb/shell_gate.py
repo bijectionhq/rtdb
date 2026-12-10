@@ -7335,7 +7335,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_seat_append_cannot_retry_an_unknown_outcome(self):
-        expired = "Err(WriteError::Definite(Refusal::Expired)) => segment,"
+        expired = "Err(WriteError::Definite(Refusal::Expired)) => {}"
         self.check_rejected_replacements(
             "seat-roll", "only a definite expiry gets a single resend at the same position",
             expired, (expired.replace(" =>", " | Err(WriteError::Unknown(_)) =>"),),

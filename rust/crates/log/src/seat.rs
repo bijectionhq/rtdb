@@ -17,7 +17,7 @@ use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::AppendCapacity, roll_lead};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, PipelineOccupancy}, roll_lead};
 
 fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
@@ -47,6 +47,7 @@ pub struct Seat {
     archive_limit: Option<u64>,
     scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
+    pipeline_occupancy: Arc<PipelineOccupancy>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
 }
 
@@ -152,6 +153,7 @@ impl Seat {
             archive_limit: None,
             scoped_heads: None,
             append_capacity: None,
+            pipeline_occupancy: Arc::default(),
             runtime_now: Box::new(runtime_now),
         }
     }
@@ -235,14 +237,24 @@ impl Seat {
     pub async fn ready(&self) {
         let held = self.held.read().await;
         if let Some(writer) = held.as_ref() {
-            writer.ready().await;
+            self.wait_for_pipeline_room(writer.as_ref()).await;
         }
     }
 
-    /// Waits for room in the capability's pipeline without waiting for the capability itself: false, at once, while a
-    /// roll or a withdrawal holds it. A caller holding appends in flight waits here, never in [`Self::ready`].
+    async fn wait_for_pipeline_room(&self, writer: &dyn Writer) {
+        if let Some(capacity) = &self.append_capacity {
+            capacity.ready(&self.pipeline_occupancy).await;
+        }
+        writer.ready().await;
+    }
+
+    /// Waits for Logkeeper's room without waiting for the capability or RTDB's adaptive limit.
+    /// When RTDB's slots are full the caller must first observe the outcomes it is already holding.
     pub async fn room(&self) -> bool {
         let Ok(held) = Arc::clone(&self.held).try_read_owned() else { return false };
+        if self.append_capacity.as_ref().is_some_and(|capacity| !capacity.has_room(&self.pipeline_occupancy)) {
+            return false;
+        }
         if let Some(writer) = held.as_ref() {
             writer.ready().await;
         }
@@ -254,24 +266,28 @@ impl Seat {
     /// sends it again at `at`: an `Expired` batch holds nowhere (API-v1 §5.2). Every other outcome is the caller's: an
     /// `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
     pub async fn append(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
-        let expired = {
-            let held = Arc::clone(&self.held).read_owned().await;
-            let Some(writer) = held.as_ref() else { return Err(WriteError::Definite(Refusal::Fenced)) };
-            writer.ready().await;
-            let segment = writer.segment().id;
-            match self.send_on(held, at, records.clone()) {
-                Err(WriteError::Definite(Refusal::Expired)) => segment,
-                outcome => return outcome?.await,
-            }
-        };
-        if self.roll(expired, None).await.is_err() {
+        let (segment, outcome) = self.send_waiting(at, &records).await;
+        match outcome {
+            Err(WriteError::Definite(Refusal::Expired)) => {}
+            outcome => return outcome?.await,
+        }
+        if self.roll(segment, None).await.is_err() {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        let held = Arc::clone(&self.held).read_owned().await;
-        if let Some(writer) = held.as_ref() {
-            writer.ready().await;
+        self.send_waiting(at, &records).await.1?.await
+    }
+
+    async fn send_waiting(&self, at: Lsn, records: &[Record]) -> (SegmentId, WriteResult<Pending>) {
+        loop {
+            let held = Arc::clone(&self.held).read_owned().await;
+            let segment = self.stand().segment.id;
+            let Some(writer) = held.as_ref() else { return (segment, Err(WriteError::Definite(Refusal::Fenced))) };
+            self.wait_for_pipeline_room(writer.as_ref()).await;
+            match self.send_on(held, at, records.to_vec()) {
+                Err(WriteError::Definite(Refusal::Busy)) => {}
+                outcome => return (segment, outcome),
+            }
         }
-        self.send_on(held, at, records)?.await
     }
 
     /// Sends on the capability `held` shares; the [`Pending`] keeps it shared until the outcome returns.
@@ -282,25 +298,35 @@ impl Seat {
         }) {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        let round = self.append_capacity.as_ref().filter(|_| !records.is_empty())
-            .map(|capacity| (Arc::clone(capacity), capacity.start()));
+        let round = self.append_capacity.as_ref().map(|capacity| {
+            capacity.claim(&self.pipeline_occupancy)
+                .map(|round| (Arc::clone(capacity), round))
+                .ok_or(WriteError::Definite(Refusal::Busy))
+        }).transpose()?;
         let stand = self.stand();
         let sent = (self.runtime_now)();
         let nonempty = !records.is_empty();
-        let pending = observed(&stand, writer.send(at, records))?;
+        let outcome = observed(&stand, writer.send(at, records));
+        if nonempty && let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
+            capacity.unknown(round);
+        }
+        let pending = outcome?;
         let (first, through) = (pending.at(), pending.last());
         Ok(Pending::new(first, through, Box::pin(async move {
             let appended = observed(&stand, pending.await);
             drop(held);
-            let appended = appended?;
-            if nonempty {
+            if nonempty && let Some((capacity, round)) = round {
+                match &appended {
+                    Ok(_) => capacity.acknowledge(&round),
+                    Err(WriteError::Unknown(_)) => capacity.unknown(&round),
+                    Err(WriteError::Definite(_)) => {}
+                }
+            }
+            if appended.is_ok() && nonempty {
                 let mut last = lock(&stand.acknowledged_send);
                 *last = (*last).max(Some(sent));
             }
-            if let Some((capacity, started)) = round {
-                capacity.acknowledge(started);
-            }
-            Ok(appended)
+            appended
         })))
     }
 
@@ -582,8 +608,15 @@ mod tests {
 
             let pending = writer.send(at, record()).unwrap();
             assert_eq!(capacity.estimate(), None);
+            assert!(matches!(writer.send(Lsn(at.0 + 1), record()), Err(WriteError::Definite(Refusal::Busy))));
+            assert!(!writer.room().await);
             pending.await.unwrap();
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 40);
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 20);
+            let first = writer.send(Lsn(at.0 + 1), record()).unwrap();
+            let second = writer.send(Lsn(at.0 + 2), record()).unwrap();
+            assert!(matches!(writer.send(Lsn(at.0 + 3), record()), Err(WriteError::Definite(Refusal::Busy))));
+            first.await.unwrap();
+            second.await.unwrap();
         });
     }
 

@@ -1,9 +1,14 @@
 //! A node's in-memory estimate of the append capacity of one writer in its pool.
 
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{
+    num::NonZeroUsize,
+    sync::{Arc, atomic::{AtomicUsize, Ordering}},
+    time::Duration,
+};
 
 use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, Tick};
+use tokio::sync::Notify;
 
 const WINDOW_SECONDS: usize = 60;
 
@@ -14,12 +19,49 @@ struct Bucket {
     elapsed: Duration,
 }
 
-/// A passive rolling mean of acknowledged append round times across the node's seats for one pool.
+/// Shared by the node's seats for one pool. Feedback changes the per-seat admission limit for future sends.
 pub struct AppendCapacity {
-    depth: NonZeroUsize,
+    cap: NonZeroUsize,
     clock: Arc<dyn Monotonic>,
     origin: Tick,
-    buckets: Mutex<[Bucket; WINDOW_SECONDS]>,
+    state: Mutex<CapacityState>,
+}
+
+struct CapacityState {
+    depth: usize,
+    generation: u64,
+    round_time: Option<Duration>,
+    buckets: [Bucket; WINDOW_SECONDS],
+}
+
+impl CapacityState {
+    fn set_depth(&mut self, depth: usize) {
+        if depth != self.depth {
+            self.depth = depth;
+            self.generation += 1;
+        }
+    }
+}
+
+/// A seat's occupancy. The permit held by each pending send releases one slot on completion or drop.
+#[derive(Default)]
+pub(crate) struct PipelineOccupancy {
+    claimed: AtomicUsize,
+    released: Notify,
+}
+
+pub(crate) struct Round {
+    occupancy: Arc<PipelineOccupancy>,
+    generation: u64,
+    saturated: bool,
+    sent: Tick,
+}
+
+impl Drop for Round {
+    fn drop(&mut self) {
+        self.occupancy.claimed.fetch_sub(1, Ordering::AcqRel);
+        self.occupancy.released.notify_waiters();
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,35 +72,87 @@ pub struct Estimate {
 }
 
 impl AppendCapacity {
-    pub fn new(depth: NonZeroUsize, clock: Arc<dyn Monotonic>) -> Self {
-        Self { depth, origin: clock.now(), clock, buckets: Mutex::new([Bucket::default(); WINDOW_SECONDS]) }
+    pub fn new(cap: NonZeroUsize, clock: Arc<dyn Monotonic>) -> Self {
+        let state = CapacityState { depth: 1, generation: 0, round_time: None, buckets: [Bucket::default(); WINDOW_SECONDS] };
+        Self { cap, origin: clock.now(), clock, state: Mutex::new(state) }
     }
 
-    pub(crate) fn start(&self) -> Tick { self.clock.now() }
+    pub(crate) fn has_room(&self, occupancy: &PipelineOccupancy) -> bool {
+        occupancy.claimed.load(Ordering::Acquire) < self.state.lock().depth
+    }
 
-    pub(crate) fn acknowledge(&self, sent: Tick) {
-        let mut buckets = self.buckets.lock();
+    pub(crate) async fn ready(&self, occupancy: &PipelineOccupancy) {
+        loop {
+            let released = occupancy.released.notified();
+            if self.has_room(occupancy) {
+                return;
+            }
+            released.await;
+        }
+    }
+
+    pub(crate) fn claim(&self, occupancy: &Arc<PipelineOccupancy>) -> Option<Round> {
+        let state = self.state.lock();
+        let claimed = occupancy.claimed.fetch_update(Ordering::AcqRel, Ordering::Acquire, |claimed| {
+            (claimed < state.depth).then_some(claimed + 1)
+        }).ok()?;
+        Some(Round {
+            occupancy: Arc::clone(occupancy),
+            generation: state.generation,
+            saturated: claimed + 1 == state.depth,
+            sent: self.clock.now(),
+        })
+    }
+
+    pub(crate) fn unknown(&self, round: &Round) {
+        let mut state = self.state.lock();
+        if round.generation == state.generation {
+            let depth = (state.depth / 2).max(1);
+            state.depth = depth;
+            // A suffix of one failed round must not keep reducing the limit, even at depth one.
+            state.generation += 1;
+        }
+    }
+
+    pub(crate) fn acknowledge(&self, round: &Round) {
+        let mut state = self.state.lock();
         let now = self.clock.now();
-        let elapsed = now - sent;
+        let elapsed = now - round.sent;
         if elapsed.is_zero() {
             return;
         }
         let second = (now - self.origin).as_secs();
-        let bucket = &mut buckets[(second % WINDOW_SECONDS as u64) as usize];
+        let bucket = &mut state.buckets[(second % WINDOW_SECONDS as u64) as usize];
         if bucket.second != second {
             *bucket = Bucket { second, ..Bucket::default() };
         }
         bucket.count = bucket.count.saturating_add(1);
         bucket.elapsed = bucket.elapsed.saturating_add(elapsed);
+
+        if round.generation != state.generation {
+            return;
+        }
+        let baseline = state.round_time.unwrap_or(elapsed);
+        if elapsed >= baseline.saturating_mul(2) {
+            let depth = (state.depth / 2).max(1);
+            state.set_depth(depth);
+            state.round_time = Some(elapsed);
+        } else {
+            state.round_time = Some(baseline.saturating_sub(baseline / 8).saturating_add(elapsed / 8));
+            if round.saturated {
+                let depth = (state.depth + 1).min(self.cap.get());
+                state.set_depth(depth);
+            }
+        }
     }
 
-    /// Pipeline depth divided by the mean round time of acknowledgements in the current and previous 59 seconds.
+    /// Effective depth divided by the mean round time of acknowledgements in the current and previous 59 seconds.
     pub fn estimate(&self) -> Option<Estimate> {
-        let buckets = self.buckets.lock();
+        let state = self.state.lock();
         let age = self.clock.now() - self.origin;
         let mut newest = None;
         let (mut count, mut elapsed_nanos) = (0u128, 0u128);
-        for bucket in buckets.iter().filter(|bucket| {
+        for bucket in state.buckets.iter().filter(|bucket| {
             bucket.count > 0 && age.as_secs().saturating_sub(bucket.second) < WINDOW_SECONDS as u64
         }) {
             newest = newest.max(Some(bucket.second));
@@ -66,7 +160,7 @@ impl AppendCapacity {
             elapsed_nanos += bucket.elapsed.as_nanos();
         }
         let expiry = Duration::from_secs(newest?.saturating_add(WINDOW_SECONDS as u64));
-        let rate = count * self.depth.get() as u128 * 1_000_000_000 / elapsed_nanos;
+        let rate = count * state.depth as u128 * 1_000_000_000 / elapsed_nanos;
         Some(Estimate { appends_per_second: rate.min(u128::from(u64::MAX)) as u64, valid_for: expiry.saturating_sub(age) })
     }
 }
@@ -80,25 +174,65 @@ mod tests {
     fn append_capacity_smooths_round_times_and_expires_samples_by_completion_second() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
+        let capacity = AppendCapacity::new(NonZeroUsize::MIN, clock.clone());
+        let occupancy = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
-            capacity.acknowledge(capacity.start());
+            capacity.acknowledge(&capacity.claim(&occupancy).unwrap());
             assert_eq!(capacity.estimate(), None);
-            let sent = capacity.start();
+            let round = capacity.claim(&occupancy).unwrap();
             clock.sleep(Duration::from_millis(100)).await;
-            capacity.acknowledge(sent);
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 160);
+            capacity.acknowledge(&round);
+            drop(round);
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 10);
 
             clock.sleep(Duration::from_millis(900)).await;
-            let sent = capacity.start();
+            let round = capacity.claim(&occupancy).unwrap();
             clock.sleep(Duration::from_millis(300)).await;
-            capacity.acknowledge(sent);
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 80);
+            capacity.acknowledge(&round);
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 5);
 
             clock.sleep(Duration::from_millis(58_700)).await;
-            assert_eq!(capacity.estimate(), Some(Estimate { appends_per_second: 53, valid_for: Duration::from_secs(1) }));
+            assert_eq!(capacity.estimate(), Some(Estimate { appends_per_second: 3, valid_for: Duration::from_secs(1) }));
             clock.sleep(Duration::from_secs(1)).await;
             assert_eq!(capacity.estimate(), None);
+        });
+    }
+
+    #[test]
+    fn adaptive_append_depth_uses_saturation_latency_and_unknown_at_the_current_depth() {
+        let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
+        let clock = effects.effects().monotonic().clone();
+        let capacity = AppendCapacity::new(NonZeroUsize::new(4).unwrap(), clock.clone());
+        let seat = Arc::new(PipelineOccupancy::default());
+        effects.block_on(async move {
+            for depth in 1..=4 {
+                let rounds: Vec<_> = (0..depth).map(|_| capacity.claim(&seat).unwrap()).collect();
+                assert!(capacity.claim(&seat).is_none());
+                clock.sleep(Duration::from_millis(20)).await;
+                for round in &rounds {
+                    capacity.acknowledge(round);
+                }
+                assert_eq!(capacity.estimate().unwrap().appends_per_second, (depth + 1).min(4) * 50);
+            }
+
+            let stalled: Vec<_> = (0..4).map(|_| capacity.claim(&seat).unwrap()).collect();
+            clock.sleep(Duration::from_millis(40)).await;
+            capacity.acknowledge(&stalled[0]);
+            assert_eq!(capacity.state.lock().depth, 2);
+            assert!(capacity.claim(&seat).is_none());
+            capacity.unknown(&stalled[1]);
+            assert_eq!(capacity.state.lock().depth, 2);
+            drop(stalled);
+
+            let unknown = capacity.claim(&seat).unwrap();
+            let behind = capacity.claim(&seat).unwrap();
+            capacity.unknown(&unknown);
+            capacity.unknown(&behind);
+            assert_eq!(capacity.state.lock().depth, 1);
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 45);
+            assert!(capacity.claim(&seat).is_none());
+            drop((unknown, behind));
+            assert!(capacity.claim(&seat).is_some());
         });
     }
 }

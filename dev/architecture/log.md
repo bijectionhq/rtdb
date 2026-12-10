@@ -10,8 +10,14 @@ Keeper equivocation withdraws the writer, fences its seat, and durably quarantin
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
-The configured `pipelineDepth` (Logkeeper's default when unset) divided by the mean round time in the current bucket and 59 preceding buckets, rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second at that depth.
-The estimate reflects the observed batch mix and keeper conditions, and can change under a different load or degree of pipeline occupancy.
+The pool node's effective depth applies independently to each seat's in-flight count and starts at one, with configured `pipelineDepth` (Logkeeper's default when unset) as its hard ceiling.
+An acknowledged round that filled the seat's effective depth adds one slot, so an idle seat cannot probe beyond one spare slot.
+A round at least twice the smoothed acknowledged time or an Unknown outcome halves the depth, to a minimum of one.
+The smoothing gives a new sample one eighth of the weight and takes the slow sample as the baseline after a latency reduction so the depth can recover at a new steady latency.
+One change invalidates feedback from earlier sends for the controller, so a failed suffix cannot repeatedly reduce the depth.
+Already claimed rounds drain normally after a decrease.
+A group that encounters the adaptive limit partway through defers its remaining appends until the groups already sent return.
+The effective depth divided by the mean round time in the current bucket and 59 preceding buckets, rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second.
 The node has no estimate once the window contains no acknowledgements.
 `SegmentLog::send` splits a batch at the log's limits and sends its groups behind one another; a later group the seat cannot take now is sent by the pending batch after every earlier group returned, through the rolling `Seat::append`, and the batch `holds` the pipeline until then.
 A batch's failure is `AppendFailure::Definite` only when nothing of it was sent (an equivocation never is); unknown on any group, or a failure after a group committed, is unknown for the whole batch.
