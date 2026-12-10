@@ -644,8 +644,18 @@ impl crate::exact_mirror::ExactMasking for ExactMaskWitness {
 
 #[derive(Debug, Default)]
 struct LedgerCache {
-    ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,
+    ledgers: BTreeMap<Uuid, CapturedLedger>,
     current: Option<Arc<LineageErasures>>,
+}
+
+#[derive(Debug)]
+struct CapturedLedger {
+    positions: Vec<u64>,
+    masks: LineageErasures,
+}
+
+impl CapturedLedger {
+    fn newest(&self) -> Option<u64> { self.positions.last().copied() }
 }
 
 /// Passive: one database's reader over its lineage chain's erase ledgers (Pass D §4, N22).
@@ -677,15 +687,37 @@ impl ErasureReader {
     /// The newest entry of each ledger of the chain as of the last refresh.
     pub fn mark(&self) -> LedgerMark {
         let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        LedgerMark(cache.ledgers.iter().map(|(db, (newest, _))| (*db.as_bytes(), *newest)).collect())
+        LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect())
     }
 
     /// [`Self::mark`], once the ledgers have been read at all.
     pub fn read_mark(&self) -> Option<LedgerMark> {
         let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         cache.current.as_ref().map(|_| {
-            LedgerMark(cache.ledgers.iter().map(|(db, (newest, _))| (*db.as_bytes(), *newest)).collect())
+            LedgerMark(cache.ledgers.iter().map(|(db, ledger)| (*db.as_bytes(), ledger.newest())).collect())
         })
+    }
+
+    /// Reads the exact subjects of a newly reflected ancestor suffix from the captured committed prefix.
+    /// The upper bound must name an entry in that prefix, even if a later refresh has advanced the capture.
+    pub async fn inherited_subjects(
+        &self, issuer: Uuid, after: Option<u64>, through: u64,
+    ) -> Result<Vec<ErasedSubjects>> {
+        let positions = {
+            let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let ledger = cache.ledgers.get(&issuer).filter(|_| issuer != self.own)
+                .ok_or_else(|| corrupt("The inherited erase suffix names an uncaptured ancestor ledger"))?;
+            let end = ledger.positions.binary_search(&through)
+                .map_err(|_| corrupt("The inherited erase suffix ends outside the captured ledger prefix"))? + 1;
+            let start = ledger.positions[..end].partition_point(|position| Some(*position) <= after);
+            ledger.positions[start..end].to_vec()
+        };
+        let mut suffix = Vec::with_capacity(positions.len());
+        for position in positions {
+            let (_, entry_subjects) = subjects(self.store.as_ref(), &self.domain, issuer, position).await?;
+            suffix.push(entry_subjects);
+        }
+        Ok(suffix)
     }
 
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
@@ -697,7 +729,7 @@ impl ErasureReader {
     pub async fn refresh(&self, chain: &[Uuid], limit: u64, ancestors: AncestorMarks) -> Result<Arc<LineageErasures>> {
         let cached_newest: BTreeMap<Uuid, Option<u64>> = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            cache.ledgers.iter().map(|(db, (newest, _))| (*db, *newest)).collect()
+            cache.ledgers.iter().map(|(db, ledger)| (*db, ledger.newest())).collect()
         };
         let mut masked = BTreeMap::new();
         if let Some(marks) = &self.marks {
@@ -723,34 +755,34 @@ impl ErasureReader {
             let newest = positions.last().copied();
             if cached.is_some_and(|cached| cached == newest) { continue; }
             let mut erased = LineageErasures::default();
-            for position in positions {
+            for &position in &positions {
                 let (entry, subjects) = subjects(store, domain, *db, position).await?;
                 entry.read_into(&mut erased, *db, position, &subjects);
                 erased.record_inflight_until(entry.t_e, entry.inflight()?.deadline(entry.t_e));
                 within(erased.subjects(), limit)?;
             }
-            read.insert(*db, (newest, erased));
+            read.insert(*db, CapturedLedger { positions, masks: erased });
         }
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        read.retain(|db, (newest, _)| cache.ledgers.get(db).is_none_or(|(current, _)| *newest > *current));
+        read.retain(|db, ledger| cache.ledgers.get(db).is_none_or(|current| ledger.newest() > current.newest()));
         let dropped = cache.ledgers.keys().any(|db| !chain.contains(db));
         if let Some(current) = &cache.current && read.is_empty() && !dropped {
             return Ok(Arc::clone(current));
         }
-        let held = |db: &Uuid| read.get(db).or_else(|| cache.ledgers.get(db)).map(|(_, erased)| erased.subjects()).unwrap_or(0);
+        let held = |db: &Uuid| read.get(db).or_else(|| cache.ledgers.get(db)).map(|ledger| ledger.masks.subjects()).unwrap_or(0);
         within(chain.iter().map(held).sum(), limit)?;
         cache.ledgers.retain(|db, _| chain.contains(db));
         cache.ledgers.extend(read);
         let mut merged = LineageErasures::default();
-        for (db, (newest, erased)) in &cache.ledgers {
+        for (db, ledger) in &cache.ledgers {
             if *db == self.own {
-                merged.extend(erased);
-                merged.read_own_through(*newest);
+                merged.extend(&ledger.masks);
+                merged.read_own_through(ledger.newest());
             } else {
-                merged.extend_inherited(erased);
-                merged.read_through(*db.as_bytes(), *newest);
+                merged.extend_inherited(&ledger.masks);
+                merged.read_through(*db.as_bytes(), ledger.newest());
             }
         }
         let merged = Arc::new(merged);
@@ -1166,6 +1198,38 @@ mod tests {
         marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
         let raised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
+    }
+
+    #[tokio::test]
+    async fn inherited_subjects_hold_the_reflected_suffix_after_a_later_capture() -> Result<()> {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (root, fork) = (Uuid::from_u128(83), Uuid::from_u128(84));
+        let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
+        let table = TableRef::new("public", "docs");
+        let iid = Iid([4; 16]);
+        let exact = EraseMark { time: Timestamp(10), ordinal: 3 };
+        write(store.as_ref(), "test", root, 6, Timestamp(20), Timestamp(90), &[(table.clone(), iid, 5)],
+            &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
+        write(store.as_ref(), "test", root, 8, Timestamp(30), Timestamp(90), &[],
+            &[(table.clone(), iid, exact)], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
+        write(store.as_ref(), "test", root, 11, Timestamp(40), Timestamp(90), &[(table.clone(), iid, 8)],
+            &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
+
+        marks.advance(root, MaskingMark { erase: Some(8) }).await?;
+        reader.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
+        assert!(reader.inherited_subjects(root, Some(6), 11).await.is_err());
+        assert!(reader.inherited_subjects(root, Some(6), 7).await.is_err());
+
+        marks.advance(root, MaskingMark { erase: Some(11) }).await?;
+        reader.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await?;
+        let suffix = reader.inherited_subjects(root, Some(6), 8).await?;
+        assert_eq!(suffix.len(), 1);
+        assert_eq!(suffix[0].t_e, Timestamp(30));
+        assert!(suffix[0].of(&table).is_none());
+        assert_eq!(suffix[0].versions_of(&table), Some(&BTreeMap::from([(iid, BTreeSet::from([exact]))])));
+        Ok(())
     }
 
     #[tokio::test]

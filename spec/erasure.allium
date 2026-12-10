@@ -247,6 +247,8 @@ rule ErasedUnitsStayClosed {
     -- For a shared mask reader, the observed masking mark is the commit boundary of the ledger prefix.
     -- An entry listed beyond that mark supplies no mask, and a missing marked entry refuses admission.
     -- Concurrent refreshes of one ledger cannot replace its cached prefix with a shorter one.
+    -- Inherited text correction planning reads the exact subject marks strictly after the reflected prefix, through the captured ancestor entry.
+    -- A later refresh cannot change the upper bound held by the planner.
     -- A crash anywhere before the acknowledgement leaves the entry owed, and the restarted writer writes it and raises
     -- the mark before it acknowledges the erase or opens writes.
     -- Before deciding a write, every database whose chain holds another ledger reads that ledger's masking mark

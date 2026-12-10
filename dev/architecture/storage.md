@@ -19,6 +19,10 @@ Each recovery-region S3 or KMS origin needs its own entry in the grant.
 
 ### Closed units in the erase ledger
 
+The shared erase reader retains the admitted entry positions alongside each merged lineage mask.
+An inherited text correction planner can open only the ledger entries after the previously reflected prefix through its captured upper entry.
+The positions distinguish whole-subject marks and version-exact marks without interpreting the merged mask as a new erase.
+
 An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the subjects and versions it masks, the units an erase by unit closed, each only by its domain-separated SHA-256 digest (`Entry.units`, the 32 bytes of `rtdb_value::unit_digest::UnitDigest`), so the store keeps no plaintext unit.
 The root's entries are the fork family's one record of the closure: every family member's `ErasureReader` reads its chain's ledgers into `LineageErasures`, whose closed digests refuse a later write of the unit (spec/erasure.allium, `ErasedUnitsStayClosed`).
 The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.

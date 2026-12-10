@@ -525,8 +525,14 @@ class ShellTests(unittest.TestCase):
              "for position in listed_through(store, domain, db, mark).await?.into_iter()",
              "for position in listed(store, domain, db).await?.into_iter()"),
             ("an older refresh cannot replace a newer cached ledger prefix",
-             "read.retain(|db, (newest, _)| cache.ledgers.get(db).is_none_or(|(current, _)| *newest > *current));",
+             "read.retain(|db, ledger| cache.ledgers.get(db).is_none_or(|current| ledger.newest() > current.newest()));",
              ""),
+            ("inherited correction subjects come only from the bounded captured ancestor suffix",
+             "let end = ledger.positions.binary_search(&through)",
+             "let end = ledger.positions.binary_search(&ledger.newest().unwrap())"),
+            ("inherited correction subjects come only from the bounded captured ancestor suffix",
+             "partition_point(|position| Some(*position) <= after)",
+             "partition_point(|position| Some(*position) < after)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
