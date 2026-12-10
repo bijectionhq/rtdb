@@ -5237,6 +5237,7 @@
    "rtdb.tx.PublicationPart.ops=2",
    "rtdb.tx.PublicationPartRef.body_bytes=3",
    "rtdb.tx.PublicationPartRef.digest=2",
+   "rtdb.tx.PublicationPartRef.protected_pages=5",
    "rtdb.tx.PublicationPartRef.root=1",
    "rtdb.tx.PublicationPartRef.units=4",
    "rtdb.tx.PutRow.columns=7",

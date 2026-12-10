@@ -86,6 +86,7 @@ The sealed parent is read-only: it folds nothing after its seal, so its restorab
 So a reader pinned before a split finishes on the sealed parent, and new reads and holds open on the children (round-30 J8).
 Typed snapshot reads of a sealed parent are `SealedRead` (`rtdb_adapter_server::cell::heads::route::sealed_read`): the queries a live `Read` answers, at one exact cut from the pinned floor through the terminal cut, with the cut's frame digest and Exact seal, refused `CutRetired` below the floor, `CutUnsealable` above the terminal cut and `BasisRetired{HOLD_EXPIRED}` outside the hold; `SealedChanges` pages the same history's changes under the same fixed floor.
 The staged-publication register checkpoints the immutable directory root together with its staging-stock balance.
+Protected parts keep ordered page references in their directory leaf so reachability can enumerate their payload allocations after a key puncture.
 The same checkpoint carries the abandonment receipt tree even when the remaining staging charge is zero.
 The staging families retain their pre-receipt schema ID for edits and snapshots with no abandonment tree.
 The transaction batch family retains the signed descriptor IDs on either side of the publication intent addition.

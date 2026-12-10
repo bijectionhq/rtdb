@@ -154,6 +154,8 @@ A publication has one receipt key per authenticated principal and client publica
 The receipt fingerprint binds the keyed manifest and the complete ordered submission, including the terminal operations and time window.
 The transaction decoder verifies that a staged publication's retained receipt belongs to both that publication key and that fingerprint.
 The manifest commits to each part's stable placement cell span and name, in addition to the digest of its canonical body.
+The directory authenticates the ordered page references for a protected body and charges them against staging stock.
+Publish checks each page and the complete canonical body before judging the joint submission.
 The submit frame repeats the manifest so its digest identifies a receipt for that publication.
 A successful publication folds its staging-root change as transaction metadata at the same version as its receipt.
 An effect-free successful publication also receives an applied receipt at its own version.

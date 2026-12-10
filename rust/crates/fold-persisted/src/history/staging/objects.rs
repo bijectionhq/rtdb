@@ -9,7 +9,7 @@ use rtdb_value::error::Result;
 
 use crate::cow_tree::{self, PageReader};
 
-use super::{StagingPartRef, StagingRoot};
+use super::{PartBody, StagingPartRef, StagingRoot};
 
 pub struct StagingPageReader<'a> {
     store: &'a UnitStore,
@@ -35,12 +35,12 @@ impl StagingRoot {
         if let Some(directory) = self.directory() {
             let mut parts = Vec::new();
             let directory_pages = cow_tree::reachable_with_rows(pages, directory, |row| {
-                parts.push(StagingPartRef::decode(&row.value)?.root);
+                parts.push(StagingPartRef::decode(&row.value)?);
                 Ok(())
             }).await?;
             append(&mut objects, directory_pages)?;
             for body in parts {
-                append(&mut objects, cow_tree::reachable(pages, &body).await?)?;
+                append(&mut objects, body.reachable_pages(pages).await?)?;
             }
         }
         if let Some(abandoned) = self.abandoned() {
@@ -50,6 +50,16 @@ impl StagingRoot {
             append(&mut objects, cow_tree::reachable(pages, custody).await?)?;
         }
         Ok(objects)
+    }
+}
+
+impl StagingPartRef {
+    /// Allocations kept by this part. Protected payload pages can already be punctured.
+    pub async fn reachable_pages(&self, pages: &dyn PageReader) -> Result<Vec<RootRef>> {
+        match &self.body {
+            PartBody::Tree(root) => cow_tree::reachable(pages, root).await,
+            PartBody::Protected(chunks) => Ok(chunks.clone()),
+        }
     }
 }
 

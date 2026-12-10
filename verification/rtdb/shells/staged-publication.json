@@ -104,7 +104,8 @@
       ],
       "require": {
         "staging reachability includes the unit custody tree": "if let Some\\(custody\\) = self\\.unit_custody\\(\\) \\{\\s*append\\(&mut objects, cow_tree::reachable\\(pages, custody\\)\\.await\\?\\)\\?;",
-        "staging reachability follows the authenticated directory's part references": "(?s)let directory_pages = cow_tree::reachable_with_rows\\(pages, directory, \\|row\\| \\{\\s*parts\\.push\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\.root\\);.*?for body in parts \\{\\s*append\\(&mut objects, cow_tree::reachable\\(pages, &body\\)\\.await\\?\\)\\?;"
+        "staging reachability follows the authenticated directory's part references": "(?s)let directory_pages = cow_tree::reachable_with_rows\\(pages, directory, \\|row\\| \\{\\s*parts\\.push\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\);.*?for body in parts \\{\\s*append\\(&mut objects, body\\.reachable_pages\\(pages\\)\\.await\\?\\)\\?;",
+        "protected staged page inventory needs no payload key": "PartBody::Protected\\(chunks\\) => Ok\\(chunks\\.clone\\(\\)\\)"
       }
     },
     {
@@ -136,8 +137,10 @@
         "rust/crates/fold-persisted/src/history/staging/body.rs"
       ],
       "require": {
-        "a part load authenticates the body size and digest": "index == 0 \\|\\| remaining != 0 \\|\\| Self::digest_body\\(&body\\) != self\\.digest",
-        "the complete part tree must have the declared page sequence": "(?s)cow_tree::visit_all\\(pages, &self\\.root, memory, \\|row\\| \\{\\s*if \\(index != 0 && remaining == 0\\) \\|\\| row\\.key\\.as_slice\\(\\) != index\\.to_be_bytes\\(\\)\\.as_slice\\(\\)\\s*\\|\\| row\\.value\\.len\\(\\) != remaining\\.min\\(BODY_PAGE_BYTES\\).*?remaining -= row\\.value\\.len\\(\\);\\s*body\\.extend\\(row\\.value\\);"
+        "a part load authenticates the body size and digest": "(?s)let body = match &self\\.body \\{.*?if Self::digest_body\\(&body\\) != self\\.digest \\{.*?async fn open_tree\\(.*?if index == 0 \\|\\| remaining != 0",
+        "the complete part tree must have the declared page sequence": "(?s)cow_tree::visit_all\\(pages, root, memory, \\|row\\| \\{\\s*if \\(index != 0 && remaining == 0\\) \\|\\| row\\.key\\.as_slice\\(\\) != index\\.to_be_bytes\\(\\)\\.as_slice\\(\\)\\s*\\|\\| row\\.value\\.len\\(\\) != remaining\\.min\\(BODY_PAGE_BYTES\\).*?remaining -= row\\.value\\.len\\(\\);\\s*body\\.extend\\(row\\.value\\);",
+        "protected staged pages authenticate each chunk against its reference": "(?s)let bytes = pages\\.get_page\\(page\\)\\.await\\?;\\s*if bytes\\.len\\(\\) as u64 != page\\.length \\|\\| cow_page::digest\\(&bytes\\) != page\\.digest",
+        "protected staged pages form one complete ordered sequence of distinct allocations": "(?s)for page in pages \\{\\s*if remaining == 0 \\|\\| page\\.length != remaining\\.min\\(BODY_PAGE_BYTES as u64\\) \\|\\| page\\.height != 0\\s*\\|\\| !page\\.summary\\.is_empty\\(\\) \\|\\| !allocations\\.insert\\(page\\.address\\).*?remaining -= page\\.length;\\s*\\}\\s*if remaining != 0"
       }
     },
     {

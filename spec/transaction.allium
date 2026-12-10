@@ -399,6 +399,7 @@ entity TypedSubmit {
 
 -- A staged publication assembles one TypedSubmit from the exact keyed manifest and its terminal operations.
 -- Each manifest entry binds the stable cell range and part name to the authenticated body.
+-- Protected parts charge their direct page references to staging stock and authenticate every page and the complete body before judging a publication.
 -- The joint publication checks each body's row addresses under the declarations of the corresponding arm.
 -- The placement owner at the order point determines who takes part in the decision.
 -- Its condition members and selected mutations compose across parts under one assigned version and history time.

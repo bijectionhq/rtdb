@@ -55,11 +55,13 @@ impl<'a> Directory<'a> {
         }
         let units = body.units();
         let old_charge = match previous {
-            Some(part) => part_charge(&address, part.body_bytes, part.units.len()).ok_or_else(exhausted)?,
+            Some(part) => part_charge(&address, part.body_bytes, part.units.len(), part.protected_reference_bytes()).ok_or_else(exhausted)?,
             None => 0,
         };
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
-        let next_charge = part_charge(&address, encoded.len() as u64, units.len())
+        let body_bytes = encoded.len() as u64;
+        let references = if units.is_empty() { 0 } else { StagingPartRef::charge_protected_references(body_bytes) };
+        let next_charge = part_charge(&address, body_bytes, units.len(), references)
             .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
             return Err(exhausted());
@@ -109,7 +111,7 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, StagingPartRef>,
     ) -> Result<(u64, StagingRootEdit)> {
         let released = parts.iter().try_fold(0u64, |sum, (key, part)| {
-            sum.checked_add(part_charge(key, part.body_bytes, part.units.len())?)
+            sum.checked_add(part_charge(key, part.body_bytes, part.units.len(), part.protected_reference_bytes())?)
         }).ok_or_else(|| invalid("The publication charge overflowed"))?;
         let remaining = root.charged_bytes().checked_sub(released).ok_or_else(|| invalid("The publication exceeds its staging balance"))?;
         let edits = parts.keys().map(|key| Edit::Delete(entry_key(id, key))).collect();
@@ -240,11 +242,11 @@ fn manifest(parts: &BTreeMap<PartKey, StagingPartRef>) -> Digest {
     publication::manifest_digest(parts.iter().map(|(key, part)| (key, &part.digest)))
 }
 
-fn part_charge(key: &PartKey, body_bytes: u64, units: usize) -> Option<u64> {
+fn part_charge(key: &PartKey, body_bytes: u64, units: usize, references: u64) -> Option<u64> {
     let address_bytes = key.charged_bytes();
     // Each unit contributes its digest to the part descriptor and a unit-prefixed directory key to the reverse tree.
     let custody_bytes = (units as u64).checked_mul(98 + address_bytes)?;
-    body_bytes.checked_add(address_bytes)?.checked_add(custody_bytes)
+    body_bytes.checked_add(address_bytes)?.checked_add(custody_bytes)?.checked_add(references)
 }
 
 fn custody_key(unit: UnitDigest, address: &[u8]) -> Vec<u8> {
@@ -345,7 +347,8 @@ mod tests {
         assert!(directory.part_keys_for_unit(&before, old).await.unwrap().is_empty());
         assert_eq!(directory.part_keys_for_unit(&stage.next, old).await.unwrap(), [entry.clone()]);
         let charge = stage.next.charged_bytes();
-        assert_eq!(charge, body(b"old").encode().len() as u64 + 98 + 2 * key.charged_bytes());
+        let body_bytes = body(b"old").encode().len() as u64;
+        assert_eq!(charge, body_bytes + 98 + 2 * key.charged_bytes() + StagingPartRef::charge_protected_references(body_bytes));
         let (second, replacement) = directory.stage(
             &stage.next, &id, key.clone(), Some(first.part), body(b"new"), charge, None,
         ).await.unwrap();
@@ -388,12 +391,18 @@ mod tests {
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
-        let body_keys = |parts: BTreeMap<PartKey, StagingPartRef>| parts.into_values()
-            .map(|part| ObjectKey::new(part.root.object_key()).unwrap()).collect::<std::collections::BTreeSet<_>>();
+        async fn body_keys(pages: &PackedPageStore, parts: BTreeMap<PartKey, StagingPartRef>) -> BTreeSet<ObjectKey> {
+            let mut keys = BTreeSet::new();
+            for part in parts.into_values() {
+                keys.extend(part.reachable_pages(pages).await.unwrap().into_iter()
+                    .map(|page| ObjectKey::new(page.object_key()).unwrap()));
+            }
+            keys
+        }
         let entries = recovered.entries(&root, &id).await.unwrap();
         assert_eq!(entries.keys().map(|key| key.cell).collect::<Vec<_>>(), [PartCell::HOME, PartCell::at(Cell::At(7))]);
-        let abandoned_bodies = body_keys(recovered.entries(&root, &id).await.unwrap());
-        let retained_bodies = body_keys(recovered.entries(&root, &other).await.unwrap());
+        let abandoned_bodies = body_keys(&pages, recovered.entries(&root, &id).await.unwrap()).await;
+        let retained_bodies = body_keys(&pages, recovered.entries(&root, &other).await.unwrap()).await;
         let reachable = root.reachable_objects(&pages).await.unwrap();
         assert!(abandoned_bodies.is_subset(&reachable));
         assert!(retained_bodies.is_subset(&reachable));

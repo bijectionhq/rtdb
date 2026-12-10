@@ -19,29 +19,51 @@ mod part_proto {
 /// One leaf in the staged-publication directory.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StagingPartRef {
-    pub root: RootRef,
+    body: PartBody,
     pub digest: Digest,
     pub body_bytes: u64,
     pub units: BTreeSet<UnitDigest>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum PartBody {
+    Tree(RootRef),
+    Protected(Vec<RootRef>),
+}
+
 impl StagingPartRef {
     pub fn encode(&self) -> Vec<u8> {
+        let (root, protected_pages) = match &self.body {
+            PartBody::Tree(root) => (Some(root.encode()), Vec::new()),
+            PartBody::Protected(chunks) => (None, chunks.iter().map(RootRef::encode).collect()),
+        };
         part_proto::PublicationPartRef {
-            root: Some(self.root.encode()),
+            root,
             digest: Some(self.digest.to_vec()),
             body_bytes: Some(self.body_bytes),
             units: self.units.iter().map(|unit| unit.0.to_vec()).collect(),
+            protected_pages,
         }.encode_to_vec()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let wire = part_proto::PublicationPartRef::decode(bytes).map_err(|_| invalid())?;
+        let units: BTreeSet<_> = wire.units.into_iter().map(|unit| unit.try_into().map(UnitDigest).map_err(|_| invalid())).collect::<Result<_>>()?;
+        let body_bytes = wire.body_bytes.ok_or_else(invalid)?;
+        let body = match wire.root {
+            Some(root) if wire.protected_pages.is_empty() => PartBody::Tree(RootRef::decode(&root)?),
+            None if !units.is_empty() => {
+                let pages = wire.protected_pages.into_iter().map(|page| RootRef::decode(&page)).collect::<Result<Vec<_>>>()?;
+                body::validate_protected_pages(body_bytes, &pages)?;
+                PartBody::Protected(pages)
+            }
+            _ => return Err(invalid()),
+        };
         let part = Self {
-            root: RootRef::decode(&wire.root.ok_or_else(invalid)?)?,
+            body,
             digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
-            body_bytes: wire.body_bytes.ok_or_else(invalid)?,
-            units: wire.units.into_iter().map(|unit| unit.try_into().map(UnitDigest).map_err(|_| invalid())).collect::<Result<_>>()?,
+            body_bytes,
+            units,
         };
         if part.encode() != bytes { return Err(invalid()); }
         Ok(part)
@@ -251,7 +273,7 @@ mod tests {
         original.extend_from_slice(&[0x12, 32]);
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
-        let part = StagingPartRef { root, digest: [5; 32], body_bytes: 19, units: BTreeSet::new() };
+        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new() };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
     }
