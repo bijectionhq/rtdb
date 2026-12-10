@@ -1993,7 +1993,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let end = writer.unwrap().append(Lsn(1), vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
     let root = ColdRoot::Root(RootRef {
         through: end.end, last_masking: Lsn(0), depth: 0,
-        root_publish: rtdb_budget::kernel::RootPublish {
+        root_publish: rtdb_fold_persisted::catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1),
             root: [7; 32], codec: 1, chain: end.chain, fold: [8; 32],
             t_through: rtdb_value::timestamp::Timestamp(9), reader_lease_floor: rtdb_value::timestamp::Timestamp(0),

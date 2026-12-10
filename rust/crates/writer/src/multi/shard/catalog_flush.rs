@@ -26,7 +26,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
-use rtdb_budget::{kernel::RootPublish, memory::MemoryBudget};
+use {rtdb_fold_persisted::catalog::publish::RootPublish, rtdb_budget::memory::MemoryBudget};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_fold_persisted::{

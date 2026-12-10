@@ -235,10 +235,8 @@ pub(crate) fn dispatch(
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_budget::{
-        kernel::{DatabaseId, ObjectName, Publication},
-        memory::MemoryBudget,
-    };
+    use rtdb_budget::{kernel::{DatabaseId, ObjectName}, memory::MemoryBudget};
+    use rtdb_fold_persisted::catalog::publish::Publication;
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{
         history::DbHead,

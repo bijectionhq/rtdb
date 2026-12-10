@@ -92,7 +92,7 @@ fn check_bounds(record: &PublishRecord, compaction_horizon: Timestamp, last_rest
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_budget::kernel::{DatabaseId, Publication};
+    use {rtdb_budget::kernel::DatabaseId, crate::catalog::publish::Publication};
     use rtdb_value::coord::Lsn;
 
     fn record(inputs: Vec<ObjectName>, horizon: Option<Timestamp>) -> PublishRecord {

@@ -1121,7 +1121,7 @@ mod tests {
     use rtdb_store::ObjectRead;
 
     use rtdb_columnar::page_layout::ObjectForm;
-    use rtdb_budget::{memory::MemoryBudget, kernel::Publication};
+    use {rtdb_budget::memory::MemoryBudget, crate::catalog::publish::Publication};
 
     use super::*;
     use super::sketch_images::SketchImage;

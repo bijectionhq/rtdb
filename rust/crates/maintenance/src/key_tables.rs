@@ -2,7 +2,7 @@ use rtdb_fold_persisted::catalog::{Admission, PublishRecord, proto::publication}
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_columnar::page_layout::ObjectForm;
-use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::{ObjectRef, Publication}};
+use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;

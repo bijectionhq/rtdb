@@ -7,7 +7,7 @@ Source, bound in `shells/shard-image.json`:
 - `fold-persisted/src/pages/pages.rs`: `FoldImage::with_frontier(frontier, through)` records `frontier` only where it
   differs from `Version(through)`, and `FoldImage::frontier(through)` reads the record, else `Version(through)`;
   `BoundedCatalog::frontier` reads it at the root's own position. `fold-persisted/src/sections/catalog.rs` writes and reads
-  `RootPublish.frontier` the same way and refuses a recorded frontier equal to the covered position.
+  `catalog::publish::RootPublish.frontier` the same way and refuses a recorded frontier equal to the covered position.
 - `writer/src/multi/shard/catalog_flush.rs` (`flush_shard`): a shard's root records `with_frontier(frontier, through)`
   and its root of roots entry is `ShardRoot { .., frontier, through }`, the same pair.
 - `fold-persisted/src/pages/pages/shards.rs`: `ShardRoot::serves_exact_read(v)` is `frontier <= v`, and

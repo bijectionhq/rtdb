@@ -713,7 +713,7 @@ mod tests {
     use rtdb_columnar::object_keys::TrieKey;
     use {
         rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
-        rtdb_budget::kernel::{ObjectName, ObjectRef, Publication},
+        rtdb_budget::kernel::{ObjectName, ObjectRef}, crate::catalog::publish::Publication,
     };
 
     use super::*;

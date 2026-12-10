@@ -27,7 +27,7 @@ use rtdb_format::log_record::shard::places_part;
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, coord::Version, position::TxId, value::Value},
-    rtdb_budget::kernel::{ObjectName, ObjectRef, Publication},
+    rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
 };
 use tokio_util::sync::CancellationToken;
 

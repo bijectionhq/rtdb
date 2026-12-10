@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{coord::{Lsn, Version}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, id::{Iid, TableRef}, timestamp::Timestamp};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -177,45 +177,10 @@ impl<V> Batch<V> {
     }
 }
 
-/// A catalog root's publication (SHARD-v1 §8). It has two coordinates, equal in aligned mode with offset 0.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RootPublish {
-    /// The version the root covers: what readers, image completeness and the live index compare against.
-    pub frontier: Version,
-    /// The log position of the record the root covers: the root's object name, where replay resumes, and what trim uses.
-    pub through: Lsn,
-    pub root: Digest,
-    pub codec: u64,
-    pub chain: Digest,
-    pub fold: Digest,
-    pub t_through: Time,
-    pub reader_lease_floor: Time,
-    pub writer_history_floor: u64,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectRef {
     pub name: ObjectName,
     pub digest: Digest,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Publication {
-    /// The oid the database's table registry gave the table: a publication is a log record, which names no table.
-    pub table_oid: u32,
-    /// The catalog position the job was planned at: the log position of the record the planning catalog had folded
-    /// through, which the catalog compares with its own fold positions (SHARD-v1 §11 F1, engine audit A8).
-    pub base: Lsn,
-    pub inputs: Vec<ObjectName>,
-    /// The versions `(lo, hi]` of the live rows a flush publishes.
-    pub tail: Option<(Version, Version)>,
-    pub outputs: Vec<ObjectRef>,
-    /// The version below which the publication closes the table's markers.
-    pub drop_markers_below: Option<Version>,
-    /// The version of the erase transaction the outputs absorb.
-    pub absorbs_erase: Option<Version>,
-    /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
-    pub horizon: Option<Timestamp>,
 }
 
 /// Files garbage collection deleted; folded only by the catalog.

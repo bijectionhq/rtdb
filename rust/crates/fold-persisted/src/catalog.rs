@@ -2,7 +2,7 @@ mod page_view;
 mod pages;
 mod pressure;
 mod publication;
-mod publish;
+pub mod publish;
 mod publish_record;
 mod registry;
 pub mod roots;

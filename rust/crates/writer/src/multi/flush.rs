@@ -31,7 +31,7 @@ use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TxId},
-    rtdb_budget::{memory::MemoryBudget, kernel::{RootPublish, ObjectName, ObjectRef}},
+    rtdb_budget::memory::MemoryBudget, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::RootPublish,
 };
 
 use crate::due::{Disposition, DueSet};
@@ -407,7 +407,7 @@ impl FlushWriter<'_> {
             .map(|record| {
                 if let Some(&erase) = absorbed.get(&record.publication().table_oid) {
                     let outputs = record.wire().outputs.clone();
-                    let publication = rtdb_budget::kernel::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
+                    let publication = rtdb_fold_persisted::catalog::publish::Publication { absorbs_erase: Some(erase), ..record.into_parts().0 };
                     PublishRecord::new(&publication, outputs)
                 } else {
                     Ok(record)

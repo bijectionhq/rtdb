@@ -3,6 +3,7 @@ use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}}
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, Digest, DatabaseId, ObjectRef}};
 use sha2::{Digest as _, Sha256};
 
+use crate::catalog::publish::Publication;
 use crate::catalog::proto::{self, publication};
 use rtdb_columnar::object_keys::TrieKey;
 
@@ -190,7 +191,7 @@ pub fn publication_files(wire: &proto::Publication) -> Result<Vec<FileMeta>> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PublishRecord {
     wire: proto::Publication,
-    publication: kernel::Publication,
+    publication: Publication,
     files: Vec<FileMeta>,
     derivations: Vec<Derivation>,
     retirements: Vec<Retirement>,
@@ -309,8 +310,8 @@ impl Eq for PublishRecord {}
 
 impl PublishRecord {
     /// The record publishing `outputs` under `publication`, whose kernel outputs must be the descriptors' data objects, in order.
-    pub fn new(publication: &kernel::Publication, outputs: Vec<publication::File>) -> Result<Self> {
-        let kernel::Publication { table_oid, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
+    pub fn new(publication: &Publication, outputs: Vec<publication::File>) -> Result<Self> {
+        let Publication { table_oid, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
         let record = Self::try_from(proto::Publication {
             table_oid: Some(*table_oid),
             base: Some(base.0),
@@ -332,7 +333,7 @@ impl PublishRecord {
 
     pub fn wire(&self) -> &proto::Publication { &self.wire }
 
-    pub fn publication(&self) -> &kernel::Publication { &self.publication }
+    pub fn publication(&self) -> &Publication { &self.publication }
 
     /// Marks a complete-table horizon rewrite as evidence of prefix pruning.
     pub fn certify_pruning(mut self) -> Result<Self> {
@@ -355,7 +356,7 @@ impl PublishRecord {
     pub fn is_derived(&self) -> bool { !self.derivations.is_empty() || !self.retirements.is_empty() }
 
     /// What replay folds: `CatalogEvent::Publish(publication, files)`.
-    pub fn into_parts(self) -> (kernel::Publication, Vec<FileMeta>) { (self.publication, self.files) }
+    pub fn into_parts(self) -> (Publication, Vec<FileMeta>) { (self.publication, self.files) }
 
     /// This record with every derived file it adds marked as planned under `ledgers`, the newest entry of each erase
     /// ledger by issuer, in place of any mark it carried.
@@ -400,7 +401,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
 
     fn try_from(wire: proto::Publication) -> Result<Self> {
         let files = publication_files(&wire)?;
-        let publication = kernel::Publication::try_from(&wire)?;
+        let publication = Publication::try_from(&wire)?;
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
         let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;
         if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
@@ -423,7 +424,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
     }
 }
 
-impl TryFrom<&proto::Publication> for kernel::Publication {
+impl TryFrom<&proto::Publication> for Publication {
     type Error = Anomaly;
 
     fn try_from(wire: &proto::Publication) -> Result<Self> {
@@ -531,8 +532,8 @@ mod tests {
         ]
     }
 
-    fn kernel_publication() -> kernel::Publication {
-        kernel::Publication {
+    fn kernel_publication() -> Publication {
+        Publication {
             table_oid: 7,
             base: Lsn(4),
             inputs: vec![name(1), name(2)],

@@ -12,7 +12,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef, Publication}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 
 const COPY_CHUNK: u64 = 8 << 20;

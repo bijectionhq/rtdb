@@ -89,7 +89,7 @@ impl Schema for HeadWitness {
 pub struct CatalogHead {
     pub(crate) punctured: Vec<Punctured>,
     pub(crate) pending_flush_cut: Option<FlushCut>,
-    pub(crate) last_root_publish: Option<rtdb_budget::kernel::RootPublish>,
+    pub(crate) last_root_publish: Option<crate::catalog::publish::RootPublish>,
 }
 
 impl CatalogHead {
@@ -97,7 +97,7 @@ impl CatalogHead {
 
     pub fn pending_flush_cut(&self) -> Option<FlushCut> { self.pending_flush_cut }
 
-    pub fn last_root_publish(&self) -> Option<&rtdb_budget::kernel::RootPublish> { self.last_root_publish.as_ref() }
+    pub fn last_root_publish(&self) -> Option<&crate::catalog::publish::RootPublish> { self.last_root_publish.as_ref() }
 
     pub(crate) fn puncture(&mut self, punctured: Punctured) { self.punctured.push(punctured); }
 

@@ -2372,7 +2372,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let cancellation = tokio_util::sync::CancellationToken::new();
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let again = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
-    let planned = |record: &rtdb_fold_persisted::catalog::PublishRecord| rtdb_budget::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
+    let planned = |record: &rtdb_fold_persisted::catalog::PublishRecord| rtdb_fold_persisted::catalog::publish::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
     let census_before = writer.head().meta.census_aggregate().clone();

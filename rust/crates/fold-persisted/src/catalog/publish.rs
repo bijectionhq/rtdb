@@ -7,9 +7,44 @@ use imbl::OrdMap;
 use crate::catalog::{PublishRecord, proto::publication};
 use crate::catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, Digest, ObjectName, ObjectRef}};
 
 use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
+
+/// A catalog root's publication (SHARD-v1 §8). It has two coordinates, equal in aligned mode with offset 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootPublish {
+    /// The version the root covers: what readers, image completeness and the live index compare against.
+    pub frontier: Version,
+    /// The log position of the record the root covers: the root's object name, where replay resumes, and what trim uses.
+    pub through: Lsn,
+    pub root: Digest,
+    pub codec: u64,
+    pub chain: Digest,
+    pub fold: Digest,
+    pub t_through: Timestamp,
+    pub reader_lease_floor: Timestamp,
+    pub writer_history_floor: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Publication {
+    /// The oid the database's table registry gave the table: a publication is a log record, which names no table.
+    pub table_oid: u32,
+    /// The catalog position the job was planned at: the log position of the record the planning catalog had folded
+    /// through, which the catalog compares with its own fold positions (SHARD-v1 §11 F1, engine audit A8).
+    pub base: Lsn,
+    pub inputs: Vec<ObjectName>,
+    /// The versions `(lo, hi]` of the live rows a flush publishes.
+    pub tail: Option<(Version, Version)>,
+    pub outputs: Vec<ObjectRef>,
+    /// The version below which the publication closes the table's markers.
+    pub drop_markers_below: Option<Version>,
+    /// The version of the erase transaction the outputs absorb.
+    pub absorbs_erase: Option<Version>,
+    /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
+    pub horizon: Option<Timestamp>,
+}
 
 /// When a file was admitted, the lowest position of the rows it may hold, the database id whose catalog admitted it,
 /// and, once an applied publication consumed it, when it stopped being live.
@@ -365,7 +400,7 @@ impl TableCat {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_budget::kernel::{DatabaseId, ObjectRef, Publication};
+    use rtdb_budget::kernel::DatabaseId;
 
     use super::*;
 

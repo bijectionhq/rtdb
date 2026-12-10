@@ -1,4 +1,5 @@
 -- allium: 3
+-- A root publication records a logical version frontier and the physical log position it covers.
 -- A complete-table pruning publication folds a horizon into the table's catalog root evidence.
 -- A newly introduced set of files from a fork or a shard merge invalidates inherited pruning evidence.
 -- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records

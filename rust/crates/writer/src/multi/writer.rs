@@ -3416,7 +3416,7 @@ mod transact_kind_tests {
 
 #[cfg(test)]
 mod waiting_tests {
-    use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::coord::Version};
+    use {rtdb_budget::kernel::{DatabaseId, ObjectName}, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
 
     use super::*;
 

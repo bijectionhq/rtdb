@@ -18,7 +18,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
-    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
+    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;

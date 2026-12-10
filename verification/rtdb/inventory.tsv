@@ -88,6 +88,7 @@ rust/crates/fold-core/src/temporal/rectangle.rs	search_visibility	verus	keep	r-w
 rust/crates/fold-core/src/temporal/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
 rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
+rust/crates/fold-persisted/src/catalog/publish.rs	image-frontier	shell	keep	r3-ids	RTDB.Repr.Flush root publication has separate logical and physical coordinates	design	active
 rust/crates/fold-persisted/src/catalog/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/fold-persisted/src/catalog/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired

@@ -26,7 +26,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use logkeeper_contract::{
     EndCause, FetchedRoot, Head, Lsn, Next, Refusal, RootBasis, RootFetch, Sealed, SegmentId, WriteError, root_digest,
 };
-use rtdb_budget::kernel::RootPublish;
+use rtdb_fold_persisted::catalog::publish::RootPublish;
 use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};

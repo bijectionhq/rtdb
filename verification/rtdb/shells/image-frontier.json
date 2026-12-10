@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/budget/src/kernel.rs"
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
       ],
       "require": {
         "a root publish carries its version frontier apart from its log position": "pub\\s+frontier:\\s*Version,\\s*(?:///[^\\n]*\\s*)*pub\\s+through:\\s*Lsn,"

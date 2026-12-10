@@ -21,7 +21,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::ForkFilter;
 use rtdb_value::coord::DatabaseId;
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::RootPublish};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_persisted::catalog::publish::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};

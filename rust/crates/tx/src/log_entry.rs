@@ -859,7 +859,7 @@ mod tests {
     }
 
     fn root_publish() -> rtdb_fold_persisted::sections::RootPublish {
-        rtdb_fold_persisted::sections::RootPublish(rtdb_budget::kernel::RootPublish {
+        rtdb_fold_persisted::sections::RootPublish(rtdb_fold_persisted::catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_value::timestamp::Timestamp(4),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,

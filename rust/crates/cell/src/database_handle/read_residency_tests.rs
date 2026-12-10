@@ -17,7 +17,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
-    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
+    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
 };
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
