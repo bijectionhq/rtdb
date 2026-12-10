@@ -588,6 +588,8 @@ struct PublishedSnapshot {
     seat: rtdb_log::segment_log::SeatedLog,
     admission: super::WriterAdmission,
     erasures: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    domain_objects: Arc<rtdb_unit_store::unit_store::UnitStore>,
+    erase_ledger_bytes: u64,
 }
 
 impl Observations {
@@ -609,6 +611,8 @@ impl Observations {
                 seat: database.db_log.seat()?.clone(),
                 admission: database.seat.admission.suspension,
                 erasures: Arc::clone(&database.erasure_reader),
+                domain_objects: Arc::clone(&database.options.domain_objects),
+                erase_ledger_bytes: database.options.erase_ledger_bytes,
             }))
         })();
         self.snapshot.send_replace(snapshot);
@@ -849,20 +853,31 @@ impl WriterHandle {
         Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch: current })
     }
 
-    /// Rechecks the seat, scope and erasure closure on the caller's task, even with appends in flight.
-    pub async fn require_speculative_generation(
+    /// Reads the live floor and committed family masks on the caller's task, even with appends in flight.
+    pub async fn speculative_read_admission(
         &self, generation: SpeculativeGeneration, epoch: Option<u64>, pool: Option<&str>,
-    ) -> Result<()> {
-        let snapshot = self.snapshot.borrow().clone().filter(|snapshot| {
-            snapshot.decision.mark.generation == generation && snapshot.decision.is_live()
-        }).ok_or_else(not_seat)?;
+    ) -> Result<(u64, Arc<rtdb_fold_core::erasure::LineageErasures>)> {
+        let snapshot = self.live_snapshot(generation)?;
+        let floor = super::flush::history_floor_in_force(&snapshot.seat.log).await?;
+        let ancestors = snapshot.decision.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = rtdb_maintenance::jobs::lineage_chain(
+            snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), ancestors,
+        ).await?;
+        let masks = snapshot.erasures.refresh(
+            &chain, snapshot.erase_ledger_bytes,
+            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,
+        ).await?;
+        let snapshot = self.live_snapshot(generation)?;
         Self::check_snapshot_scope(&snapshot, epoch, pool).await?;
-        let masks = snapshot.decision.head().snapshot().lineage_erasures();
-        let ledger_mark = snapshot.erasures.mark_for(masks).ok_or_else(not_seat)?;
-        if snapshot.erasures.advanced_since(&ledger_mark).await? || !snapshot.decision.is_live() {
-            return Err(not_seat());
-        }
-        Ok(())
+        if !snapshot.decision.is_live() { return Err(not_seat()); }
+        Ok((floor, masks))
+    }
+
+    fn live_snapshot(&self, generation: SpeculativeGeneration) -> Result<Arc<PublishedSnapshot>> {
+        self.snapshot.borrow().clone().filter(|snapshot| {
+            snapshot.decision.mark.generation == generation && snapshot.decision.is_live()
+        }).ok_or_else(not_seat)
     }
 
     async fn check_snapshot_scope(snapshot: &PublishedSnapshot, epoch: Option<u64>, pool: Option<&str>) -> Result<u64> {

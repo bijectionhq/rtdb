@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis};
+use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis, serving::SpeculativeReadRelease};
 use rtdb_effects::{Monotonic, Tick, WallClock};
 pub use rtdb_unit_store::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{
@@ -154,7 +154,7 @@ impl super::DatabaseHandle {
         self: &Arc<Self>, memory: Arc<MemoryBudget>,
         admission: &ReadAdmission,
         capture: impl Future<Output = Result<CapturedHead>>,
-        generation: Option<Arc<dyn PlaintextReleaseCheck>>,
+        speculative: Option<SpeculativeReadRelease>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
@@ -169,12 +169,14 @@ impl super::DatabaseHandle {
         async move {
             let head = capture.await?;
             let head = Arc::new(admission.mask(&head));
-            let family = Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) });
-            answer.0.track_release_check_until([0; 32], family, cutoff.clone())?;
-            if let Some(generation) = generation {
-                generation.require_current().await?;
-                answer.0.track_release_check_until([1; 32], generation, cutoff)?;
-            }
+            let release: Arc<dyn PlaintextReleaseCheck> = match speculative {
+                Some(release) => {
+                    release.require_current().await?;
+                    Arc::new(release)
+                }
+                None => Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) }),
+            };
+            answer.0.track_release_check_until([0; 32], release, cutoff)?;
             let held = HeldView::new(head.clone());
             answer.track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
             let read_ctx = ReadContext::foreground()

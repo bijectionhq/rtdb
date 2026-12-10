@@ -625,6 +625,49 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
 }
 
 #[tokio::test]
+async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
+    use rtdb_database::{DatabaseHandle, serving::PlacedDatabase};
+    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use tokio_util::sync::CancellationToken;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let db = Db(Uuid::from_u128(43));
+    cell.create(db.0).await;
+    let writer = Arc::new(cell.writer(db.0, 1).await);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let submit = |retry, ops| adapter::Submit {
+        database_id: LogId::of(DatabaseId(*db.0.as_bytes())).bytes(),
+        retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+    };
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let serving = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let capture = || serving.adapter_read_speculative(vec![], None, None, &ReaderScope::Unrestricted, &cancellation, false);
+    let (_, held, generation, older) = capture().await.unwrap();
+
+    clock.store(200, Ordering::SeqCst);
+    let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"new", b"v", b"unit")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let floor = newer.basis.position();
+    assert!(older < floor);
+    assert_eq!(writer.speculative_head().unwrap().1, generation);
+    let log = cell.logs().of(&Pool::new("pool")).unwrap().database(db.0);
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor {
+        position: floor, time_micros: Some(newer.system_time.0),
+    }).await.unwrap();
+
+    assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
+    let (_, current, live, position) = capture().await.unwrap();
+    assert_eq!((live, position), (generation, floor));
+    assert!(current.grant(&cancellation).await.is_ok());
+}
+
+#[tokio::test]
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};

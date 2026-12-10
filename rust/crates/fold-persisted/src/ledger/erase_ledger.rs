@@ -687,26 +687,6 @@ impl ErasureReader {
             .unwrap_or_else(LineageErasures::none)
     }
 
-    /// Returns the mark only when it describes the masks the caller holds.
-    pub fn mark_for(&self, masks: &Arc<LineageErasures>) -> Option<LedgerMark> {
-        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        cache.current.as_ref().filter(|current| Arc::ptr_eq(current, masks))?;
-        Some(LedgerMark(cache.ledgers.iter().map(|(db, (newest, _))| (*db.as_bytes(), *newest)).collect()))
-    }
-
-    /// Checks the generation's captured lineage without refreshing the writer's fold.
-    pub async fn advanced_since(&self, held: &LedgerMark) -> Result<bool> {
-        for (database, position) in &held.0 {
-            let database = Uuid::from_bytes(*database);
-            let current = match &self.marks {
-                Some(marks) => marks.fresh(database).await?.erase,
-                None => listed(&self.store, &self.domain, database).await?.last().copied(),
-            };
-            if current > *position { return Ok(true); }
-        }
-        Ok(false)
-    }
-
     /// The newest entry of each ledger of the chain as of the last refresh.
     pub fn mark(&self) -> LedgerMark {
         let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

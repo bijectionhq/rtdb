@@ -71,17 +71,26 @@ pub fn check_attachment(
     })
 }
 
-/// Rechecks the captured speculative generation before the answer is released.
-struct SpeculativeReadRelease {
+/// Rechecks the speculative answer's admitted generation, floor and committed mask.
+pub(crate) struct SpeculativeReadRelease {
     database: Arc<crate::DatabaseHandle>,
     generation: rtdb_value::coord::SpeculativeGeneration,
+    position: u64,
     epoch: Option<u64>,
     pool: Option<String>,
+    mask: [u8; 32],
 }
 
 impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
     fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(self.database.writes.require_speculative_generation(self.generation, self.epoch, self.pool.as_deref()))
+        Box::pin(async {
+            let current = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
+            if current.family_closure().read_fingerprint() != self.mask {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                    "The speculative read missed a committed erasure; re-open it"));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -504,10 +513,11 @@ impl PlacedDatabase {
             cancellation.run_until_cancelled(async {
                 if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
                 let (head, generation, position) = self.handle.writes.speculative_head()?;
-                let admission = self.handle.admit_replica_read(Some(position)).await?;
-                let release = Arc::new(SpeculativeReadRelease {
-                    database: Arc::clone(&self.handle), generation, epoch, pool: pool.map(str::to_owned),
-                });
+                let admission = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
+                let release = SpeculativeReadRelease {
+                    database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
+                    mask: admission.family_closure().read_fingerprint(),
+                };
                 let capture = std::future::ready(Ok(CapturedHead::from(head)));
                 let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);

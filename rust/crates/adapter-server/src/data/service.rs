@@ -291,7 +291,7 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
     if !relayed {
         return Err(forbidden_status("A read index requires a pool peer relay"));
     }
-    if values.next().is_some() || request.at != ReadAt::Head {
+    if values.next().is_some() || request.at != ReadAt::Head || request.describes {
         return Err(invalid_request_status("A certified head read carries one peer read index"));
     }
     if covers.next().is_some() || covering.is_some() && request.seal != Some(proto::SealKind::Covering) {
@@ -1341,6 +1341,15 @@ mod tests {
             ..Default::default()
         };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&pinned).unwrap()).is_err());
+        let speculative = proto::ReadRequest {
+            database_id: Some(to_wire(DatabaseId([2; 16]))),
+            selector: ReadAt::Speculative.to_wire(),
+            ..Default::default()
+        };
+        assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&speculative).unwrap()).is_err());
+        let mut writer_only = DecodedRead::try_from(&request).unwrap();
+        writer_only.describes = true;
+        assert!(peer_read_index(true, &metadata, &writer_only).is_err());
         let covering = proto::SealEvidence::default();
         metadata.insert_bin(READ_INDEX_COVERING_HEADER, tonic::metadata::MetadataValue::from_bytes(&covering.encode_to_vec()));
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());

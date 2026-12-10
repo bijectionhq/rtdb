@@ -61,7 +61,9 @@ A missing or invalidated snapshot is refused `NotSeat`.
 The answer's `ReadPage.speculative` contains the generation and position.
 Historical and sealed reads use their applied cuts, and speculative reads carry no seal or recorded answer evidence.
 A speculative read can use keyset bounds, while a query that needs a continuation pinned to a retained cut requires an applied read.
-The plaintext delivery check revalidates the live seat, generation and lineage marks before it releases the answer.
+Capture and plaintext release check the live seat, generation, floor and committed lineage masks on the caller's task.
+A fresh capture masks the published rows with the committed family prefix it just read.
+Release compares that exact prefix to the then-current prefix and refuses delivery if it changed.
 
 A generation combines a fresh head incarnation with a checked counter.
 Withdrawal, recovery, relevant ordered controls and new lineage erasures retire the generation.

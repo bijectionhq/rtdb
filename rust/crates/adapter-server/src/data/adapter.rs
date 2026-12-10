@@ -357,7 +357,7 @@ impl ReadCall {
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative(
                     queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
                     &scope, &self.cancellation, request.report_work,
-                ).await.map_err(|error| refusal_of(&error))?;
+                ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
                 ((rows, view), Some(proto::SpeculativeReadHeader {
                     generation: Some(typed_wire::speculative_generation_to_wire(generation)), position,
                 }))

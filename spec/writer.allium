@@ -253,6 +253,8 @@ rule SpeculativeBasis {
     -- (I-6) Withdrawal, recovery, control changes affecting decisions and new lineage erasures end G.
     -- A submit carrying an ended basis is refused GenerationEnded, with effect NOT_APPLIED, before it takes a position or records a receipt.
     -- (I-11) At answer release, the seat still holds the generation and its captured masks cover every applied lineage erasure.
+    -- Capture and release both admit the selected position against the live floor and the committed family masks on the caller's task.
+    -- A newly committed family mask applies to a fresh capture even if the seat has yet to refold its speculative head.
     -- A missing or invalidated snapshot is refused NotSeat.
     when: SpeculativeBasisEndedAtDecision(writer, retry_key)
     requires: writer.active

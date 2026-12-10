@@ -142,6 +142,15 @@ impl DatabaseHandle {
         Ok(ReadAdmission { floor, masks })
     }
 
+    pub(crate) async fn admit_speculative_read(
+        &self, generation: rtdb_value::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
+    ) -> Result<ReadAdmission> {
+        let (floor, masks) = self.writes.speculative_read_admission(generation, epoch, pool).await?;
+        let admission = ReadAdmission { floor: Some(floor), masks };
+        admission.require_cut(position)?;
+        Ok(admission)
+    }
+
     /// Observes family changes for feed invalidation, without granting a row read.
     pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {
         self.writes.read_masks().await

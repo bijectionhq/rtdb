@@ -248,7 +248,7 @@ Both use the same family admission and recheck it before releasing a page.
 A later family erase applies to unsharded sealed reads at every retained cut, including when the sealed member cannot append.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
 Speculative typed reads admit their published position against the live floor and apply the same family mask before reading rows.
-Delivery checks both the captured family closure and the speculative generation.
+Delivery rechecks the live floor, the captured family closure and the speculative generation without joining the writer queue.
 In-flight admission also checks the recorded deadline of each newly closed unit, including an issuer's erase with no matching row coordinates.
 Decoded typed history and SQL scans compare put attachments to the unit digests in their admitted family mask.
 A unit match becomes a tombstone at the original version's coordinate and valid-time interval before row selection.
