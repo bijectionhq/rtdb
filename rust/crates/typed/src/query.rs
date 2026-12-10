@@ -530,6 +530,22 @@ mod tests {
     }
 
     #[test]
+    fn typed_vector_ranking_preserves_cosine_distances() {
+        let mut query = vector_query(Some(Nearness::Exact));
+        let Shape::Vector { limit, .. } = &mut query.shape else { unreachable!() };
+        *limit = 3;
+        let candidates = [
+            vector_row(b"opposite", b"q", [-2.0, 0.0]),
+            vector_row(b"orthogonal", b"q", [0.0, 3.0]),
+            vector_row(b"aligned", b"q", [2.0, 0.0]),
+        ];
+        let (page, served) = vector_page(&query, &candidates, &[]).unwrap();
+        let scores: Vec<_> = page.rows.iter().map(|((row, ()), score)| (row.id.as_slice(), score.0)).collect();
+        assert_eq!(scores, [(b"aligned".as_slice(), 0.0), (b"orthogonal".as_slice(), 1.0), (b"opposite".as_slice(), 2.0)]);
+        assert!(served.exact);
+    }
+
+    #[test]
     fn exact_vector_ranks_past_4096_candidates_and_resumes_ties_by_place() {
         let mut visible: Vec<_> = (0u16..5000).map(|id| vector_row(&id.to_be_bytes(), b"p", [-1.0, 0.0])).collect();
         visible.push(vector_row(b"a", b"q", [1.0, 0.0]));

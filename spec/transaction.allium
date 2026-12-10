@@ -370,6 +370,7 @@ entity TypedSubmitSession {
 rule RefuseSubmitOverItsEnvelope {
     -- One submit is one batch and one log append; its envelope is the AppendEnvelope that Capabilities publishes.
     -- Counts: at most 2048 guards and 2048 mutations, half each of the 4096 records one Logkeeper append carries.
+    -- Hosted transaction binding checks that the portable envelope's combined count equals the log append limit.
     -- Both mutation arms count, and every member of an alternative condition group: an asserting condition is a guard and an add a mutation.
     -- Bytes: its wire size at most 4 MiB, and its encoding plus the key and value bytes of the typed row each put of either arm names, charged each time a put names it (Row::charged_bytes), at most 4 MiB.
     -- One guard, mutation or condition member, with the row a put names, is at most 2 MiB.

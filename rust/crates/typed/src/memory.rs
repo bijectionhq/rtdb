@@ -25,7 +25,7 @@ use crate::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
-    filter::{Predicate, WitnessSelection},
+    filter::{Predicate, ValidSelect, WitnessSelection},
     interest::Selection,
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, held_table},
@@ -367,7 +367,6 @@ impl MemoryDatabase {
         turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
     ) -> Result<OrderedDecision, Refusal> {
         if self.member.is_none() { return Err(Refusal::UnknownTable); }
-        let fingerprint = fingerprint(request)?;
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);

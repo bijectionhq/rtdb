@@ -143,6 +143,11 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(row)
     }
 
+    /// The original stored slice at ordering, even if its expiry has elapsed.
+    fn stored_row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> {
+        Ok(self.view.versions(table, key)?.iter().find(|row| row.valid.contains(self.time)))
+    }
+
     /// The versions a guard's predicate may match that are live at the commit's time.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&'v Row>, Refusal> {
         let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()

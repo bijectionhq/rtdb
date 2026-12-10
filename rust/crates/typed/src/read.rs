@@ -73,7 +73,8 @@ impl TypedAnswer {
 
     fn attach_membership(&mut self, membership: MembershipRange) -> Result<()> {
         let footprint = match &mut self.answer {
-            Answer::Ranked(page) | Answer::Nearest { page, .. } | Answer::Fused { page, .. } => Some(&mut page.footprint),
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&mut page.footprint),
+            Answer::Fused { page, .. } => Some(&mut page.footprint),
             _ => self.section_footprint.as_mut(),
         };
         let Some(footprint) = footprint else {
@@ -332,8 +333,7 @@ pub async fn answer<S: SectionSource>(
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
-        let visibility = captured.visibility_column(&table);
-        let access = scope.for_table(visibility.is_some());
+        let access = scope.for_table(captured.visibility_column(&table).is_some());
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| query.predicate.table == *name).collect();
         if access == RowAccess::Hidden {
             for &(number, query) in &selected {
@@ -436,6 +436,7 @@ pub async fn answer<S: SectionSource>(
                     }
                     Shape::Total { index, group, frame } => {
                         let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
+                        let visibility = captured.visibility_column(&table);
                         let (answer, footprint) = total_answer(
                             captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
                         ).await?;
@@ -1480,9 +1481,9 @@ fn ordered_seeks<'q, S: SectionSource>(
     }).collect()
 }
 
-pub(crate) fn admitted_staged_rows<'a>(
-    query: &'a Query, time: Timestamp, access: RowAccess<'a>, visibility: Option<&'a str>,
-) -> impl Iterator<Item = &'a Row> {
+pub(crate) fn admitted_staged_rows<'row, 'scope>(
+    query: &'row Query, time: Timestamp, access: RowAccess<'scope>, visibility: Option<&'scope str>,
+) -> impl Iterator<Item = &'row Row> + use<'row, 'scope> {
     query.staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.visibility_label(column))))
 }
 

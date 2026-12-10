@@ -1,7 +1,7 @@
 //! Durable adapter frame encoding.
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::submit::{Refusal, Submit};
+use rtdb_typed::submit::{Refusal, SUBMIT_ENVELOPE, Submit};
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
@@ -9,6 +9,11 @@ use crate::system_time::TimeRefusal;
 
 mod frame;
 pub use frame::SubmitFrame;
+
+const _: () = assert!(
+    (SUBMIT_ENVELOPE.max_guards + SUBMIT_ENVELOPE.max_mutations) as usize
+        == logkeeper_contract::MAX_APPEND_RECORDS
+);
 
 impl From<TimeRefusal> for Refusal {
     fn from(refusal: TimeRefusal) -> Self {

@@ -306,7 +306,7 @@ pub struct SubmitEnvelope {
     pub max_bytes_per_operation: u32,
 }
 
-const MAX_SUBMIT_RECORDS: u32 = logkeeper_contract::MAX_APPEND_RECORDS as u32;
+const MAX_SUBMIT_RECORDS: u32 = 4096;
 const MAX_SUBMIT_BYTES: u32 = 4 * 1024 * 1024;
 
 pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {

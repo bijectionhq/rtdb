@@ -84,7 +84,7 @@ impl Summary<i256> {
     }
 
     pub fn negate(&self) -> Self {
-        Self { rows: -self.rows, length: -self.length, sums: self.sums.iter().map(|sum| -sum).collect() }
+        Self { rows: -self.rows, length: -self.length, sums: self.sums.iter().map(|sum| -*sum).collect() }
     }
 }
 
