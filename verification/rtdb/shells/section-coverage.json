@@ -22,9 +22,9 @@
       ],
       "require": {
         "a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)": "pub fn complete\\(&self\\) -> bool \\{ self\\.owners > 0 && self\\.missing == 0 \\}",
-        "coverage is a conjunction: two owners' answers sum their missing sections and the owners that answered (SHARD-v2 ix-guard)": "missing: self\\.missing\\.saturating_add\\(other\\.missing\\), owners: self\\.owners\\.saturating_add\\(other\\.owners\\)",
+        "coverage is a conjunction: two owners' answers sum their missing sections and the owners that answered (SHARD-v2 ix-guard)": "missing: self\\.missing\\.saturating_add\\(other\\.missing\\),\\s*owners: self\\.owners\\.saturating_add\\(other\\.owners\\)",
         "a speculative overlay that did not derive the projection owes the section (SHARD-v2 ix-guard)": "let overlay = u64::from\\(!snapshot\\.covers_overlay_sections\\(key\\)\\);",
-        "an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)": "Beside::Missing => missing \\+= 1,[\\s\\S]*?snapshot\\.live\\(\\)\\.section_coverage\\(key, cut\\)",
+        "an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)": "(?s)for trie in snapshot\\.trie_entries\\(&key\\.table\\) \\{\\s*match section_object\\(trie, key\\) \\{\\s*Beside::Predates => \\{\\}\\s*Beside::Held\\(_\\) => held \\+= 1,\\s*Beside::Missing => \\{\\s*missing \\+= 1;.*?snapshot\\.live\\(\\)\\.section_coverage\\(key, cut\\)",
         "the SQL declarations at a cut are those of the table definitions in force at its time (SHARD-v2 ix-cut)": "meta\\.tables_at\\(time\\)\\.flat_map\\(\\|\\(_, table\\)\\| table\\.side_indexes\\.values\\(\\)\\.cloned\\(\\)\\)"
       },
       "forbid": {

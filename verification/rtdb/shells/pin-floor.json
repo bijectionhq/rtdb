@@ -42,12 +42,12 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a segment visible at the cut with no section is missing, never passed over as predating it": "sections\\.section\\(key\\)\\.map_or\\(Beside::Missing,\\s*Beside::Held\\)",
-        "only section damage or loss selects repair; other storage errors are returned": "Err\\(error\\) if repairable\\(&error\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),",
-        "a missing or damaged section is derived again from the file's rows, never read as empty": "derive_section\\(snapshot,\\s*storage,\\s*repair,\\s*trie,\\s*key\\)\\.await\\.map\\(Some\\)"
+        "a segment visible at the cut with no section is missing, never passed over as predating it": "let sections = trie\\.index_sections\\(\\);\\s*if sections\\.last_written\\.is_none_or\\(\\|last\\| last < key\\.generation\\) \\{\\s*return Beside::Predates;\\s*\\}\\s*if sections\\.runs\\(key\\)\\.next\\(\\)\\.is_some\\(\\) \\{ Beside::Held\\(sections\\) \\} else \\{ Beside::Missing \\}",
+        "only section damage or loss selects repair; other storage errors are returned": "(?s)Err\\(error\\) if repairable\\(&error\\) => return Ok\\(None\\),\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),.*?Err\\(error\\) if repairable\\(&error\\) => Ok\\(None\\),\\s*Err\\(error\\) => Err\\(error\\.into\\(\\)\\),.*?fn repairable\\(error: &StorageError\\) -> bool \\{\\s*matches!\\(error, StorageError::MissingObject\\(_\\) \\| StorageError::CorruptUnit \\{ \\.\\. \\} \\| StorageError::InvalidRange \\{ \\.\\. \\}\\)",
+        "a missing or damaged section is derived again from the file's rows, never read as empty": "(?s)let section = read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, repair\\.memory\\)\\.await\\?;\\s*let Some\\(section\\) = section else \\{\\s*intact = false;\\s*break;\\s*\\};.*?if intact \\{[^}]*?\\}.*?return Ok\\(runs\\);\\s*\\}\\s*runs\\.clear\\(\\);\\s*\\}\\s*Beside::Missing => \\{\\}\\s*\\}.*?let derived = derive_section_runs\\(snapshot, storage, repair, trie, key, &cancellation\\);.*?while let Some\\(section\\) = derived\\.try_next\\(\\)\\.await\\? \\{.*?runs\\.push\\(selected\\);\\s*\\}\\s*Ok\\(runs\\).*?crate::persisted::file_row_groups\\(snapshot, storage, repair\\.memory, &key\\.table, trie, cancellation\\).*?repair\\.derivation\\.derive\\(key, &rows\\.events, &rows\\.histories\\)"
       },
       "forbid": {
-        "no empty fallback stands for a missing section": "Beside::Missing\\s*=>\\s*(?:return\\s+)?Ok\\(None\\)|sections\\.section\\(key\\)[^;]*(?:unwrap_or_default|unwrap_or_else|unwrap_or\\()"
+        "no empty fallback stands for a missing section": "Beside::Missing\\s*=>\\s*(?:return\\s+)?Ok\\((?:None|runs|Vec::new\\(\\))\\)|sections\\.runs\\(key\\)[^;\\n]*(?:unwrap_or_default|unwrap_or_else|unwrap_or\\()"
       }
     },
     {
