@@ -30,7 +30,7 @@ use crate::protocol::{
     verbs::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
@@ -971,10 +971,10 @@ impl WriteCall {
 
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
-    async fn raise_floor_bound(&self, request: proto::RaiseFloorRequest) -> Outcome<proto::RaisedFloor> {
+    async fn raise_floor_bound(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
         use rtdb_tx::floor::FloorHolder;
         let raise = self.lifecycle()
-            .raise_floor(request.floor, &self.cancellation).await
+            .raise_floor(requested.0, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let holder = |holder: FloorHolder| match holder {
             FloorHolder::Hold => proto::FloorHolder::Hold,
@@ -982,11 +982,12 @@ impl WriteCall {
             FloorHolder::PinnedCut => proto::FloorHolder::PinnedCut,
             FloorHolder::ForkBirth => proto::FloorHolder::ForkBirth,
         };
+        let database = to_wire(self.database_id());
         let mut raised = proto::RaisedFloor {
             requested: raise.requested,
             raised_to: raise.raised_to,
             floor: Some(proto::Cut {
-                database_id: request.database_id.clone(),
+                database_id: database.clone(),
                 position: raise.floor.position,
                 time_micros: raise.floor.time_micros,
             }),
@@ -996,7 +997,7 @@ impl WriteCall {
         if let Some(capability) = self.principal.capability() {
             let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
             rtdb_adapter_api::evidence::floors::seal_raise(
-                &mut raised, &request.database_id, capability.cell().as_str(), capability.pool().as_str(), &signer,
+                &mut raised, &database, capability.cell().as_str(), capability.pool().as_str(), &signer,
             ).map_err(|error| refusal_of(&error))?;
         }
         Ok(raised)
@@ -1046,9 +1047,9 @@ impl WriteCall {
     }
 
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
-    pub(crate) async fn raise_floor(&self, request: proto::RaiseFloorRequest) -> Outcome<proto::RaisedFloor> {
+    pub(crate) async fn raise_floor(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
         self.bound_scope().await?;
-        self.raise_floor_bound(request).await
+        self.raise_floor_bound(requested).await
     }
 
     /// One submission of the call's submit session, bound to `writer`.

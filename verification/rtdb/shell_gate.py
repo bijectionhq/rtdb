@@ -2860,6 +2860,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
+    def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
+        for law, original, mutants in (
+            ("raise floor dispatches the admitted cut and checks the same decoded request",
+             "let outcome = if request.database == bound {\n        match raise(request.floor).await {",
+             ("let outcome = if true {\n        match raise(request.floor).await {",
+              "let outcome = if request.database == bound {\n        match raise(Version(0)).await {")),
+            ("raise floor reply binds its requested cut, bounds and database",
+             "answer(raised.requested == request.floor.0,",
+             ("answer(true,",)),
+            ("raise floor reply binds its requested cut, bounds and database",
+             "answer(raised.raised_to <= raised.requested,",
+             ("answer(raised.raised_to >= raised.requested,",)),
+        ):
+            self.check_rejected_replacements("adapter-controls", law, original, mutants)
+
     def test_named_hold_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
             ("a named hold dispatches only for the decoded database and records after its cursor",

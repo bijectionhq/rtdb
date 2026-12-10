@@ -3487,18 +3487,24 @@ fn raised(requested: u64, raised_to: u64, clamp: Option<proto::FloorClamp>) -> p
 async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_off_its_clamp() {
     use proto::raise_floor_reply::Outcome;
     let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: 9, ..Default::default() };
+    let decoded = DecodedRaiseFloor::try_from(&request).unwrap();
     let hold = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5, shard: None });
 
-    let reply = verbs::raise_floor(BOUND, request.clone(), |_| async { Ok(raised(9, 5, hold)) }).await.unwrap();
+    let reply = verbs::raise_floor(BOUND, decoded, |requested| async move {
+        assert_eq!(requested, Version(9));
+        Ok(raised(9, 5, hold))
+    }).await.unwrap();
     assert!(matches!(reply.outcome, Some(Outcome::Raised(ref answer)) if answer.clamp == hold));
 
-    for wrong in [raised(9, 10, None), raised(9, 5, None), raised(9, 4, hold),
+    for wrong in [raised(10, 10, None), raised(9, 10, None), raised(9, 5, None), raised(9, 4, hold),
                   raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::Unspecified as i32, at: 5, shard: None }))] {
-        assert!(verbs::raise_floor(BOUND, request.clone(), |_| async move { Ok(wrong) }).await.is_err());
+        assert!(verbs::raise_floor(BOUND, decoded, |_| async move { Ok(wrong) }).await.is_err());
     }
-    let other = proto::RaiseFloorRequest { database_id: Bytes::from_static(&[3; 16]), ..request.clone() };
-    let refused = verbs::raise_floor(BOUND, other, |_| async { Ok(raised(9, 9, None)) }).await.unwrap();
+    let other = proto::RaiseFloorRequest { database_id: Bytes::from_static(&[3; 16]), ..request };
+    let refused = verbs::raise_floor(BOUND, DecodedRaiseFloor::try_from(&other).unwrap(), |_| async {
+        panic!("dispatched a raise for a rebound database")
+    }).await.unwrap();
     assert!(matches!(refused.outcome, Some(Outcome::Refusal(_))), "another database is refused before the raise");
-    assert!(verbs::raise_floor(BOUND, proto::RaiseFloorRequest::default(), |_| async { Ok(raised(9, 9, None)) }).await.is_err(),
+    assert!(DecodedRaiseFloor::try_from(&proto::RaiseFloorRequest::default()).is_err(),
         "a malformed database id is an invalid request");
 }

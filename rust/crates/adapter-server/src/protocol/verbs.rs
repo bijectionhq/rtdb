@@ -26,11 +26,11 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
-use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
+use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, Verb,
@@ -927,24 +927,24 @@ where
 /// force after it, and what clamped it. A refusal once admitted may have raised the floor.
 pub async fn raise_floor<F>(
     bound: DatabaseId,
-    request: proto::RaiseFloorRequest,
-    raise: impl FnOnce(proto::RaiseFloorRequest) -> F,
+    request: DecodedRaiseFloor,
+    raise: impl FnOnce(Version) -> F,
 ) -> Result<proto::RaiseFloorReply, Status>
 where
     F: Future<Output = Outcome<proto::RaisedFloor>>,
 {
     use proto::raise_floor_reply::Outcome;
-    data::raise_floor(&request)?;
-    let database_id = request.database_id.clone();
-    let outcome = match admit(bound, &request.database_id) {
-        Ok(()) => match raise(request).await {
+    let database_id = to_wire(request.database);
+    let outcome = if request.database == bound {
+        match raise(request.floor).await {
             Ok(raised) => {
-                data::raised_floor(&database_id, &raised)?;
+                data::raised_floor(request, &raised)?;
                 Outcome::Raised(raised)
             }
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, true)),
-        },
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, false)),
+        }
+    } else {
+        Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, rebound(bound), false))
     };
     Ok(proto::RaiseFloorReply { database_id, outcome: Some(outcome) })
 }

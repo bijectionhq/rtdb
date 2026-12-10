@@ -9,7 +9,7 @@ use prost::Message;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
-use crate::data::decode::DecodedChangesOpen;
+use crate::data::decode::{DecodedChangesOpen, DecodedRaiseFloor};
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
@@ -332,16 +332,13 @@ pub(crate) fn change_page<A>(
     change_groups(page, interests, through, open.event_limits.is_some())
 }
 
-pub(crate) fn raise_floor(request: &proto::RaiseFloorRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
 /// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in
 /// force is the database's.
-pub(crate) fn raised_floor(database_id: &[u8], raised: &proto::RaisedFloor) -> Result<(), Status> {
+pub(crate) fn raised_floor(request: DecodedRaiseFloor, raised: &proto::RaisedFloor) -> Result<(), Status> {
     let answer = |valid: bool, message: &'static str| {
         valid.then_some(()).ok_or_else(|| internal_status(message, RefusalEffect::MayHaveApplied))
     };
+    answer(raised.requested == request.floor.0, "a raise answered for a different request")?;
     answer(raised.raised_to <= raised.requested, "a raise went higher than it asked")?;
     match &raised.clamp {
         Some(clamp) => {
@@ -350,6 +347,6 @@ pub(crate) fn raised_floor(database_id: &[u8], raised: &proto::RaisedFloor) -> R
         }
         None => answer(raised.raised_to == raised.requested, "an unclamped raise did not go where it asked")?,
     }
-    answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == database_id),
+    answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == request.database.0),
         "a raise did not name the database's floor in force")
 }

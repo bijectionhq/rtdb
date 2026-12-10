@@ -176,6 +176,20 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct DecodedRaiseFloor {
+    pub(crate) database: DatabaseId,
+    pub(crate) floor: Version,
+}
+
+impl TryFrom<&proto::RaiseFloorRequest> for DecodedRaiseFloor {
+    type Error = Status;
+
+    fn try_from(request: &proto::RaiseFloorRequest) -> std::result::Result<Self, Status> {
+        Ok(Self { database: database(&request.database_id)?, floor: Version(request.floor) })
+    }
+}
+
 /// One admitted live change feed's routing, starting position and page requirements.
 pub struct DecodedChangesOpen {
     pub(crate) name: String,
