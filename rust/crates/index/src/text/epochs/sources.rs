@@ -32,6 +32,10 @@ impl Sources {
         self.0.keys().map(|version| version.iid)
     }
 
+    pub(super) fn contains(&self, version: VersionId) -> bool {
+        self.0.contains_key(&version)
+    }
+
     pub(super) fn versions_of(&self, iid: [u8; 16]) -> impl Iterator<Item = VersionId> + '_ {
         let first = VersionId { iid, system_from: i64::MIN, ordinal: 0 };
         let last = VersionId { iid, system_from: i64::MAX, ordinal: u64::MAX };

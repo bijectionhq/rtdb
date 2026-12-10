@@ -327,6 +327,8 @@ For a source-backed checkpoint the owner resolves numeric corrections from the e
 Each history image contributes only to samples from that image's cut through the cut before its next image.
 The durable evidence binds source retirement and numeric subtraction together, and apply checks both against the predecessor before installing the corrected checkpoint.
 An ordered single-owner typed erase resolves its whole-row or exact-version subjects through the retained checkpoints indexed by the named locality.
+The inherited-mask evidence port takes a newly reflected ledger suffix and resolves its whole-row marks and exact versions through the same retained identity directory.
+The port reports all affected tables so the mask carrier can account for any checkpoint whose numeric source history is unavailable.
 Changes from ordinary writes to a corrected place join that place's correction before publication.
 Replay verifies the set of retired versions against the same erase subjects in the ordered transaction.
 The source-backed path keeps its original sample identities and avoids a corpus scan.

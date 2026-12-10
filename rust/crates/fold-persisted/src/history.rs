@@ -27,6 +27,7 @@ pub use retention::RaisedFloor;
 pub use erasure::KeptCarries;
 pub use source::Source;
 pub use staging::{StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
+pub use text_epochs::InheritedTextErase;
 pub(crate) use text_epochs::TextEpochs;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;

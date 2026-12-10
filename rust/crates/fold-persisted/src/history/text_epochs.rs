@@ -4,11 +4,25 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}};
+use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects};
+use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
 
 use super::DbHead;
 use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
+
+/// Numeric evidence for the freshly reflected subjects of an inherited mask.
+/// Affected tables also include legacy or restored projections whose source histories are unavailable.
+pub struct InheritedTextErase {
+    pub corrections: TextEraseCorrections,
+    pub affected_tables: BTreeSet<TableRef>,
+}
+
+#[derive(Default)]
+struct InheritedEraseMarks {
+    through: Option<EraseMark>,
+    exact: BTreeSet<EraseMark>,
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEpochs {
@@ -131,6 +145,48 @@ impl DbHead {
             Ok((key.clone(), corrections))
         }).collect::<Result<_>>()?;
         TextEraseCorrections::from_transitions(cut, places, sources)
+    }
+
+    /// Resolves the new committed prefix of an ancestor ledger at the reflecting owner's admitted cut.
+    /// The caller holds the complete prefix change and binds it to the same entry as this evidence.
+    pub fn prepare_inherited_text_erase(&self, cut: TimedCut, suffix: &[ErasedSubjects]) -> Result<InheritedTextErase> {
+        let mut selected = BTreeMap::<_, InheritedEraseMarks>::new();
+        for subjects in suffix {
+            for (table, rows) in &subjects.tables {
+                for (&iid, &ordinal) in rows {
+                    let mark = EraseMark { time: subjects.t_e, ordinal };
+                    let through = &mut selected.entry((table, iid)).or_default().through;
+                    *through = (*through).max(Some(mark));
+                }
+            }
+            for (table, rows) in &subjects.versions {
+                for (&iid, versions) in rows {
+                    selected.entry((table, iid)).or_default().exact.extend(versions);
+                }
+            }
+        }
+
+        let mut sources = TextEraseSources::new();
+        let mut affected_tables = BTreeSet::new();
+        for ((table, iid), marks) in selected {
+            affected_tables.insert(table.clone());
+            for (key, place) in self.text_locations_of(table, iid) {
+                let epochs = self.text_epochs(key, place).ok_or_else(invalid)?;
+                if !epochs.has_live_source_history() { continue; }
+                let whole = epochs.source_versions(iid.0).take_while(|version| {
+                    marks.through.is_some_and(|mark| mark.covers(Timestamp(version.system_from), version.ordinal))
+                });
+                let exact = marks.exact.iter().map(|mark| VersionId {
+                    iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
+                }).filter(|&version| epochs.contains_source_version(version));
+                let retired: BTreeSet<_> = whole.chain(exact).collect();
+                if !retired.is_empty() {
+                    sources.entry((key.clone(), place.to_vec())).or_default().retired.extend(retired);
+                }
+            }
+        }
+        let corrections = self.prepare_text_erase(cut, sources)?;
+        Ok(InheritedTextErase { corrections, affected_tables })
     }
 
     /// Applies evidence authenticated by the ordered erase at this cut.
@@ -500,6 +556,58 @@ mod tests {
             retired: [erase].into_iter().collect(), changes: BTreeMap::new(),
         })?;
         assert!(retry.unwrap().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_text_erase_plans_only_the_named_sources_from_the_reflected_suffix() -> Result<()> {
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let table = TableRef::new("app", "docs");
+        let legacy = TableRef::new("app", "legacy");
+        let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
+        let a = VersionId { iid: [1; 16], system_from: 50, ordinal: 1 };
+        let b = VersionId { iid: [2; 16], system_from: 50, ordinal: 1 };
+        let newer = VersionId { iid: a.iid, system_from: 110, ordinal: 3 };
+        let contribution = |documents, length| (None, PartitionDelta {
+            corpus: CorpusDelta { documents, length, frequencies: BTreeMap::new() },
+            ..PartitionDelta::default()
+        });
+        let first = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([(a, contribution(1, 3))]))?;
+        let left = first.apply_sources(cut(11, 110), BTreeMap::from([
+            (a, contribution(-1, -3)), (newer, contribution(1, 5)),
+        ]), Version(0))?;
+        let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?;
+        head.install_text_epochs(key.clone(), b"left".to_vec(), left);
+        head.install_text_epochs(key.clone(), b"right".to_vec(), PlaceEpochs::from_sources(cut(10, 100), None,
+            BTreeMap::from([(b, contribution(1, 4))]))?);
+        let suffix = [
+            ErasedSubjects {
+                t_e: Timestamp(110),
+                tables: BTreeMap::from([
+                    (table.clone(), BTreeMap::from([(Iid(a.iid), 2)])),
+                    (legacy.clone(), BTreeMap::from([(Iid(a.iid), 2)])),
+                ]),
+                versions: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(b.iid), BTreeSet::from([
+                    EraseMark { time: Timestamp(50), ordinal: 1 },
+                    EraseMark { time: Timestamp(57), ordinal: 1 },
+                ]))]))]),
+            },
+            ErasedSubjects {
+                t_e: Timestamp(49),
+                tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(a.iid), 1)]))]),
+                versions: BTreeMap::new(),
+            },
+        ];
+        let plan = head.prepare_inherited_text_erase(cut(20, 200), &suffix)?;
+        assert_eq!(plan.affected_tables, BTreeSet::from([table.clone(), legacy]));
+        let edits = plan.corrections.source_transitions();
+        assert_eq!(edits[&(key.clone(), b"left".to_vec())].retired, BTreeSet::from([a]));
+        assert_eq!(edits[&(key.clone(), b"right".to_vec())].retired, BTreeSet::from([b]));
+        let reflected = head.advance(cut(20, 200))?.with_text_erase_corrections(plan.corrections)?;
+        let stats = |at, place: &[u8]| reflected.text_epochs(&key, place).unwrap().statistics(at, &[]).unwrap().1;
+        assert_eq!(stats(Version(10), b"left").documents, 0);
+        assert_eq!(stats(Version(20), b"left").length, 5);
+        assert_eq!(stats(Version(10), b"right").documents, 0);
         Ok(())
     }
 

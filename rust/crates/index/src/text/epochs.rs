@@ -462,6 +462,10 @@ impl PlaceEpochs {
         self.sources.iter().flat_map(|sources| sources.iids())
     }
 
+    pub fn contains_source_version(&self, version: crate::projection::VersionId) -> bool {
+        self.sources.as_ref().is_some_and(|sources| sources.contains(version))
+    }
+
     /// Replaces the due labels' numeric images while keeping the ordinary changes to other labels.
     pub fn reconcile_sources(
         &self, due: &BTreeSet<TextLabel>, mut changes: SourceDeltas, observed: SourceDeltas,
