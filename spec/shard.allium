@@ -293,6 +293,24 @@ invariant AQuotaRefusesOnlyWhenTheDatabaseReachedTheLimit {
         bound.refused implies bound.held_total + bound.need > bound.limit
 }
 
+-- SHARD-v2 R59, the Logkeeper backstop: Logkeeper's byte quota is per Logkeeper database and set cell-wide, so every shard database of an RTDB database holds the same quota.
+-- Each shard database's Logkeeper quota is at least the database's U.
+-- So Logkeeper never refuses a write before RTDB's escrow of U does.
+-- The escrow's refusal is the only refusal that reflects U.
+-- A configuration whose cell quota is below U is refused at open: a node refuses to start, a writer refuses to open and a shard database refuses its seat, each with rtdb.log/quota-below-unpublished.
+-- Neither side changes while a database is open: the cell quota and U are each a node's configuration, so a lowered quota or a raised U meets the check at the next open.
+-- Implemented in rtdb_log::limits::backstop, called by the node's start, the writer's open_writer and the shard databases' seat; the shell is quota-backstop.
+invariant ALogkeeperQuotaBackstopsTheEscrow {
+    for database in OpenDatabaseQuota:
+        database.cell_quota >= database.unpublished
+}
+
+entity OpenDatabaseQuota {
+    database: String
+    cell_quota: Integer
+    unpublished: Integer
+}
+
 entity EscrowedBoundAtCut {
     cut: history/Cut
     limit: Integer

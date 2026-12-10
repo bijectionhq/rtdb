@@ -309,6 +309,8 @@ impl SeatLifecycle<'_> {
     /// When the genesis names the root it opens from, the root's basis is checked as [`SeatLifecycle::check_root_basis`]
     /// checks it.
     pub async fn open_writer(&mut self, won: Won) -> Result<Version> {
+        // SHARD-v2 R59: the cell's per-database Logkeeper quota backstops U, so it refuses no write before U's escrow does.
+        rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;
         self.database.check_quarantine(&won.log).await?;
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,

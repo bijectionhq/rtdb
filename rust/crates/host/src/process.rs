@@ -543,6 +543,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             parent_roots,
             crate::resources::reclaim_incidents(server.metrics())?,
         )?;
+        // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
+        // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
+        rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
         let opener = match &shard_front {
             Some(front) => opener.reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane {

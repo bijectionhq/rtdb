@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/limits.rs"
+      ],
+      "require": {
+        "the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop)": "pub\\s+fn\\s+backstop\\(cell_quota:\\s+u64,\\s+unpublished:\\s+u64\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+cell_quota\\s+>=\\s+unpublished\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(Anomaly::from_code\\(crate::errors::QUOTA_BELOW_UNPUBLISHED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/seat.rs"
+      ],
+      "require": {
+        "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)": "pub\\s+async\\s+fn\\s+open_writer\\(&mut\\s+self,\\s+won:\\s+Won\\)\\s+->\\s+Result<Version>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*rtdb_log::backstop\\(won\\.log\\.limits\\.quota_bytes,\\s+self\\.database\\.options\\.limits\\.unpublished_bytes\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_db.rs"
+      ],
+      "require": {
+        "a shard database takes its seat only where its cell quota backstops the database's U (SHARD-v2 R59, the Logkeeper backstop)": "fn\\s+seated\\(&self,\\s+database:\\s+Uuid,\\s+won:\\s+Won\\)\\s+->\\s+Result<Arc<dyn\\s+HomeLog>>\\s+\\{\\s+rtdb_log::backstop\\(won\\.log\\.limits\\.quota_bytes,\\s+self\\.unpublished\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)": "rtdb_log::backstop\\(own_log\\.limits\\.quota_bytes,\\s+opener\\.settings\\(\\)\\.limits\\.unpublished_bytes\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/errors.rs"
+      ],
+      "require": {
+        "QUOTA_BELOW_UNPUBLISHED is declared rtdb.log/quota-below-unpublished with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+QUOTA_BELOW_UNPUBLISHED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.log/quota-below-unpublished\",\\s+Kind::Incorrect\\(IncorrectKind::Invalid\\)\\);"
+      }
+    }
+  ]
+}

@@ -9936,6 +9936,27 @@ class ShellTests(unittest.TestCase):
             ("self.unpublished.admit(request.admission_bytes()?, max_l0)",),
         )
 
+    def test_the_cell_quota_backstops_u_at_every_open(self):
+        shell = "quota-backstop"
+        pure = "the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop)"
+        writer = "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)"
+        shard = "a shard database takes its seat only where its cell quota backstops the database's U (SHARD-v2 R59, the Logkeeper backstop)"
+        node = "a node starts only where its configured cell quota backstops the U its databases open under (SHARD-v2 R59, the Logkeeper backstop)"
+        code = "QUOTA_BELOW_UNPUBLISHED is declared rtdb.log/quota-below-unpublished with kind Kind::Incorrect(IncorrectKind::Invalid)"
+        open_check = "rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes)?;"
+        for law, original, mutants in (
+            (pure, "if cell_quota >= unpublished {", ("if cell_quota > unpublished {", "if true {", "if unpublished >= cell_quota {")),
+            (writer, open_check, ("", "let _ = rtdb_log::backstop(won.log.limits.quota_bytes, self.database.options.limits.unpublished_bytes);",
+                                  "rtdb_log::backstop(won.log.limits.quota_bytes, 0)?;")),
+            (shard, "rtdb_log::backstop(won.log.limits.quota_bytes, self.unpublished)?;",
+             ("", "rtdb_log::backstop(won.log.limits.quota_bytes, 0)?;", "rtdb_log::backstop(u64::MAX, self.unpublished)?;")),
+            (node, "rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;",
+             ("", "let _ = rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes);")),
+            (code, 'Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));',
+             ('Code::new("rtdb.log/quota-below-unpublished", Kind::Fault(FaultKind::Internal));', 'Code::new("rtdb.log/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_feed_or_read_over_places_waits_only_on_those_places_owners(self):
         shell = "owner-scoped-reads"
         for law, original, mutants in (

@@ -46,6 +46,9 @@ pub const LOSS_UNDECLARED: Code = Code::new("rtdb.multi/loss-undeclared", Kind::
 pub const MULTI_NOT_LOST: Code = Code::new("rtdb.multi/not-lost", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NOT_LOST: Code = Code::new("rtdb/not-lost", Kind::Conflict(ConflictKind::Conflict));
 pub const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal::NoWriter));
+/// The code of a database whose unpublished-bytes bound U exceeds the cell's per-database Logkeeper quota (SHARD-v2 R59):
+/// Logkeeper would refuse its writes before RTDB's escrow of U does, so the configuration is refused where it opens.
+pub const QUOTA_BELOW_UNPUBLISHED: Code = Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RECORD_OPENING: Code = Code::new("rtdb.log/record-opening", Kind::Fault(FaultKind::Internal));
 pub const RECORD_TOO_LARGE: Code = Code::new("rtdb/log-record-too-large", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const REFUSED_BUSY: Code = Code::new("rtdb.multi/log", Kind::Busy(BusyKind::Busy));

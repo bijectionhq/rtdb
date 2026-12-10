@@ -894,6 +894,7 @@
    "rtdb.log/keeper-open",
    "rtdb.log/mixed-entry",
    "rtdb.log/plain-commitment",
+   "rtdb.log/quota-below-unpublished",
    "rtdb.log/record-key-lease",
    "rtdb.log/record-opening",
    "rtdb.log/record-payload",

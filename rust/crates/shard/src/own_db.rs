@@ -52,6 +52,8 @@ pub struct LogShardDatabases {
     runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
     /// Where the row deadlines a shard database's frames edit settle (SHARD-v2 R12).
     deadlines: Option<super::DeadlineSink>,
+    /// The database's unpublished-bytes bound U, which each shard database's Logkeeper quota backstops (SHARD-v2 R59).
+    unpublished: u64,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
 }
@@ -79,9 +81,9 @@ impl LogShardDatabases {
 
     pub fn new(
         home: DatabaseLog, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
-        runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
+        runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>, unpublished: u64,
     ) -> Self {
-        Self { home, store, protection, runtime_now, deadlines: None, seats: Mutex::new(BTreeMap::new()) }
+        Self { home, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()) }
     }
 
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
@@ -120,7 +122,10 @@ impl LogShardDatabases {
 
     /// Seats the writer `won` holds: its epoch is the head version its own seal installed, and its first append lands at
     /// its segment's base, right after every record of the segments it fenced.
+    /// A shard database's Logkeeper quota is the cell's, as home's is: it backstops the database's U (SHARD-v2 R59), or the
+    /// seat is refused.
     fn seated(&self, database: Uuid, won: Won) -> Result<Arc<dyn HomeLog>> {
+        rtdb_log::backstop(won.log.limits.quota_bytes, self.unpublished)?;
         let Won { log, writer, version, tail, .. } = won;
         let head = Lsn(writer.segment().genesis.base.0.saturating_sub(1));
         let now = Arc::clone(&self.runtime_now);
@@ -334,6 +339,7 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         let monotonic = self.monotonic();
         Ok(Arc::new(LogShardDatabases::new(
             seat.log.clone(), Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
+            self.options.limits.unpublished_bytes,
         ).with_deadlines(self.shard_deadlines())))
     }
 

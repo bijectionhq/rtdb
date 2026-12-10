@@ -23,7 +23,7 @@ pub mod time;
 
 pub use database_scope::{DatabaseLog, PoolLog, fenced_end, fork_child};
 pub use segment_log::{AppliedWatch, SegmentLogError, SegmentLogResult, QuorumHead};
-pub use limits::{CellLimits, ROLL_LEAD, roll_lead};
+pub use limits::{CellLimits, ROLL_LEAD, backstop, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, fence_refused, log_error, write_error};
 pub use signed_time::{FoldedWitness, WitnessedTime};

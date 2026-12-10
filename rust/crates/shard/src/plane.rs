@@ -317,7 +317,7 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
         objects, Arc::clone(&settings.memory), opener.due_reporter().cloned(), rtdb_store::register::Db(db_id),
     ));
     Ok(Arc::new(LogShardDatabases::new(
-        home, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()),
+        home, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()), settings.limits.unpublished_bytes,
     ).with_deadlines(deadlines)))
 }
 
