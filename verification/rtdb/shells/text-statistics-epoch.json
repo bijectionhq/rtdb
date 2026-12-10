@@ -22,7 +22,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "transaction staging and replay fold statistics and signed sections together": "let index = crate::typed::derive::derive_write\\(&write, cut\\.basis\\.position\\(\\), histories, base, &mut meta\\)\\?;"
+        "transaction staging and replay fold statistics and signed sections together": "let index = crate::typed::derive::derive_write\\(&write, cut\\.basis\\.position\\(\\), histories, base, &mut meta, text_erase\\)\\?;"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "erasure replaces the affected text corpus before the same stage is installed": "crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta\\)\\?;\\s*let write = write\\.with_index\\(index\\);"
+        "erasure replaces the affected text corpus before the same stage is installed": "if let Some\\(evidence\\) = text_erase \\{\\s*meta = meta\\.with_text_erase_corrections\\(evidence\\.clone\\(\\)\\)\\?;\\s*\\} else \\{\\s*crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta\\)\\?;\\s*\\}\\s*let write = write\\.with_index\\(index\\);"
       }
     },
     {
@@ -186,6 +186,30 @@
       ],
       "require": {
         "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?if codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\? != evidence\\.partitions \\{\\s*return Err\\(invalid\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "text erase replay checks the section admission and the erase cut before folding": "(?s)let expected_erasure = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if expected_erasure\\.is_none\\(\\)\\s*\\|\\| evidence\\.cut\\(\\) != \\(Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\}\\)\\s*\\|\\| !self\\.head\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "transaction evidence owns the complete typed text statistics transition of its named place": "for \\(place, mut changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/index_derive.rs"
+      ],
+      "require": {
+        "transaction evidence owns the complete SQL text statistics transition of its named place": "for \\(place, mut changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
       }
     }
   ]

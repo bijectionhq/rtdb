@@ -204,6 +204,7 @@ pub(crate) fn key_terms(corpus: &mut rtdb_index::text::epochs::CorpusDelta, snap
 pub fn derive_write(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
@@ -216,7 +217,7 @@ pub fn derive_write(
     let routers = if snapshot.contains_table(&router_tables[0]) && (!typed.is_empty() || sql_routes()) {
         committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
     } else { Vec::new() };
-    let mut delta = index_derive::derive_write(write, at, histories, snapshot, meta, &routers)?;
+    let mut delta = index_derive::derive_write(write, at, histories, snapshot, meta, &routers, text_erase)?;
     if typed.is_empty() { return Ok(delta); }
     let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();
@@ -264,6 +265,7 @@ pub fn derive_write(
             let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
             for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
                 for (place, mut changes) in labelled_corpus_deltas(at, time, &delta[&target.key], &labels)? {
+                    if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                     for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                     let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place, visibility_column) {
                         previous.apply(Version(at), time, changes, floor)?

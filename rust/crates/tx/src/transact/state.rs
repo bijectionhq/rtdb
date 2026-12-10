@@ -240,8 +240,8 @@ impl TransactState {
                     .and_then(|id| row_iid(&id, Some(cells))),
                 Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid(id, None),
                 Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
-                // Exact erases of placed SQL versions need their before-images to discard the affected text checkpoints.
-                Effect::EraseVersions { iid, .. } if !class.is_home()
+                // Earlier placed SQL erase records need their before-images for the old checkpoint invalidation.
+                Effect::EraseVersions { iid, .. } if tx.text_erase().is_none() && !class.is_home()
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
                 | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,
@@ -252,7 +252,8 @@ impl TransactState {
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
         }
-        let erase_statistics = tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
+        let erase_statistics = tx.text_erase().is_none()
+            && tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
         if typed_rows || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
         }
@@ -298,7 +299,7 @@ impl TransactState {
         let snapshot = self.head.snapshot();
         let time = tx.receipt.system_time.0;
         let needs = |table: &TableRef, definition: &BranchTable, place: &[u8]| {
-            crate::index_derive::needs_epoch_rows(&self.head.meta, definition, table, place, time)
+            crate::index_derive::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase())
         };
         let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
             snapshot.contains_table(table) && definition.maintained_sql_indexes().any(|declaration| declaration.kind == SEARCH_KIND)
@@ -353,8 +354,9 @@ impl TransactState {
             }
         }
         let mut keys = BTreeSet::new();
+        let text_erase = tx.text_erase();
         for effect in &tx.effects {
-            let (table, place) = if let Some(erased) = derive::erased_epoch_place(effect) {
+            let (table, place) = if let Some(erased) = derive::erased_epoch_place(effect).filter(|_| text_erase.is_none()) {
                 erased
             } else {
                 let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
@@ -372,7 +374,9 @@ impl TransactState {
                 .map(|visibility| visibility.column.as_str());
             if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
-                    && (effect.is_erase() || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())
+                    && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
+                    && ((effect.is_erase() && text_erase.is_none())
+                        || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });
@@ -542,6 +546,21 @@ impl TransactState {
         let head = self.cut();
         let expected_erasure = tx.effects.iter().any(Effect::is_erase)
             .then(|| rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
+        if let Some(evidence) = tx.text_erase() {
+            use rtdb_fold_persisted::sections::TextEraseCorrections;
+            use rtdb_value::schema::Schema;
+
+            let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
+                .filter_map(Effect::written_table).collect();
+            if expected_erasure.is_none()
+                || evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
+                || !self.head.meta.admitted_schemas().schemas()
+                    .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
+                || evidence.tables().any(|table| !tables.contains(table))
+            {
+                return Err(invalid_record());
+            }
+        }
         let sql_stage = super::decide::sql_indexes::validate_stage(tx, &self.head.meta)?;
         if position <= head.basis.position()
             || receipt.basis.position() != position
@@ -588,7 +607,7 @@ impl TransactState {
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions, hold address and source step.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
-        let record = RecordBody { metadata: &tx.metadata, effects: &effects, foreign_deadlines: &tx.foreign_deadlines };
+        let record = RecordBody { metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(), foreign_deadlines: &tx.foreign_deadlines };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
         let Staged { write, meta, sections } =
@@ -744,7 +763,7 @@ pub(crate) fn prepare(
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
-            let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects, foreign_deadlines: &tx.foreign_deadlines };
+            let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects, text_erase: None, foreign_deadlines: &tx.foreign_deadlines };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.
             let staged = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);

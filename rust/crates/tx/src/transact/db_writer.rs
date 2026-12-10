@@ -484,6 +484,7 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
+    pub(crate) text_erase: Option<&'a rtdb_fold_persisted::sections::TextEraseCorrections>,
     /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
     /// share that another shard owns (SHARD-v2 R12).
     pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
@@ -529,7 +530,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, foreign_deadlines } = record;
+    let RecordBody { metadata, effects, text_erase, foreign_deadlines } = record;
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -543,7 +544,8 @@ fn stage_over(
         let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
-    let sections = metadata.sections(floor, &addresses)?;
+    let mut sections = metadata.sections(floor, &addresses)?;
+    sections.text_erase = text_erase.cloned();
     let mut labels = Vec::new();
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
@@ -668,8 +670,12 @@ fn stage_over(
             }
         }
     }
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta)?;
-    crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase)?;
+    if let Some(evidence) = text_erase {
+        meta = meta.with_text_erase_corrections(evidence.clone())?;
+    } else {
+        crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;
+    }
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }

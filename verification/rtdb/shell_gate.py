@@ -966,7 +966,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
-            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta)?;",
+            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase)?;",
             ("let index = IndexDelta::new();",),
         )
         self.check_rejected_replacements(
@@ -1004,6 +1004,11 @@ class ShellTests(unittest.TestCase):
             "text-statistics-epoch", "erasure replaces the affected text corpus before the same stage is installed",
             "crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;",
             ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "erasure replaces the affected text corpus before the same stage is installed",
+            "meta = meta.with_text_erase_corrections(evidence.clone())?;",
+            ("", "meta = meta.clone();"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
@@ -1086,6 +1091,18 @@ class ShellTests(unittest.TestCase):
             ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
              "if codec().serialize(&places).map_err(|_| invalid())? != evidence.partitions {",
              ("if false {",)),
+            ("text erase replay checks the section admission and the erase cut before folding",
+             "|| evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })",
+             ("",)),
+            ("text erase replay checks the section admission and the erase cut before folding",
+             "family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID",
+             ("family == TextEraseCorrections::NAME",)),
+            ("transaction evidence owns the complete typed text statistics transition of its named place",
+             "if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }",
+             ("", "if text_erase.is_some() { continue; }")),
+            ("transaction evidence owns the complete SQL text statistics transition of its named place",
+             "if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }",
+             ("", "if text_erase.is_some() { continue; }")),
             ("the authenticated checkpoint persists the sampled axis values across reopen",
              "let bytes = snapshot.partitions_with_sample_clocks;",
              ("let bytes = snapshot.partitions_with_axes;",)),
@@ -7919,8 +7936,8 @@ class ShellTests(unittest.TestCase):
              (f"        if !self.head.{placed} {{ return Ok(BTreeSet::new()); }}\n"
               "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
             (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
-             "let erase_statistics = tx.effects.iter()",
-             (f"let erase_statistics = self.head.{placed}\n            && tx.effects.iter()",)),
+             "let erase_statistics = tx.text_erase().is_none()",
+             (f"let erase_statistics = self.head.{placed}\n            && tx.text_erase().is_none()",)),
             (f"no owner head's own time reaches a pinned read's statistics ({r36})",
              "self.cut.version(), self.time, limit,",
              ("self.cut.version(), head.cut().system_time, limit,",)),

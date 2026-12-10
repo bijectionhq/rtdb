@@ -14,7 +14,7 @@ use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
-    sections::TxBatch,
+    sections::{TextEraseCorrections, TxBatch},
 };
 use rtdb_history::{Entry, Section};
 use rtdb_source_state::register::SourceSection;
@@ -128,6 +128,7 @@ impl Metadata {
                 .transpose()?,
             source: self.source.clone(),
             staging: self.staging.clone(),
+            text_erase: None,
         })
     }
 }
@@ -241,6 +242,7 @@ pub struct MetadataSections {
     hold: Option<ScopedHoldEdit>,
     source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
+    pub(super) text_erase: Option<TextEraseCorrections>,
 }
 
 impl MetadataSections {
@@ -267,6 +269,7 @@ impl MetadataSections {
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
         if let Some(source) = &self.source { sections.push(Framed::encode(source)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
+        if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
         Ok(sections)
     }
 
@@ -276,6 +279,7 @@ impl MetadataSections {
             hold: entry.decode_section()?,
             source: entry.decode_section()?,
             staging: entry.decode_section()?,
+            text_erase: entry.decode_section()?,
         })
     }
 }

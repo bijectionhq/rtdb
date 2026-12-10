@@ -617,6 +617,73 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
     Ok(())
 }
 
+#[test]
+fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Result<()> {
+    use rtdb_fold_persisted::sections::TextEraseCorrections;
+    use rtdb_history::admission::SchemaAdmitted;
+    use rtdb_index::{section::SectionKey, text::epochs::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SampleSubtraction, StatisticsAxis}};
+    use rtdb_value::{coord::Version, schema::Schema};
+
+    let receipt = receipt(b"key");
+    let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
+    let mut meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?.admit_schemas(
+        SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
+        &rtdb_fold_persisted::catalog::roots::host_inventory(),
+    )?;
+    let table = TableRef::new("app", "docs");
+    let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
+    let place = b"here".to_vec();
+    meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_partitions(
+        before, None, BTreeMap::from([(None, PartitionDelta {
+            corpus: CorpusDelta { documents: 10, length: 10, frequencies: BTreeMap::new() },
+            expiries: BTreeMap::new(),
+        })]),
+    )?);
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let mut replay = TransactState::new(head.clone(), budget);
+    let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
+    let iid = head.snapshot().row_iid(&table, &id, None)?;
+    let effects = vec![Effect::EraseVersions {
+        table, id, iid,
+        versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(19), ordinal: 0 }],
+        ends_visible: false, kept_counts: Default::default(),
+    }];
+    let metadata = Metadata::default();
+    let mut sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
+    sections.text_erase = Some(TextEraseCorrections::new(erase, BTreeMap::from([((key.clone(), place.clone()),
+        BTreeMap::from([(None, ErasePartition {
+            published: [StatisticsAxis::Documents, StatisticsAxis::Length].map(|axis| SampleSubtraction {
+                axis, from: Version(2), through: Version(2), count: 1,
+            }).to_vec(),
+            live: PartitionDelta {
+                corpus: CorpusDelta { documents: -1, length: -1, frequencies: BTreeMap::new() },
+                expiries: BTreeMap::new(),
+            },
+        })]),
+    )]))?);
+    let record = TransactionRecord::Tx(ResolvedTransact {
+        fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
+        foreign_deadlines: Default::default(), appended: None,
+    });
+    let decoded = TransactionRecord::from_entry(&record.entry(&sections)?)?.unwrap();
+    assert!(replay.index_reads(&decoded).is_empty());
+    replay.apply(3, decoded)?;
+    let corrected = replay.head().meta.text_epochs(&key, &place).unwrap();
+    for version in [Version(2), Version(3)] {
+        let (_, stats) = corrected.statistics(version, &[]).unwrap();
+        assert_eq!((stats.documents, stats.length), (9, 9));
+    }
+    Ok(())
+}
+
 /// SHARD-v1 V6: a transaction whose only global change is metadata that names no row, a source step standing for a
 /// retention-class change, gates no shard grant, yet a shard's replay and a live shard fold it, so home ships it to
 /// every shard (`folds_on_shards`); a transaction with no such effect ships nothing.

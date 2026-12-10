@@ -1205,9 +1205,10 @@ impl Committed {
                 }
                 // A transaction's definitions and scoped hold, which fold with its batch.
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME => {
+                | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
-                        return Err(invalid("A definitions or scoped hold section is carried only by a transaction"));
+                        return Err(invalid("A transaction owner section requires its batch"));
                     }
                 }
                 // A restore's rewind of the source (Pass F X7-r), which the entry's `Restored` already folded through

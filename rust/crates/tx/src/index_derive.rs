@@ -20,10 +20,12 @@ const HOME: &[u8] = b"";
 
 pub(crate) fn needs_epoch_rows(
     meta: &DbHead, definition: &BranchTable, table: &TableRef, place: &[u8], time: i64,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<bool> {
     let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
     for declaration in definition.maintained_sql_indexes().filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
+            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) { continue; }
             if meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
             {
@@ -37,6 +39,7 @@ pub(crate) fn needs_epoch_rows(
 /// Derives SQL entries at apply over the same row history used by file repair.
 pub(crate) fn derive_write<'a>(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &mut DbHead, routers: &'a [CommittedRouter],
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<IndexDelta> {
     let mut delta = IndexDelta::new();
     for (table, written) in write.tables() {
@@ -83,6 +86,7 @@ pub(crate) fn derive_write<'a>(
             if class.is_home() { places.entry(HOME.to_vec()).or_default(); }
             let mut work = Vec::new();
             for (place, mut changes) in places {
+                if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                 let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
                 let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
                 for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }

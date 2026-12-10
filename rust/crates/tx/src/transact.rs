@@ -594,6 +594,10 @@ impl ResolvedTransact {
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
 
+    pub(crate) fn text_erase(&self) -> Option<&rtdb_fold_persisted::sections::TextEraseCorrections> {
+        self.appended.as_ref()?.text_erase.as_ref()
+    }
+
     /// What it changes beyond its rows: its definitions, scoped hold and source step.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
@@ -612,6 +616,9 @@ impl ResolvedTransact {
     /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
     /// `owns` is unchanged.
     pub fn retaining_places(&self, head: &HeadState, owns: impl Fn(Place) -> bool) -> Result<Self> {
+        if self.text_erase().is_some() {
+            return Err(invalid_record());
+        }
         let keys = head.snapshot().lineage_keys();
         let mut declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = BTreeMap::new();
         let mut effects = Vec::with_capacity(self.effects.len());

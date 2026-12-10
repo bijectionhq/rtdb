@@ -8,6 +8,7 @@ use rtdb_index::{section::SectionKey, text::epochs::{ErasePartition, TextLabel}}
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
+    id::TableRef,
     schema::{Schema, SchemaId},
     timestamp::Timestamp,
 };
@@ -16,7 +17,8 @@ use crate::{proto, schemas::{TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_N
 
 pub type TextErasePartitions = BTreeMap<(SectionKey, Vec<u8>), BTreeMap<TextLabel, ErasePartition>>;
 
-/// Evidence for the affected partitions of one owner at one admitted erase cut.
+/// Evidence for the affected projections and places of one owner at one admitted erase cut.
+/// At each named place it includes the complete signed transition, including other writes in the same commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextEraseCorrections {
     cut: TimedCut,
@@ -39,6 +41,14 @@ impl TextEraseCorrections {
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+
+    pub fn covers(&self, section: &SectionKey, place: &[u8]) -> bool {
+        self.places.contains_key(&(section.clone(), place.to_vec()))
+    }
+
+    pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
+        self.places.keys().map(|(section, _)| &section.table)
+    }
 
     pub fn partitions(self) -> TextErasePartitions { self.places }
 }
