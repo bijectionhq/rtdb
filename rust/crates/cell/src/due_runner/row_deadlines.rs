@@ -199,6 +199,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::fired_dues::{FiredSelection, FiredTables};
     use crate::log_registers::LogRegisters;
     use rtdb_blob::{
         BlobMeta, CreateOutcome, ListContinuation, ListPage, NamespaceId, ObjectKey, ReadContext, ReplaceOutcome, StagePayload,
@@ -609,7 +610,7 @@ mod tests {
                     for (table, key, event, _) in rows.iter().filter(|row| row.3.contains(&holder)) {
                         let mut slots = Slots::default();
                         slots.edit("ready", Edit::Set { at_micros: 0 }, || Uuid::from_u128(*event)).unwrap();
-                        staged.insert(RowAddress { table: TableRef::new("app", table), row_key: key.as_bytes().to_vec() }, slots);
+                        staged.insert(RowAddress { table: TableRef::new("app", *table), row_key: key.as_bytes().to_vec() }, slots);
                     }
                     let roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
                     log.compare_row_deadline_roots(created, roots).await.unwrap();

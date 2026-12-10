@@ -2,7 +2,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
-use rtdb_blob::{CreateOutcome, IoRegion, ObjectKey, ReadContext, StorageRoot};
+use rtdb_blob::{CreateOutcome, Error, Holds, IoRegion, ObjectKey, ReadContext, ReplaceOutcome, StorageRoot, Versioning};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
@@ -26,6 +26,15 @@ impl S3CredentialPort for TestCredentials {
 
 #[tokio::test]
 async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
+    probe_and_exercise_registers(true).await;
+}
+
+#[tokio::test]
+async fn s3_refuses_a_missing_lifecycle_rule() {
+    probe_and_exercise_registers(false).await;
+}
+
+async fn probe_and_exercise_registers(has_lifecycle: bool) {
     let host = "s3.example";
     let mut ca_params = CertificateParams::default();
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -54,22 +63,28 @@ async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
     let serve = async {
         let mut connection = listener.accept().await.unwrap()
             .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
-        let versioning = "<VersioningConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"/>";
-        let lock = "<ObjectLockConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"/>";
+        let versioning = "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>";
+        let lock = "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>";
         let lifecycle = concat!(
             "<LifecycleConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
             "<Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
             "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
             "</AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>",
         );
-        for (request, headers, body) in [
-            ("HEAD /test-bucket", "x-amz-bucket-region: us-east-1\r\n", ""),
-            ("GET /test-bucket?versioning", "", versioning),
-            ("GET /test-bucket?object-lock", "", lock),
-            ("GET /test-bucket?lifecycle", "", lifecycle),
-            ("PUT /test-bucket/registers/one", "etag: \"fixture\"\r\n", ""),
-            ("GET /test-bucket/registers/one", "etag: \"fixture\"\r\n", "rtdb"),
-        ] {
+        let mut replies = vec![
+            ("HEAD /test-bucket", "200 OK", "x-amz-bucket-region: us-east-1\r\n", "", None),
+            ("GET /test-bucket?versioning", "200 OK", "", versioning, None),
+            ("GET /test-bucket?object-lock", "200 OK", "", lock, None),
+            ("GET /test-bucket?lifecycle", "200 OK", "", if has_lifecycle { lifecycle } else { "<LifecycleConfiguration/>" }, None),
+        ];
+        if has_lifecycle {
+            replies.extend([
+                ("PUT /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "", Some("if-none-match: *")),
+                ("GET /test-bucket/registers/one", "200 OK", "etag: \"fixture\"\r\n", "rtdb", None),
+                ("PUT /test-bucket/registers/one", "412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>", Some("if-match: \"fixture\"")),
+            ]);
+        }
+        for (request, status, headers, body, condition) in replies {
             let mut head = Vec::new();
             while !head.ends_with(b"\r\n\r\n") { head.push(connection.read_u8().await.unwrap()); }
             let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
@@ -78,15 +93,15 @@ async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
             let target = format!("{} {}", method.to_ascii_uppercase(), path.replace("/?", "?"));
             assert!(target.starts_with(request), "{target}");
             assert!(head.contains("\r\nauthorization: aws4-hmac-sha256 credential=fixture/"));
-            if request.starts_with("PUT") {
-                assert!(head.contains("\r\nif-none-match: *\r\n"));
+            if let Some(condition) = condition {
+                assert!(head.contains(&format!("\r\n{condition}\r\n")), "{head}");
                 assert!(head.contains("\r\ncontent-length: 4\r\n"));
                 let mut payload = [0; 4];
                 connection.read_exact(&mut payload).await.unwrap();
                 assert_eq!(&payload, b"rtdb");
             }
             let response = format!(
-                "HTTP/1.1 200 OK\r\n{headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\n{headers}Content-Type: application/xml\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len(),
             );
             connection.write_all(response.as_bytes()).await.unwrap();
@@ -95,8 +110,19 @@ async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
     let exercise = async {
         let mut config = S3Config::new("test-bucket");
         config.endpoint = Some(origin);
+        let missing_region = config.open(http.clone(), Arc::new(TestCredentials), IoRegion::new(), &StorageRoot::root()).await;
+        assert!(matches!(missing_region, Err(Error::ProbeRefused { .. })));
         config.region = Some("us-east-1".into());
-        let provider = config.open(http, Arc::new(TestCredentials), IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = config.open(http, Arc::new(TestCredentials), IoRegion::new(), &StorageRoot::root()).await;
+        if !has_lifecycle {
+            assert!(matches!(opened, Err(Error::ProbeRefused { .. })));
+            return;
+        }
+        let provider = opened.unwrap();
+        assert!(provider.profile.namespace.as_str().contains("us-east-1:test-bucket"));
+        assert!(matches!(provider.profile.versioning, Versioning::Versioned(_)));
+        assert!(matches!(provider.profile.holds, Holds::Retention(_)));
+        assert_eq!(provider.profile.stage_expiry.max_age, Duration::from_secs(86_400));
         let key = ObjectKey::new("one").unwrap();
         let CreateOutcome::Created(tag) = provider.registers.create(&key, Bytes::from_static(b"rtdb")).await.unwrap() else {
             panic!("expected a new register");
@@ -104,6 +130,7 @@ async fn s3_probes_and_streams_signed_registers_over_pinned_memory_network() {
         let (bytes, read_tag) = provider.registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap();
         assert_eq!(tag, read_tag);
         assert_eq!(bytes, "rtdb");
+        assert_eq!(provider.registers.replace(&key, &tag, Bytes::from_static(b"rtdb")).await.unwrap(), ReplaceOutcome::Conflict);
     };
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
 }

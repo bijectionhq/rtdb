@@ -19,6 +19,7 @@ impl WallClock for TestClock {
 }
 
 struct Script {
+    memory: Arc<MemoryBudget>,
     responses: Mutex<VecDeque<(u16, Value)>>,
     forms: Mutex<Vec<Vec<(String, String)>>>,
     refreshes: AtomicUsize,
@@ -64,6 +65,7 @@ async fn setup_with_audience(
     )]);
     responses.extend(extra);
     let script = Arc::new(Script {
+        memory: memory.clone(),
         responses: Mutex::new(responses),
         forms: Mutex::new(Vec::new()),
         refreshes: AtomicUsize::new(0),
@@ -304,6 +306,7 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
         });
         discovery[field] = json!(destination);
         let script = Arc::new(Script {
+            memory: MemoryBudget::new(8 << 20),
             responses: Mutex::new(VecDeque::from([(200, discovery)])),
             forms: Mutex::new(Vec::new()),
             refreshes: AtomicUsize::new(0),
@@ -319,7 +322,7 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
                 client_secret: Secret::new("never sent"),
                 rules: vec![MethodRule::any(Method::Password)],
             }),
-            MemoryBudget::new(8 << 20),
+            script.memory.clone(),
             Arc::new(TestClock(AtomicI64::new(0))),
             Some(script.clone()),
         ).await;
