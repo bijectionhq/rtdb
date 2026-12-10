@@ -32,6 +32,14 @@ The headroom (`PoolHeadroom`) is the pool's membership summary: its version and 
 A node answers from the `PoolView` it already holds (`PoolEnvelopeSource`), with no register read, in time linear in the pool's members, and refuses Unavailable before it holds its pool's membership.
 A client replaces a pool's envelope only with one at a higher summary version.
 
+Nodes include their [writer append capacity estimate](log.md) in member renewals.
+The observation follows the lease into the membership summary and does not enter the membership log.
+`PoolLimits.writer_appends_per_second` gives the lowest fresh estimate among live, undrained nodes that have observations, so a faster node does not set the threshold for a slower observed node.
+A node's observation expires at the end of the rolling window containing its latest sampled completion.
+A stale membership summary or no eligible observations leaves the field absent, while an estimate below one whole Logkeeper batch per second is present as zero.
+This signal is per writer in the addressed pool and supplies the capacity side of a split policy.
+Application demand can be measured by the client's existing range load accounting, with the comparison treated as a heuristic when logical mutations and Logkeeper batches have different units.
+
 ## Read followers
 
 A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell::records::MemberRole`).

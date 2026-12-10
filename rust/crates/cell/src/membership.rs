@@ -719,6 +719,7 @@ mod tests {
             role: MemberRole::Follower { addr: format!("{node}:1"), cache: None, schemas: Default::default(), draining },
             expires_at_millis: expires_at,
             utilization,
+            writer_append_capacity: None,
         }
     }
 
@@ -734,6 +735,7 @@ mod tests {
             },
             expires_at_millis: 100,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let members = vec![
             node, follower("f1", false, 100, 0.0), follower("f2", false, 100, 0.0), follower("f3", false, 100, 0.0),
@@ -785,6 +787,7 @@ mod tests {
             },
             expires_at_millis: expires_at,
             utilization: 0.0,
+            writer_append_capacity: None,
         }
     }
 
@@ -890,6 +893,7 @@ mod tests {
             },
             expires_at_millis: 20,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let draining = view(10, vec![worker(true)]);
         assert!(draining.cache_peers("a", 5).is_empty());
@@ -917,6 +921,7 @@ mod tests {
                 },
                 expires_at_millis: 20,
                 utilization: 0.0,
+                writer_append_capacity: None,
             },
             MemberRecord {
                 node: worker,
@@ -927,6 +932,7 @@ mod tests {
                 },
                 expires_at_millis: 20,
                 utilization: 0.0,
+                writer_append_capacity: None,
             },
         ];
         let snapshot = view(10, members);
@@ -954,6 +960,7 @@ mod tests {
             },
             expires_at_millis: if index < K && index % 2 == 1 { 5 } else { 20 },
             utilization: 0.0,
+            writer_append_capacity: None,
         }).collect();
         let snapshot = view(10, members);
         assert!(snapshot.rank(key, 5, None).is_empty());
@@ -1018,6 +1025,7 @@ mod tests {
             },
             expires_at_millis: now + 60_000,
             utilization: 0.0,
+            writer_append_capacity: None,
         }).await;
         publish(&Membership::default(), &registers, &pool, wall.as_ref()).await;
         let membership = Membership::default();

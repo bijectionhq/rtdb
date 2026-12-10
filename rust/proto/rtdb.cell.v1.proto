@@ -1485,7 +1485,8 @@ message RouteSnapshotCursor {
 // deciding when a class needs another pool. Limits are the pool root's node
 // configuration, which every node of the pool runs under; headroom is the
 // pool's membership summary register (`membership-summary`), which the
-// answering node already holds: the read touches no register and no log. Any
+// answering node already holds, including the writer capacity observations.
+// The read touches no register and no log. Any
 // capability of the cell and any configured principal may read it. Before the
 // node holds its pool's membership it is refused Unavailable.
 
@@ -1500,6 +1501,14 @@ message PoolLimits {
   uint64 quota_bytes = 3;
   // The largest record a database appends.
   uint64 max_record_bytes = 4;
+  // Estimated whole Logkeeper batches per second for one writer at its
+  // configured pipeline depth. Each observing node divides depth by its mean
+  // acknowledged nonempty append round time in the current one-second bucket
+  // and the preceding 59 buckets. The pool reports the lowest fresh estimate
+  // from its live, undrained nodes. A node's observation expires when its
+  // newest contributing bucket would leave the window. Absent without a
+  // fresh estimate or when the membership summary is stale.
+  optional uint64 writer_appends_per_second = 5;
 }
 
 message PoolHeadroom {

@@ -91,6 +91,7 @@ mod tests {
             },
             expires_at_millis: expires_at,
             utilization: 0.0,
+            writer_append_capacity: None,
         })
     }
 

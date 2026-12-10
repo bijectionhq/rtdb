@@ -1014,6 +1014,21 @@ rule PoolEnvelopePublished {
         reader.envelope_version = summary_version
 }
 
+rule PoolEnvelopePublishesWriterAppendCapacity {
+    -- Nodes carry their estimate for one writer on member renewal and in the summary's lease, outside the membership log.
+    -- The estimate is valid until its newest contributing completion bucket would age out.
+    -- The answering node selects the lowest fresh estimate from the held summary's live, undrained writer nodes.
+    -- Its unit is whole Logkeeper batches per second at the configured per-writer pipeline depth, including zero when the estimate is below one.
+    -- A stale summary or no eligible observation leaves the field absent.
+    when: PoolWriterAppendCapacityRead(log, summary_version, summary_current, lowest_eligible_rate, writer_appends_per_second)
+    requires: summary_version <= log.summary_version
+    ensures:
+        if summary_current:
+            writer_appends_per_second == lowest_eligible_rate
+        if not summary_current:
+            writer_appends_per_second == null
+}
+
 rule MembershipCompacted {
     -- Every COMPACT_EVERY log entries the refresher writes a checkpoint at the log version, publishes it with the previous checkpoint as the floor, and only then retires entries at or below that floor and checkpoints below it.
     when: MembershipCheckpointWritten(log)

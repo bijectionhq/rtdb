@@ -1418,10 +1418,10 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
 }
 
 #[tokio::test]
-async fn the_pool_envelope_publishes_the_pool_limits_and_its_membership_headroom() {
+async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_membership() {
     use rtdb_cell::membership::{Membership, MembershipClient};
     use rtdb_cell::pool_envelope::{PoolEnvelopeSource, PoolLimits};
-    use rtdb_cell::records::{MemberRecord, MemberRole};
+    use rtdb_cell::records::{MemberRecord, MemberRole, WriterAppendCapacity};
 
     let fixture = Fixture::new();
     let principal = reader(&["anything"]).await;
@@ -1448,6 +1448,7 @@ async fn the_pool_envelope_publishes_the_pool_limits_and_its_membership_headroom
         },
         expires_at_millis: now + 60_000,
         utilization: 0.25,
+        writer_append_capacity: Some(WriterAppendCapacity { appends_per_second: 240, valid_until_millis: now + 60_000 }),
     };
     let records = fixture.registers.control_records();
     let key = records.member_key(&pool, &node.node).unwrap();
@@ -1459,15 +1460,18 @@ async fn the_pool_envelope_publishes_the_pool_limits_and_its_membership_headroom
     membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
         .await.unwrap();
 
+    fixture.take();
     let published = envelope().pool_envelope().await.unwrap();
     assert_eq!(published.pool, "pool");
     assert_eq!(published.limits, Some(proto::PoolLimits {
         max_nodes: Some(12), max_open_per_node: 400, quota_bytes: 1 << 30, max_record_bytes: 1 << 20,
+        writer_appends_per_second: Some(240),
     }));
     let headroom = published.headroom.unwrap();
     assert_eq!((headroom.live_nodes, headroom.draining_nodes, headroom.free_node_capacity), (1, 0, 0.75));
     assert_eq!(headroom.summary_version, membership.pool(&pool).unwrap().version);
     assert!(headroom.refresh_by_millis > headroom.updated_at_millis);
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
 
 #[tokio::test]

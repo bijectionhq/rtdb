@@ -118,6 +118,7 @@ mod tests {
             },
             expires_at_millis: rtdb_effects::system::wall().now().as_millis().max(0) + 3_600_000,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let records = registers.control_records();
         let key = records.member_key(&Pool::new("pool"), &node).unwrap();

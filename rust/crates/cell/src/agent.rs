@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use logkeeper_contract::KeyDigest;
 use rtdb_effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing};
+use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::ingest::SourceRuntime;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -110,6 +111,7 @@ impl NodePresence {
     pub(super) fn new(
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
+        append_capacity: Option<Arc<AppendCapacity>>,
     ) -> Self {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
         let ttl = options.member_ttl.max(Duration::from_millis(100));
@@ -133,7 +135,7 @@ impl NodePresence {
             config,
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
-        ));
+        ).with_append_capacity(append_capacity));
         Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining }
     }
 
@@ -400,7 +402,10 @@ impl Agent {
             Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
         ));
         let domain = Domain::new(databases.opener().domain_name());
-        let presence = Arc::new(NodePresence::new(Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options));
+        let presence = Arc::new(NodePresence::new(
+            Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options,
+            log.append_capacity().cloned(),
+        ));
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX));
@@ -568,7 +573,7 @@ mod tests {
         let presence = NodePresence::new(
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
-            [1; 32], "localhost:1".into(), &options,
+            [1; 32], "localhost:1".into(), &options, None,
         );
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
         let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();

@@ -243,6 +243,7 @@ mod tests {
             },
             expires_at_millis: now + 60_000,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
@@ -300,6 +301,7 @@ mod tests {
             role: MemberRole::Control { addr: format!("127.0.0.1:{index}") },
             expires_at_millis: now + 600_000,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let node = GossipNode(Membership::default());
         advertise(&registers, &pool, &record(0)).await;

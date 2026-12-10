@@ -851,7 +851,7 @@ pub enum MemberRole {
 /// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
 ///
 /// `node`, `instance`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and
-/// `utilization` are its lease and load, and change with every renewal.
+/// `utilization` and `writer_append_capacity` are its lease and load, and can change with every renewal.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberRecord {
@@ -862,6 +862,16 @@ pub struct MemberRecord {
     pub expires_at_millis: i64,
     /// The member's admission load in `[0, 1]`; placement weighs a node by its headroom `1 - utilization`.
     pub utilization: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_append_capacity: Option<WriterAppendCapacity>,
+}
+
+/// A writer node's observation, valid while both the sample and its member lease are current.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterAppendCapacity {
+    pub appends_per_second: u64,
+    pub valid_until_millis: i64,
 }
 
 impl MemberRecord {
@@ -972,7 +982,12 @@ impl MemberRecord {
 
     /// This member's lease and load, as the membership summary carries it.
     pub fn lease(&self) -> MemberLease {
-        MemberLease { node: self.node.clone(), expires_at_millis: self.expires_at_millis, utilization: self.utilization }
+        MemberLease {
+            node: self.node.clone(),
+            expires_at_millis: self.expires_at_millis,
+            utilization: self.utilization,
+            writer_append_capacity: self.writer_append_capacity,
+        }
     }
 
     /// The record an advertisement and its lease describe together.
@@ -984,6 +999,7 @@ impl MemberRecord {
             role: advert.role.clone(),
             expires_at_millis: lease.expires_at_millis,
             utilization: lease.utilization,
+            writer_append_capacity: lease.writer_append_capacity,
         }
     }
 }
@@ -1005,6 +1021,8 @@ pub struct MemberLease {
     pub node: NodeId,
     pub expires_at_millis: i64,
     pub utilization: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_append_capacity: Option<WriterAppendCapacity>,
 }
 
 /// One change to a pool's advertised membership.
@@ -2136,6 +2154,7 @@ mod tests {
             },
             expires_at_millis: 100,
             utilization: 0.2,
+            writer_append_capacity: Some(WriterAppendCapacity { appends_per_second: 500, valid_until_millis: 80 }),
         };
         let worker = MemberRecord {
             node: NodeId::new("w1"),
@@ -2150,6 +2169,7 @@ mod tests {
             },
             expires_at_millis: 100,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let control = MemberRecord {
             node: NodeId::new("c1"),
@@ -2158,6 +2178,7 @@ mod tests {
             role: MemberRole::Control { addr: "10.0.0.3:1".into() },
             expires_at_millis: 100,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         assert_eq!(node.writer_key(), Some([1; 32]));
         assert_eq!(worker.writer_key(), None);
@@ -2174,6 +2195,15 @@ mod tests {
         assert_eq!((lease.expires_at_millis, lease.utilization), (100, 0.2));
         assert_eq!(MemberRecord::joined(&worker.advert(), &worker.lease()), worker);
         assert_eq!(MemberRecord::joined(&control.advert(), &control.lease()), control);
+    }
+
+    #[test]
+    fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_estimate() {
+        let encoded = br#"{"format":1,"value":{"version":1,"through":0,"checkpoint":0,"log_floor":0,
+            "updated_at_millis":100,"refresh_by_millis":150,
+            "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
+        let summary = ControlRecords::decode_summary(encoded).unwrap();
+        assert_eq!(summary.leases[0].writer_append_capacity, None);
     }
 
     #[tokio::test]
@@ -2195,6 +2225,7 @@ mod tests {
             },
             expires_at_millis: 1_000,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         let key = records.member_key(&pool, &node).unwrap();
         records.members().create(&key, &record).await.unwrap();
@@ -2262,6 +2293,7 @@ mod tests {
                 role: MemberRole::Control { addr: format!("10.0.0.1:{index}") },
                 expires_at_millis: 1_000,
                 utilization: 0.0,
+                writer_append_capacity: None,
             };
             records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
         }

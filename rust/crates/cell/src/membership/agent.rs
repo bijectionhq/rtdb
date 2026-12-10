@@ -20,13 +20,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::WallClock;
+use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{NodeId, Pool};
 use rtdb_blob::Tag;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::records::{ControlFamily, ControlRecords, MemberRecord, MemberRole};
+use crate::records::{ControlFamily, ControlRecords, MemberRecord, MemberRole, WriterAppendCapacity};
 pub use super::renew_step::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
 
 /// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
@@ -121,6 +122,7 @@ pub struct MembershipAgent {
     zone: String,
     role: Mutex<MemberRole>,
     utilization: Mutex<f64>,
+    append_capacity: Option<Arc<AppendCapacity>>,
     config: MembershipConfig,
     records: ControlRecords,
     drain: Arc<dyn DisplacedDrain>,
@@ -146,11 +148,17 @@ impl MembershipAgent {
             zone,
             role: Mutex::new(role),
             utilization: Mutex::new(0.0),
+            append_capacity: None,
             config,
             records,
             drain,
             state: Mutex::new(PresenceState::Starting),
         }
+    }
+
+    pub(crate) fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
+        self.append_capacity = capacity;
+        self
     }
 
     pub fn instance(&self) -> uuid::Uuid { self.instance }
@@ -168,13 +176,22 @@ impl MembershipAgent {
     }
 
     fn build_record(&self, now_millis: i64) -> MemberRecord {
+        let role = self.role.lock().clone();
+        let writer_append_capacity = self.append_capacity.as_ref()
+            .filter(|_| matches!(&role, MemberRole::Node { draining: false, .. }))
+            .and_then(|capacity| capacity.estimate())
+            .map(|estimate| WriterAppendCapacity {
+                appends_per_second: estimate.appends_per_second,
+                valid_until_millis: now_millis.saturating_add(estimate.valid_for.as_millis() as i64),
+            });
         MemberRecord {
             node: self.node.clone(),
             instance: self.instance,
             zone: self.zone.clone(),
-            role: self.role.lock().clone(),
+            role,
             expires_at_millis: now_millis.saturating_add(self.config.ttl.as_millis() as i64),
             utilization: *self.utilization.lock(),
+            writer_append_capacity,
         }
     }
 
@@ -437,6 +454,7 @@ mod tests {
             role: MemberRole::Control { addr: "10.0.0.9:1".into() },
             expires_at_millis: 1,
             utilization: 0.0,
+            writer_append_capacity: None,
         };
         records.members().create(&stale_key, &stale).await.unwrap();
 
@@ -469,6 +487,7 @@ mod tests {
             },
             expires_at_millis: 500,
             utilization: 0.1,
+            writer_append_capacity: None,
         };
         let view = PoolView::published(1, 100, 5_100, vec![live.clone()]);
         assert_eq!(view.by_writer_key([3; 32], 200), MemberStatus::Live(live.clone()));

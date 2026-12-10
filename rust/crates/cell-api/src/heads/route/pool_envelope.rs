@@ -23,7 +23,7 @@ impl BoundHeads {
 }
 
 fn envelope(envelope: PoolEnvelope) -> proto::PoolEnvelope {
-    let PoolEnvelope { pool, limits, headroom } = envelope;
+    let PoolEnvelope { pool, limits, headroom, writer_appends_per_second } = envelope;
     proto::PoolEnvelope {
         pool: pool.to_string(),
         limits: Some(proto::PoolLimits {
@@ -31,6 +31,7 @@ fn envelope(envelope: PoolEnvelope) -> proto::PoolEnvelope {
             max_open_per_node: limits.max_open_per_node,
             quota_bytes: limits.quota_bytes,
             max_record_bytes: limits.max_record_bytes,
+            writer_appends_per_second,
         }),
         headroom: Some(proto::PoolHeadroom {
             summary_version: headroom.summary_version,
