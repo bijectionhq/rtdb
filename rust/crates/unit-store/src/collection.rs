@@ -7,6 +7,7 @@
 //!   fenced (stale writes refused `rtdb/writer-fenced`).
 //! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root8>`): create-only, unfenced candidate list written by the
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`].
+//! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): admitted drops and their regional settlement.
 //! - [`FinalRetirement`] (`collection/final-retirement/<db>`): create-only, one per database, written only by the
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
@@ -35,7 +36,7 @@ pub const COLLECTION_PREFIX: &str = "collection";
 pub const RETIRED_PREFIX: &str = "collection/retired";
 pub const PUNCTURES_PREFIX: &str = "collection/punctures";
 
-/// Wire format version for `RootRegister`, `Retirement`, `FinalRetirement`, and retirement seal records.
+/// Wire format version for `RootRegister`, `Retirement`, `SegmentRetirement`, `FinalRetirement`, and retirement seal records.
 pub const COLLECTION_FORMAT: u8 = 1;
 
 
@@ -209,6 +210,7 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
 pub enum CollectionKey {
     RootRegister { database: Uuid },
     Retirement { database: Uuid, at: u64, root_prefix: [u8; 8] },
+    SegmentRetirement { database: Uuid, segment: Uuid },
     RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
@@ -220,6 +222,7 @@ impl CollectionKey {
         match *self {
             Self::RootRegister { database }
             | Self::Retirement { database, .. }
+            | Self::SegmentRetirement { database, .. }
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::Claim { database, .. }
@@ -233,6 +236,7 @@ impl CollectionKey {
             Self::Retirement { database, at, root_prefix } => {
                 format!("retired/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
+            Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
             Self::RetirementSeals { database, at, root_prefix } => {
                 format!("punctures/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
@@ -280,6 +284,12 @@ impl CollectionKey {
                 }
                 let root_prefix = unhex::<8>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root prefix"))?;
                 Self::Retirement { database, at, root_prefix }
+            }
+            "segment-drops" => {
+                let (db, id) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing segment id"))?;
+                let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid segment retirement database"))?;
+                let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid segment id"))?;
+                Self::SegmentRetirement { database, segment }
             }
             "punctures" => {
                 let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing puncture-seals name"))?;
@@ -628,13 +638,64 @@ pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
 
+/// One fenced log segment, admitted for drop under a covering checkpoint.
+/// The immutable extent is on the physical log's position line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SegmentExtent {
+    pub base: u64,
+    pub end: u64,
+}
+
+/// Regional tombstones are durable once acknowledged.
+/// Cached key leases may survive until the stored witnessed deadline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentRetirementState {
+    Pending,
+    Settled(rtdb_log::time::WitnessedDeadline),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SegmentRetirement {
+    format: u8,
+    pub extent: SegmentExtent,
+    pub state: SegmentRetirementState,
+}
+
+impl SegmentRetirement {
+    fn pending(extent: SegmentExtent) -> Result<Self> {
+        if extent.base == 0 || extent.end < extent.base - 1 {
+            return Err(malformed_retirement());
+        }
+        Ok(Self { format: COLLECTION_FORMAT, extent, state: SegmentRetirementState::Pending })
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let record: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+        if record.format != COLLECTION_FORMAT {
+            return Err(malformed_retirement());
+        }
+        Self::pending(record.extent)?;
+        Ok(record)
+    }
+
+    fn encode(self) -> Result<Bytes> {
+        serde_json::to_vec(&self).map(Bytes::from).map_err(|_| malformed_retirement())
+    }
+}
+
+fn segment_retirement_prefix(database: Uuid) -> String {
+    format!("collection/segment-drops/{}", database.simple())
+}
+
 impl<'a> CollectionRecords<'a> {
     pub fn new(store: &'a UnitStore) -> Self {
         Self { store }
     }
 
     /// All per-database prefixes under `collection/` swept during disposal.
-    pub fn sweep_prefixes(database: Uuid) -> [String; 5] {
+    pub fn sweep_prefixes(database: Uuid) -> [String; 6] {
         let id = database.simple();
         [
             format!("collection/roots/{id}"),
@@ -642,6 +703,7 @@ impl<'a> CollectionRecords<'a> {
             format!("collection/punctures/{id}"),
             format!("collection/final-retirement/{id}"),
             format!("collection/claims/{id}"),
+            segment_retirement_prefix(database),
         ]
     }
 
@@ -767,6 +829,59 @@ impl<'a> CollectionRecords<'a> {
 
     pub async fn delete_retirement(&self, key: &ObjectKey) -> Result<()> {
         delete_missing_ok(self.store, key).await
+    }
+
+    /// Commits the admission before sending the key deletion.
+    /// The same admitted extent can be recorded again without resetting its settlement.
+    pub async fn record_segment_drop(
+        &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
+    ) -> Result<SegmentRetirement> {
+        let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
+        let pending = SegmentRetirement::pending(extent)?;
+        match self.store.create(&key, pending.encode()?).await? {
+            CreateOutcome::Created(_) => Ok(pending),
+            CreateOutcome::Occupied => {
+                let bytes = self.store.read_object(&key, ObjectRead::Fresh).await?;
+                let current = SegmentRetirement::decode(&bytes)?;
+                if current.extent != extent {
+                    return Err(malformed_retirement());
+                }
+                Ok(current)
+            }
+        }
+    }
+
+    /// Records a successful regional deletion and the deadline for outstanding leases.
+    /// Concurrent retries preserve the first recorded deadline.
+    pub async fn settle_segment_drop(
+        &self, database: Uuid, segment: Uuid, leases_until: rtdb_log::time::WitnessedDeadline,
+    ) -> Result<()> {
+        let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
+        loop {
+            let (bytes, tag) = self.store.get_tagged(&key).await?.ok_or_else(malformed_retirement)?;
+            let mut record = SegmentRetirement::decode(&bytes)?;
+            if matches!(record.state, SegmentRetirementState::Settled(_)) {
+                return Ok(());
+            }
+            record.state = SegmentRetirementState::Settled(leases_until);
+            if matches!(self.store.replace(&key, &tag, record.encode()?).await?, ReplaceOutcome::Replaced(_)) {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
+    pub async fn segment_retirements(&self, database: Uuid) -> Result<Vec<(Uuid, SegmentRetirement)>> {
+        let prefix = ObjectKey::new(segment_retirement_prefix(database))?;
+        let mut records = Vec::new();
+        for object in self.store.list(Some(&prefix)).await? {
+            let CollectionKey::SegmentRetirement { segment, .. } = CollectionKey::parse(&object.key, database)? else {
+                return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
+            };
+            let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
+            records.push((segment, SegmentRetirement::decode(&bytes)?));
+        }
+        Ok(records)
     }
 
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---
@@ -1003,6 +1118,31 @@ mod tests {
             let err = CollectionKey::parse(&ObjectKey::new(key).unwrap(), db).unwrap_err();
             assert_eq!(err.code.name, "rtdb/collection-key", "{key} must be refused");
         }
+    }
+
+    #[tokio::test]
+    async fn a_segment_drop_intent_survives_retry_and_never_resets_settlement() {
+        use rtdb_log::time::WitnessedDeadline;
+
+        let store = crate::memory::units();
+        let db = Uuid::from_u128(1);
+        let segment = Uuid::from_u128(2);
+        let extent = SegmentExtent { base: 7, end: 15 };
+        let records = CollectionRecords::new(&store);
+        let pending = records.record_segment_drop(db, segment, extent).await.unwrap();
+        assert_eq!(pending.state, SegmentRetirementState::Pending);
+        assert!(records.settle_segment_drop(db, Uuid::from_u128(3), WitnessedDeadline::from_micros(20)).await.is_err());
+
+        let reopened = CollectionRecords::new(&store);
+        assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, pending)]);
+        assert!(reopened.record_segment_drop(db, segment, SegmentExtent { base: 7, end: 16 }).await.is_err());
+        let deadline = WitnessedDeadline::from_micros(30);
+        reopened.settle_segment_drop(db, segment, deadline).await.unwrap();
+        reopened.settle_segment_drop(db, segment, WitnessedDeadline::from_micros(60)).await.unwrap();
+        let settled = reopened.record_segment_drop(db, segment, extent).await.unwrap();
+        assert_eq!(settled.state, SegmentRetirementState::Settled(deadline));
+        assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, settled)]);
+        assert!(reopened.segment_retirements(Uuid::from_u128(4)).await.unwrap().is_empty());
     }
 
     #[tokio::test]

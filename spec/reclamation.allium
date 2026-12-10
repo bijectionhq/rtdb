@@ -80,6 +80,22 @@ entity ReclamationState {
 
 ---- Rules
 
+entity SegmentRetirement {
+    -- Before sending an admitted drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
+    -- Pending survives a process or keeper restart.
+    -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
+    -- Retrying an admission or recording settlement again preserves the first stored deadline.
+    database: history/DatabaseId
+    segment: Bytes
+    first: Integer
+    last: Integer
+    leases_until_micros: Integer?
+
+    invariant FencedExtent {
+        first <= last + 1
+    }
+}
+
 rule CollectUnreachableObjects {
     -- Collection deletes only objects outside the transitive reachability set of all retained roots, pins and fork edges.
     when: CollectionPassRan(state, candidates)

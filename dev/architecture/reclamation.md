@@ -10,6 +10,8 @@ Custody groups and per-group keys are application concerns outside RTDB (cross-p
 A raised history floor (`RaiseFloor`, history.md) is what purges retained history on request: the raise moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together, so `retire_root_objects` ranks every root below it retirable but the newest at or below it, the covered log segments drop, and compaction drops the versions below it.
 Collection checks the observed head against its log and takes the target database from that same log.
 A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
+The collection catalog records each admitted log drop by database, segment identity and fenced extent.
+An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's own registered root or a checked drop of that successor.
 A loss whose roots, retirement and lineage have been collected cannot start release again.
