@@ -25,7 +25,7 @@ fn bounded(max: u64) -> TableDef {
 }
 
 /// Home and shard 2, which owns the quarter from `0x80`, reading each other, with the bounded table defined.
-async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) {
+pub(super) async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) {
     let database = Database::new();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let registry = Arc::new(Registry::default());
@@ -39,7 +39,7 @@ async fn defined(max: u64) -> (Database, ShardWriter, ShardWriter) {
     (database, home, two)
 }
 
-fn xacts(database: &Database) -> usize {
+pub(super) fn xacts(database: &Database) -> usize {
     cross_frames(database).into_iter().filter(|(_, _, record)| matches!(record, ShardRecord::Xact { .. })).count()
 }
 

@@ -118,6 +118,7 @@ fn mutations_to_wire<'a>(
                 Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
             }
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
+            Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
         };
         Ok(proto::Mutation { op: Some(op) })
     }).collect()

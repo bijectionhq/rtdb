@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
+use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
@@ -340,6 +340,10 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     if let Some(entries) = submit.sweep_entries() {
         return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
     }
+    // A system `Xact` (SHARD-v2 R59) moves the escrow's rows alone, decided over them at its commit.
+    if let Some(origin) = submit.system_move() {
+        return Ok((Branch::Primary, bounds::system(view, origin)?, &[]));
+    }
     let Some(alternative) = &submit.alternative else {
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
@@ -600,7 +604,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => return false,
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -865,7 +869,8 @@ fn materialize<'v, V: Predecessor>(
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
             }
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
-            Mutation::SweepExpired(_) => return Err(Refusal::InvalidMutation { mutation }),
+            // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
+            Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
             unerased(view, &closing, &write, mutation)?;
@@ -975,6 +980,16 @@ impl SubmitJudge {
             && (principal != SWEEP_PRINCIPAL || submit.sweep_entries().is_none())
         {
             return Err(Refusal::InvalidMutation { mutation });
+        }
+        // Only the shard runtime moves escrowed bounds (SHARD-v2 R59), alone in its submission and under its own receipt scope, which
+        // carries nothing else.
+        if let Some(mutation) = submit.names_system()
+            && (principal != SYSTEM_PRINCIPAL || submit.system_move().is_none())
+        {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
+        if principal == SYSTEM_PRINCIPAL && submit.system_move().is_none() {
+            return Err(Refusal::InvalidMutation { mutation: 0 });
         }
         unique_schema_ops(submit)?;
         let receipt_state = match view.receipt(&principal, &submit.retry_key)? {

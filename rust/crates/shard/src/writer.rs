@@ -63,6 +63,7 @@ mod expiry;
 pub use expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
+mod system;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX};
@@ -163,6 +164,10 @@ pub struct ShardWriter {
     /// Whether this owner's exact-cosine calibration pass has work to look for (SHARD-v2 ix-routers): set at a new seat, after an
     /// activation it ordered and after a place was adopted, cleared by a pass that found nothing to calibrate.
     calibration_due: bool,
+    /// This writer instance's own name in the receipt keys of its system `Xact`s (SHARD-v2 R59), drawn at random once.
+    system_nonce: [u8; 16],
+    /// How many system `Xact`s this writer instance issued.
+    system_sequence: u64,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -212,6 +217,7 @@ impl ShardWriter {
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),
             expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
+            system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0,
         })
     }
 

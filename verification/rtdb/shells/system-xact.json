@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59)": "if\\s+let\\s+Some\\(mutation\\)\\s+=\\s+submit\\.names_system\\(\\)\\s+&&\\s+\\(principal\\s+!=\\s+SYSTEM_PRINCIPAL\\s+\\|\\|\\s+submit\\.system_move\\(\\)\\.is_none\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation",
+        "the system receipt scope carries a system movement and nothing else (SHARD-v2 R59)": "if\\s+principal\\s+==\\s+SYSTEM_PRINCIPAL\\s+&&\\s+submit\\.system_move\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a recorded system Xact touches only the sys escrow tables (SHARD-v2 R59)": "adapter::Write::Put\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+adapter::Write::Delete\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+=>\\s+rtdb_typed::bound::is_bound_table\\(table\\),\\s+_\\s+=>\\s+false,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/submit.rs"
+      ],
+      "require": {
+        "no client wire carries a movement of escrowed bounds (SHARD-v2 R59)": "Mutation::MoveBounds\\(_\\)\\s+=>\\s+return\\s+Err\\(invalid\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/system.rs"
+      ],
+      "require": {
+        "a system Xact runs through the client's path: the same judge, Xact and receipt key (SHARD-v2 R59)": "let\\s+mut\\s+write\\s+=\\s+GuardedWrite::adapter\\(SYSTEM_PRINCIPAL,\\s+Submit::system\\(database,\\s+retry_key,\\s+origin\\)\\);\\s+write\\.anchor\\s+=\\s+self\\.own_anchor\\(\\);\\s+self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await"
+      }
+    }
+  ]
+}

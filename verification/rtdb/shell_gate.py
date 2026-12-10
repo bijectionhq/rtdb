@@ -10098,6 +10098,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_system_xact_is_the_runtime_s_touches_only_the_escrow_tables_and_runs_the_client_s_path(self):
+        shell = "system-xact"
+        for law, original, mutants in (
+            ("only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59)",
+             "&& (principal != SYSTEM_PRINCIPAL || submit.system_move().is_none())",
+             ("&& (submit.system_move().is_none())", "&& false")),
+            ("the system receipt scope carries a system movement and nothing else (SHARD-v2 R59)",
+             "if principal == SYSTEM_PRINCIPAL && submit.system_move().is_none() {", ("if false {",)),
+            ("a recorded system Xact touches only the sys escrow tables (SHARD-v2 R59)",
+             "=> rtdb_typed::bound::is_bound_table(table),\n            _ => false,",
+             ("=> true,\n            _ => false,", "=> rtdb_typed::bound::is_bound_table(table),\n            _ => true,")),
+            ("no client wire carries a movement of escrowed bounds (SHARD-v2 R59)",
+             "Mutation::MoveBounds(_) => return Err(invalid(", ("Mutation::MoveBounds(_) => Op::Delete(return Err(invalid(",)),
+            ("a system Xact runs through the client's path: the same judge, Xact and receipt key (SHARD-v2 R59)",
+             "self.run(&[ShardRequest::Plain(write)]).await", ("self.transact_batch_once(&[self.ready(&ShardRequest::Plain(write))]).await",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_total_declares_an_optional_escrowed_bound_that_a_redefine_moves_but_never_re_keys(self):
         shell = "total-bound"
         valid = "a total's bound is validated against the total it is declared on: an Int64 sum or the count, a scope inside the group, a positive i64 maximum (SHARD-v2 R59, R45)"

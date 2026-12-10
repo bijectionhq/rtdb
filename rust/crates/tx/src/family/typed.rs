@@ -13,7 +13,8 @@ use rtdb_value::labels::Visibility;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
-use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use rtdb_typed::bound::RuntimeBound;
+use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
@@ -669,6 +670,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
                 table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
             }).collect(),
         }),
+        Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
     };
     proto::Mutation { kind: Some(kind) }
 }
@@ -726,12 +728,62 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             }).transpose()?,
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
+        Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
                 expires: required(entry.expires, "an expiry's instant")?,
             })
         }).collect::<Result<_>>()?),
+    })
+}
+
+/// The wire number of a runtime bound: its position in [`RuntimeBound::ALL`], which only appends.
+fn runtime_bound(bound: RuntimeBound) -> u32 {
+    match bound {
+        RuntimeBound::UnpublishedBytes => 0,
+    }
+}
+
+fn runtime_bound_of(bound: Option<u32>) -> Result<RuntimeBound> {
+    match required(bound, "a runtime bound")? {
+        0 => Ok(RuntimeBound::UnpublishedBytes),
+        other => Err(invalid(format!("A system movement names runtime bound {other}, which this build does not know"))),
+    }
+}
+
+fn move_bounds(origin: &SystemOrigin) -> proto::mutation::MoveBounds {
+    use proto::mutation::move_bounds::{EscrowBorrow, Fold, Origin, Reclaim};
+    let origin = match origin {
+        SystemOrigin::EscrowBorrow { bound, max, owner, held, need } => Origin::EscrowBorrow(EscrowBorrow {
+            bound: Some(runtime_bound(*bound)), max: Some(*max), owner: Some(*owner), held: Some(*held), need: Some(*need),
+        }),
+        SystemOrigin::Reclaim { bound, max, owner, held } => Origin::Reclaim(Reclaim {
+            bound: Some(runtime_bound(*bound)), max: Some(*max), owner: Some(*owner), held: Some(*held),
+        }),
+        SystemOrigin::Fold { from, to, bounds } => Origin::Fold(Fold {
+            from: Some(*from), to: Some(*to), bounds: bounds.iter().map(|id| id.to_vec()).collect(),
+        }),
+    };
+    proto::mutation::MoveBounds { origin: Some(origin) }
+}
+
+fn move_bounds_of(moved: proto::mutation::MoveBounds) -> Result<SystemOrigin> {
+    use proto::mutation::move_bounds::Origin;
+    Ok(match required(moved.origin, "a system movement's origin")? {
+        Origin::EscrowBorrow(borrow) => SystemOrigin::EscrowBorrow {
+            bound: runtime_bound_of(borrow.bound)?, max: required(borrow.max, "a bound's maximum")?,
+            owner: required(borrow.owner, "a block's owner")?, held: required(borrow.held, "what an owner holds")?,
+            need: required(borrow.need, "what a borrow needs")?,
+        },
+        Origin::Reclaim(reclaim) => SystemOrigin::Reclaim {
+            bound: runtime_bound_of(reclaim.bound)?, max: required(reclaim.max, "a bound's maximum")?,
+            owner: required(reclaim.owner, "a block's owner")?, held: required(reclaim.held, "what an owner holds")?,
+        },
+        Origin::Fold(fold) => SystemOrigin::Fold {
+            from: required(fold.from, "a fold's ended owner")?, to: required(fold.to, "a fold's receiver")?,
+            bounds: fold.bounds.into_iter().map(|id| array(id, "a bound's identity")).collect::<Result<_>>()?,
+        },
     })
 }
 

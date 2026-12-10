@@ -351,6 +351,26 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
         bound.refused implies bound.spent_total + bound.delta > bound.max
 }
 
+-- SHARD-v2 R59, the system Xact: the shard runtime moves escrowed bounds by an internal request outside any client submission.
+-- It is a typed submission of one MoveBounds mutation under the system receipt scope, which no client principal derives, the adapter wire never carries, and the judge refuses under any other principal or beside any other operation.
+-- Its origin is a typed SystemOrigin: an escrow borrow (a renewal borrows nothing), a reclaim, or a fold; never a client identity.
+-- It runs through the client's path: the same commit judge, the same grant, the same Xact record (X1 to X10) and the same receipt key, so a movement whose outcome was lost resolves as any transaction does.
+-- It writes sys.bounds and sys.bound_blocks alone, which no label reads: a client sees it only through ordinary reads of the totals the bounds govern, which it leaves unchanged.
+-- At N = 1 every row it moves lies at Home, and it is a local commit there.
+-- A volatile bound (a runtime bound such as U, whose spends are admissions and whose refunds are publishes) is held in the same rows: each movement restates its owner's block at what the owner holds, a reclaim at one cut folds back only lapsed headroom, an owner holding live headroom is asked and gives it back at its next movement, and a refusal comes only once no other owner holds headroom, exact over what every owner stated.
+-- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
+invariant ASystemXactMovesOnlyTheEscrow {
+    for xact in SystemXactAtCut:
+        xact.writes_outside_escrow = 0
+        xact.client_principal = false
+}
+
+entity SystemXactAtCut {
+    cut: history/Cut
+    writes_outside_escrow: Integer
+    client_principal: Boolean
+}
+
 entity BoundRowsAtCut {
     cut: history/Cut
     max: Integer

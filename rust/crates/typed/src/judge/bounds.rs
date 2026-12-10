@@ -23,13 +23,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_budget::escrow::bound::{self as ledger, BlockRow, BoundRow, Judged};
+use rtdb_budget::escrow::bound::{self as ledger, BlockRow, Borrowed, BoundRow, Judged};
 
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
     model::{IndexKind, PLACE, Row, TableDef, TableName, TotalBound, Value},
-    submit::{Predecessor, Refusal, Write},
+    submit::{DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
 };
 
 /// A bounded total of a table.
@@ -90,6 +90,9 @@ struct Domain {
 }
 
 impl Domain {
+    /// The domain of a runtime bound, which no table declares and no label governs.
+    const RUNTIME: Self = Self { governed: false, label: None };
+
     /// The domain of a bound over `scope`, judged on a table whose label column is `column` (`None`: an ungoverned table), for a
     /// row of its scope group.
     fn of(column: Option<&str>, scope: &[String], row: &Row) -> Self {
@@ -278,4 +281,128 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
         }
     }
     Ok(())
+}
+
+fn refusal(unread: Unread) -> Refusal {
+    match unread {
+        Unread::Keys(keys) => Refusal::BoundUnread { keys },
+        Unread::Refused(refusal) => refusal,
+    }
+}
+
+/// The rows a system `Xact` moves (SHARD-v2 R59): the runtime's own movement of escrowed bounds, decided alone in its submission and
+/// judged at its commit over the rows read at one cut, as a client's spend is. It writes `sys.bounds` and `sys.bound_blocks` and
+/// nothing else. A borrow that does not fit once no other owner holds any headroom is refused [`Refusal::CapacityExceeded`].
+pub(super) fn system<V: Predecessor>(view: &AtCommit<'_, V>, origin: &SystemOrigin) -> Result<Vec<Write>, Refusal> {
+    match origin {
+        SystemOrigin::EscrowBorrow { bound, max, owner, held, need } => escrow_borrow(view, &bound.key(), *max, *owner, *held, *need),
+        SystemOrigin::Reclaim { bound, max, owner, held } => give_back(view, &bound.key(), *max, *owner, *held),
+        SystemOrigin::Fold { from, to, bounds } => {
+            let mut writes = Vec::new();
+            let mut unread = Vec::new();
+            for id in bounds {
+                match fold(view, id, *from, *to) {
+                    Ok(moved) => writes.extend(moved),
+                    Err(Unread::Keys(keys)) => unread.extend(keys),
+                    Err(Unread::Refused(refusal)) => return Err(refusal),
+                }
+            }
+            if unread.is_empty() { Ok(writes) } else { Err(Refusal::BoundUnread { keys: unread }) }
+        }
+    }
+}
+
+/// The parent's and the blocks' rows a movement of `key` leaves: the parent, then each owner's block in `moved` that changed.
+fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Vec<Write> {
+    let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent) }];
+    for (owner, block) in moved.iter().filter(|(owner, block)| read.get(owner) != Some(block)) {
+        writes.push(Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(key, *owner, block) });
+    }
+    writes
+}
+
+/// An owner's borrow (or renewal) of its block of the runtime bound `key`, stating that it holds `held`
+/// ([`ledger::borrow`]).
+fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64, need: u64) -> Result<Vec<Write>, Refusal> {
+    let mut state = Held::new(max, Domain::RUNTIME);
+    let parent = state.parent(view, key).map_err(refusal)?;
+    let block = state.block(view, key, owner, parent.blocks.contains_key(&owner)).map_err(refusal)?;
+    let mut others = None;
+    loop {
+        match ledger::borrow(owner, block, held, need, max, view.time, &parent, others.as_ref()) {
+            Borrowed::Lent { bound: lent, block: after, others: folded } | Borrowed::Waiting { bound: lent, block: after, others: folded } => {
+                let mut read = others.unwrap_or_default();
+                read.insert(owner, block);
+                let mut moved = folded;
+                moved.insert(owner, after);
+                return Ok(moved_rows(key, &lent, &read, &moved));
+            }
+            Borrowed::Refused(_) => return Err(Refusal::CapacityExceeded),
+            Borrowed::NeedsBlocks(_) => others = Some(state.others(view, key, &parent, owner).map_err(refusal)?),
+        }
+    }
+}
+
+/// An owner gives its block of the runtime bound `key` back at `held` ([`BoundRow::give_back`]). Nothing moves for an owner the
+/// parent neither lists nor asked, holding nothing.
+fn give_back<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64) -> Result<Vec<Write>, Refusal> {
+    let mut state = Held::new(max, Domain::RUNTIME);
+    let mut parent = state.parent(view, key).map_err(refusal)?;
+    let listed = parent.blocks.contains_key(&owner);
+    if !listed && !parent.asked.contains(&owner) && held == 0 {
+        return Ok(Vec::new());
+    }
+    let block = state.block(view, key, owner, listed).map_err(refusal)?;
+    parent.set_max(max);
+    let mut after = block;
+    parent.give_back(owner, &mut after, held);
+    Ok(moved_rows(key, &parent, &BTreeMap::from([(owner, block)]), &BTreeMap::from([(owner, after)])))
+}
+
+/// A row of `table` at `key` read at the cut, a row another shard holds being unread.
+fn stored<V: Predecessor>(view: &AtCommit<'_, V>, table: &TableName, key: Vec<u8>) -> Result<Option<Row>, Unread> {
+    match read(view, table, &key)? {
+        Read::Row(row) => Ok(row),
+        Read::Unread => Err(Unread::Keys(vec![(table.clone(), key)])),
+    }
+}
+
+/// `from`'s block of the bound `id` folded into `to`'s ([`BoundRow::fold_into`]): its headroom back to the parent, what it spent into
+/// `to`'s block, and its row deleted where `to` is another owner, so the parent lists it no more. Nothing for a bound with no parent
+/// (dropped with its table) or one that does not list `from`.
+fn fold<V: Predecessor>(view: &AtCommit<'_, V>, id: &[u8; 32], from: u64, to: u64) -> Result<Vec<Write>, Unread> {
+    let (parents, blocks) = (bound::bounds_table().table, bound::bound_blocks_table().table);
+    let Some(row) = stored(view, &parents, bound::parent_key_of(id))? else { return Ok(Vec::new()) };
+    let (Some(mut parent), Some(key)) = (bound::read_parent(&row), bound::read_parent_key(&row)) else {
+        return Err(Unread::Refused(Refusal::EvidenceUnavailable));
+    };
+    if key.id() != *id || (!parent.blocks.contains_key(&from) && !parent.asked.contains(&from)) {
+        return Ok(Vec::new());
+    }
+    let block = |owner: u64| -> Result<BlockRow, Unread> {
+        match stored(view, &blocks, bound::block_key_of(id, owner)) {
+            Ok(Some(row)) => bound::read_block(&row).ok_or(Unread::Refused(Refusal::EvidenceUnavailable)),
+            Ok(None) if !parent.blocks.contains_key(&owner) => Ok(BlockRow::default()),
+            Ok(None) => Err(Unread::Keys(vec![(blocks.clone(), bound::block_key_of(id, owner))])),
+            Err(unread) => Err(unread),
+        }
+    };
+    let (ended, receiver) = match (block(from), block(to)) {
+        (Ok(ended), Ok(receiver)) => (ended, receiver),
+        (Err(Unread::Keys(mut a)), Err(Unread::Keys(b))) => {
+            a.extend(b);
+            return Err(Unread::Keys(a));
+        }
+        (Err(unread), _) | (_, Err(unread)) => return Err(unread),
+    };
+    let (mut ended_after, mut receiver_after) = (ended, receiver);
+    if from == to {
+        parent.fold(from, &mut ended_after);
+        parent.asked.remove(&from);
+        return Ok(moved_rows(&key, &parent, &BTreeMap::from([(from, ended)]), &BTreeMap::from([(from, ended_after)])));
+    }
+    parent.fold_into(from, &mut ended_after, to, &mut receiver_after);
+    let mut writes = moved_rows(&key, &parent, &BTreeMap::from([(to, receiver)]), &BTreeMap::from([(to, receiver_after)]));
+    writes.push(Write::Delete { table: blocks, key: bound::block_key_of(id, from), valid: DeleteValidTime::All });
+    Ok(writes)
 }

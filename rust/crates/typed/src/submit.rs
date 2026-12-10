@@ -246,7 +246,30 @@ pub enum Mutation {
     SweepExpired(Vec<ExpiryEntry>),
     /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
     Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant> },
+    /// A movement of escrowed bounds the shard runtime issues outside any client submission (SHARD-v2 R59): a system `Xact`, alone
+    /// in its submission under [`SYSTEM_PRINCIPAL`], which writes only `sys.bounds` and `sys.bound_blocks`.
+    MoveBounds(SystemOrigin),
 }
+
+/// Why the shard runtime moves escrowed bounds (SHARD-v2 R59): a system `Xact` is the runtime's, never a client's. It runs through the
+/// same `Xact` path as a client's cross-shard decision, under the same judge and the same receipt key, and writes only the escrow's
+/// rows ([`crate::bound`]), which no label reads: a client sees it through its totals alone.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum SystemOrigin {
+    /// An owner's borrow of its block of a runtime bound of `max` (a renewal with `need` 0), stating that it holds `held` of the
+    /// quantity ([`rtdb_budget::escrow::bound::borrow`]).
+    EscrowBorrow { bound: crate::bound::RuntimeBound, max: u64, owner: u64, held: u64, need: u64 },
+    /// An owner gives its block of a runtime bound of `max` back, stating that it holds `held`: a reclaim it was asked for, an idle
+    /// lease's end, a restore.
+    Reclaim { bound: crate::bound::RuntimeBound, max: u64, owner: u64, held: u64 },
+    /// A handoff, a restore or a fork ends `from`'s ownership in favour of `to` (`from` itself where it keeps its rows): each block
+    /// `from` holds of the bounds `bounds` names ([`crate::bound::BoundKey::id`]) folds its headroom into the parent and what it spent
+    /// into `to`'s block, so no block stays listed for an owner that no longer exists.
+    Fold { from: u64, to: u64, bounds: Vec<[u8; 32]> },
+}
+
+/// The receipt scope of the shard runtime's system `Xact`s (SHARD-v2 R59), which no client principal derives.
+pub const SYSTEM_PRINCIPAL: Digest = *b"rtdb.typed.v1/system-xact\0\0\0\0\0\0\0";
 
 /// The receipt scope reserved for system sweeps. Guest principals are derived by [`principal_digest`].
 pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
@@ -399,7 +422,8 @@ pub fn row_addresses<'a>(
             }
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_) => {}
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
+            | Mutation::MoveBounds(_) => {}
         }
     }
     rows
@@ -471,6 +495,7 @@ impl Submit {
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
+                Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
@@ -516,7 +541,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => None,
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }
@@ -557,6 +582,23 @@ impl Submit {
                 let max = crate::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
             }))).then_some(entries)
+    }
+
+    /// A system `Xact` moving escrowed bounds (SHARD-v2 R59), under retry key `retry_key`: the runtime names one per movement, and a
+    /// retry of a movement whose outcome it did not learn names it again.
+    pub fn system(database_id: [u8; 32], retry_key: Vec<u8>, origin: SystemOrigin) -> Self {
+        Self { database_id, retry_key, guards: Vec::new(), ops: vec![Mutation::MoveBounds(origin)], alternative: None, within: None }
+    }
+
+    /// The movement of a system `Xact`: its submission's one operation, with no guard, condition or window.
+    pub fn system_move(&self) -> Option<&SystemOrigin> {
+        let [Mutation::MoveBounds(origin)] = self.ops.as_slice() else { return None };
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()).then_some(origin)
+    }
+
+    /// The ordinal of an operation of either branch that moves bounds, which only the runtime's system `Xact` carries, alone.
+    pub fn names_system(&self) -> Option<usize> {
+        self.all_ops().position(|op| matches!(op, Mutation::MoveBounds(_)))
     }
 
     /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.

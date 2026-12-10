@@ -906,6 +906,35 @@ message Mutation {
     }
     repeated Entry entries = 1;
   }
+  // A system Xact of the shard runtime moving escrowed bounds (SHARD-v2 R59): never a client's, alone in its submission.
+  message MoveBounds {
+    // An owner's borrow (or renewal, need 0) of its block of a runtime bound, stating what it holds.
+    message EscrowBorrow {
+      optional uint32 bound = 1;
+      optional uint64 max = 2;
+      optional uint64 owner = 3;
+      optional uint64 held = 4;
+      optional uint64 need = 5;
+    }
+    // An owner gives its block of a runtime bound back, stating what it holds.
+    message Reclaim {
+      optional uint32 bound = 1;
+      optional uint64 max = 2;
+      optional uint64 owner = 3;
+      optional uint64 held = 4;
+    }
+    // A handoff, a restore or a fork folds `from`'s blocks of the bounds named into the parent and `to`'s.
+    message Fold {
+      optional uint64 from = 1;
+      optional uint64 to = 2;
+      repeated bytes bounds = 3;
+    }
+    oneof origin {
+      EscrowBorrow escrow_borrow = 1;
+      Reclaim reclaim = 2;
+      Fold fold = 3;
+    }
+  }
   oneof kind {
     TypedTableDef define = 1;
     DropTable drop_table = 2;
@@ -917,6 +946,7 @@ message Mutation {
     SweepExpired sweep_expired = 8;
     Retract retract = 9;
     Stage stage = 10;
+    MoveBounds move_bounds = 11;
   }
 }
 

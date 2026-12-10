@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, encode_blocks};
+use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, decode_owners, encode_blocks, encode_owners};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -41,6 +41,7 @@ pub fn bounds_table() -> TableDef {
         column("free", ColumnType::Int64),
         column("debt", ColumnType::Int64),
         column("blocks", ColumnType::Binary),
+        column("asked", ColumnType::Binary),
     ])
 }
 
@@ -58,6 +59,33 @@ pub fn bound_blocks_table() -> TableDef {
 
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool { *table == bounds_table().table || *table == bound_blocks_table().table }
+
+/// A bound the shard runtime holds over a quantity no table declares (SHARD-v2 R59): volatile, its spends are admissions an owner
+/// makes in memory, and only the system `Xact`s that move its blocks ([`crate::submit::SystemOrigin`]) commit its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub enum RuntimeBound {
+    /// The database's quota `U`: the bytes its writers hold unpublished.
+    UnpublishedBytes,
+}
+
+impl RuntimeBound {
+    /// Every runtime bound.
+    pub const ALL: [Self; 1] = [Self::UnpublishedBytes];
+
+    /// The bound's key: the runtime's own name under `sys`, one scope group.
+    pub fn key(self) -> BoundKey {
+        let index = match self {
+            Self::UnpublishedBytes => "unpublished_bytes",
+        };
+        BoundKey { table: table(RUNTIME_TABLE), index: index.to_owned(), scope: Vec::new() }
+    }
+
+    /// The runtime bound `key` names, `None` for a declared total's.
+    pub fn of(key: &BoundKey) -> Option<Self> { Self::ALL.into_iter().find(|bound| bound.key() == *key) }
+}
+
+/// The name runtime bounds are keyed under, in `sys`: no submission defines or writes a `sys` table.
+const RUNTIME_TABLE: &str = "runtime";
 
 /// One bound: the bounded total `index` of `table` at one scope group, `scope` the encoded values of its scope columns.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -89,11 +117,17 @@ impl BoundKey {
     }
 
     /// The storage key of the bound's parent row.
-    pub fn parent_key(&self) -> Vec<u8> { row_key(BOUND_PLACE, &self.id()) }
+    pub fn parent_key(&self) -> Vec<u8> { parent_key_of(&self.id()) }
 
     /// The storage key of `owner`'s block row: its logical place is the owner, so the key names the shard the row lies at.
-    pub fn block_key(&self, owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), &self.id()) }
+    pub fn block_key(&self, owner: u64) -> Vec<u8> { block_key_of(&self.id(), owner) }
 }
+
+/// The storage key of the parent row of the bound whose identity is `id`.
+pub fn parent_key_of(id: &[u8; 32]) -> Vec<u8> { row_key(BOUND_PLACE, id) }
+
+/// The storage key of `owner`'s block row of the bound whose identity is `id`.
+pub fn block_key_of(id: &[u8; 32], owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), id) }
 
 /// The shard a block row stored at `key` lies at: the owner its key's place names. `None` for a key that names no owner.
 pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
@@ -135,6 +169,7 @@ pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
         ("free", int(bound.free)),
         ("debt", int(bound.debt)),
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
+        ("asked", Value::Binary(encode_owners(&bound.asked))),
     ])
 }
 
@@ -144,7 +179,27 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Binary(bytes)) => decode_blocks(bytes)?,
         _ => return None,
     };
-    Some(BoundRow { max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks })
+    let asked = match row.columns.get("asked") {
+        Some(Value::Binary(bytes)) => decode_owners(bytes)?,
+        _ => return None,
+    };
+    Some(BoundRow { max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })
+}
+
+/// The bound a stored parent row is the parent of, `None` for a row that is not one.
+pub fn read_parent_key(row: &Row) -> Option<BoundKey> {
+    let (Some(Value::Utf8(table)), Some(Value::Utf8(index)), Some(Value::Binary(scope))) =
+        (row.columns.get("table"), row.columns.get("index"), row.columns.get("scope")) else { return None };
+    let (schema, name) = table.split_once('.')?;
+    Some(BoundKey { table: TableName { schema: schema.to_owned(), name: name.to_owned() }, index: index.clone(), scope: scope.clone() })
+}
+
+/// The bound identity a stored block row names, `None` for a row that is not one.
+pub fn block_bound(row: &Row) -> Option<[u8; 32]> {
+    match row.columns.get("bound") {
+        Some(Value::Id(id)) => id.as_slice().try_into().ok(),
+        _ => None,
+    }
 }
 
 /// `owner`'s block row of `key` holding `block`.
@@ -183,17 +238,26 @@ mod tests {
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
-        let bound = BoundRow { max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]) };
+        let bound = BoundRow { max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
         let parent = parent_row(&key(), &bound);
         parent.conforms(&bounds_table()).expect("a parent row conforms");
         assert_eq!(read_parent(&parent), Some(bound));
+        assert_eq!(read_parent_key(&parent), Some(key()));
         let block = BlockRow { spent: 5, headroom: 1, lease_until: 99, lent_under: 10 };
         let stored = block_row(&key(), 3, &block);
         stored.conforms(&bound_blocks_table()).expect("a block row conforms");
-        assert_eq!((read_block(&stored), block_owner(&stored)), (Some(block), Some(3)));
+        assert_eq!((read_block(&stored), block_owner(&stored), block_bound(&stored)), (Some(block), Some(3), Some(key().id())));
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
         assert_ne!(key().parent_key(), key().block_key(0));
         assert_eq!((block_owner_of_key(&key().block_key(3)), stored.key()), (Some(3), key().block_key(3)), "a block's key names the shard it lies at");
+    }
+
+    #[test]
+    fn a_runtime_bound_is_keyed_under_no_table_a_client_can_define() {
+        let runtime = RuntimeBound::UnpublishedBytes.key();
+        assert_eq!(RuntimeBound::of(&runtime), Some(RuntimeBound::UnpublishedBytes));
+        assert_eq!(runtime.table.schema, "sys");
+        assert_eq!(RuntimeBound::of(&key()), None);
     }
 
     #[test]

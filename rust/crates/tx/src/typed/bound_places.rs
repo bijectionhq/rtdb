@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_typed::bound::{block_owner_of_key, bound_blocks_table, bounds_table};
-use rtdb_value::{cell::Cell, id::EntityId};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_typed::{bound::{block_owner_of_key, bound_blocks_table, bounds_table}, model::{Defined, ID, Row, TableDef}};
+use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::EntityId, value::Value as Stored};
 
 use crate::transact::Effect;
 
@@ -42,6 +43,21 @@ pub fn bound_shards(effects: &[Effect], placement: &ShardPlacement, own: ShardId
     }
     shards.remove(&own);
     shards
+}
+
+/// The rows a range read of `sys.bounds` or `sys.bound_blocks` (`table`) holds, each row's newest put, as the shard that holds them
+/// reads its own: the blocks a handoff, a restore or a fork folds, and the parents a fork's child finds (SHARD-v2 R59).
+pub fn stored_bound_rows(table: &TableDef, rows: &[Vec<StoredEvent>]) -> Result<Vec<Row>> {
+    let defined = Defined::fresh(table.clone());
+    rows.iter().filter_map(|history| history.first()).filter_map(|event| match &event.operation {
+        StoredOperation::Put(cells) => Some((event, cells)),
+        _ => None,
+    }).map(|(event, cells)| {
+        let Some(Stored::Binary(key)) = cells.get(ID) else {
+            return Err(Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", table.table)));
+        };
+        super::cells::row(&defined, key, event.valid_time, cells)
+    }).collect()
 }
 
 #[cfg(test)]
