@@ -6,8 +6,11 @@
 //! commits with its release only when that coverage is complete, and activates the generation at its own position.
 //! A committed schema therefore never names an uncovered index, no read mixes generations, and nothing is `Building`.
 
+use std::collections::BTreeSet;
+
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::projection::Kind;
 
@@ -21,6 +24,19 @@ pub fn router_models_table() -> TableRef { TableRef::new(ROUTER_SCHEMA, ROUTER_M
 /// Router rows carry internal lifecycle and training information outside the SQL relation catalog.
 pub fn is_router_table(table: &TableRef) -> bool {
     table.schema == ROUTER_SCHEMA && matches!(table.table.as_str(), ROUTER_GENERATIONS | ROUTER_MODELS)
+}
+
+/// A learned section names the model row that routes every version in it.
+/// The erase pass derives the same identity from the model's ledger subject without reading learned contents.
+pub fn router_section_identity(model: Iid) -> [u8; 32] {
+    Sha256::new_with_prefix(b"rtdb.index.router-section.v1\0").chain_update(model.as_bytes()).finalize().into()
+}
+
+/// Router sections masked by the lineage erase ledger, including entries of surviving versions.
+pub fn masked_router_sections(erasures: &crate::erasure::LineageErasures) -> BTreeSet<[u8; 32]> {
+    erasures.table(&router_models_table()).into_iter().flat_map(|models| {
+        models.exact().map(|(iid, _, _)| iid).chain(models.marks().map(|(iid, _)| iid))
+    }).map(router_section_identity).collect()
 }
 
 /// One generation of an index: the projection identity it derives ([`super::projection::Projection::identity`]) and

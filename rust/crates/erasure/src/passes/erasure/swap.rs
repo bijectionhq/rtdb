@@ -120,7 +120,9 @@ impl<'a> EraseSwap<'a> {
             .collect();
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(outcome); }
-        let tables: Vec<_> = subjects.table_refs().into_iter().collect();
+        let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
+        let tables = erased.tables(&plan, &reading).await?;
+        let routers = super::plan::retired_router_sections(subjects);
         let outside = plan.outside_reach(issuer, members, &subtree, &tables).await?;
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
@@ -128,7 +130,6 @@ impl<'a> EraseSwap<'a> {
         let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
         let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, erased.position);
-        let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
@@ -155,13 +156,14 @@ impl<'a> EraseSwap<'a> {
                         let Some((original, seal, pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         let trie = CatalogTrie::published(descriptor)?;
                         let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
-                        if seen.contains(&view) || seen.contains(&metadata) { continue; }
+                        let routed = descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, &routers));
+                        if seen.contains(&metadata) || (!routed && seen.contains(&view)) { continue; }
                         let artefacts = carried.get(&(view.clone(), metadata.clone())).cloned().unwrap_or_else(|| descriptor.artefacts.clone());
                         let descriptor = &publication::File { artefacts, ..descriptor.as_ref().clone() };
                         let reached = footprint(&Site::File { table, file: descriptor }, subjects, &index).await?;
-                        if reached.is_empty() { continue; }
+                        if reached.is_empty() && !routed { continue; }
                         seen.extend([view.clone(), metadata.clone()]);
-                        if erased.held(descriptor, &reached)?.is_empty() {
+                        if !routed && erased.held(descriptor, &reached)?.is_empty() {
                             let skip = if published.contains(&view) {
                                 content.file_clean(table, &slug, descriptor).await?
                             } else {

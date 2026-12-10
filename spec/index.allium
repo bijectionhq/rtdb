@@ -295,6 +295,8 @@ rule SettleRouterPurge {
     -- I3 and I8 require a retirement from the place owner for every model named by the unit erase.
     -- The erase adds the model version to the ordinary erase subjects and taints the generation in the same commit.
     -- The model leaves the data pages and log under the ordinary erase audit and punctures.
+    -- Every learned section of a tainted generation, including entries of surviving row versions, is removed by the page patch and masked from reads and new files.
+    -- The audit checks both the followed section descriptors and reachable pre-patch section units before retirement.
     -- The receipt binds model identities and their retirement versions.
     when: RouterPurgeSettled(erase, models, retired_models)
 

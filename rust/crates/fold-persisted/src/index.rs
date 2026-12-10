@@ -213,6 +213,10 @@ pub struct Repair<'a> {
 pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
 ) -> Result<IndexSections> {
+    let erased = snapshot.lineage_erasures();
+    if rtdb_fold_core::index::generation::masked_router_sections(erased).contains(&key.identity) {
+        return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "The requested vector router has an erased model"));
+    }
     let mut memory = Admission::read(repair.memory)?;
     let mut sections = Vec::new();
     for head in snapshot.live().head_sections(key) {
@@ -226,7 +230,6 @@ pub async fn repaired_sections_at(
         memory.charge(selected.read_bytes())?;
         sections.push(selected);
     }
-    let erased = snapshot.lineage_erasures();
     let mut mask = EraseMask::default();
     for section in &sections {
         mask.extend(section.entries().iter().map(|entry| entry.version).filter(|version| hidden(erased, &key.table, version)));

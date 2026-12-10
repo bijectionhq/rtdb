@@ -11,6 +11,7 @@ use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erasure::ErasedSubjects;
+use rtdb_fold_core::index::generation::{router_models_table, router_section_identity};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -51,7 +52,28 @@ pub(super) struct Erased<'a> {
 }
 
 impl Erased<'_> {
-    pub(super) fn tables(&self) -> Vec<TableRef> { self.subjects.table_refs().into_iter().collect() }
+    /// Includes every table that could carry a tainted generation, even if its own row versions all survive.
+    pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Vec<TableRef>> {
+        let mut tables = self.subjects.table_refs();
+        let routers = retired_router_sections(self.subjects);
+        if !routers.is_empty() {
+            for member in members {
+                for catalog in plan.retained_catalogs(member).await? {
+                    for table in catalog.table_catalog().tables().keys() {
+                        if tables.contains(table) { continue; }
+                        let tries = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
+                        let followed = catalog.tries(table).await?;
+                        if tries.descriptors().iter().chain(followed.descriptors()).any(|file| {
+                            file.sections.iter().any(|held| retired_router_section(held, &routers))
+                        }) {
+                            tables.insert(table.clone());
+                        }
+                    }
+                }
+            }
+        }
+        Ok(tables.into_iter().collect())
+    }
 
     /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
     /// finds them.
@@ -84,6 +106,14 @@ impl Erased<'_> {
         let reached = footprint(&Site::File { table, file }, self.subjects, &Unrouted).await?;
         self.held(file, &reached)
     }
+}
+
+pub(super) fn retired_router_sections(subjects: &ErasedSubjects) -> BTreeSet<[u8; 32]> {
+    subjects.reach(&router_models_table()).into_iter().flat_map(|models| models.into_keys().map(router_section_identity)).collect()
+}
+
+pub(super) fn retired_router_section(held: &publication::IndexSection, identities: &BTreeSet<[u8; 32]>) -> bool {
+    held.identity.as_deref().and_then(|bytes| <&[u8; 32]>::try_from(bytes).ok()).is_some_and(|identity| identities.contains(identity))
 }
 
 /// The object a derived file names.
@@ -354,6 +384,29 @@ mod tests {
     use super::*;
 
     const ISSUER: Uuid = Uuid::from_u128(5);
+
+    #[test]
+    fn a_model_erasure_names_all_its_routed_sections_even_when_their_table_rows_survive() {
+        use rtdb_fold_core::erasure::EraseMark;
+        use std::collections::BTreeMap;
+
+        let starting = rtdb_value::timestamp::Timestamp(1);
+        let model = Iid([4; 16]);
+        let subjects = ErasedSubjects {
+            t_e: rtdb_value::timestamp::Timestamp(2),
+            tables: BTreeMap::new(),
+            versions: BTreeMap::from([(router_models_table(), BTreeMap::from([(
+                model, BTreeSet::from([EraseMark { time: starting, ordinal: 0 }]),
+            )]))]),
+        };
+        let vectors = TableRef::new("app", "vectors");
+        let descriptor = |identity: [u8; 32]| publication::IndexSection { identity: Some(identity.to_vec()), ..Default::default() };
+        let routed = retired_router_sections(&subjects);
+        assert!(subjects.reach(&vectors).is_none());
+        assert!(retired_router_section(&descriptor(router_section_identity(model)), &routed));
+        assert!(!retired_router_section(&descriptor(router_section_identity(Iid([5; 16]))), &routed));
+        assert!(!retired_router_section(&descriptor([0; 32]), &routed));
+    }
 
     fn object(seq: u64) -> publication::PhysicalObject {
         publication::PhysicalObject { name: Some(ObjectName { database_id: DatabaseId([1; 32]), seq }.into()), ..Default::default() }

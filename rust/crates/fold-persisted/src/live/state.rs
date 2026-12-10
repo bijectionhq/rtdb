@@ -963,7 +963,9 @@ impl FrozenLive {
                 tables.insert(table.clone(), Arc::new(rebuilt));
             }
         }
-        let sections = self.sections.iter().map(|(key, head)| (key.clone(), head.masking(&key.table, erased))).collect();
+        let routers = rtdb_fold_core::index::generation::masked_router_sections(erased);
+        let sections = self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
+            .map(|(key, head)| (key.clone(), head.masking(&key.table, erased))).collect();
         Ok(Self { tables, sections, ..self.clone() })
     }
 

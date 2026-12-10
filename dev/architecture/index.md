@@ -94,6 +94,9 @@ The model and the typed store's ordered indexes are cut over: the logged `table$
   The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` accounts for retired learned router state.
   An erase by unit taints each affected router and adds its model version to the ordinary erase ledger in the same transaction.
   The page patch and log punctures apply to that model row as to every erased version.
+  The model's storage iid determines its learned section identity, so the existing erase ledger names every section routed by it.
+  The page patch drops those section descriptors and punctures their superseded units even where the file holds only surviving data rows.
+  Reads, flush and compaction exclude those sections under the same ledger.
   Once the erase audit and regional punctures settle, the unsharded place owner commits retirement and the erase job records `RouterRetirement` evidence.
   Every model named by the erase must have evidence from its place owner after the erase cut before the receipt settles.
   The router surface binds the model storage ids, owner databases and retirement cuts into its digest.

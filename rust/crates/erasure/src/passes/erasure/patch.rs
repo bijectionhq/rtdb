@@ -217,8 +217,13 @@ impl<'a> Patcher<'a> {
         // the file's whole section set and the punctures take the sections it replaces with the data.
         let mut sections = Vec::with_capacity(site.descriptor.sections.len());
         let mut replaced_sections = Vec::new();
+        let routers = super::plan::retired_router_sections(subjects);
         for held in &site.descriptor.sections {
             let (key, seal, _) = sealed_object(held.object.as_ref())?.ok_or_else(|| corrupt("a patched file's index section is unsealed"))?;
+            if super::plan::retired_router_section(held, &routers) {
+                replaced_sections.push((key, seal));
+                continue;
+            }
             let bytes = store.read_object(&key, ObjectRead::Whole).await?;
             let expected = held.object.as_ref().and_then(|object| object.sha256.as_deref());
             if expected != Some(<[u8; 32]>::from(sha2::Sha256::digest(&bytes)).as_slice()) {

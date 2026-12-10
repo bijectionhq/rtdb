@@ -107,11 +107,12 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, files: &mut [publication::File], written: &[Option<Written>], names: &mut FreshNames,
     ) -> Result<()> {
         if files.is_empty() { return Ok(()); }
+        let routers = job.mask.as_deref().map(rtdb_fold_core::index::generation::masked_router_sections).unwrap_or_default();
         let keys: BTreeSet<SectionKey> = job.inputs.iter()
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
-            .collect();
+            .filter(|key| !routers.contains(&key.identity)).collect();
         'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {

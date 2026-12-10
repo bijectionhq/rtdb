@@ -163,6 +163,10 @@ impl<'a> ContentAudit<'a> {
     /// subject of `table` at or below `t_e`; each section read clean is recorded like a data object.
     pub(super) async fn index_sections(&mut self, store: &UnitStore, table: &TableRef, file: &publication::File) -> Result<Read> {
         let erased: &'a ErasedSubjects = self.subjects;
+        let routers = super::plan::retired_router_sections(erased);
+        if file.sections.iter().any(|held| super::plan::retired_router_section(held, &routers)) {
+            return Ok(Read::Holds);
+        }
         if erased.reach(table).is_none() { return Ok(Read::Clean) }
         let mut read = Read::Clean;
         for held in &file.sections {
@@ -267,10 +271,12 @@ impl<'a> ErasureAudit<'a> {
         let mut audit = EraseAudit::default();
         let (mut files, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let (mut replaced, mut leftover, mut sectioned) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        let tables = erased.tables();
         let plan = ErasePlan::over(&self.storage);
         let members = plan.members(erased.issuer).await?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
+        let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
+        let tables = erased.tables(&plan, &reading).await?;
+        let routers = super::plan::retired_router_sections(erased.subjects);
         let outside = plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
@@ -289,6 +295,13 @@ impl<'a> ErasureAudit<'a> {
                     // holding an erased version must no longer open.
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
                     for descriptor in originals.descriptors() {
+                        for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, &routers)) {
+                            let (object, _, _) = super::sealed_object(held.object.as_ref())?
+                                .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
+                            if outside.contains(&object) || leftover.contains(&object) { continue; }
+                            if !content.charge() { break; }
+                            if self.opens(&object).await? { leftover.insert(object); }
+                        }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         if outside.contains(&key) { continue; }
                         if content.data_file(table, &slug, descriptor).await? == Read::Holds {
