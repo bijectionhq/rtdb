@@ -109,3 +109,8 @@ A member's own versions carrying an erased unit are erased by its own resolution
 `hold_family_closure` resolves every unresolved family erase before the decision, so writes decided earlier, pipelined or grouped, precede the resolution in the log and are erased by it, and writes decided after it are refused; fresh reads, writer opens and erase job passes resolve too (`ErasureWork::resolve_family_erasures`).
 Lowering emits a submit's `CloseUnits` before its rows, so a submit that both erases and puts a unit is refused whichever comes first.
 Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-lang::regex`.
+# Staged publication receipts
+
+A publication has one receipt key per authenticated principal and client publication key within its database.
+The receipt fingerprint binds the keyed manifest and the complete ordered submission, including the terminal operations and time window.
+The transaction decoder verifies that a staged publication's retained receipt belongs to both that publication key and that fingerprint.

@@ -18,6 +18,19 @@
       }
     },
     {
+      "paths": ["rust/crates/tx/src/adapter.rs"],
+      "require": {
+        "publication fingerprints commit to the manifest and ordered submission": "Some\\(manifest\\) => Sha256::new_with_prefix\\(b\"rtdb.data.v1/publish/fingerprint\\\\0\"\\)\\s*\\.chain_update\\(manifest\\).chain_update\\(submit\\)",
+        "ordinary submits and publication receipts use distinct keys": "Some\\(_\\) => crate::publication::receipt_key\\(principal, key\\),\\s*None => rtdb_typed::submit::receipt_key\\(principal, key\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "publication replay checks the receipt fingerprint against the manifest in its request": "manifest\\.is_some\\(\\) && crate::adapter::submission_fingerprint\\(submit, manifest\\).ok\\(\\).as_ref\\(\\) != Some\\(&tx\\.fingerprint\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/publication.rs"],
       "require": {
         "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(alternative\\) = &part\\.alternative \\{\\s*condition\\.append\\(&alternative\\.condition\\)\\?;\\s*on_false\\.extend_from_slice\\(&alternative\\.on_false\\);"

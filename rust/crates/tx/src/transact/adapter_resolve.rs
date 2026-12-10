@@ -195,6 +195,7 @@ fn head(view: &View<'_>) -> Head {
 struct ViewPredecessor {
     head: Head,
     key: Vec<u8>,
+    publication_manifest: Option<[u8; 32]>,
     receipt: Option<RetainedReceipt>,
     definitions: BTreeMap<TableName, Defined>,
     label_columns: BTreeMap<TableName, String>,
@@ -230,7 +231,8 @@ impl ViewPredecessor {
             None => None,
         };
         let mut predecessor = Self {
-            head, key, receipt, definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
+            head, key, publication_manifest: request.publication_manifest, receipt,
+            definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             covered: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
@@ -351,7 +353,7 @@ impl Predecessor for ViewPredecessor {
     }
 
     fn receipt(&self, principal: &[u8; 32], key: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
-        if adapter::receipt_key(principal, key) != self.key {
+        if crate::adapter::submission_key(principal, key, self.publication_manifest) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }
         Ok(self.receipt.clone())
@@ -1297,7 +1299,8 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let assigned = assign(head(view).time.map(|time| time.0)).ok()
         .filter(|assigned| submit.within.is_none_or(|within| within.judge(*assigned).is_ok()));
     let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned)?;
-    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, assign);
+    let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest);
+    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign);
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
@@ -1527,12 +1530,15 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
+    let manifest = request.adapter.as_ref().ok_or_else(invalid_record)?.publication_manifest;
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
     let db_log = LogId::of(head.basis.database);
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
-    if predecessor < head.basis.position() || request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
+    if predecessor < head.basis.position()
+        || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
+        || (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })

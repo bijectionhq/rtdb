@@ -41,6 +41,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
         adapter: request.adapter.as_ref().map(|adapter| proto::AdapterSubmission {
             principal: Some(adapter.principal.to_vec()),
             submit: Some(typed::submit(&adapter.submit)),
+            publication_manifest: adapter.publication_manifest.map(|digest| digest.to_vec()),
         }),
     }
 }
@@ -58,6 +59,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
         adapter: message.adapter.map(|adapter| Ok::<_, rtdb_value::error::Anomaly>(AdapterSubmission {
             principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
             submit: typed::submit_of(adapter.submit)?,
+            publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
             visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
         })).transpose()?,

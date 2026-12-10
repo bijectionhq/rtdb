@@ -8,6 +8,7 @@ pub(crate) use {
     rtdb_value::labels::Visibility,
 };
 use crate::transaction_api::settlement::Outcome;
+use rtdb_value::labels::DecisionVisibility;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier},
@@ -67,6 +68,8 @@ pub struct Window {
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub submit: rtdb_typed::submit::Submit,
+    /// The exact ordered parts of a publication, when it is this submission's source.
+    pub(crate) publication_manifest: Option<[u8; 32]>,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
@@ -123,8 +126,21 @@ impl GuardedWrite {
     pub fn adapter_admitted(
         principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Self {
+        Self::typed_request(principal, submit, None, visibility)
+    }
+
+    pub fn publication_admitted(
+        principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32], visibility: DecisionVisibility,
+    ) -> Self {
+        Self::typed_request(principal, submit, Some(manifest), visibility)
+    }
+
+    fn typed_request(
+        principal: [u8; 32], submit: rtdb_typed::submit::Submit,
+        publication_manifest: Option<[u8; 32]>, visibility: DecisionVisibility,
+    ) -> Self {
         Self {
-            key: rtdb_typed::submit::receipt_key(&principal, &submit.retry_key),
+            key: crate::adapter::submission_key(&principal, &submit.retry_key, publication_manifest),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -132,7 +148,8 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, visibility, witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
+                principal, submit, publication_manifest, visibility,
+                witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
             }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),

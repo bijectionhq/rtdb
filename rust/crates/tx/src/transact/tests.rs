@@ -169,7 +169,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            witnesses: Default::default(), answers: Default::default(), closed_ancestors: false, submit: Submit {
+            publication_manifest: None, witnesses: Default::default(), answers: Default::default(), closed_ancestors: false, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,
@@ -188,6 +188,27 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
     let RowEffect::Put { rows, .. } = &decoded.then.rows[0] else { panic!("a put") };
     assert_eq!(rows[0].cells.keys().map(String::as_str).collect::<Vec<_>>(), ["_id", "a", "z"], "cells in name order");
     assert_eq!(decoded.adapter.as_ref().unwrap().submit, request.adapter.as_ref().unwrap().submit);
+}
+
+#[test]
+fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest() {
+    let adapter = request_value(vec![4; 16]).adapter.unwrap();
+    let ordinary = GuardedWrite::adapter(adapter.principal, adapter.submit.clone());
+    let make = |manifest| GuardedWrite::publication_admitted(
+        adapter.principal, adapter.submit.clone(), manifest, DecisionVisibility::unrestricted(),
+    );
+    let first = make([1; 32]);
+    let changed = make([2; 32]);
+    assert_ne!(ordinary.key, first.key);
+    assert_eq!(first.key, changed.key);
+    for (write, manifest) in [(first, [1; 32]), (changed, [2; 32])] {
+        let decoded = write.canonical_request().unwrap().decode().unwrap();
+        assert_eq!(decoded.key, write.key);
+        assert_eq!(decoded.adapter.unwrap().publication_manifest, Some(manifest));
+    }
+    let fingerprint = |manifest| crate::adapter::submission_fingerprint(&adapter.submit, manifest).unwrap();
+    assert_ne!(fingerprint(Some([1; 32])), fingerprint(Some([2; 32])));
+    assert_ne!(fingerprint(Some([1; 32])), fingerprint(None));
 }
 
 #[test]

@@ -7449,6 +7449,13 @@ class ShellTests(unittest.TestCase):
              "self.charged_bytes -= released;", ""),
             ("the durable edit requires a canonical representation",
              "if edit.encode() != bytes { return Err(invalid); }", ""),
+            ("publication fingerprints commit to the manifest and ordered submission",
+             ".chain_update(manifest).chain_update(submit)", ".chain_update(submit)"),
+            ("ordinary submits and publication receipts use distinct keys",
+             "Some(_) => crate::publication::receipt_key(principal, key),",
+             "Some(_) => rtdb_typed::submit::receipt_key(principal, key),"),
+            ("publication replay checks the receipt fingerprint against the manifest in its request",
+             "|| (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest).ok().as_ref() != Some(&tx.fingerprint))", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -8514,8 +8521,8 @@ class ShellTests(unittest.TestCase):
                    "is a Refuse every participant copies (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
-            (judged, "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, assign);",
-             "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, |_| Ok(now));"),
+            (judged, "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign);",
+             "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now));"),
             (answered,
              "Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),",
              "Err(refusal) => return Err(refusal.into()),"),

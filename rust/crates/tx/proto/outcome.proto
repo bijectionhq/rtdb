@@ -1127,6 +1127,7 @@ message Effects {
 message AdapterSubmission {
   optional bytes principal = 1;
   optional Submit submit = 2;
+  optional bytes publication_manifest = 3;
 }
 
 // A transaction's request as its canonical bytes encode it (Pass E): its key first, then its required features

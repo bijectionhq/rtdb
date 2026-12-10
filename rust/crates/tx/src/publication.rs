@@ -76,6 +76,14 @@ pub fn manifest_digest<'a>(parts: impl IntoIterator<Item = (&'a PartKey, &'a Dig
     digest.finalize().into()
 }
 
+/// One key per principal and publication within the database's receipt ledger.
+pub fn receipt_key(principal: &Digest, key: &[u8]) -> Vec<u8> {
+    Sha256::new_with_prefix(b"rtdb.data.v1/publish\0")
+        .chain_update(principal)
+        .chain_update(key)
+        .finalize().to_vec()
+}
+
 #[derive(Default)]
 enum ConditionParts {
     #[default]

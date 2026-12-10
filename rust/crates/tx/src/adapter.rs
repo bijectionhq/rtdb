@@ -31,6 +31,22 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     Ok(digest.finalize().into())
 }
 
+pub(crate) fn submission_fingerprint(submit: &Submit, publication_manifest: Option<Digest>) -> Result<Digest, Refusal> {
+    let submit = fingerprint(submit)?;
+    Ok(match publication_manifest {
+        Some(manifest) => Sha256::new_with_prefix(b"rtdb.data.v1/publish/fingerprint\0")
+            .chain_update(manifest).chain_update(submit).finalize().into(),
+        None => submit,
+    })
+}
+
+pub(crate) fn submission_key(principal: &Digest, key: &[u8], publication_manifest: Option<Digest>) -> Vec<u8> {
+    match publication_manifest {
+        Some(_) => crate::publication::receipt_key(principal, key),
+        None => rtdb_typed::submit::receipt_key(principal, key),
+    }
+}
+
 /// Adapt a keeper-witnessed sample to the shared passive judge.
 pub fn judge_witnessed(
     view: &impl rtdb_typed::submit::Predecessor,
