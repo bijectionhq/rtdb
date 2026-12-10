@@ -65,7 +65,7 @@
       ],
       "require": {
         "the actor seals a durable receipt between submissions": "Some\\(\\(receipt,\\s*reply\\)\\)\\s*=\\s*seals\\.recv\\(\\)\\s*=>\\s*\\{\\s*let\\s+result\\s*=\\s*Box::pin\\(database\\.plane\\(\\)\\.seal\\(&mut\\s+database,\\s*receipt\\)\\)\\.await;\\s*let\\s+_\\s*=\\s*reply\\.send\\(result\\);\\s*continue;\\s*\\}",
-        "at N > 1 the actor routes every write to the plane's shard writers, which refuse a scoped one (SHARD-v2 \u00a74)": "let\\s+submission\\s*=\\s*if\\s+database\\.is_sharded\\(\\)\\s*\\{\\s*match\\s+submission\\s*\\{\\s*Submission::Write\\(Work\\s*\\{\\s*request,\\s*origin,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*Box::pin\\(database\\.plane\\(\\)\\.write\\(&mut\\s+database,\\s*&seal_jobs,\\s*request,\\s*origin\\)\\)\\.await;\\s*continue;\\s*\\}"
+        "at N > 1 the actor routes every write to the plane's shard writers, which refuse a scoped one (SHARD-v2 \u00a74)": "let\\s+submission\\s*=\\s*if\\s+database\\.is_sharded\\(\\)\\s*\\{\\s*match\\s+submission\\s*\\{\\s*Submission::Write\\(Work\\s*\\{\\s*request,\\s*origin,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*match database\\.require_speculative_basis\\(origin\\.basis_generation\\(\\)\\) \\{\\s*Ok\\(\\(\\)\\) => Box::pin\\(database\\.plane\\(\\)\\.write\\(&mut\\s+database,\\s*&seal_jobs,\\s*request,\\s*origin\\)\\)\\.await,\\s*Err\\(error\\) => origin\\.refuse\\(error\\),\\s*\\}\\s*continue;\\s*\\}"
       },
       "forbid": {}
     },

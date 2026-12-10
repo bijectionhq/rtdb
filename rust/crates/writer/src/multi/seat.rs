@@ -474,7 +474,7 @@ impl SeatLifecycle<'_> {
             digest.update(owner.to_be_bytes());
             let submit = Submit::system(database, digest.finalize().to_vec(), SystemOrigin::Fold { from: owner, to: home, bounds });
             let write = rtdb_tx::transact::GuardedWrite::adapter(SYSTEM_PRINCIPAL, submit);
-            let receipt = self.database.apply_serial_transaction(&write, TransactionOrder::Local).await?;
+            let receipt = self.database.apply_serial_transaction(&write, TransactionOrder::Local, None, &mut None).await?;
             if !matches!(receipt.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. })) {
                 return Err(Anomaly::from_code(crate::errors::INHERITED_FOLD_ANSWER,
                     format!("A fold of the blocks of owner {owner} answered {:?}", receipt.adapter)));

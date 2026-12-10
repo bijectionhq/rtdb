@@ -2637,7 +2637,7 @@ class ShellTests(unittest.TestCase):
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed)?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        one_retry = "        if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
         for law, original, replacement in (
@@ -2664,6 +2664,8 @@ class ShellTests(unittest.TestCase):
             (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed)?",
                                                "writer.grant(stream, GrantRequest::of(request, now, false))?")),
             (one, one_retry, ""),
+            (one, "self.database.require_speculative_basis(basis)?;\n        if basis.is_none()",
+             "if basis.is_none()"),
             (group, group_now, group_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (group, group_retry, ""),
         ):
@@ -3603,8 +3605,10 @@ class ShellTests(unittest.TestCase):
         group = "append_group refuses a group holding such a record before reserving any position"
         fold = "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind"
         for law, original, replacement in (
-            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;",
-             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;"),
+            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
+             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();"),
+            (reserve, "let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
+             "let at = writer.reserve()?;"),
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
              "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
             (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
@@ -3753,10 +3757,15 @@ class ShellTests(unittest.TestCase):
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
             ("a serial write decision holds the family closure before it reads (R5b)",
-             "        self.database.erasure_work().hold_family_closure().await?;\n        let mut admission = self.database.write_view().admit(request)?;",
-             "        let mut admission = self.database.write_view().admit(request)?;"),
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
+             "self.database.require_speculative_basis(basis)?;"),
+            ("a serial write decision holds the family closure before it reads (R5b)",
+             "closure?;\n        if basis.is_some()", "let _ = closure;\n        if basis.is_some()"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
-             "            return requests.iter().map(|_| Err(error.clone())).collect();", "            let _ = error;"),
+             "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
+            ("a grouped decision holds the family closure before any of its writes (R5b)",
+             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let mut group_commit_time",
+             "let closure = Ok::<_, Anomaly>(());\n        let mut group_commit_time"),
             ("a source step holds the family closure before it decides (R5b)",
              "        self.database.erasure_work().hold_family_closure().await?;\n        let mut admission = self.database.write_view().admit_source(step)?;",
              "        let mut admission = self.database.write_view().admit_source(step)?;"),
@@ -3969,7 +3978,8 @@ class ShellTests(unittest.TestCase):
              'let InFlight { waiters, writer_epoch, .. } = flight.pop_front().expect("the batch that landed");',
              'let InFlight { waiters, writer_epoch, .. } = flight.pop_back().expect("the batch that landed");'),
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
-             "Sending::Sent(sent) => flight.push_back(InFlight {", "Sending::Sent(sent) => flight.push_front(InFlight {"),
+             "flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });",
+             "flight.push_front(InFlight { waiters, writer_epoch: authority.writer_epoch, sent });"),
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "Sending::Busy(batch) => {\n                    unclaimed.push_front((waiters, batch));",
              "Sending::Busy(batch) => {\n                    unclaimed.push_back((waiters, batch));"),
@@ -4020,6 +4030,8 @@ class ShellTests(unittest.TestCase):
             ("the contiguous order and size bound group queue records regardless of deadline transitions",
              "&& staged.front().is_some_and(|next| next.write.at == position)",
              "&& staged.front().is_some_and(|next| next.write.at == position && (writes.is_empty() || !row_deadlines::reserves(&next.write)))"),
+            ("the contiguous order and size bound group queue records regardless of deadline transitions",
+             "while writes.len() < capacity", "while writes.len() < usize::MAX"),
             ("deadline transitions fold in group order over the prior write's roots",
              "edits.stage(&index, roots, &mut timers, &mut ended)", "edits.stage(&index, before, &mut timers, &mut ended)"),
             ("each exact keeper group settles before the next, and a partial append reports Unknown",
@@ -10738,8 +10750,8 @@ class ShellTests(unittest.TestCase):
             (opens, "None => self.fold_inherited_blocks().await?,", ("None => {}", "None => { let _ = self.fold_inherited_blocks(); }")),
             (opens, "match self.database.placed_shards() {", ("if let Some(shards) = self.database.placed_shards() { self.database.start_shards_with(shards).await?; }\n        match None::<()> {",)),
             (moves, "SystemOrigin::Fold { from: owner, to: home, bounds }", ("SystemOrigin::Fold { from: owner, to: owner, bounds }",)),
-            (moves, "self.database.apply_serial_transaction(&write, TransactionOrder::Local)",
-             ("self.database.apply_serial_transaction(&write, TransactionOrder::Bound { epoch: 0 })",)),
+            (moves, "self.database.apply_serial_transaction(&write, TransactionOrder::Local, None, &mut None)",
+             ("self.database.apply_serial_transaction(&write, TransactionOrder::Bound { epoch: 0 }, None, &mut None)",)),
             (names, "absent_owners(&rows, |owner| owner == 0)", ("absent_owners(&rows, |_| true)", "absent_owners(&rows, |owner| owner != 0)")),
             (absent, "if !live(owner) {", ("if live(owner) {", "if false {")),
             (code, 'Code::new("rtdb.writer/inherited-fold-answer", Kind::Fault(FaultKind::Internal));',
@@ -12298,8 +12310,8 @@ class ShellTests(unittest.TestCase):
              "for (work, decision) in ordered.into_iter().zip(decisions)",
              "for (work, decision) in queued.into_iter().zip(decisions)"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await",
-             "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, reply }).await"),
+             "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await",
+             "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, speculation, reply }).await"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              ".open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;",
              ";"),
@@ -13274,10 +13286,27 @@ class ShellTests(unittest.TestCase):
             shell, "filling a burst stops at a nonbatchable command", queued,
             (queued.replace(" if work.batchable()", ""),),
         )
-        serial = "let result = Box::pin(database.apply_serial_transaction(&request, origin.transaction())).await;"
+        self.check_rejected_replacements(
+            shell, "a command arriving during an append joins only if it is batchable",
+            "Some(Submission::Write(work)) if work.batchable() => {\n                        let mut group",
+            ("Some(Submission::Write(work)) => {\n                        let mut group",),
+        )
+        serial = (
+            "let result = Box::pin(database.apply_serial_transaction(\n"
+            "                        &request, origin.transaction(), origin.basis_generation(), &mut decided,\n"
+            "                    )).await;"
+        )
         self.check_rejected_replacements(
             shell, "a nonbatchable command waits for the serial method before it replies", serial,
-            ("let result = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local")),
+            ("let result = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local"),
+             serial.replace("origin.basis_generation()", "None")),
+        )
+
+    def test_a_shard_write_does_not_inherit_the_single_stream_speculative_basis(self):
+        self.check_rejected_replacements(
+            "write-kinds", "at N > 1 the actor routes every write to the plane's shard writers, which refuse a scoped one (SHARD-v2 §4)",
+            "match database.require_speculative_basis(origin.basis_generation()) {",
+            ("match database.require_speculative_basis(None) {",),
         )
 
     def test_typed_range_endpoint_controls(self):
