@@ -116,9 +116,9 @@ impl DatabaseHandle {
 
     pub(crate) async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
-        visibility: DecisionVisibility, seal: SubmitSeal,
+        visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let (receipt, seal) = self.writes.publish_publication(admission, id, manifest, terminal.cloned(), within, visibility, seal).await?;
+        let (receipt, seal) = self.writes.publish_publication_ordered(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
         }, seal))

@@ -897,6 +897,12 @@ message PublishRequest {
   optional bytes reader_scope_token = 5;
   // One bounded final part, ordered with the staged manifest. It may carry erasure.
   PublicationPart terminal = 6;
+  // SHARD-v2 R40 (additive): the reservation turn this publication is ordered by, as Submit's. The decision that assembles the
+  // staged parts is admitted and deferred by the database's one reservation book like any turn-bearing decision, and settles the
+  // turn with its receipt. Absent, the publication holds no turn and yields to nothing.
+  ReservationTicket reservation_ticket = 7;
+  // The opaque 32-byte reservation classes this publication yields to. Tokens compare for equality at ordering.
+  repeated bytes yields_to = 8;
 }
 
 // Commitment to the canonical SubmitReply, including its original frame and cut evidence.

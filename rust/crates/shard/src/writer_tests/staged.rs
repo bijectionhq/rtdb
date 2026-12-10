@@ -114,3 +114,59 @@ async fn a_publish_that_erases_by_unit_before_the_switch_over_is_refused_and_set
     assert_eq!(refused.code, crate::errors::PUBLISH_SCOPED_ERASE);
     assert!(charged(&writer, ShardId::HOME).await > 0, "the staged part is kept");
 }
+
+/// SHARD-v2 R40 (K1 points 3 to 7): a staged Publish carries a reservation turn and is ordered by home's book like any turn-bearing
+/// decision, whichever owners its parts lie at. The holder redeems a deciding conflict at home (one record, single use), publishes
+/// the parts under the ticket, and the turn ends with the publication's receipt; another principal's ticket is refused before any
+/// owner settles a part, so every part is kept and the holder's own publication goes on. Guessed fixtures: the redeemed footprint
+/// is a predicate no staged part touches, and the lease is long enough that the turn never lapses mid-test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt() {
+    use std::num::NonZeroU64;
+    use rtdb_typed::{
+        filter::{Predicate, ValidSelect},
+        model::TableName,
+        reservation::{AfterConflict, ClassToken, ConflictId, Footprint, Limits, Turn},
+    };
+    use rtdb_value::timestamp::Timestamp;
+
+    let cell = Cell::new();
+    let (writer, admission, id) = two_shards(&cell).await;
+    writer.split_shard(ShardId::HOME, ShardId(1), moved_places()).await.unwrap();
+    writer.stage_publication_part(admission, id.clone(), PartKey { cell: outside(), name: vec![1] }, None, empty()).await.unwrap();
+    let staged = writer.stage_publication_part(admission, id.clone(), PartKey { cell: inside(), name: vec![2] }, None, empty()).await.unwrap();
+
+    let turns = writer.turns().await.unwrap();
+    turns.set_limits(Limits { outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(60_000_000).unwrap() });
+    let class = ClassToken([1; 32]);
+    let predicate = Predicate {
+        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
+        valid: ValidSelect::All, filter: None,
+    };
+    let conflict = |principal: u8, attempt: u8| AfterConflict::new(*DATABASE.as_bytes(), [principal; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
+        .redeeming(ConflictId { predecessor: 0, attempt: [attempt; 32] });
+    let holder = turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.expect("home redeems the deciding conflict");
+    assert_eq!(turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
+        "a ticket is single use");
+    let stranger = turns.redeem_conflict(conflict(9, 8), class, Timestamp(i64::MAX)).await.unwrap();
+
+    let refused = writer.publish_publication_ordered(
+        admission, id.clone(), staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly,
+        Turn { attempt: Some(stranger.ticket.clone()), yields_to: Default::default() },
+    ).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "another principal's ticket is refused by home's book");
+    assert!(charged(&writer, ShardId::HOME).await > 0 && charged(&writer, ShardId(1)).await > 0, "no owner settled a part of the refused publication");
+
+    let own = Turn { attempt: Some(holder.ticket.clone()), yields_to: Default::default() };
+    let (receipt, _) = writer.publish_publication_ordered(
+        admission, id.clone(), staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly, own.clone(),
+    ).await.expect("the holder's publication takes its turn");
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+    assert_eq!((charged(&writer, ShardId::HOME).await, charged(&writer, ShardId(1)).await), (0, 0), "every owner settled its parts");
+    assert_eq!(turns.check_turn([3; 32], &own).unwrap_err().code, rtdb_tx::errors::RESERVATION_INVALID,
+        "the turn ended with the publication's receipt");
+    let (replayed, _) = writer.publish_publication_ordered(
+        admission, id, staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly, own,
+    ).await.unwrap();
+    assert!(replayed.replayed && replayed.basis == receipt.basis, "a retry answers the original receipt without asking the book");
+}

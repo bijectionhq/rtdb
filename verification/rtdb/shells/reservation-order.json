@@ -20,6 +20,65 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/turns.rs"
+      ],
+      "require": {
+        "home's turn authority redeems a deciding conflict at home's durable journal (SHARD-v2 R40)": "async fn redeem_conflict\\(&self, conflict: AfterConflict, class: ClassToken, deadline: Timestamp\\) -> Result<Grant> \\{\\s*self\\.home\\.redeem_conflict\\(conflict, class, \\(self\\.clock\\)\\(\\), deadline\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "a remote redemption carries the deciding identity to home, additive on the reserve verb (SHARD-v2 R40)": "predecessor: conflict\\.deciding\\(\\)\\.map\\(\\|id\\| id\\.predecessor\\), attempt: conflict\\.deciding\\(\\)\\.map\\(\\|id\\| id\\.attempt\\.to_vec\\(\\)\\)",
+        "home redeems the identity a remote reserve names, and refuses half of it (SHARD-v2 R40)": "\\(Some\\(predecessor\\), Some\\(attempt\\)\\) => \\{\\s*conflict = conflict\\.redeeming\\(rtdb_typed::reservation::ConflictId \\{ predecessor, attempt: array\\(attempt, \"deciding attempt\"\\)\\? \\}\\);\\s*\\}\\s*_ => return Err\\(malformed"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "a hosted Publish orders under exactly its decoded ticket and opaque yield set (SHARD-v2 R40)": "reservation_turn\\(request\\.reservation_ticket\\.as_ref\\(\\), &request\\.yields_to\\)[\\s\\S]*?visibility, seal, turn, &self\\.cancellation,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)": "self\\.writes\\.publish_publication_ordered\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);\\s*let result = self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{.*?turn: turn\\.clone\\(\\), reply,.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED",
+        "the writer decides a Publish under the turn it queued (SHARD-v2 R40)": "db\\.publish_publication_ordered\\(admission, &id, manifest, tail\\.as_ref\\(\\), within, visibility, turn\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)": "\\.open_adapter_witnesses\\(self\\.options\\.database, self\\.tokens\\.as_ref\\(\\), self\\.buffers\\.object_store\\(\\)\\)\\.await\\s*\\.with_turn\\(turn\\);",
+        "a sharded Publish hands the shard runtime its turn (SHARD-v2 R40)": "PublicationOp::Publish \\{ id: id\\.clone\\(\\), manifest, tail: tail\\.cloned\\(\\), within, visibility, expiry, turn \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)": "let request = request\\.with_turn\\(turn\\);\\s*let request = match expiry \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
@@ -96,7 +155,12 @@
       "require": {
         "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
         "a lapsed turn ends, wakes its waiters and is recorded before any ticket is admitted (SHARD-v2 R40)": "let lapsed = state\\.reservations\\.lapse\\(now\\);\\s*let admitted = state\\.reservations\\.book\\.admit\\([\\s\\S]*?self\\.turns_lapsed\\(lapsed\\);",
-        "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "if let Err\\(error\\) = self\\.record_turn\\(sequence, reserved\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*Ok\\(grant\\)",
+        "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "match self\\.record_turn\\(sequence, event\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*\\}\\s*Ok\\(grant\\)",
+        "a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)": "if state\\.meta\\.shard_placement\\(\\)\\.reservation_redemption\\(id\\)\\.is_some\\(\\) \\|\\| !state\\.reservations\\.redeeming\\.insert\\(id\\) \\{\\s*return Err\\(already_redeemed\\(\\)\\);",
+        "a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40)": "Some\\(id\\) => ReservationEvent::Redeemed \\{\\s*principal, class: class\\.0, lapse: grant\\.lapse\\.0, footprint, predecessor: id\\.predecessor, attempt: id\\.attempt,\\s*lease_micros: grant\\.lease_micros,",
+        "a redemption refused before its turn was granted consumes nothing (SHARD-v2 R40)": "Err\\(refusal\\) => \\{\\s*unconsume\\(&\\*\\*self\\);\\s*return Err\\(rtdb_tx::transact::reservation_refused\\(refusal\\)\\);",
+        "a redemption of another incarnation's retained conflict is refused (SHARD-v2 R40)": "if state\\.meta\\.incarnation_at\\(id\\.predecessor\\) != incarnation \\{",
+        "a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)": "Ok\\(held\\) if conflict\\.deciding\\(\\)\\.is_some\\(\\) && held\\.len\\(\\) != 1 =>",
         "a settled attempt's turn is recorded ended (SHARD-v2 R40)": "self\\.turns_ended\\(vec!\\[\\(ticket\\.sequence\\(\\), ReservationEvent::Ended\\)\\]\\);",
         "a lapsed turn is recorded lapsed (SHARD-v2 R40)": "lapsed\\.into_iter\\(\\)\\.map\\(\\|sequence\\| \\(sequence, ReservationEvent::Lapsed\\)\\)",
         "the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)": "match restored\\(turn\\) \\{\\s*Ok\\(turn\\) => reservations\\.book\\.restore\\(sequence, turn\\),",

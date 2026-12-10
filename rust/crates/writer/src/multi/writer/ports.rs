@@ -144,6 +144,8 @@ pub(super) enum AfterCutControl {
         within: Option<HistoryWindow>,
         visibility: DecisionVisibility,
         seal: SubmitSeal,
+        /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
+        turn: rtdb_typed::reservation::Turn,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
     AbandonParts {
@@ -553,9 +555,9 @@ impl AfterCutControl {
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication(admission, &id, manifest, tail.as_ref(), within, visibility).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn).await?;
                     // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
                     if db.is_sharded() {
                         return match seal {
@@ -637,7 +639,37 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.call_after_cut(|reply| AfterCutControl::PublishParts { admission, id, manifest, tail, within, visibility, seal, reply }).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, seal, Default::default()).await
+    }
+
+    /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40, K1): the decision that assembles the
+    /// staged parts is ordered by the database's one reservation book like any turn-bearing decision, and settles the turn with
+    /// its receipt. A publication that yields to an earlier live turn whose footprint it would change holds no effect and is
+    /// ordered again once that turn ends or lapses, as a submission is. The default turn orders as [`Self::publish_publication`].
+    pub async fn publish_publication_ordered(
+        &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
+    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        loop {
+            let mut applied = self.watch_applied();
+            let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
+                admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), seal,
+                turn: turn.clone(), reply,
+            }).await;
+            match result {
+                Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
+                    let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
+                        return Err(error);
+                    };
+                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;
+                    tokio::select! {
+                        result = applied.local_changed() => result?,
+                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}
+                    }
+                }
+                result => return result,
+            }
+        }
     }
 
     /// Release a manifest under the same queue and writer binding used for Stage.

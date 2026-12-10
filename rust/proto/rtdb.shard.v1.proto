@@ -353,6 +353,12 @@ message ReserveRequest {
   bytes class = 6;
   int64 now = 7;
   int64 deadline = 8;
+  // SHARD-v2 R40 redemption (additive): the deciding conflict's authenticated retry identity, the database position it was refused at
+  // and the 32-byte digest of the refused attempt. Both present is a redemption, which home records as the one record that consumes the
+  // identity and grants its turn: single use across concurrent requests and failover, a second redemption refused in-band with
+  // rtdb.tx/reservation-redeemed. Both absent is the plain ask above. One without the other is malformed.
+  optional uint64 predecessor = 9;
+  optional bytes attempt = 10;
 }
 
 // The turn issued, durable in home's log before it is answered: its ticket, how many turns the grant covers, and its lease in microseconds.

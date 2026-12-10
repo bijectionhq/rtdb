@@ -68,9 +68,11 @@ pub enum PublicationOp {
     /// lower bound `witnessed_lo`.
     Abandon { id: PublicationId, manifest: Digest, witnessed_lo: rtdb_value::timestamp::Timestamp, expires_at: rtdb_value::timestamp::Timestamp },
     /// Publish the parts named by `manifest`, with `tail`, as one decision; `expiry` is the caller's grant's, if it holds one.
+    /// `turn` is the reservation turn the assembled decision is ordered by (SHARD-v2 R40): the owner or coordinator that decides
+    /// it asks home's book, as it does for any turn-bearing decision, and the turn settles with the publication's receipt.
     Publish {
         id: PublicationId, manifest: Digest, tail: Option<Part>, within: Option<HistoryWindow>, visibility: DecisionVisibility,
-        expiry: Option<rtdb_value::timestamp::Timestamp>,
+        expiry: Option<rtdb_value::timestamp::Timestamp>, turn: rtdb_typed::reservation::Turn,
     },
 }
 

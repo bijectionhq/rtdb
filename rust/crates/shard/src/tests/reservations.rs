@@ -184,6 +184,89 @@ async fn an_unrecorded_lapse_ends_on_replay_at_the_turns_own_instant() {
     assert!(resumed.live_turns().is_empty(), "the replayed turn lapsed at its own instant");
 }
 
+/// The conflict of `principal`'s attempt as a hosted redemption: the deciding identity `(predecessor 0, attempt)` its seal authenticates.
+fn deciding(principal: u8, place: &[u8], attempt: u8) -> AfterConflict {
+    conflict(principal, place).redeeming(rtdb_typed::reservation::ConflictId { predecessor: 0, attempt: [attempt; 32] })
+}
+
+/// SHARD-v2 R40: a ticket is single use across concurrent requests. Eight requests redeem one deciding conflict at home at once:
+/// exactly one wins and holds the one turn; every other is refused `reservation-redeemed` and issues none. (Guessed fixture:
+/// predecessor 0 is of the database's one incarnation, 0.)
+#[tokio::test]
+async fn concurrent_redemptions_of_one_conflict_have_exactly_one_winner() {
+    let database = booked().await;
+    let class = ClassToken([1; 32]);
+    let racers: Vec<_> = (0..8).map(|_| {
+        let home = Arc::clone(&database.home);
+        tokio::spawn(async move { home.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(10), Timestamp(500)).await })
+    }).collect();
+    let mut won = Vec::new();
+    let mut refused = 0;
+    for racer in racers {
+        match racer.await.unwrap() {
+            Ok(grant) => won.push(grant),
+            Err(error) => {
+                assert_eq!(error.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a loser is refused with the typed code");
+                refused += 1;
+            }
+        }
+    }
+    assert_eq!((won.len(), refused), (1, 7), "exactly one redemption wins");
+    assert_eq!(database.home.live_turns(), vec![won[0].ticket.sequence()], "the one winner holds the one turn");
+    let other = database.home.redeem_conflict(deciding(1, b"a", 8), class, Timestamp(11), Timestamp(500)).await.unwrap();
+    assert!(other.ticket.sequence() > won[0].ticket.sequence(), "another conflict of the same principal is its own redemption");
+    let plain = database.home.redeem_conflict(conflict(1, b"a"), class, Timestamp(12), Timestamp(500)).await.unwrap_err();
+    assert_eq!(plain.code, rtdb_tx::errors::RESERVATION_INVALID, "a conflict with no deciding identity cannot be redeemed");
+}
+
+/// SHARD-v2 R40, V9′: the consumption is home's record. A home that takes over refuses the conflict again, whether its turn is
+/// still live, settled or lapsed, and honours the winner's ticket in its original place. (Guessed fixture: `taken_over`.)
+#[tokio::test]
+async fn a_redeemed_conflict_stays_redeemed_across_a_failover() {
+    let database = booked().await;
+    let class = ClassToken([1; 32]);
+    let first = database.home.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(10), Timestamp(500)).await.unwrap();
+    let settled = database.home.redeem_conflict(deciding(2, b"b", 9), class, Timestamp(11), Timestamp(900)).await.unwrap();
+    database.port(ShardId::HOME).await.finish_turn(&settled.ticket).await.unwrap();
+    recorded(&database, |event| matches!(event, ReservationEvent::Ended)).await;
+
+    let resumed = taken_over(&database).await;
+    assert_eq!(resumed.live_turns(), vec![first.ticket.sequence()], "the winner's turn is replayed, the settled one is not");
+    for (principal, attempt, place) in [(1, 7, b"a"), (2, 9, b"b")] {
+        let again = resumed.redeem_conflict(deciding(principal, place, attempt), class, Timestamp(20), Timestamp(500)).await.unwrap_err();
+        assert_eq!(again.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the new home replays the consumption, live turn or settled");
+    }
+    let honoured = Turn { attempt: Some(first.ticket.clone()), yields_to: Default::default() };
+    let order = resumed.order_turn(DATABASE, [1; 32], &honoured, Timestamp(21), &BTreeMap::new(), &IndexDelta::new()).unwrap();
+    assert_eq!(order.turn, Some(first.ticket.sequence()), "the winner's ticket is honoured by the new home");
+    let fresh = resumed.redeem_conflict(deciding(3, b"a", 10), class, Timestamp(22), Timestamp(500)).await.unwrap();
+    assert!(fresh.ticket.sequence() > settled.ticket.sequence(), "a new redemption is ordered after every turn before the takeover");
+
+    let lapsed = taken_over(&database).await;
+    let after = lapsed.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(5_000), Timestamp(9_000)).await.unwrap_err();
+    assert_eq!(after.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a lapsed turn's conflict is not redeemable again");
+}
+
+/// SHARD-v2 R40: a redemption that home refuses before it grants (an incarnation that is not the database's, a footprint of more
+/// than the one deciding guard) consumes nothing, so the same conflict redeems once it is whole. (Guessed fixture.)
+#[tokio::test]
+async fn a_refused_redemption_consumes_nothing() {
+    let database = booked().await;
+    let class = ClassToken([1; 32]);
+    let predicate = |place: &[u8]| Footprint::Predicate(Predicate {
+        table: items(), places: [place.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    });
+    let id = rtdb_typed::reservation::ConflictId { predecessor: 0, attempt: [7; 32] };
+    let two = AfterConflict::new(DATABASE, [1; 32], 0, Ok(vec![predicate(b"a"), predicate(b"b")])).redeeming(id);
+    let refused = database.home.redeem_conflict(two, class, Timestamp(10), Timestamp(500)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_FOOTPRINT, "a redemption holds the one guard it conflicted on");
+    let stranger = AfterConflict::new(DATABASE, [1; 32], 9, Ok(vec![predicate(b"a")])).redeeming(id);
+    let refused = database.home.redeem_conflict(stranger, class, Timestamp(10), Timestamp(500)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "another incarnation's evidence is refused");
+    let granted = database.home.redeem_conflict(deciding(1, b"a", 7), class, Timestamp(10), Timestamp(500)).await.unwrap();
+    assert_eq!(database.home.live_turns(), vec![granted.ticket.sequence()], "the refusals consumed nothing");
+}
+
 /// SHARD-v2 R45: every owner of the places of the keys at the pinned predecessor is asked once for its exact unique-key claims,
 /// the set survives its canonical bytes to the `Xact`'s decision, rides on the request, and an owner whose head was not
 /// collected refuses the whole set. (Fixture as `an_answer_guards_kept_total_sums_the_partials_of_the_places_owners_only`:

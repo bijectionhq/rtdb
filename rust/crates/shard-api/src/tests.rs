@@ -280,6 +280,63 @@ async fn a_remote_turn_is_reserved_checked_and_ended_over_the_wire() {
         "a refusal home gives travels in-band with its code");
 }
 
+/// SHARD-v2 R40: a redemption crosses the wire as the `Reserve` verb that carries the deciding identity. Home consumes the identity
+/// in its record: the first redemption of a conflict is granted, a second (from this caller or another shard) is refused in-band
+/// with `reservation-redeemed`, and a different conflict is its own grant. (Unrun; fixture as the turn test above.)
+#[tokio::test]
+async fn a_remote_redemption_is_single_use_over_the_wire() {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use rtdb_shard::{ReserveAsk, reservation::{AfterConflict, ClassToken, ConflictId, Footprint}};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::Limits};
+
+    let endpoint = endpoint();
+    endpoint.home().set_reservation_limits(Limits {
+        outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
+    });
+    endpoint.home().ensure_lease().await.unwrap();
+    let (one, two) = (client(&endpoint, CallerRole::Shard(ShardId(1))), client(&endpoint, CallerRole::Shard(ShardId(2))));
+    let predicate = Predicate {
+        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    };
+    let redeem = |attempt: u8| ReserveAsk {
+        conflict: AfterConflict::new([1; 16], [7; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
+            .redeeming(ConflictId { predecessor: 0, attempt: [attempt; 32] }),
+        class: ClassToken([1; 32]), now: Timestamp(10), deadline: Timestamp(500),
+    };
+    let granted = one.reserve(redeem(7)).await.unwrap();
+    assert_eq!(endpoint.home().live_turns(), vec![granted.ticket.sequence()], "the redemption is a turn of home's book");
+    for caller in [&one, &two] {
+        let again = caller.reserve(redeem(7)).await.unwrap_err();
+        assert_eq!(again.code, rtdb_tx::errors::RESERVATION_REDEEMED, "a second redemption of the conflict is refused in-band, whoever asks");
+    }
+    assert_eq!(endpoint.home().live_turns(), vec![granted.ticket.sequence()], "a refused redemption issues no turn");
+    let other = one.reserve(redeem(8)).await.unwrap();
+    assert!(other.ticket.sequence() > granted.ticket.sequence());
+}
+
+/// SHARD-v2 R40: the deciding identity survives the codec as an additive pair, and one half alone is malformed. (Unrun.)
+#[test]
+fn a_redemption_identity_survives_the_wire() {
+    use rtdb_shard::{ReserveAsk, reservation::{AfterConflict, ClassToken, ConflictId, Footprint}};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
+
+    let predicate = Predicate {
+        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    };
+    let ask = ReserveAsk {
+        conflict: AfterConflict::new([1; 16], [2; 32], 3, Ok(vec![Footprint::Predicate(predicate)])).redeeming(ConflictId { predecessor: 42, attempt: [9; 32] }),
+        class: ClassToken([4; 32]), now: Timestamp(5), deadline: Timestamp(6),
+    };
+    let wire = codec::reserve_request(&ask).unwrap();
+    assert_eq!((wire.predecessor, wire.attempt.clone()), (Some(42), Some(vec![9; 32])));
+    assert_eq!(codec::reserve_ask(&wire).unwrap().conflict.deciding(), Some(ConflictId { predecessor: 42, attempt: [9; 32] }));
+    let plain = codec::reserve_request(&ReserveAsk { conflict: AfterConflict::new([1; 16], [2; 32], 3, Err(rtdb_shard::reservation::Refusal::EmptyFootprint)), ..ask }).unwrap();
+    assert_eq!((plain.predecessor, plain.attempt.clone()), (None, None), "a plain ask names no identity");
+    assert_eq!(codec::reserve_ask(&plain).unwrap().conflict.deciding(), None);
+    let half = rtdb_wire::shard::v1::ReserveRequest { attempt: None, ..wire };
+    assert!(codec::reserve_ask(&half).is_err(), "an identity names its predecessor and its attempt together");
+}
+
 /// SHARD-v2 R40: the reserve and turn messages survive the codec: a footprint as its canonical bytes, a refusal as its number, a turn
 /// as its ticket and classes, and a check as its rivals. (Unrun.)
 #[test]

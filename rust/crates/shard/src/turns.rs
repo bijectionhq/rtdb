@@ -40,6 +40,10 @@ impl TurnAuthority for HomeTurns {
         self.home.reserve(conflict, class, (self.clock)(), deadline).await
     }
 
+    async fn redeem_conflict(&self, conflict: AfterConflict, class: ClassToken, deadline: Timestamp) -> Result<Grant> {
+        self.home.redeem_conflict(conflict, class, (self.clock)(), deadline).await
+    }
+
     fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check> {
         self.home.check_turn(self.home.database_id(), principal, turn, (self.clock)())
     }

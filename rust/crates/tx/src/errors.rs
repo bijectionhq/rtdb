@@ -83,6 +83,9 @@ pub const RESERVATION_DEFERRED: Code = Code::new("rtdb.tx/reservation-deferred",
 pub const RESERVATION_EXPIRED: Code = Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Expired));
 /// A ticket the ordering owner holds no live turn for, or another principal's (SHARD-v2 R40).
 pub const RESERVATION_INVALID: Code = Code::new("rtdb.tx/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
+/// A deciding conflict whose redemption Home consumed already (SHARD-v2 R40): a ticket is single use, across concurrent requests and
+/// across failover, so a second redemption of the same conflict is refused and issues no turn. The first grant stands.
+pub const RESERVATION_REDEEMED: Code = Code::new("rtdb.tx/reservation-redeemed", Kind::Conflict(ConflictKind::Conflict));
 /// A reservation whose footprint is empty or cannot be held (SHARD-v2 R40).
 pub const RESERVATION_FOOTPRINT: Code = Code::new("rtdb.tx/reservation-footprint", Kind::Incorrect(IncorrectKind::Invalid));
 /// A reservation asked of an owner that takes none (SHARD-v2 R40).

@@ -180,6 +180,14 @@ impl AfterConflict {
 
     pub fn deciding(&self) -> Option<ConflictId> { self.deciding }
 
+    /// This evidence as the redemption of the deciding conflict `id` (SHARD-v2 R40): what a hosted attempt's retry identity
+    /// authenticates, carried from the writer that unsealed it to the Home that consumes it, local or remote. A redemption is
+    /// single use at Home, which refuses a conflict it already consumed.
+    pub fn redeeming(mut self, id: ConflictId) -> Self {
+        self.deciding = Some(id);
+        self
+    }
+
     /// The footprint the reservation will hold, or why the attempt has none.
     pub fn footprint(&self) -> Result<&[Footprint], Refusal> { self.footprint.as_deref().map_err(|refusal| *refusal) }
 

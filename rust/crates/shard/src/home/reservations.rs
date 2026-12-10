@@ -26,6 +26,12 @@
 //! takes over resumes the sequence above the newest durable bound its log holds and above every turn it restores, so no ticket
 //! ever names two reservations.
 //!
+//! **Redemption (single use).** A hosted caller's guard conflict is redeemed for its turn once ([`Home::redeem_conflict`]): the
+//! turn and the consumption of the conflict's identity are one [`ReservationEvent::Redeemed`] of home's log, so across concurrent
+//! requests exactly one wins (the identity is claimed under home's lock before anything is recorded) and across a failover the
+//! placement map replays the consumption, which a second redemption is refused against ([`rtdb_tx::errors::RESERVATION_REDEEMED`]).
+//! Locally, over the remote `Reserve` verb (which carries the identity) and through the writer's turn authority it is one path.
+//!
 //! **Settlement and lapse.** An attempt's turn ends when its decision settles ([`Home::finish_turn`]) or when it lapses; either
 //! bumps [`Home::turns_changed`], which a deferred submission's waiter watches. A turn lives at home, not at an owner, so a
 //! handoff of the places of its footprint, or a reseat of the deciding owner, neither duplicates nor drops it. A retry of a
@@ -33,14 +39,14 @@
 //!
 //! At N = 1 no home runs, and the embedded owner's own book orders its submissions (`MemoryDatabase::submit_ordered`).
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::{LiveReservation, ShardPlacement};
 use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
-    reservation::{AfterConflict, Book, Check, ClassToken, Footprint, Grant, Limits, Refusal, Reservation, Ticket, Turn},
+    reservation::{AfterConflict, Book, Check, ClassToken, ConflictId, Footprint, Grant, Limits, Refusal, Reservation, Ticket, Turn},
     submit::TableChanges,
 };
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
@@ -63,12 +69,16 @@ pub(super) struct Reservations {
     book: Book,
     /// The ordering limits; `None` takes no reservation (`Disabled`).
     limits: Option<Limits>,
+    /// The deciding conflicts whose redemption is being recorded, or whose record may have landed unanswered: consumed in
+    /// memory before home's log holds them, so a concurrent redemption of the same conflict is refused and cannot race the
+    /// record into a second turn ([`Home::redeem_conflict`]). Once a redemption is durable the placement map holds it.
+    redeeming: BTreeSet<ConflictId>,
     /// Bumped whenever a turn ends: settled, or lapsed.
     changed: watch::Sender<u64>,
 }
 
 impl Default for Reservations {
-    fn default() -> Self { Self { book: Book::default(), limits: None, changed: watch::channel(0).0 } }
+    fn default() -> Self { Self { book: Book::default(), limits: None, redeeming: BTreeSet::new(), changed: watch::channel(0).0 } }
 }
 
 impl Reservations {
@@ -116,6 +126,11 @@ fn lease_stopped() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reservation waited for its lease")
 }
 
+/// A deciding conflict is single use (SHARD-v2 R40): its second redemption issues no turn.
+fn already_redeemed() -> Anomaly {
+    Anomaly::from_code(rtdb_tx::errors::RESERVATION_REDEEMED, "The deciding conflict was redeemed already; a ticket is single use")
+}
+
 fn unissued() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A reservation home issued names the principal and the footprint it holds")
 }
@@ -134,14 +149,26 @@ impl Home {
     /// attempt lease. The sequence is issued only under a durable lease bound: past it, the reservation waits for the Mark that
     /// renews it. The turn is durable in home's log before the ticket is answered ([`ShardRecord::Reservation`]), so a home that
     /// takes over honours it. The internal entry point of the adapter's reserve verb.
+    ///
+    /// **Redemption (SHARD-v2 R40).** A conflict that carries its deciding identity ([`AfterConflict::deciding`]) is a hosted
+    /// redemption: its turn is recorded as one [`ReservationEvent::Redeemed`], which consumes the identity and grants the turn
+    /// in the same record of home's log, so the identity is single use across concurrent requests (the first to take home's lock
+    /// wins, every other is refused [`rtdb_tx::errors::RESERVATION_REDEEMED`]) and across a failover (the placement map replays
+    /// the consumption, V9′). Home revalidates the retained conflict (its database, incarnation, one guard footprint) and
+    /// charges the turn against its own limits before it records anything. A refused or failed redemption that left no record
+    /// consumes nothing.
     pub async fn reserve(
         self: &Arc<Self>, conflict: AfterConflict, class: ClassToken, now: Timestamp, deadline: Timestamp,
     ) -> Result<Grant> {
         let now = self.judged(now);
         let footprint = match conflict.footprint() {
+            // A redemption's record holds the one guard the deciding attempt conflicted on: the placement map refuses any other.
+            Ok(held) if conflict.deciding().is_some() && held.len() != 1 =>
+                return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidFootprint)),
             Ok(held) => Some(Footprint::encode_all(held).map_err(rtdb_tx::transact::reservation_refused)?),
             Err(_) => None,
         };
+        let redeeming = conflict.deciding();
         let mut committed = self.globals_committed.subscribe();
         let mut conflict = Some(conflict);
         let (lapsed, granted, principal): (Vec<u64>, std::result::Result<Grant, Refusal>, Option<Digest>) = loop {
@@ -156,6 +183,15 @@ impl Home {
                     let cut = state.meta.head();
                     let database = cut.basis.database_id();
                     let incarnation = state.meta.incarnation_at(cut.basis.position());
+                    if let Some(id) = redeeming {
+                        // Under home's lock: the consumption is decided here, once, in the order the lock is taken in.
+                        if state.meta.incarnation_at(id.predecessor) != incarnation {
+                            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+                        }
+                        if state.meta.shard_placement().reservation_redemption(id).is_some() || !state.reservations.redeeming.insert(id) {
+                            return Err(already_redeemed());
+                        }
+                    }
                     let lapsed = state.reservations.lapse(now);
                     let conflict = conflict.take().expect("taken once, under the lock that issues the sequence");
                     let granted = state.reservations.book.reserve(database, incarnation, conflict, class, now, deadline, limits);
@@ -171,16 +207,51 @@ impl Home {
             }
         };
         self.turns_lapsed(lapsed);
-        let grant = granted.map_err(rtdb_tx::transact::reservation_refused)?;
-        let (Some(principal), Some(footprint)) = (principal, footprint) else { return Err(unissued()) };
+        // A redemption refused before its turn was granted recorded nothing: its conflict stays unconsumed.
+        let unconsume = |home: &Self| if let Some(id) = redeeming { home.lock().reservations.redeeming.remove(&id); };
+        let grant = match granted {
+            Ok(grant) => grant,
+            Err(refusal) => {
+                unconsume(&**self);
+                return Err(rtdb_tx::transact::reservation_refused(refusal));
+            }
+        };
+        let (Some(principal), Some(footprint)) = (principal, footprint) else {
+            unconsume(&**self);
+            self.end_turn(grant.ticket.sequence());
+            return Err(unissued());
+        };
         let sequence = grant.ticket.sequence();
-        let reserved = ReservationEvent::Reserved { principal, class: class.0, lapse: grant.lapse.0, footprint };
-        if let Err(error) = self.record_turn(sequence, reserved).await {
-            // Its holder never learned the ticket: the turn leaves the book, and a record that landed unanswered lapses on replay.
-            self.end_turn(sequence);
-            return Err(error);
+        let event = match redeeming {
+            Some(id) => ReservationEvent::Redeemed {
+                principal, class: class.0, lapse: grant.lapse.0, footprint, predecessor: id.predecessor, attempt: id.attempt,
+                lease_micros: grant.lease_micros,
+            },
+            None => ReservationEvent::Reserved { principal, class: class.0, lapse: grant.lapse.0, footprint },
+        };
+        match self.record_turn(sequence, event).await {
+            Ok(_) => unconsume(&**self),
+            Err(error) => {
+                // Its holder never learned the ticket: the turn leaves the book, and a record that landed unanswered lapses on replay.
+                // A redemption's conflict stays consumed in memory: its record may have landed, and a second record would
+                // fund a second turn from the same conflict, which the placement map refuses.
+                self.end_turn(sequence);
+                return Err(error);
+            }
         }
         Ok(grant)
+    }
+
+    /// Redeems the deciding conflict of `conflict` ([`AfterConflict::deciding`]) once, durably, at home (SHARD-v2 R40): the
+    /// grant is [`Home::reserve`]'s, and a conflict that carries no deciding identity is refused `InvalidTicket`. A second
+    /// redemption of the same conflict, concurrent or after a failover, is refused [`rtdb_tx::errors::RESERVATION_REDEEMED`].
+    pub async fn redeem_conflict(
+        self: &Arc<Self>, conflict: AfterConflict, class: ClassToken, now: Timestamp, deadline: Timestamp,
+    ) -> Result<Grant> {
+        if conflict.deciding().is_none() {
+            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+        }
+        self.reserve(conflict, class, now, deadline).await
     }
 
     /// Appends one event of the book as a record of home's own stream, a control record that gates no grant, in home's own batch

@@ -75,7 +75,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{ admission, id, key, expected, part, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{ admission, id, manifest, tail, within, visibility, seal, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
+        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{ admission, id, key, expected, part, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{\\s*admission, id: id\\.clone\\(\\), manifest, tail: tail\\.clone\\(\\), within, visibility: visibility\\.clone\\(\\), seal,\\s*turn: turn\\.clone\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
       }
     },
     {
@@ -211,13 +211,13 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "hosted Publish forwards the admitted terminal part unchanged to the writer": "self\\.writes\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal\\)"
+        "hosted Publish forwards the admitted terminal part unchanged to the writer": "self\\.writes\\.publish_publication_ordered\\(admission, id, manifest, terminal\\.cloned\\(\\), within, visibility, seal, turn\\)"
       }
     },
     {
       "paths": ["rust/crates/database/src/serving.rs"],
       "require": {
-        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.handle\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal\\)"
+        "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.handle\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal, turn\\)"
       }
     },
     {

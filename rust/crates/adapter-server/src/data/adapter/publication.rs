@@ -144,6 +144,9 @@ impl WriteCall {
             proto::SealKind::Covering => SubmitSeal::ReceiptOnly,
             proto::SealKind::Exact => SubmitSeal::Exact,
         };
+        // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
+        let turn = crate::protocol::reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)
+            .map_err(|reason| refusal(Verb::Publish, reason, false))?;
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let visibility = self.principal.decision_visibility(self.database.name(), asserted);
@@ -157,7 +160,7 @@ impl WriteCall {
         }).transpose()?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
-            id, manifest, terminal.as_ref(), within, visibility, seal, &self.cancellation,
+            id, manifest, terminal.as_ref(), within, visibility, seal, turn, &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let result = self.submit_receipt(writer.database, &receipt, exact, kind).await

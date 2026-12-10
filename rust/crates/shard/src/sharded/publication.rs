@@ -49,8 +49,8 @@ impl Sharded {
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
                 self.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
-            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry } => {
-                self.publish_across(&ground, &buffers, &id, manifest, tail, within, visibility, expiry).await.map(PublicationAnswer::Published)
+            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn } => {
+                self.publish_across(&ground, &buffers, &id, manifest, tail, within, visibility, expiry, turn).await.map(PublicationAnswer::Published)
             }
         }
     }
@@ -279,7 +279,7 @@ impl Sharded {
     #[allow(clippy::too_many_arguments)]
     async fn publish_across(
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, manifest: Digest, tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, expiry: Option<Timestamp>,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, expiry: Option<Timestamp>, turn: rtdb_typed::reservation::Turn,
     ) -> Result<Receipt> {
         let heads = self.heads(buffers).await?;
         let holdings = Self::holdings(ground, &heads, id).await?;
@@ -317,6 +317,10 @@ impl Sharded {
         } else {
             request
         };
+        // SHARD-v2 R40: the assembled decision carries the publication's turn, so whichever owner or coordinator decides it asks
+        // home's book before it holds an effect (a deferred or lapsed attempt withdraws the decision), at a remote owner or an
+        // `Xact` as at home, and the turn ends with the receipt (`ShardWriter::finish_turns`).
+        let request = request.with_turn(turn);
         let request = match expiry {
             Some(expiry) => ShardRequest::Granted { transact: request, expiry },
             None => ShardRequest::admitted(request, visibility),

@@ -472,6 +472,7 @@ pub fn reserve_request(ask: &ReserveAsk) -> Result<pb::ReserveRequest> {
     Ok(pb::ReserveRequest {
         database: conflict.database().to_vec(), principal: conflict.principal().to_vec(), incarnation: conflict.incarnation(),
         footprint: Some(footprint), class: ask.class.0.to_vec(), now: ask.now.0, deadline: ask.deadline.0,
+        predecessor: conflict.deciding().map(|id| id.predecessor), attempt: conflict.deciding().map(|id| id.attempt.to_vec()),
     })
 }
 
@@ -483,8 +484,16 @@ pub fn reserve_ask(wire: &pb::ReserveRequest) -> Result<ReserveAsk> {
         Held::Held(bytes) => Footprint::decode_all(bytes),
         Held::Refusal(number) => Err(refusal_from(*number)?),
     };
+    let mut conflict = AfterConflict::new(array(&wire.database, "database")?, array(&wire.principal, "principal")?, wire.incarnation, footprint);
+    match (wire.predecessor, wire.attempt.as_deref()) {
+        (None, None) => {}
+        (Some(predecessor), Some(attempt)) => {
+            conflict = conflict.redeeming(rtdb_typed::reservation::ConflictId { predecessor, attempt: array(attempt, "deciding attempt")? });
+        }
+        _ => return Err(malformed("a redemption names its predecessor and its attempt together")),
+    }
     Ok(ReserveAsk {
-        conflict: AfterConflict::new(array(&wire.database, "database")?, array(&wire.principal, "principal")?, wire.incarnation, footprint),
+        conflict,
         class: ClassToken(array(&wire.class, "class token")?),
         now: Timestamp(wire.now),
         deadline: Timestamp(wire.deadline),

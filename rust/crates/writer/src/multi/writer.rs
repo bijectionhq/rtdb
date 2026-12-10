@@ -366,6 +366,17 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default()).await
+    }
+
+    /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
+    /// log or at the owner or coordinator of a database of shards, is ordered by the database's one book like a submission, and
+    /// settles the turn with its receipt. A retry of a settled publication answers its receipt without asking the book.
+    pub(super) async fn publish_publication_ordered(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
+        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
+    ) -> Result<Receipt> {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
         let order = self.begin_publication(admission, id).await?;
@@ -394,7 +405,7 @@ impl WriterCore {
                 TransactionOrder::Granted { expiry, .. } => Some(expiry),
                 _ => None,
             };
-            let op = crate::publication::PublicationOp::Publish { id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry };
+            let op = crate::publication::PublicationOp::Publish { id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn };
             // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
             // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
             return match self.plane().publication(self, ground, op).await? {
@@ -408,7 +419,8 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head();
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), self.buffers.object_store()).await;
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), self.buffers.object_store()).await
+            .with_turn(turn);
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, None).await?;
         self.retire_staged_payload_keys().await?;
@@ -4047,6 +4059,67 @@ mod waiting_tests {
     use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
 
     use super::*;
+
+    /// SHARD-v2 R40: a staged Publish at a single log carries a reservation turn and is ordered by the writer's own book like any
+    /// turn-bearing decision: a ticket the book holds no live turn for is refused before the manifest settles anything (the staged
+    /// stock is kept), and the holder's publication takes its turn and ends it in its receipt frame. (Unrun; guessed fixture: the
+    /// deadline formula of `local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt`.)
+    #[tokio::test]
+    async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
+        use std::num::{NonZeroU32, NonZeroU64};
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect},
+            model::TableName,
+            reservation::{AfterConflict, ClassToken, DecidingConflict, Footprint, Limits, Ticket, Turn},
+            submit::Evidence,
+        };
+        use rtdb_value::coord::{DatabaseId, LogId};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        writer.local_turns().set_limits(Limits {
+            outstanding: NonZeroU32::new(4).unwrap(), attempt_lease_micros: NonZeroU64::new(1000).unwrap(),
+        });
+        let head = writer.head();
+        let basis = head.cut().basis;
+        let predicate = Predicate {
+            table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        };
+        let conflict = AfterConflict::admitted(DecidingConflict {
+            database: basis.database_id(), principal: [3; 32], scope: [1; 32],
+            incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
+        }, vec![Footprint::Predicate(predicate)]);
+        let deadline = Timestamp(head.cut().system_time.0 + 500);
+        let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, ClassToken([5; 32]), deadline).await.unwrap();
+
+        let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let staged = writer.stage_publication_part(admission, &id, PartKey { cell: PartCell::HOME, name: vec![1] }, None, part, 2).await.unwrap();
+        let held = writer.head().meta.staging_root().charged_bytes();
+        assert!(held > 0, "the part holds staging stock until its publication settles");
+
+        let unknown = Turn {
+            attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), yields_to: Default::default(),
+        };
+        let refused = writer.publish_publication_ordered(
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown,
+        ).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
+
+        let own = Turn { attempt: Some(issued.ticket.clone()), yields_to: Default::default() };
+        let receipt = writer.publish_publication_ordered(
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own,
+        ).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        assert_eq!(writer.head().meta.shard_placement().reservations().count(), 0, "the turn ended in the publication's receipt frame");
+    }
 
     #[tokio::test]
     async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
