@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, IndexDef, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
@@ -129,6 +129,7 @@ fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
 /// The judge reads the predecessor's rows through this view alone.
 struct AtCommit<'v, V> {
     view: &'v V,
+    visibility: &'v DecisionVisibility,
     /// The batch's assigned history time.
     time: i64,
 }
@@ -136,9 +137,20 @@ struct AtCommit<'v, V> {
 impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn definition(&self, table: &TableName) -> Result<Option<&'v Defined>, Refusal> { self.view.definition(table) }
 
+    fn require_visible(&self, table: &TableName, row: &Row) -> Result<(), Refusal> {
+        let column = self.view.label_column(table);
+        let label = match column.and_then(|column| row.columns.get(column)) {
+            Some(Value::Binary(label)) => Some(label.as_slice()),
+            _ => None,
+        };
+        self.visibility.require(column.is_some(), label).map_err(|_| Refusal::ProtectedRowUnreadable)
+    }
+
     /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> {
-        Ok(self.view.row(table, key)?.filter(|row| row.live_at(self.time)))
+        let row = self.view.row(table, key)?.filter(|row| row.live_at(self.time));
+        if let Some(row) = row { self.require_visible(table, row)?; }
+        Ok(row)
     }
 
     /// The row at storage key `key` as stored, live or expired: only an erase, which erases stored versions, reads it.
@@ -146,13 +158,21 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     /// The versions a guard's predicate may match that are live at the commit's time.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&'v Row>, Refusal> {
-        Ok(self.view.visible(table, predicate)?.into_iter().filter(|row| row.live_at(self.time)).collect())
+        let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
+            .filter(|row| row.live_at(self.time)).collect();
+        for row in &rows { self.require_visible(table, row)?; }
+        Ok(rows)
     }
 
     /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
     /// time: the predicate's answer changed without a write.
-    fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> bool {
-        changes.expiring.iter().any(|row| predicate.matches(row) && !row.live_at(self.time))
+    fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> Result<bool, Refusal> {
+        let mut expired = false;
+        for row in changes.expiring.iter().filter(|row| !row.live_at(self.time)) {
+            self.require_visible(&predicate.table, row)?;
+            expired |= predicate.matches(row);
+        }
+        Ok(expired)
     }
 }
 
@@ -178,13 +198,16 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
             if changes.images.iter().any(|(at, _)| *at > predecessor) || changes.wholesale.is_some_and(|at| at > predecessor) {
                 return Err(Refusal::EvidenceUnavailable);
             }
+            for (_, row) in changes.images.iter().filter(|(at, _)| since < *at) {
+                view.require_visible(&predicate.table, row)?;
+            }
             Ok(changes
                 .images
                 .iter()
                 .filter(|(at, row)| since < *at && predicate.matches(row))
                 .map(|(at, _)| *at)
                 .chain(changes.wholesale.filter(|at| since < *at))
-                .chain(view.expired_since(changes, predicate).then_some(predecessor))
+                .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
                 .min())
         }
     }
@@ -426,7 +449,9 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
-        Ok(self.stored(table, key)?.filter(|row| row.live_at(self.view.time)))
+        let row = self.stored(table, key)?.filter(|row| row.live_at(self.view.time));
+        if let Some(row) = &row { self.view.require_visible(table, row)?; }
+        Ok(row)
     }
 
     /// The row at storage key `key` as stored, live or expired.
@@ -708,6 +733,7 @@ fn materialize<'v, V: Predecessor>(
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| version.row.in_units(&erase.units)) {
                     if let Some(hold) = &erase.hold {
+                        judged.require_visible(&source.table, &source.row)?;
                         emitted.push(Write::Put { table: held_table().table, row: held_copy(hold, source) });
                     }
                     let (versions, units) = rows.entry((source.table.clone(), source.row.key())).or_default();
@@ -715,7 +741,9 @@ fn materialize<'v, V: Predecessor>(
                     units.extend(source.row.units.intersection(&erase.units).cloned());
                 }
                 for ((table, key), (versions, units)) in rows {
-                    let ends_visible = overlay.stored(&table, &key)?.is_some_and(|row| row.in_units(&erase.units));
+                    let current = overlay.stored(&table, &key)?;
+                    if let Some(row) = &current { judged.require_visible(&table, row)?; }
+                    let ends_visible = current.is_some_and(|row| row.in_units(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
                     });
@@ -794,12 +822,13 @@ impl SubmitJudge {
     /// Judge one submission against `view` using a keeper-witnessed sample.
     pub fn judge(
         view: &impl Predecessor,
+        visibility: &DecisionVisibility,
         principal: Digest,
         submit: &Submit,
         witnessed: &rtdb_log::Witnessed,
     ) -> Result<Resolution, Refusal> {
         let observed = witnessed.upper();
-        Self::judge_at(view, principal, submit, observed, |previous| {
+        Self::judge_at(view, visibility, principal, submit, observed, |previous| {
             let previous = previous
                 .map(|micros| SystemTime::from_persisted(Timestamp(micros)))
                 .transpose()
@@ -813,6 +842,7 @@ impl SubmitJudge {
     /// Judge one submission against `view`, taking the assigned witnessed time from `assign_time`.
     pub fn judge_at(
         view: &impl Predecessor,
+        visibility: &DecisionVisibility,
         principal: Digest,
         submit: &Submit,
         observed: Timestamp,
@@ -880,7 +910,7 @@ impl SubmitJudge {
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
-        let judged = AtCommit { view, time: time.0 };
+        let judged = AtCommit { view, visibility, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
         if writes.is_empty() && ops.is_empty() {
             return Ok(Resolution::Validated { head, branch });

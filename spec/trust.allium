@@ -230,6 +230,10 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.
 -- Label coverage further narrows which protected rows the reader may see.
 -- An account authenticated beside a chain contributes no configured authority to that chain.
+-- Query results filter a version outside this visibility.
+-- A guard, OCC basis or conflict check, or read used to compute a write refuses the whole request with ProtectedRowUnreadable when it encounters such a version.
+-- The refusal can disclose that an unreadable version exists at a key the caller is authorized to write.
+-- That disclosure is allowed because a blind write there would conflict anyway.
 
 rule FeedKeyIntervalBindsItsDatabase {
     -- A capability whose coverage is feed-key intervals admits a database request only when the named database's immutable birth feed key lies inside one of the intervals.

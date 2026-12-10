@@ -446,9 +446,10 @@ impl WriterHandle {
     /// head and group-committed with the writes beside it, one frame of a shared batch, and keeps its own receipt.
     /// An Exact request returns its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
+        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let request = GuardedWrite::adapter(principal, submit);
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility);
         let claims = self.verify_claims(&request, None).await;
         self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await
     }

@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 mod fixtures;
 
+use rtdb_value::labels::DecisionVisibility;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -1203,7 +1204,7 @@ macro_rules! submit_typed {
     ($writer:expr, $epoch:expr, $retry:expr, $ops:expr) => {{
         let writer = $writer;
         let submit = typed_submit(writer.database_id(), $retry, $ops);
-        writer.adapter_submit($epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None).await.unwrap().0
+        writer.adapter_submit($epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0
     }};
 }
 
@@ -1829,8 +1830,8 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let principal = [4; 32];
-    driver.adapter_submit(epoch, principal, defined, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancel).await.unwrap();
-    let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
+    driver.adapter_submit(epoch, principal, defined, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
     let position = first.basis.position();
     let query = || vec![notes_rows(1, false, None)];
@@ -1848,7 +1849,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     driver.maintenance().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
     clock.store(1_000, Ordering::SeqCst);
-    driver.adapter_submit(epoch, principal, second, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
+    driver.adapter_submit(epoch, principal, second, rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
     let segment = log.head().await.unwrap().value.segment().unwrap();
     let cold = driver.maintenance().park_cold().await.unwrap();
@@ -1859,7 +1860,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let mut writer = cell.writer(id, 2).await;
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;
     let reopened = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
-    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
+    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
@@ -1871,7 +1872,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 
     reopened.maintenance().release_pin("original").await.unwrap();
     clock.store(2_000, Ordering::SeqCst);
-    reopened.adapter_submit(next_epoch, principal, third, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
+    reopened.adapter_submit(next_epoch, principal, third, rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     reopened.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);

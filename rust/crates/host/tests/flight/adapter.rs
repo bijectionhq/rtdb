@@ -1,3 +1,4 @@
+use rtdb_value::labels::DecisionVisibility;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -1191,7 +1192,7 @@ mod writer_scope {
             ..Default::default()
         };
         let submit = rtdb_cell_api::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-        writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancellation)
+        writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
 
@@ -1533,7 +1534,7 @@ mod erase {
             let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
             let lowered = rtdb_cell_api::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.adapter_submit(
-                bound.epoch, [0; 32], lowered, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancellation,
+                bound.epoch, [0; 32], lowered, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();
             receipt.basis.position()
         };

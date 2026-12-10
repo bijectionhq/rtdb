@@ -84,6 +84,10 @@ ReadProtected additionally admits versions of tables that declare a visibility c
 Label coverage can further restrict that right to specific nonempty binary labels.
 The absence of a valid label in a governed row leaves it protected.
 Ungoverned tables require ordinary Read.
+A query filters rows outside the caller's effective visibility.
+A guard, OCC basis or conflict check, or read used to compute a write refuses with `ProtectedRowUnreadable` if it encounters an unreadable version.
+The refusal can reveal that an unreadable version exists at a key the caller is authorized to write, where a blind write would conflict anyway.
+The refusal carries no row data.
 A capability's effective rights come exclusively from its admitted leaf, including the assignment access narrowing.
 A grant with ReadProtected cannot lend that right to a chain presented beside the grant's account credentials.
 An application using its own labels in ungoverned tables must declare RTDB visibility before the database enforces ReadProtected for those tables.

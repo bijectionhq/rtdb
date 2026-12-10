@@ -186,6 +186,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::PoolClosed(Empty {}),
         Reason::GrantRootRotationStale(Default::default()),
         Reason::GrantRootRotationNotAuthorized(Empty {}),
+        Reason::ProtectedRowUnreadable(Empty {}),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
     ]

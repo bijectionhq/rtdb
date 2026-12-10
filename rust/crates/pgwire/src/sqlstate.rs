@@ -65,7 +65,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized => {
+            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable => {
                 SqlState("42501")
             }
         },

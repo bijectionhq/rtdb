@@ -55,6 +55,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
         adapter: message.adapter.map(|adapter| Ok::<_, rtdb_value::error::Anomaly>(AdapterSubmission {
             principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
             submit: typed::submit_of(adapter.submit)?,
+            visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
         })).transpose()?,
         request_digest: None,
         request_memory: None,

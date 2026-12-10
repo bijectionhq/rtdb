@@ -1,4 +1,3 @@
-
 #![cfg(feature = "hosted")]
 
 const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
@@ -7,6 +6,7 @@ const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/po
 mod fixtures;
 
 use rtdb_trust::rights::{Right, RightSet};
+use rtdb_value::labels::DecisionVisibility;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
@@ -266,31 +266,31 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, 105, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
     let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 110, vec![put(b"floor", b"f0", b"unit-floor")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(120, Ordering::SeqCst);
     let _erased_put = writer.adapter_submit(epoch, [4; 32], submit(3, 120, vec![put(b"erased", b"pii", b"unit-erased")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(130, Ordering::SeqCst);
     let receipt_put = writer.adapter_submit(epoch, [4; 32], submit(4, 130, vec![put(b"receipt", b"v1", b"unit-receipt")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(140, Ordering::SeqCst);
     let receipt_del = writer.adapter_submit(epoch, [4; 32], submit(5, 140, vec![delete(b"receipt")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(150, Ordering::SeqCst);
     let tail_put = writer.adapter_submit(epoch, [4; 32], submit(6, 150, vec![put(b"tail", b"v2", b"unit-tail")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(160, Ordering::SeqCst);
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     writer.park().await.unwrap();
     drop(writer);
@@ -415,10 +415,10 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
         within: None,
     };
     let (older, _) = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     clock.store(200, Ordering::SeqCst);
     let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"u")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
 
@@ -490,7 +490,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         alternative: None,
         within: None,
     };
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let (fork_at, fork_root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(rtdb_value::coord::DatabaseId::from(child_db.0), fork_at).await.unwrap();
     cell.logs().bear_fork(child_db.0, parent_db.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -509,11 +509,11 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 
     clock.store(210, Ordering::SeqCst);
     let post_erased_pos = child.adapter_submit(child_epoch, [4; 32], submit(2, 210, vec![put(b"post_erased", b"secret", b"unit-post")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     clock.store(220, Ordering::SeqCst);
     let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     child.park().await.unwrap();
     drop(child);
@@ -533,7 +533,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None)
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
         .await.unwrap();
     for (at, min_cut) in [(Some(post_erased_pos), None), (None, Some(post_erased_pos))] {
         assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED);
@@ -567,7 +567,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(counted(&authorized.sealed_read(count_at(child_db, post_erased_pos)).await.unwrap()), 0);
 
     clock.store(400, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]), adapter::SubmitSeal::ReceiptOnly, None)
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(5, vec![erase(b"unit-kept")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
         .await.unwrap();
     assert_eq!(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.err(), Some(Reason::Unavailable(Empty {})));
     assert_eq!(authorized.sealed_read(count_at(child_db, kept_pos)).await.err(), Some(Reason::Unavailable(Empty {})));
@@ -615,7 +615,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         within: None,
         retry_key: vec![9; 16], guards: vec![], alternative: None,
         ops: vec![define(), put(b"seat", b"standing", b"unit-seat")],
-    }, adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
 
@@ -743,14 +743,14 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
-    let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    let undone_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    let undone_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     writer.flush().await.unwrap();
 
     writer.restore_to(Timestamp(110), None).await.unwrap();
@@ -758,7 +758,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
-    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     writer.park().await.unwrap();
     drop(writer);
 
@@ -832,7 +832,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     };
     use rtdb_tx::transact::{CatalogEffect, Effects, GuardedWrite};
     clock.store(102, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(9, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(9, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     clock.store(104, Ordering::SeqCst);
     let declaration = GuardedWrite {
         key: vec![93; 16], require: vec![], window: Default::default(), guards: vec![], requires: vec![],
@@ -848,13 +848,13 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     );
     clock.store(105, Ordering::SeqCst);
     let below = writer.adapter_submit(epoch, [4; 32], submit(1, vec![put(b"a", b"1", b"unit-a")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     clock.store(110, Ordering::SeqCst);
     let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"b", b"2", b"unit-b")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     clock.store(120, Ordering::SeqCst);
     let second = writer.adapter_submit(epoch, [4; 32], submit(3, vec![put(b"c", b"3", b"unit-c")]),
-        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     let cancel = tokio_util::sync::CancellationToken::new();
     use rtdb_cell::database_handle::ReadConsistency;
     let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, Some(second), None) else { unreachable!() };

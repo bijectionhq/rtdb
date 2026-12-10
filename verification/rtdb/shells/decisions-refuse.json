@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "typed guards and read-modify-write require the same effective visibility": "fn require_visible\\([\\s\\S]*?self\\.visibility\\.require\\(column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)[\\s\\S]*?for row in &rows \\{ self\\.require_visible\\(table, row\\)\\?; \\}[\\s\\S]*?view\\.require_visible\\(&predicate\\.table, row\\)\\?;[\\s\\S]*?if let Some\\(row\\) = &row \\{ self\\.view\\.require_visible\\(table, row\\)\\?; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/data-api/src/adapter.rs"
+      ],
+      "require": {
+        "a typed submit places the admitted principal scope on the writer decision": "\\.adapter_submit\\(\\s*writer\\.epoch\\.0, principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\),"
+      }
+    }
+  ]
+}

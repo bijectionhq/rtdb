@@ -15,6 +15,7 @@ struct View {
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
     forked: bool,
+    label_columns: BTreeMap<TableName, String>,
     erased: BTreeSet<Vec<u8>>,
     /// The projections of staged indexes whose backfill has not covered their table.
     building: BTreeSet<[u8; 32]>,
@@ -31,6 +32,8 @@ fn head() -> Head {
 
 impl Predecessor for View {
     fn head(&self) -> Head { head() }
+
+    fn label_column(&self, table: &TableName) -> Option<&str> { self.label_columns.get(table).map(String::as_str) }
 
     fn receipt(&self, _: &Digest, _: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
 
@@ -123,7 +126,7 @@ fn owner_is(owner: &str) -> Predicate {
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
+    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }
 
 fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
@@ -157,6 +160,48 @@ fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
     batch.guards = vec![Guard::Absent { predicate: owner_is("bob") }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    let mut protected = counter_row(1, None);
+    protected.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
+    let mut view = holding(protected.clone());
+    view.label_columns.insert(table(), "label".to_owned());
+    view.changes.insert(table(), TableChanges {
+        images: vec![(Version(4), protected)],
+        wholesale: None,
+        expiring: Vec::new(),
+    });
+
+    let mut absent = submit(vec![put(b"b", "bob")]);
+    absent.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
+    let mut unchanged = absent.clone();
+    unchanged.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
+    let mut conditional = submit(vec![]);
+    conditional.alternative = Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()),
+        on_false: vec![put(b"b", "bob")],
+    });
+    let add = submit(vec![Mutation::Add(counter(1, None))]);
+    for scope in [ReaderScope::PublicOnly, ReaderScope::scoped(LabelScope {
+        read: BTreeSet::from([b"other".to_vec()]),
+        write: BTreeSet::from([b"private".to_vec()]),
+    })] {
+        let visibility = scope.for_decision();
+        for batch in [&absent, &unchanged, &conditional, &add] {
+            let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), |_| Ok(Timestamp(120)));
+            assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
+        }
+    }
+
+    assert_eq!(decide(&view, &absent).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(decide(&view, &unchanged).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    for batch in [&conditional, &add] {
+        assert!(matches!(decide(&view, batch), Ok(Resolution::Append(_))));
+    }
 }
 
 #[test]
@@ -605,6 +650,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
     }
     impl Predecessor for Unread {
         fn head(&self) -> Head { self.0.head() }
+        fn label_column(&self, table: &TableName) -> Option<&str> { self.0.label_column(table) }
         fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { self.0.receipt(principal, key) }
         fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
         fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { self.0.row(table, id) }
@@ -623,7 +669,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
 }
 
 fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
+    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }
 
 fn arm(id: &[u8], at_micros: i64) -> Mutation {
@@ -785,7 +831,7 @@ fn a_sweep_decides_and_replays_alike() {
 }
 
 fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, principal, submit, Timestamp(120), |_| Ok(Timestamp(120)))
+    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), principal, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }
 
 fn held(id: &[u8], role: &str, event: u128) -> (TableName, crate::adapter_request::HeldDeadline) {

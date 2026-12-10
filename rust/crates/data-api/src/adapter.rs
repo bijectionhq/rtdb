@@ -585,7 +585,10 @@ impl WriteCall {
             proto::SealKind::Exact => rtdb_tx::adapter_request::SubmitSeal::Exact,
         };
         let (receipt, exact) = self.attachment()
-            .adapter_submit(writer.epoch.0, principal, submit, seal, submit_grant(&self.principal), &self.cancellation).await
+            .adapter_submit(
+                writer.epoch.0, principal, submit, seal, submit_grant(&self.principal),
+                self.principal.reader_scope(self.database.name()).for_decision(), &self.cancellation,
+            ).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
@@ -965,7 +968,7 @@ mod tests {
                 ..Default::default()
             };
             let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-            writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancellation)
+            writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
                 .await.unwrap();
         }
 
@@ -1205,7 +1208,7 @@ mod tests {
                 columns: vec![ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
                 indexes: Vec::new(), valid_time: false, expires: false,
             }));
-            writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None, &cancellation).await.unwrap();
+            writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap();
             let declared = GuardedWrite {
                 key: vec![22; 16], require: vec![], window: Default::default(), guards: vec![], requires: vec![],
                 then: CatalogEffect::Declare {
@@ -1224,7 +1227,7 @@ mod tests {
                     columns: [("label".into(), typed::Term::Value(Value::Binary(b"private".to_vec())))].into(),
                 },
             });
-            let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, &cancellation).await.unwrap().0;
+            let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             let at = receipt.basis.position();
             let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));

@@ -1,3 +1,4 @@
+use rtdb_value::labels::DecisionVisibility;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
@@ -838,9 +839,9 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
     let pipeline = crate::WriterHandle::new(writer);
-    assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).now_or_never().is_none());
+    assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).now_or_never().is_none());
 
-    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
     frame_sealed_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert!(retried.system_time > before);
@@ -855,11 +856,11 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     assert!(seal.is_none());
 
-    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(retried.replayed);
     assert_eq!(retried.basis, receipt.basis);
     seals_exactly(seal.map(|sealed| sealed.witness), receipt.basis.position());
@@ -875,8 +876,8 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     let pipeline = crate::WriterHandle::new(writer);
 
     let (first, second) = tokio::join!(
-        pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None),
-        pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::Exact, None),
+        pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
+        pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
     );
     let ((first, first_seal), (second, second_seal)) = (first.unwrap(), second.unwrap());
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
@@ -900,8 +901,8 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     let pipeline = crate::WriterHandle::new(writer);
 
     let (created, raced) = tokio::join!(
-        pipeline.adapter_submit(epoch, PRINCIPAL, creates, adapter::SubmitSeal::ReceiptOnly, None),
-        pipeline.adapter_submit(epoch, PRINCIPAL, races, adapter::SubmitSeal::ReceiptOnly, None),
+        pipeline.adapter_submit(epoch, PRINCIPAL, creates, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
+        pipeline.adapter_submit(epoch, PRINCIPAL, races, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
     );
     let (created, _) = created.unwrap();
     let (raced, _) = raced.unwrap();
@@ -921,8 +922,8 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
     let pipeline = crate::WriterHandle::new(writer);
 
     let (stale, current) = tokio::join!(
-        pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None),
-        pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None),
+        pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
+        pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
     );
     assert_eq!(stale.unwrap_err().code.name, ADAPTER_FENCED, "a submit applies only under its bound epoch");
     let (current, seal) = current.unwrap();
@@ -940,7 +941,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
 
     let (plain, typed) = tokio::join!(
         pipeline.transact(crate::multi::tests::put(9, 1, "plain")),
-        pipeline.adapter_submit(epoch, PRINCIPAL, typed, adapter::SubmitSeal::Exact, None),
+        pipeline.adapter_submit(epoch, PRINCIPAL, typed, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
     );
     let plain = plain.unwrap();
     let (typed, seal) = typed.unwrap();
@@ -960,7 +961,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let pipeline = crate::WriterHandle::new(writer);
-    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
+    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     let status = pipeline.tx_status(&key).await.unwrap();
@@ -1036,16 +1037,16 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    let (receipt, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
     assert!(seal.is_none());
-    let (retried, _) = pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None).await.unwrap();
+    let (retried, _) = pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(retried.replayed);
     assert_eq!(retried.basis, receipt.basis);
 
-    let fenced = pipeline.adapter_submit(epoch + 1, PRINCIPAL, second.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap_err();
+    let fenced = pipeline.adapter_submit(epoch + 1, PRINCIPAL, second.clone(), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!(fenced.code.name, ADAPTER_FENCED);
-    let (written, _) = pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    let (written, _) = pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(written.basis.position() > receipt.basis.position());
 
     let expired = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MIN).await.unwrap_err();
@@ -1098,13 +1099,13 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
     let pipeline = crate::WriterHandle::new(writer);
 
     for write in writes {
-        let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
+        let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         let exact = exact.expect("the seal of the append holding the submission");
         let seal = exact.witness.seal.clone().expect("an exact seal");
         assert!(seal.verifies_batch(&exact.witness.genesis.header()), "signed by the segment's writer key");
         assert_eq!(seal.last.0, seal.previous_last.0 + 1, "home appended the submission's frame alone");
-        let (retried, again) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
+        let (retried, again) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(retried.replayed);
         assert_eq!(again.and_then(|again| again.witness.seal).map(|again| again.last), Some(seal.last), "a retry answers the same seal");
     }
@@ -1127,7 +1128,7 @@ async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_sea
     let pipeline = crate::WriterHandle::new(writer);
 
     let submits = writes.iter().cloned().chain(std::iter::once(refused))
-        .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None));
+        .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()));
     let answers = futures::future::join_all(submits).await;
     let mut lasts = std::collections::BTreeSet::new();
     for answer in &answers[..writes.len()] {

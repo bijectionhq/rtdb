@@ -5285,18 +5285,17 @@ class ShellTests(unittest.TestCase):
              "pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }",
              "pub fn live_at(&self, at: i64) -> bool { expiry_live_at(None, at) }"),
             ("the judge reads the predecessor's rows only live at the commit's time",
-             "Ok(self.view.row(table, key)?.filter(|row| row.live_at(self.time)))", "Ok(self.view.row(table, key)?)"),
+             "self.view.row(table, key)?.filter(|row| row.live_at(self.time))", "self.view.row(table, key)?"),
             ("the judge reads the predecessor's rows only live at the commit's time",
-             "Ok(self.view.visible(table, predicate)?.into_iter().filter(|row| row.live_at(self.time)).collect())",
-             "Ok(self.view.visible(table, predicate)?)"),
+             ".filter(|row| row.live_at(self.time)).collect();", ".collect();"),
             ("the judge's view is at the batch's assigned time",
-             "let judged = AtCommit { view, time: time.0 };", "let judged = AtCommit { view, time: observed.0 };"),
+             "let judged = AtCommit { view, visibility, time: time.0 };", "let judged = AtCommit { view, visibility, time: observed.0 };"),
             ("the batch's overlay answers a row only live at the commit's time",
-             "Ok(self.stored(table, key)?.filter(|row| row.live_at(self.view.time)))", "self.stored(table, key)"),
+             "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
-             "\n                .chain(view.expired_since(changes, predicate).then_some(predecessor))", ""),
+             "\n                .chain(view.expired_since(changes, predicate)?.then_some(predecessor))", ""),
             ("a row the predicate matches that has expired by the commit went absent since the basis",
-             "predicate.matches(row) && !row.live_at(self.time)", "predicate.matches(row) && row.live_at(self.time)"),
+             "changes.expiring.iter().filter(|row| !row.live_at(self.time))", "changes.expiring.iter().filter(|row| row.live_at(self.time))"),
             ("an add's expiry only rises: a created row takes the add's, a live row the later of both",
              "Some(requested.map_or(*stored, |requested| (*stored).max(requested)))", "requested.or(Some(*stored))"),
             ("an add's expiry only rises: a created row takes the add's, a live row the later of both",
@@ -5330,7 +5329,7 @@ class ShellTests(unittest.TestCase):
             ("a deadline is armed only on a row live at the commit in the batch's own overlay",
              "            None => false,\n        };\n        if !present", "            None => true,\n        };\n        if !present"),
             ("the batch's overlay answers a row only live at the commit's time",
-             "Ok(self.stored(table, key)?.filter(|row| row.live_at(self.view.time)))", "self.stored(table, key)"),
+             "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
             ("an absent row is refused on the wire as RowAbsent naming the edit",
              "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
              "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Empty {}),"),
@@ -8107,6 +8106,18 @@ class ShellTests(unittest.TestCase):
             # The writer lowers its own branches, which may diverge from the ones the wake classifies.
             ("let (ops, alternative) = (lower_mutations(&request.mutations, &typed_wire::submit_rows(&request.rows)?)?, None);",),
         )
+
+    def test_typed_decisions_refuse_unreadable_versions(self):
+        for law, original, replacement in (
+            ("typed guards and read-modify-write require the same effective visibility",
+             "for row in &rows { self.require_visible(table, row)?; }", ""),
+            ("typed guards and read-modify-write require the same effective visibility",
+             "if let Some(row) = &row { self.view.require_visible(table, row)?; }", ""),
+            ("a typed submit places the admitted principal scope on the writer decision",
+             "self.principal.reader_scope(self.database.name()).for_decision(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), &self.cancellation"),
+        ):
+            self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (

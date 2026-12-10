@@ -96,6 +96,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             current_root_version: error.context.get("current-root-version").and_then(|version| version.as_u64()),
         }),
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
+        Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
         Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(Empty {}),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
@@ -403,6 +404,7 @@ mod tests {
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
             (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),
+            (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), Reason::ProtectedRowUnreadable(Empty {})),
         ];
         for (kind, reason) in cases {
             let error = Anomaly::from_code(Code::new("rtdb.test/any-text", kind.clone()), "")

@@ -47,7 +47,8 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::OutOfScope
             | ForbiddenKind::LedgerClass
             | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized,
+            | ForbiddenKind::GrantRootRotationNotAuthorized
+            | ForbiddenKind::ProtectedRowUnreadable,
         ) => Code::PermissionDenied,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(_) => Code::ResourceExhausted,

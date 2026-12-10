@@ -571,6 +571,8 @@ pub enum Refusal {
     #[serde(skip)]
     HistoryRegressed { head: Head },
     EvidenceUnavailable,
+    #[serde(skip)]
+    ProtectedRowUnreadable,
 }
 
 /// The effect of one bounded add of the selected arm.
@@ -669,6 +671,7 @@ pub enum ChangeError {
 /// commit's time, which applies [`Row::live_at`](crate::typed::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erased_units::ErasedUnits {
     fn head(&self) -> Head;
+    fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;

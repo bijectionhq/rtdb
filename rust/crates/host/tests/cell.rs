@@ -4,6 +4,7 @@
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.
 
+use rtdb_value::labels::DecisionVisibility;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
@@ -2358,7 +2359,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
         writer.adapter_submit(epoch, [7; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
             retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
-        }, SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis
+        }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis
     }
 
     submit(&writer, 1, vec![Mutation::Define(TableDef {

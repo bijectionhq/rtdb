@@ -179,6 +179,7 @@ pub enum ForbiddenKind {
     /// arms): the caller asks the owner instead.
     NotOwner,
     GrantRootRotationNotAuthorized,
+    ProtectedRowUnreadable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -562,6 +563,7 @@ impl Kind {
             Self::Forbidden(ForbiddenKind::LedgerClass) => "rtdb.error/forbidden-ledger-class",
             Self::Forbidden(ForbiddenKind::NotOwner) => "rtdb.error/forbidden-not-owner",
             Self::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => "rtdb.error/forbidden-grant-root-rotation-not-authorized",
+            Self::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => "rtdb.error/forbidden-protected-row-unreadable",
             Self::Conflict(ConflictKind::Conflict) => "rtdb.error/conflict",
             Self::Conflict(ConflictKind::OptimisticConflict) => "rtdb.error/conflict-optimistic-conflict",
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",

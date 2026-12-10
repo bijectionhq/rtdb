@@ -54,6 +54,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Forbidden(ForbiddenKind::LedgerClass) => ErrorKind::ForbiddenLedgerClass,
         Kind::Forbidden(ForbiddenKind::NotOwner) => ErrorKind::ForbiddenNotOwner,
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => ErrorKind::ForbiddenGrantRootRotationNotAuthorized,
+        Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => ErrorKind::ForbiddenProtectedRowUnreadable,
         Kind::Conflict(ConflictKind::Conflict) => ErrorKind::Conflict,
         Kind::Conflict(ConflictKind::OptimisticConflict) => ErrorKind::ConflictOptimistic,
         Kind::Conflict(ConflictKind::SerializationFailure) => {
@@ -324,6 +325,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ForbiddenLedgerClass => Kind::Forbidden(ForbiddenKind::LedgerClass),
         ErrorKind::ForbiddenNotOwner => Kind::Forbidden(ForbiddenKind::NotOwner),
         ErrorKind::ForbiddenGrantRootRotationNotAuthorized => Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized),
+        ErrorKind::ForbiddenProtectedRowUnreadable => Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable),
         ErrorKind::Conflict => Kind::Conflict(ConflictKind::Conflict),
         ErrorKind::ConflictOptimistic => Kind::Conflict(ConflictKind::OptimisticConflict),
         ErrorKind::ConflictSerializationFailure => {
@@ -596,6 +598,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), ErrorKind::ConflictShardAnchorElsewhere),
             (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
             (Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),
+            (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Unsupported(UnsupportedKind::Unsupported), ErrorKind::Unsupported),
             (Kind::Unsupported(UnsupportedKind::BehindSchema), ErrorKind::UnsupportedBehindSchema),

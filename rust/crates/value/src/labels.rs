@@ -2,7 +2,10 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::value::Value;
+use crate::{
+    error::{Anomaly, ForbiddenKind, Kind},
+    value::Value,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelScope {
@@ -33,6 +36,22 @@ pub enum ReaderScope {
     Scoped { labels: LabelScope },
 }
 
+/// Effective visibility as used by a transaction decision.
+#[derive(Clone, Debug)]
+pub struct DecisionVisibility(ReaderScope);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProtectedRowUnreadable;
+
+impl From<ProtectedRowUnreadable> for Anomaly {
+    fn from(_: ProtectedRowUnreadable) -> Self {
+        Self::from_code(
+            Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable).code(),
+            "A transaction decision encountered a protected row outside the caller's visibility",
+        )
+    }
+}
+
 /// How the reader sees a table under the visibility declaration at the read cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAccess<'a> {
@@ -46,12 +65,37 @@ impl ReaderScope {
         Self::Scoped { labels }
     }
 
+    pub fn for_decision(self) -> DecisionVisibility {
+        DecisionVisibility(self)
+    }
+
     pub fn for_table(&self, governed: bool) -> RowAccess<'_> {
         match (self, governed) {
             (_, false) | (Self::Unrestricted, true) => RowAccess::All,
             (Self::PublicOnly, true) => RowAccess::Hidden,
             (Self::Scoped { labels }, true) => RowAccess::Labels(&labels.read),
         }
+    }
+}
+
+impl DecisionVisibility {
+    pub fn unrestricted() -> Self {
+        ReaderScope::Unrestricted.for_decision()
+    }
+
+    pub fn require(&self, governed: bool, label: Option<&[u8]>) -> Result<(), ProtectedRowUnreadable> {
+        self.0.for_table(governed).admits(label).then_some(()).ok_or(ProtectedRowUnreadable)
+    }
+
+    pub fn require_cell(&self, label_column: Option<&str>, cell: Option<&Value>) -> Result<(), ProtectedRowUnreadable> {
+        self.require(label_column.is_some(), binary_label(cell))
+    }
+}
+
+fn binary_label(value: Option<&Value>) -> Option<&[u8]> {
+    match value {
+        Some(Value::Binary(label) | Value::FixedSizeBinary(label)) => Some(label),
+        _ => None,
     }
 }
 
@@ -65,10 +109,7 @@ impl RowAccess<'_> {
     }
 
     pub fn admits_cell(self, value: Option<&Value>) -> bool {
-        self.admits(match value {
-            Some(Value::Binary(label) | Value::FixedSizeBinary(label)) => Some(label),
-            _ => None,
-        })
+        self.admits(binary_label(value))
     }
 }
 

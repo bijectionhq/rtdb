@@ -6,6 +6,7 @@
 
 mod fixtures;
 
+use rtdb_value::labels::DecisionVisibility;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
@@ -155,12 +156,12 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
 
         clock.store(1, Ordering::SeqCst);
         let defined = writer.adapter_submit(epoch, [4; 32], submit(1, Vec::new(), vec![adapter::Mutation::Define(definition(None))]),
-            adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0;
+            adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0;
         let mut positions = vec![defined.basis.position()];
         for (index, json) in case["steps"].as_array().expect("steps").iter().enumerate() {
             clock.store(10 * (index as i64 + 1), Ordering::SeqCst);
             let receipt = writer.adapter_submit(epoch, [4; 32], submit(2 + index as u8, Vec::new(), vec![step(json)]),
-                adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0;
+                adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0;
             assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{name}: step {index} applies: {:?}", receipt.adapter);
             positions.push(receipt.basis.position());
         }
@@ -171,7 +172,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
             _ => panic!("{name}: a guard is unchanged or absent"),
         };
         clock.store(case["time"].as_i64().expect("a guard time"), Ordering::SeqCst);
-        let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), adapter::SubmitSeal::ReceiptOnly, None)
+        let judged = writer.adapter_submit(epoch, [4; 32], submit(200, vec![guard], Vec::new()), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
             .await.unwrap().0;
         let holds = match judged.adapter {
             Some(Evidence::Applied { .. }) => true,

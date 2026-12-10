@@ -209,7 +209,9 @@ entity SealedSnapshotRead {
 }
 
 -- SQL, typed reads and change feeds apply the same protected row rule on writers, sealed histories and followers.
--- A read without ReadProtected filters the rows of governed tables.
+-- A query without ReadProtected filters the rows of governed tables.
+-- A read used for a transaction decision over a governed row outside the caller's visibility refuses the whole request with ProtectedRowUnreadable.
+-- A decision may not substitute absence for an unreadable row.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.

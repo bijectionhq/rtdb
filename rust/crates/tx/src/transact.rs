@@ -54,6 +54,8 @@ pub struct Window {
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub submit: crate::adapter_request::Submit,
+    /// Request-local authority, excluded from its canonical bytes.
+    pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -96,6 +98,12 @@ impl GuardedWrite {
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: crate::adapter_request::Submit) -> Self {
+        Self::adapter_admitted(principal, submit, rtdb_value::labels::DecisionVisibility::unrestricted())
+    }
+
+    pub fn adapter_admitted(
+        principal: [u8; 32], submit: crate::adapter_request::Submit, visibility: rtdb_value::labels::DecisionVisibility,
+    ) -> Self {
         Self {
             key: crate::adapter_request::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
@@ -104,7 +112,7 @@ impl GuardedWrite {
             then: Effects::default(),
             otherwise: Effects::default(),
             requires: Vec::new(),
-            adapter: Some(AdapterSubmission { principal, submit }),
+            adapter: Some(AdapterSubmission { principal, submit, visibility }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
         }

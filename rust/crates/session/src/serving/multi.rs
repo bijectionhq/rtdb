@@ -871,10 +871,11 @@ impl Attachment {
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
-        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, cancellation: &CancellationToken,
+        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        cancellation: &CancellationToken,
     ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant))
+            cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant, visibility))
                 .await.ok_or_else(interrupted)?
         }).await
     }

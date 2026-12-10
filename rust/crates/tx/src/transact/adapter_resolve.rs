@@ -185,6 +185,7 @@ struct ViewPredecessor {
     key: Vec<u8>,
     receipt: Option<RetainedReceipt>,
     definitions: BTreeMap<TableName, Defined>,
+    label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
@@ -213,7 +214,7 @@ impl ViewPredecessor {
             None => None,
         };
         let mut predecessor = Self {
-            head, key, receipt, definitions: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
+            head, key, receipt, definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(), covered: BTreeMap::new(), deadlines: BTreeMap::new(),
             root: view.meta().ancestors().is_empty(),
         };
@@ -221,6 +222,10 @@ impl ViewPredecessor {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions(view)?;
+        predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
+            let column = view.head.snapshot().label_column(&table.table_ref())?;
+            Some((table.clone(), column.to_owned()))
+        }).collect();
         predecessor.covered = covered(view, &predecessor.definitions, submit);
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
@@ -299,6 +304,10 @@ pub(super) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
 impl Predecessor for ViewPredecessor {
     fn head(&self) -> Head {
         self.head
+    }
+
+    fn label_column(&self, table: &TableName) -> Option<&str> {
+        self.label_columns.get(table).map(String::as_str)
     }
 
     fn receipt(&self, principal: &[u8; 32], key: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
@@ -779,7 +788,8 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention } = input;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
-    let resolved = SubmitJudge::judge_at(&predecessor, *principal, submit, now, |previous| match time {
+    let visibility = &request.adapter.as_ref().ok_or_else(invalid_record)?.visibility;
+    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, |previous| match time {
         Some(Ok(granted)) => Ok(granted),
         Some(Err(refusal)) => Err(refusal.into()),
         None => crate::system_time::assign(None, previous, crate::system_time::TimeReq::Observed(now.0))
@@ -788,6 +798,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     });
     let resolution = match resolved {
         Ok(resolution) => resolution,
+        Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
         Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
     };
     let batch = match resolution {
