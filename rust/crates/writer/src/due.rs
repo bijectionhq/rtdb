@@ -127,6 +127,8 @@ pub struct AppDue {
 pub enum DuePurpose {
     /// Pool-level erase job (runs without waking the database).
     Erase { due_at_micros: Option<i64> },
+    /// Resolve a marked erase by unit in each member's own log.
+    ResolveFamily { position: u64 },
     /// Pool-level file collection pass.
     Collect { due_at_micros: Option<i64> },
     /// Folded history pin expiry (wakes writer).
@@ -183,6 +185,7 @@ impl DuePurpose {
     pub fn key(&self) -> DueKey {
         match self {
             Self::Erase { .. } => DueKey::Erase,
+            Self::ResolveFamily { position } => DueKey::ResolveFamily { position: *position },
             Self::Collect { .. } => DueKey::Collect,
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::Source(demand) => DueKey::Source { upstream_id: demand.upstream_id.clone() },
@@ -266,6 +269,7 @@ fn min_opt(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum DueKey {
     Erase,
+    ResolveFamily { position: u64 },
     Collect,
     PinExpiry,
     Source { upstream_id: String },
@@ -556,6 +560,13 @@ pub trait DueReporter: Send + Sync {
         position: ReportPosition,
         set: &'a DueSet,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
+
+    fn arm_family_resolution(
+        &self, issuer: Uuid, position: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let set = DueSet::from_iter([DuePurpose::ResolveFamily { position }]);
+        Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+    }
 
     fn arm_row_deadline<'a>(
         &'a self,

@@ -28,6 +28,9 @@ pub trait NodeActs: Send + Sync {
     async fn take_over(&self, db_id: DatabaseId) -> Result<Verdict>;
     /// An adapter handoff's successor seal, expecting head version `handed`.
     async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict>;
+    async fn resolve_family_member(
+        &self, member: DatabaseId, issuer: DatabaseId, position: u64,
+    ) -> Result<()>;
     /// Moves every database away, as `SIGTERM` does.
     async fn drain(&self);
 }
@@ -81,6 +84,7 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::ResolveFamily { member, issuer, position } => done(self.node.resolve_family_member(member, issuer, position).await),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
                 tokio::spawn(async move { node.drain().await; });
@@ -129,7 +133,10 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
-            Request::Admin(_) | Request::DisposeRegisters { .. } => Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process")),
+            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. }
+            | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } => {
+                Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
+            }
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
@@ -284,10 +291,11 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::ShardPort { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::ShardPort { .. } | Request::ResolveFamily { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
-            Request::Admin(_) | Request::DisposeRegisters { .. } => {
+            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. }
+            | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
@@ -312,6 +320,12 @@ impl NodeActs for rtdb_cell::agent::Agent {
 
     async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         self.residency().seal_handoff(db_id, handed, last_writer).await
+    }
+
+    async fn resolve_family_member(
+        &self, member: DatabaseId, issuer: DatabaseId, position: u64,
+    ) -> Result<()> {
+        rtdb_cell::agent::Agent::resolve_family_member(self, member, issuer, position).await
     }
 
     async fn drain(&self) { self.mover().drain().await; }

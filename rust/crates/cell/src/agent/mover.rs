@@ -2,7 +2,7 @@ use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, Pool};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
@@ -117,6 +117,52 @@ impl Mover {
             Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over(db_id, key, &addr).await
+    }
+
+    /// Tries the member's current pool. Each peer checks the durable family erase before taking a turn.
+    pub(crate) async fn resolve_family_in_pool(
+        &self, pool: &Pool, member: Db, issuer: Db, position: u64,
+    ) -> Result<()> {
+        let pending = || Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED,
+            "The member's pool has not resolved the family erase");
+        let membership = self.presence.membership();
+        if pool != self.residency.seats().pool() {
+            membership.refresh_authority(self.residency.seats().registers(), pool).await?;
+        }
+        let view = membership.pool(pool).ok_or_else(pending)?;
+        let request = Request::ResolveFamily { member: member.0.into(), issuer: issuer.0.into(), position };
+        let mut failure = pending();
+        let now = crate::wall_millis(self.wall.as_ref());
+        for candidate in view.rank(&member.to_string(), now, None) {
+            if &candidate.key.node == self.presence.node() { continue; }
+            match self.dialer.request(candidate.record.addr(), &request).await {
+                Ok((answer, _, peer)) if peer.scope.pool() == pool.as_str()
+                    && peer.scope.cell == self.dialer.identity().scope().cell
+                    && peer.node.to_string() == candidate.key.node.as_str()
+                    && peer.role == rtdb_identity::PoolRole::Member =>
+                {
+                    match answer {
+                        Answer::Done => return Ok(()),
+                        Answer::Refused(error) => failure = error,
+                        _ => failure = peer::unauthenticated(),
+                    }
+                }
+                Ok(_) => failure = peer::unauthenticated(),
+                Err(error) => failure = error,
+            }
+        }
+        Err(failure)
+    }
+
+    pub(crate) async fn resolve_family_here(&self, member: Db) -> Result<()> {
+        let database = DatabaseId::from(member.0);
+        let kind = WakeKind::Erasure;
+        if !matches!(self.residency.wake_admitted(database, kind).await?, Verdict::Accept { .. }) {
+            return Err(not_held());
+        }
+        let _hold = self.residency.use_holding_for(database, kind)?.ok_or_else(not_held)?;
+        let writer = self.residency.seats().held(member).ok_or_else(not_held)?;
+        writer.confirm_head_read().await
     }
 
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to

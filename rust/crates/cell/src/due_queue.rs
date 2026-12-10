@@ -87,6 +87,8 @@ pub enum DueKind {
     Fence,
     /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
     Erasure,
+    /// An erase by unit whose family members owe ordered resolutions.
+    ResolveFamily,
     /// Collection of retired files (GC by reachability).
     Collect,
     /// The erasure-verification sample.
@@ -103,9 +105,9 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline, Self::ResolveFamily,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -119,6 +121,7 @@ impl DueKind {
             Self::Dispose => "dispose",
             Self::Fence => "fence",
             Self::Erasure => "erasure",
+            Self::ResolveFamily => "resolve_family",
             Self::Collect => "collect",
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
@@ -158,6 +161,16 @@ pub fn pacing_millis(at_micros: i64) -> Millis {
 impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
+
+    pub(crate) fn family_resolution(pool: Pool, issuer: Db, position: u64) -> Self {
+        Self { pool, at: 0, kind: DueKind::ResolveFamily, id: format!("{issuer}.{position:016x}") }
+    }
+
+    pub(crate) fn family_erase_position(&self) -> Option<u64> {
+        let (_, position) = self.id.split_once('.')?;
+        (self.kind == DueKind::ResolveFamily && position.len() == 16)
+            .then(|| u64::from_str_radix(position, 16).ok()).flatten()
+    }
 
     /// A marker about segment `segment`.
     pub fn of_segment(pool: Pool, at: Millis, kind: DueKind, segment: u128) -> Self {
@@ -205,7 +218,7 @@ impl DueMarker {
     /// takes the successor generation as its token, so a retimed marker never collides with another armed at that instant.
     fn retimed(&self, at: Millis, generation: uuid::Uuid) -> Self {
         let id = match self.kind {
-            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline => self.id.clone(),
+            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline | DueKind::ResolveFamily => self.id.clone(),
             _ => format!("{}.{}", self.subject(), generation.simple()),
         };
         Self { at: at.max(0), id, ..self.clone() }
@@ -218,6 +231,7 @@ impl DueMarker {
         let kind = DueKind::parse(kind)?;
         let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
+        if marker.kind == DueKind::ResolveFamily { marker.family_erase_position()?; }
         Some(marker)
     }
 
@@ -526,7 +540,9 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && (sole || (untokened && entry.body.deadline == body.deadline)))
+        .find(|(_, entry, armed)| armed.kind == marker.kind && (sole
+            || (marker.kind == DueKind::ResolveFamily && armed.id == marker.id)
+            || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }
 
@@ -1424,6 +1440,25 @@ mod tests {
         timers.arm_sole(&first, "n").await.unwrap();
         assert_eq!(timers.markers_of(&pool, first.subject()).await.unwrap().len(), 2);
     }
+
+    #[tokio::test]
+    async fn family_resolution_retry_keeps_its_erase_position() {
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let first = DueMarker::family_resolution(pool.clone(), db(4), 11);
+        let second = DueMarker::family_resolution(pool.clone(), db(4), 12);
+        timers.arm(&first, "n").await.unwrap();
+        let work = timers.due(&pool, &first.prefix(), 0, 1).await.unwrap().pop().unwrap();
+        let retry = timers.retime(&work, 100, Attempt::Retry).await.unwrap().unwrap().work.marker;
+        timers.arm(&first, "n").await.unwrap();
+        timers.arm(&second, "n").await.unwrap();
+
+        assert_eq!(retry.family_erase_position(), Some(11));
+        assert_eq!(DueMarker::parse(&retry.key()).unwrap(), retry);
+        assert_eq!(timers.markers_of(&pool, first.subject()).await.unwrap(), [second, retry]);
+    }
+
     #[tokio::test]
     async fn armed_row_deadlines_page_the_pool_by_due_time_and_selection_and_skip_other_kinds_and_cleared_ones() {
         use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;

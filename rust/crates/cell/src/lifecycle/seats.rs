@@ -809,6 +809,13 @@ impl Seats {
         } else {
             None
         };
+        let timers = self.registers.timers();
+        for marker in timers.markers_of(from, &db.to_string()).await? {
+            if let Some(position) = marker.family_erase_position() {
+                let adopted = crate::due_queue::DueMarker::family_resolution(self.pool.clone(), db, position);
+                timers.arm(&adopted, self.node.as_str()).await?;
+            }
+        }
         crate::due_runner::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
         match log.adopt_moved(moved, &old, cut, origin).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}

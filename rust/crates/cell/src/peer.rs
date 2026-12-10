@@ -121,6 +121,8 @@ pub enum Request {
     /// The control process wakes a node's trust-root follower after publishing the cell's grant root set `version`.
     RootsRotated { version: u64 },
     DisposeRegisters { key: String },
+    /// A due owner asks the member's pool to resolve a durable, marked erase by unit.
+    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },
     /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
     Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
     /// A shard writer or a read follower of `db_id`, which this node holds the home of, opens its connection to home
@@ -183,6 +185,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::DisposeRegisters { .. } | Request::RetirePool { .. }
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::ResolveFamily { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
         Request::Admin(crate::admin::Request::RotateGrantRoot { .. }) =>
             own.is_control() && (peer.scope.is_control() || data_pool(peer.scope.pool()).is_ok()),

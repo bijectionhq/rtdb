@@ -243,8 +243,12 @@ rule EveryMemberResolvesTheFamilyErase {
     -- entry it owes, with its own progress and receipt.
     -- Every write the member decided before the resolution, staged, pipelined or grouped, precedes it in the log and is
     -- erased by it; every write decided after reads the closure and is refused.
-    -- The member resolves before deciding a write, before serving a fresh read, when its writer opens, which wakes a
-    -- parked member, before each erase job pass, and before it freezes rows for a flush.
+    -- The member resolves before deciding a write, before serving a fresh read, and before it freezes rows for a flush.
+    -- Before the issuer publishes its masking mark, it arms a due keyed by its database and erase position.
+    -- The due is eligible immediately, routes each owed resolution to the member's current pool, and uses the erasure-only wake for a suspended member.
+    -- Stable due ownership rediscovers the invitation in one queue repair traversal at five seconds per page.
+    -- A failed attempt retries with delay bounded by the escalation ceiling (60 seconds by default); an outstanding claim is also recovered after that ceiling.
+    -- The bound is on scheduling and retry under RTDB.Env, with queue service, writer admission, and storage and keeper availability required for completion.
     -- The writer also checks the family closure before admitting uploaded flush files.
     -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
     -- A read of a member that cannot resolve is refused retryably until its ledger holds the resolution.

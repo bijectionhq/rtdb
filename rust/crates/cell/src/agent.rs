@@ -19,6 +19,7 @@ use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_store::register::{Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::ingest::SourceRuntime;
+use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
@@ -356,8 +357,9 @@ pub struct Agent {
     presence: Arc<NodePresence>,
     membership_client: crate::membership::MembershipClient,
     disposal: Arc<DisposalRunner>,
-    mover: Mover,
+    mover: Arc<Mover>,
     due_runner: Arc<DueRunner>,
+    pool_work: Arc<NodePoolDueWork>,
     audit_every: Duration,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
@@ -434,7 +436,7 @@ impl Agent {
             )
         });
         let exit = CancellationToken::new();
-        let mover = Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
+        let mover = Arc::new(Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
         let pool_work = Arc::new(NodePoolDueWork::new(
             Arc::clone(&wall),
             cell_id.clone(),
@@ -444,7 +446,7 @@ impl Agent {
             log.clone(),
             databases,
             Arc::clone(residency.acts()),
-        ));
+        ).with_family_peers(Arc::clone(&mover)));
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
             cell: cell_id,
             pool: pool.clone(),
@@ -452,7 +454,7 @@ impl Agent {
             registers: registers.clone(),
             log,
             sources: Arc::new(NoSourceDuePort),
-            work: pool_work,
+            work: pool_work.clone(),
             disposal: register_disposal,
         }));
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
@@ -472,6 +474,7 @@ impl Agent {
             disposal,
             mover,
             due_runner,
+            pool_work,
             audit_every: options.collection_every,
             exit,
         });
@@ -489,6 +492,10 @@ impl Agent {
     pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
+
+    pub async fn resolve_family_member(&self, member: DatabaseId, issuer: DatabaseId, position: u64) -> Result<()> {
+        self.pool_work.resolve_family_member(Db(member.uuid()), Db(issuer.uuid()), position).await
+    }
 
     pub fn bind_pool_acts(&self, acts: &PoolActs) {
         acts.install(self.acts(), &self.presence);

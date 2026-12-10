@@ -25,6 +25,12 @@ Under SHARD-v1, each shard tracks its owned places, splits keep historical momen
 ## Purge exactness across regions
 
 Physical erasure is exact only across every region: the erase job settles every keyring it punctures through the key home (`Keyrings::settle`), which answers only once the recovery region's copy holds the serving region's revision, and records the set it confirmed; the erase status stays pending until it has (spec/erasure.allium, `PunctureReachesEveryRegion`).
-An erase job pass first resolves every erase by unit the database's fork family issued and the database has not resolved, so the pass purges the database's own versions carrying the units under its own entry (spec/reclamation.allium, `ErasureReclaimResolvesFamilyErasesFirst`).
+The member's ordered resolution publishes a ledger entry for its own versions carrying the unit, which its ordinary erase due purges.
+Before advancing an issuer's masking mark, its writer durably arms a `resolve_family` due for the issuer and its erase position.
+The due reads the published mark and drives the ordinary ordered resolution at each live member's current pool.
+It wakes a parked member and uses the transient erasure-only seat for a suspended member; the residency driver parks the suspended member after releasing the request's hold.
+Pool adoption re-arms unfinished issuer resolutions in the destination.
+The due is eligible immediately; a stable owner revisits the queue every five seconds per repair page, and a failed act retries at intervals bounded by the escalation ceiling, 60 seconds by default.
+These are scheduling bounds; member admission and available keepers and storage govern completion.
 Generation-series destruction treats a generation destroyed only in the serving region as still to destroy, and collection treats a keyring retired only in the serving region as destroying until it settles retired.
 The regional layout itself is the storage record's ([storage.md](storage.md), "Recovery region").

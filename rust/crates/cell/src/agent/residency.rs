@@ -389,6 +389,12 @@ impl Residency {
         {
             return Ok(Verdict::Gone);
         }
+        self.wake_admitted(db_id, kind).await
+    }
+
+    /// The wake of a database whose use the caller already admitted.
+    pub(super) async fn wake_admitted(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
+        let db = Db(db_id.uuid());
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
 

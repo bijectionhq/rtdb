@@ -2330,6 +2330,97 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
     node.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
+    use rtdb_cell::{adapter_lifecycle::ErasureState, database_handle::DatabaseHandle};
+    use rtdb_fold_persisted::ledger::erase_ledger;
+    use rtdb_tx::{
+        adapter_request::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term},
+        typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+    };
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("root").await.unwrap();
+    node.wake(parent).await.unwrap();
+    let writer = node.agent().seats().held(parent).unwrap();
+    let table = TableName::new("app", "rows").unwrap();
+    let put = |id: u8| Mutation::Put {
+        table: table.clone(),
+        row: PutRow {
+            id: vec![id], place: b"home".to_vec(), units: [b"private".to_vec()].into(),
+            valid_from: None, valid_to: None, expires: None,
+            columns: [("value".to_owned(), Term::Value(Value::Binary(vec![id])))].into(),
+        },
+    };
+    async fn submit(writer: &DatabaseHandle, retry: u8, ops: Vec<Mutation>) -> rtdb_value::coord::Cut {
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        writer.adapter_submit(epoch, [7; 32], Submit {
+            database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+            retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+        }, SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis
+    }
+
+    submit(&writer, 1, vec![Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: vec![], valid_time: false, expires: false,
+    }), put(1)]).await;
+    let (parked, _) = node.fork(parent, "parked", None, None).await.unwrap();
+    let (suspended, _) = node.fork(parent, "suspended", None, None).await.unwrap();
+    for (member, row) in [(parked, 2), (suspended, 3)] {
+        node.wake(member).await.unwrap();
+        let member_writer = node.agent().seats().held(member).unwrap();
+        submit(&member_writer, 1, vec![put(row)]).await;
+    }
+    node.park(parked).await.unwrap();
+    let epoch = node.serving_scope(suspended).await.unwrap().r#ref.writer_epoch;
+    let suspension = SuspensionId { database_id: suspended.0, writer_epoch: epoch, retry_key: vec![9; 16] };
+    assert!(matches!(node.suspend(suspended, suspension).await.unwrap(), LifecycleOutcome::Suspended { .. }));
+    assert!(matches!(head(&node, parked).await, Head::Cold(..)));
+    assert!(matches!(head(&node, suspended).await, Head::Cold(..)));
+
+    let erased = submit(&writer, 2, vec![Mutation::Erase(EraseUnits {
+        units: [b"private".to_vec()].into(), permit: [8; 32], hold: None,
+    })]).await;
+    let store = node.storage().store().as_ref();
+    let domain = node.storage().domain_name();
+    let position = erased.position();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let members = erase_ledger::family_resolutions(store, domain, parent.0, position).await.unwrap();
+            if members.len() == 2 && members.iter().all(|(_, resolution)| resolution.is_some())
+                && matches!(head(&node, suspended).await, Head::Cold(..))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+
+    if matches!(head(&node, parked).await, Head::Hot { .. }) {
+        node.checkpoint(parked).await.unwrap();
+    }
+    node.checkpoint(parent).await.unwrap();
+    let log = node.log().database(parent.0);
+    let reader = node.storage().recorded_reader_at_head(log.clone(), log.head().await.unwrap()).await.unwrap();
+    let reader = DatabaseHandle::open(reader);
+    let current = reader.current_head().await.unwrap();
+    assert!(matches!(reader.erase_status(erased, &current, None).await.unwrap(), ErasureState::Pending { family_masked: true, .. }));
+    for db in [parent, parked] {
+        let time = rtdb_log::KeeperTime::new(&node.log().database(db.0));
+        Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(db.0).await.unwrap();
+    }
+    assert!(matches!(reader.erase_status(erased, &current, None).await.unwrap(), ErasureState::Pending { family_masked: true, .. }));
+    let time = rtdb_log::KeeperTime::new(&node.log().database(suspended.0));
+    Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(suspended.0).await.unwrap();
+    let ErasureState::Purged { evidence, .. } = reader.erase_status(erased, &current, None).await.unwrap()
+        else { panic!("every member's purge is complete") };
+    assert_eq!(evidence.databases.into_iter().collect::<std::collections::BTreeSet<_>>(),
+        [parent.0, parked.0, suspended.0].into());
+    node.kill().await;
+}
+
 // Suspended erasure through pool ingress.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {

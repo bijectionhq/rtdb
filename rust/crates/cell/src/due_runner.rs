@@ -419,6 +419,11 @@ pub(crate) async fn report_due(
     for due in crate::due::due_commit(&set) {
         timers.arm(&DueMarker::of_db(pool.clone(), due.at, due.kind, db), armed_by).await?;
     }
+    for purpose in &set.entries {
+        if let DuePurpose::ResolveFamily { position } = purpose {
+            timers.arm(&DueMarker::family_resolution(pool.clone(), db, *position), armed_by).await?;
+        }
+    }
     if set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Source(_))) {
         timers.arm_sole(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by).await?;
     }
@@ -1082,6 +1087,9 @@ impl DueRunner {
             DueKind::Awake => DuePurpose::Awake { at_micros },
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
+            DueKind::ResolveFamily => DuePurpose::ResolveFamily {
+                position: marker.family_erase_position().ok_or_else(|| malformed("family erase position"))?,
+            },
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DueKind::Sweep => DuePurpose::Sweep { at_micros },
             DueKind::PinExpiry => DuePurpose::PinExpiry { at_micros },
@@ -1151,6 +1159,15 @@ impl std::fmt::Debug for CellDueReporter {
 }
 
 impl DueReporter for CellDueReporter {
+    fn arm_family_resolution(
+        &self, issuer: Uuid, position: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let marker = DueMarker::family_resolution(self.pool.clone(), Db(issuer), position);
+            self.registers.timers().arm(&marker, &self.armed_by).await
+        })
+    }
+
     fn report<'a>(
         &'a self,
         database: Uuid,
