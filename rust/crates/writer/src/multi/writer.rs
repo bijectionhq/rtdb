@@ -255,6 +255,22 @@ impl WriterCore {
         Ok(released)
     }
 
+    /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
+    pub async fn publish_publication(
+        &mut self, directory: &crate::publication::Directory<'_>, id: &rtdb_tx::publication::PublicationId,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
+        visibility: DecisionVisibility,
+    ) -> Result<Receipt> {
+        self.refresh_for_write().await?;
+        self.require_admitted(RequestKind::Write)?;
+        self.authority()?;
+        self.require_publication_database(id)?;
+        let current = self.state().transactions.head().meta.staging_root();
+        let request = directory.prepare_publish(current, id, manifest, tail, within, visibility).await?
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
+        self.apply_serial_transaction(&request, TransactionOrder::Local).await
+    }
+
     fn require_publication_database(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
         if id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
             return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
@@ -3369,12 +3385,15 @@ impl Anchor {
 /// The anchors of a frame at `version` that changes no rows: its `Place` record and its control sections (fork pins
 /// and their release and materialization, history pins and their release, the history window).
 fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
+    use rtdb_value::schema::Schema;
     let place = match record {
         Record::Shard(place @ ShardRecord::Place { .. }) => Some(Anchor::Place { record: place.clone(), version }),
         _ => None,
     };
     let controls = sections.sections().iter()
         .filter(|section| rtdb_fold_persisted::history::IndexHead::is_control(section.family()))
+        .filter(|section| section.family() != rtdb_fold_persisted::history::StagingRootEdit::NAME
+            || sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_none())
         .map(|section| Anchor::Control { section: section.clone(), version });
     place.into_iter().chain(controls).collect()
 }
@@ -3512,6 +3531,38 @@ mod waiting_tests {
     use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
 
     use super::*;
+
+    #[tokio::test]
+    async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_fold_persisted::cow_tree::PackedPageStore;
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_tx::publication::{self, Part, PartKey, PublicationId};
+        use rtdb_typed::submit::Evidence;
+        use rtdb_value::coord::{DatabaseId, LogId};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let before = writer.head().cut();
+        let pages = PackedPageStore::default();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let directory = crate::publication::Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let staged = writer.stage_publication_part(&directory, &id, PartKey { participant: ShardId::HOME, name: vec![1] }, None, part, 1).await.unwrap();
+        let receipt = writer.publish_publication(&directory, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        let Some(Evidence::Applied { head, .. }) = receipt.adapter else { panic!("applied receipt") };
+        assert_eq!(head.cut.through, receipt.basis.version());
+        assert!(receipt.basis.version() > before.basis.version());
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        let key = publication::receipt_key(&id.principal, &id.key);
+        drop(writer);
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let reopened = writer.writes().tx_status(&key).await.unwrap();
+        assert_eq!(reopened.basis, receipt.basis);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    }
 
     #[tokio::test]
     async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {

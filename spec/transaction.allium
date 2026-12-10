@@ -364,6 +364,8 @@ entity TypedSubmit {
 -- The publication has one receipt key in its database, scoped to the principal and publication key.
 -- The receipt fingerprint includes the exact manifest as well as the ordered submission it assembled.
 -- The same receipt key with a different manifest conflicts even if the assembled operations match.
+-- The successful publication's staging transition is transaction metadata and folds with the receipt and selected effects.
+-- A refused publication keeps the directory and its charge.
 
 entity TypedSubmitSession {
     -- The database name and writer epoch the session's first request named.

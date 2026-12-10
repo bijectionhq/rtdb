@@ -539,6 +539,10 @@ fn stage_over(
         buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
     }
     let mut meta = metadata.fold(&before.advance_at(cut, commit_ts)?, floor, &addresses)?;
+    if let Some(edit) = metadata.staging() {
+        let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
+        meta = meta.fold_control(&section, cut.basis.position())?;
+    }
     let sections = metadata.sections(floor, &addresses)?;
     let mut labels = Vec::new();
     let mut counts_declared = false;

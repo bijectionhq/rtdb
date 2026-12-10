@@ -88,7 +88,10 @@ A terminal decision requires the exact manifest and orders the home or participa
 The directory stores small part references in its keyed copy-on-write tree and keeps bodies in separate bounded pages through an allocated-page store.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 The deployment still needs to supply the allocated-page store with staging reachability and erasure custody.
+On the single-log writer, `WriterCore::publish_publication` judges that assembled write at its ordered predecessor.
+An applied publication records its staging release in the same transaction as its receipt and row effects, including when its branch leaves the rows unchanged.
+An assertion refusal leaves the publication open.
 SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
-The wide publication path still needs to admit its resolved effects.
+The publication path still needs authenticated replay for effects wider than one transaction frame, incremental guard validation, and the public verbs.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

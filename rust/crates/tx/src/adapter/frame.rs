@@ -18,6 +18,7 @@ pub struct SubmitFrame {
     principal: Digest,
     retry_key: Vec<u8>,
     fingerprint: Digest,
+    publication_manifest: Option<Digest>,
     outcome: BatchOutcome,
 }
 
@@ -31,8 +32,35 @@ impl SubmitFrame {
             principal: *batch.principal(),
             retry_key: batch.retry_key().to_vec(),
             fingerprint: *batch.fingerprint(),
+            publication_manifest: None,
             outcome: batch.into_outcome(),
         }
+    }
+
+    pub(crate) fn with_publication_manifest(mut self, manifest: Option<Digest>) -> Self {
+        self.publication_manifest = manifest;
+        self
+    }
+
+    /// Records a publication whose selected branch validated without row effects.
+    pub(crate) fn validated_publication(
+        mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
+        submission: &crate::transact::AdapterSubmission, branch: rtdb_typed::submit::Branch,
+    ) -> Result<Self> {
+        if position <= predecessor.cut.through || submission.publication_settlement.is_none() {
+            return Err(invalid_frame());
+        }
+        predecessor.cut.through = Version(position.0 - 1);
+        Ok(Self {
+            predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
+            publication_manifest: submission.publication_manifest,
+            fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest)
+                .map_err(|_| invalid_frame())?,
+            outcome: BatchOutcome::Writes {
+                branch, writes: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
+                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(),
+            },
+        })
     }
 
     /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
@@ -64,6 +92,7 @@ impl SubmitFrame {
             principal: Some(self.principal.to_vec()),
             retry_key: Some(self.retry_key().to_vec()),
             fingerprint: Some(self.fingerprint.to_vec()),
+            publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
             outcome: Some(outcome),
         }.encode_to_vec())
     }
@@ -76,6 +105,7 @@ impl SubmitFrame {
         let time = Timestamp(present(frame.time)?);
         let observed = Timestamp(present(frame.observed)?);
         let retry_key = present(frame.retry_key)?;
+        let publication_manifest = frame.publication_manifest.map(|manifest| digest(Some(manifest))).transpose()?;
         let predecessor = Head {
             cut: LogCut {
                 log: LogId::from_bytes(digest(frame.database_id)?),
@@ -106,7 +136,10 @@ impl SubmitFrame {
                     .map_err(|_| invalid_frame())?;
                 let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
                     .collect::<std::collections::BTreeSet<_>>();
-                if writes.is_empty() && (row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() || adds.iter().any(|add| add.effective_delta != 0))
+                if writes.is_empty() && (
+                    publication_manifest.is_none() && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty()
+                    || adds.iter().any(|add| add.effective_delta != 0)
+                )
                     || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || erasures.windows(2).any(|ids| ids[0] >= ids[1])
                     || !condition_adds.is_empty() && (branch != rtdb_typed::submit::Branch::Primary || writes.is_empty())
@@ -146,6 +179,7 @@ impl SubmitFrame {
             principal: digest(frame.principal)?,
             retry_key,
             fingerprint: digest(frame.fingerprint)?,
+            publication_manifest,
             outcome,
         })
     }
@@ -175,6 +209,8 @@ impl SubmitFrame {
     pub fn fingerprint(&self) -> &Digest {
         &self.fingerprint
     }
+
+    pub(crate) fn publication_manifest(&self) -> Option<Digest> { self.publication_manifest }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
@@ -251,6 +287,7 @@ mod tests {
             principal: Some(vec![2; 32]),
             retry_key: Some(vec![3; 16]),
             fingerprint: Some(vec![4; 32]),
+            publication_manifest: None,
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
         }
     }
@@ -268,6 +305,18 @@ mod tests {
             })),
             ..valid()
         }
+    }
+
+    #[test]
+    fn a_validated_publication_can_record_an_effect_free_applied_receipt() {
+        let frame = proto::SubmitFrame {
+            publication_manifest: Some(vec![7; 32]),
+            ..applied(Vec::new(), Vec::new())
+        };
+        let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
+        assert_eq!(opened.publication_manifest(), Some([7; 32]));
+        assert!(matches!(opened.evidence([8; 32]), Evidence::Applied { adds, .. } if adds.is_empty()));
+        assert!(SubmitFrame::decode(&applied(Vec::new(), Vec::new()).encode_to_vec()).is_err());
     }
 
     #[test]

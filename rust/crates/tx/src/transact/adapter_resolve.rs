@@ -1395,6 +1395,18 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
+        return Err(invalid_record());
+    }
+    if stored.is_none()
+        && let Some(settlement) = &adapter.publication_settlement
+        && view.meta().staging_root() != &settlement.predecessor
+    {
+        return Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(),
+            "The staged-publication directory moved during preparation",
+        ));
+    }
     let visibility = &adapter.visibility;
     let assign = |previous| match time {
         Some(Ok(granted)) => Ok(granted),
@@ -1418,14 +1430,18 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
-        Resolution::Validated { head, branch } => {
+        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() => {
             return Ok(Decision::Answer(answer(request, view.cut, Evidence::Validated { head, branch })));
         }
-        Resolution::Append(batch) => batch,
+        Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
+            head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch,
+        )?,
+        Resolution::Append(batch) => {
+            let batch = batch.at_log_position(Version(position)).ok_or_else(||
+                Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
+            SubmitFrame::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
+        }
     };
-    let batch = batch.at_log_position(Version(position)).ok_or_else(||
-        Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
-    let batch = SubmitFrame::from_batch(batch);
     let frame = batch.encode()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
@@ -1446,6 +1462,9 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             )?;
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
+            if let Some(settlement) = &adapter.publication_settlement {
+                decided.metadata.settle_staging(settlement.clone());
+            }
             (Outcome::Then, decided)
         }
         BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),
@@ -1626,7 +1645,7 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
 /// A record without a frame carries no adapter receipt.
 pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let Some(frame_bytes) = &tx.adapter_frame else {
-        return if tx.receipt.adapter.is_some() { Err(invalid_record()) } else { Ok(()) };
+        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() { Err(invalid_record()) } else { Ok(()) };
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
@@ -1638,6 +1657,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
     if predecessor < head.basis.position()
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
+        || frame.publication_manifest() != manifest
+        || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
@@ -1659,6 +1680,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures } => {
+            if manifest.is_some() != tx.metadata.staging().is_some() { return Err(invalid_record()); }
             let page = submit.sweep_entries();
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),

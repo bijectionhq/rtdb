@@ -487,6 +487,7 @@ message TransactionMetadata {
   optional OwnerSection definitions = 1;
   optional HoldStep hold = 2;
   optional OwnerSection source = 3;
+  optional OwnerSection publication_staging_edit = 4;
 }
 
 // A resolved transaction: its canonical request's fingerprint, receipt, metadata and effects, the ordered admission
@@ -1302,6 +1303,7 @@ message SubmitFrame {
   optional bytes principal = 7;
   optional bytes retry_key = 8;
   optional bytes fingerprint = 9;
+  optional bytes publication_manifest = 13;
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;

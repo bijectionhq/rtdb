@@ -1008,6 +1008,11 @@ impl Committed {
                 }
                 // The control sections: fork pins, their release and materialization, history pins and their release,
                 // and the history window, folded at the head's cut through the index's own routing.
+                <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
+                    if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() =>
+                {
+                    // This edit is folded with the transaction's metadata.
+                }
                 family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
                     if !self.rooted(frame_version) {
                         self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;

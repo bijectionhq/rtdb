@@ -27,7 +27,15 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "publication replay checks the receipt fingerprint against the manifest in its request": "manifest\\.is_some\\(\\) && crate::adapter::submission_fingerprint\\(submit, manifest\\).ok\\(\\).as_ref\\(\\) != Some\\(&tx\\.fingerprint\\)"
+        "publication replay checks the receipt fingerprint against the manifest in its request": "manifest\\.is_some\\(\\) && crate::adapter::submission_fingerprint\\(submit, manifest\\).ok\\(\\).as_ref\\(\\) != Some\\(&tx\\.fingerprint\\)",
+        "only a successful publication settles its directory at the transaction cut": "if let Some\\(settlement\\) = &adapter\\.publication_settlement \\{\\s*decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);\\s*\\}\\s*\\(Outcome::Then, decided\\)\\s*\\}\\s*BatchOutcome::Refused\\(_\\) => \\(Outcome::Refused \\{ error: clock_refused\\(\\) \\}, Decided::default\\(\\)\\)",
+        "the sealed receipt and the ordered request bind the same manifest": "frame\\.publication_manifest\\(\\) != manifest"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, commit_ts\\)\\?, floor, &addresses\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {

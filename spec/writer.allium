@@ -53,6 +53,8 @@ rule ReleaseAbandonedPublication {
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
 -- Replacing one part changes only its own body and the path to its directory slot.
 -- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.
+-- An accepted publication folds its staging release and receipt in the same transaction as its selected row effects.
+-- An accepted publication with no row effects still records a receipt and releases its staged charge at the assigned version.
 
 use "./history.allium" as history
 use "./log.allium" as log

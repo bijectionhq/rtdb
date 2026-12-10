@@ -125,3 +125,6 @@ Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-
 A publication has one receipt key per authenticated principal and client publication key within its database.
 The receipt fingerprint binds the keyed manifest and the complete ordered submission, including the terminal operations and time window.
 The transaction decoder verifies that a staged publication's retained receipt belongs to both that publication key and that fingerprint.
+The submit frame repeats the manifest so its digest identifies a receipt for that publication.
+A successful publication folds its staging-root change as transaction metadata at the same version as its receipt.
+An effect-free successful publication also receives an applied receipt at its own version.

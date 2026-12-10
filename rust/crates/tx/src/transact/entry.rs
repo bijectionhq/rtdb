@@ -12,7 +12,7 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, ScopedHoldEdit, TableDefinitions},
+    history::{Addresses, DbHead, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::TxBatch,
 };
@@ -31,6 +31,7 @@ pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     hold: Option<HoldStep>,
     source: Option<SourceSection>,
+    staging: Option<StagingRootEdit>,
 }
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
@@ -49,9 +50,13 @@ impl Metadata {
     /// Its source step, if it takes one.
     pub fn source(&self) -> Option<&SourceSection> { self.source.as_ref() }
 
-    pub fn is_empty(&self) -> bool { self.defines.is_empty() && self.hold.is_none() && self.source.is_none() }
+    pub fn is_empty(&self) -> bool { self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() }
 
-    pub(super) fn defines_only(&self) -> bool { !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() }
+    pub(super) fn defines_only(&self) -> bool { !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() && self.staging.is_none() }
+
+    pub(super) fn staging(&self) -> Option<&StagingRootEdit> { self.staging.as_ref() }
+
+    pub(super) fn settle_staging(&mut self, edit: StagingRootEdit) { self.staging = Some(edit); }
 
     /// The table of the row its hold names, which folding the hold keys into an oid and an iid.
     pub(crate) fn addressed_table(&self) -> Option<&TableRef> {
@@ -122,6 +127,7 @@ impl Metadata {
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
             source: self.source.clone(),
+            staging: self.staging.clone(),
         })
     }
 }
@@ -140,6 +146,7 @@ impl Metadata {
                 .transpose()?,
             hold: self.hold.as_ref().map(HoldStep::message),
             source: self.source.as_ref().map(owner_section).transpose()?,
+            publication_staging_edit: self.staging.as_ref().map(owner_section).transpose()?,
         }))
     }
 
@@ -160,6 +167,7 @@ impl Metadata {
             defines,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             source: message.source.map(owner_section_of).transpose()?,
+            staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
         };
         if metadata.is_empty() {
             return Err(family::invalid("A record's metadata message changes nothing"));
@@ -232,6 +240,7 @@ pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
     hold: Option<ScopedHoldEdit>,
     source: Option<SourceSection>,
+    staging: Option<StagingRootEdit>,
 }
 
 impl MetadataSections {
@@ -248,6 +257,7 @@ impl MetadataSections {
             defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             source: self.source.clone(),
+            staging: self.staging.clone(),
         })
     }
 
@@ -256,6 +266,7 @@ impl MetadataSections {
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?.into_untyped()); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
         if let Some(source) = &self.source { sections.push(Framed::encode(source)?.into_untyped()); }
+        if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         Ok(sections)
     }
 
@@ -264,6 +275,7 @@ impl MetadataSections {
             definitions: entry.decode_section()?,
             hold: entry.decode_section()?,
             source: entry.decode_section()?,
+            staging: entry.decode_section()?,
         })
     }
 }

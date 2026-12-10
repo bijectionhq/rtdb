@@ -66,6 +66,12 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest,
     ) -> Result<(u64, StagingRootEdit)> {
         let parts = self.require_manifest(root, id, expected).await?;
+        self.remove(root, id, &parts).await
+    }
+
+    async fn remove(
+        &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, PartRef>,
+    ) -> Result<(u64, StagingRootEdit)> {
         let released = parts.iter().try_fold(0u64, |sum, (key, part)| {
             sum.checked_add(part.body_bytes)?.checked_add(key.name.len() as u64)
         }).ok_or_else(|| invalid("The publication charge overflowed"))?;
@@ -91,7 +97,9 @@ impl<'a> Directory<'a> {
         }
         let submit = publication::join(id.database, id.key.clone(), within, parts.iter().chain(tail))
             .map_err(|_| invalid("The publication parts do not form one submission"))?;
-        let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, visibility);
+        let (_, settlement) = self.remove(root, id, &entries).await?;
+        let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, visibility)
+            .settle_publication(settlement)?;
         request.request_memory = Some(memory);
         Ok(request)
     }
