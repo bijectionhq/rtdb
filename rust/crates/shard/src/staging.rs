@@ -38,21 +38,36 @@ pub fn part_owners(placement: &ShardPlacement, cell: PartCell) -> BTreeSet<Shard
 /// K9, K10): its staging root is still the one the edit was prepared over, so the edit installs exactly the release it was built
 /// as; and no unit its parts carry was closed by an erase folded since they were staged.
 ///
-/// The fold-set check uses the evidence a part carries today: a Stage refuses a unit already closed, so a closure present at
-/// `v − 1` is one folded after the part's stage-time fold set, and the install is refused, retryably, as the unit's erasure.
-/// Once a staged part persists its stage-time fold set (wr-stage's seam), this check compares against it in place of the
-/// stage-time refusal.
+/// The check runs against each part's persisted decision fold set ([`rtdb_fold_persisted::history::StagedFoldSet`], captured at
+/// its Stage's attach grant): a closing copy of one of its units that the fold set does not cover was folded after the part
+/// was decided ([`closed_since_stage`]). A part from before fold sets were persisted carries none, and its Stage's refusal of a
+/// unit closed then is the evidence: any closure present at `v − 1` came after it. Either way the install is refused as the
+/// unit's erasure: a staged part is never decided again, so a retry could only meet the same closure.
 pub(crate) fn judge_owner_settlement(head: &HeadState, settlement: &OwnerSettlement) -> Result<()> {
     if head.meta.staging_root() != &settlement.edit.predecessor {
         return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED,
             "An owner's staged-publication directory moved between the Publish's preparation and its grant"));
     }
     let closed = head.snapshot().lineage_erasures();
-    let placement = head.meta.shard_placement();
-    if let Some(unit) = settlement.units.iter().find(|unit| closed.closes(&unit.0) || placement.is_unit_erased(&unit.0)) {
-        return Err(Anomaly::erased(unit.0.to_vec()));
+    match closed_since_stage(head.meta.shard_placement(), &closed, settlement) {
+        Some(unit) => Err(Anomaly::erased(unit.to_vec())),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// The first unit a part of `settlement` carries that is closed at the judged state (SHARD-v2 R56 K9, K10): first by a closing
+/// copy `placement` folded that the part's persisted decision fold set does not cover, then by any closure the committed
+/// family mask `closed` or a folded copy holds. A covered copy is one the part's Stage was decided under and refused then; it
+/// still closes the unit, so it refuses too: nothing a fold set covers lets a row of an erased unit land.
+pub(crate) fn closed_since_stage(
+    placement: &ShardPlacement, closed: &rtdb_fold_core::erasure::LineageErasures, settlement: &OwnerSettlement,
+) -> Option<[u8; 32]> {
+    let uncovered = settlement.staged_units.iter().find_map(|staged| {
+        let fold_set = staged.decision_fold_set.as_ref()?;
+        staged.units.iter().map(|unit| unit.0)
+            .find(|unit| placement.unit_closed_at(unit).is_some_and(|at| !fold_set.covers_copy(at)))
+    });
+    uncovered.or_else(|| settlement.units.iter().map(|unit| unit.0).find(|unit| closed.closes(unit) || placement.is_unit_erased(unit)))
 }
 
 /// The units a Publish's decision would close by an erase by unit, by digest, in either arm (SHARD-v2 R56 §5.1): what its
@@ -115,5 +130,34 @@ mod tests {
         assert_eq!(part_owners(&placement, span(150, 250)), BTreeSet::from([ShardId(1), ShardId(2)]));
         assert_eq!(part_owners(&placement, span(50, 120)), BTreeSet::from([ShardId::HOME, ShardId(1)]));
         assert_eq!(part_owners(&placement, PartCell::HOME), BTreeSet::from([ShardId::HOME]));
+    }
+
+    /// SHARD-v2 R56 K9, K10: an install is judged against each part's persisted decision fold set. Guessed fixture: an empty
+    /// staging edit stands for the owner's release, which `closed_since_stage` does not read.
+    #[test]
+    fn k9_a_staged_part_is_refused_for_a_closure_its_fold_set_misses_and_for_any_closure_of_its_units() {
+        use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
+        use rtdb_fold_persisted::history::{StagedFoldSet, StagingRoot};
+        use rtdb_tx::transact::StagedUnitFoldSet;
+        use rtdb_value::unit_digest::UnitDigest;
+
+        let at_stage = ShardPlacement::default().close_units(&[[1; 32]], 7);
+        let fold_set = StagedFoldSet::capture(&at_stage, None, LedgerMark::empty()).unwrap();
+        let at_install = at_stage.close_units(&[[2; 32]], 11);
+        let settlement = |unit: u8, decision_fold_set: Option<StagedFoldSet>| {
+            let units = BTreeSet::from([UnitDigest([unit; 32])]);
+            OwnerSettlement {
+                edit: StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY },
+                units: units.clone(), staged_units: vec![StagedUnitFoldSet { units, decision_fold_set }],
+            }
+        };
+        let none = LineageErasures::none();
+        assert_eq!(closed_since_stage(&at_install, &none, &settlement(2, Some(fold_set.clone()))), Some([2; 32]),
+            "a closing copy folded after the part's decision refuses it");
+        assert_eq!(closed_since_stage(&at_install, &none, &settlement(1, Some(fold_set.clone()))), Some([1; 32]),
+            "a closure the fold set covers still closes the unit");
+        assert_eq!(closed_since_stage(&at_install, &none, &settlement(2, None)), Some([2; 32]),
+            "a part from before fold sets is judged by every closure present");
+        assert_eq!(closed_since_stage(&at_install, &none, &settlement(3, Some(fold_set))), None, "an open unit installs");
     }
 }

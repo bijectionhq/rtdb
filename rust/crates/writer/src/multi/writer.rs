@@ -4272,6 +4272,59 @@ mod waiting_tests {
         assert_eq!(refusal.erased_unit(), Some(b"subject".as_slice()));
     }
 
+    /// SHARD-v2 R37, R57 §7: in a database of shards a part lives at the owner of its cells, a handoff installs it at the
+    /// receiver before the giver retires it, and a seat appends what home posted it, so custody is judged against every owner's
+    /// root. Guessed fixture (unrun): two roots of one writer stand for a split's giver, which kept the second part, and its
+    /// receiver, which holds the first.
+    #[tokio::test]
+    async fn protected_payload_keys_survive_while_any_owner_s_root_names_them() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_blob::{error::Error, key::ObjectKey};
+        use rtdb_fold_persisted::history::StagingPageReader;
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let bind = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: bind, grant: None };
+        let publication = |key| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![key; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let protected = |unit: &[u8]| Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+            units_on_create: [unit.to_vec()].into(), ..add()
+        })], None).unwrap();
+        let store = cell.units();
+        let read = StagingPageReader::new(&store);
+        let moved = writer.stage_publication_part(admission, &publication(2), key.clone(), None, protected(b"moved"), 4096).await.unwrap();
+        let receiver = writer.head().meta.staging_root().clone();
+        writer.stage_publication_part(admission, &publication(3), key, None, protected(b"kept"), 4096).await.unwrap();
+        let both = writer.head().meta.staging_root().clone();
+        let first = receiver.protected_payloads(&read).await.unwrap();
+        let moved_object = ObjectKey::new(first.first().unwrap().to_string()).unwrap();
+        let kept_object = ObjectKey::new(both.protected_payloads(&read).await.unwrap().difference(&first).next().unwrap().to_string()).unwrap();
+
+        // The giver's root once it retired the moved part: only the kept one.
+        let pages = writer.publication_pages().unwrap();
+        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+        let holding = directory.holding(&both, &publication(2)).await.unwrap();
+        let witnessed = rtdb_value::timestamp::Timestamp(0);
+        let (_, edit) = directory.abandon_held(&holding, &publication(2), moved.manifest, witnessed, witnessed).await.unwrap();
+        let giver = edit.expect("the giver releases the moved part").next;
+        pages.finish().await.unwrap();
+
+        let lineage = writer.options.units.lineage();
+        super::publication::retire_unheld_payloads(&store, DATABASE, 1, lineage, &[giver.clone(), receiver]).await.unwrap();
+        assert!(store.read_object(&moved_object, rtdb_store::ObjectRead::Fresh).await.is_ok(), "the receiver's root keeps the moved key");
+        assert!(store.read_object(&kept_object, rtdb_store::ObjectRead::Fresh).await.is_ok(), "the giver's root keeps its own key");
+        super::publication::retire_unheld_payloads(&store, DATABASE, 1, lineage, &[giver]).await.unwrap();
+        assert!(matches!(store.read_object(&moved_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })),
+            "a key no owner's root names retires");
+        assert!(store.read_object(&kept_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+        // A newer writer's claim is that writer's to retire.
+        super::publication::retire_unheld_payloads(&store, DATABASE, 0, lineage, &[]).await.unwrap();
+        assert!(store.read_object(&kept_object, rtdb_store::ObjectRead::Fresh).await.is_ok());
+    }
+
     #[tokio::test]
     async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
         use crate::test_support::{Cell, DATABASE};

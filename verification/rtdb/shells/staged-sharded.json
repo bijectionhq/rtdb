@@ -17,7 +17,8 @@
       ],
       "require": {
         "a settlement installs only over the staging root it was prepared over (SHARD-v2 R37)": "if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err",
-        "an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)": "settlement\\.units\\.iter\\(\\)\\.find\\(\\|unit\\| closed\\.closes\\(&unit\\.0\\) \\|\\| placement\\.is_unit_erased\\(&unit\\.0\\)\\)",
+        "an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)": "match closed_since_stage\\(head\\.meta\\.shard_placement\\(\\), &closed, settlement\\) \\{\\s*Some\\(unit\\) => Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),[\\s\\S]*?uncovered\\.or_else\\(\\|\\| settlement\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\.find\\(\\|unit\\| closed\\.closes\\(unit\\) \\|\\| placement\\.is_unit_erased\\(unit\\)\\)\\)",
+        "an install compares a part's closing copies with its persisted decision fold set (SHARD-v2 R56 K9, K10)": "let fold_set = staged\\.decision_fold_set\\.as_ref\\(\\)\\?;\\s*staged\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\s*\\.find\\(\\|unit\\| placement\\.unit_closed_at\\(unit\\)\\.is_some_and\\(\\|at\\| !fold_set\\.covers_copy\\(at\\)\\)\\)",
         "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "Some\\(span\\) => placement\\.owner\\(Cell::At\\(span\\.start\\)\\)\\.shard,",
         "a Publish's scoped erase names the units of both arms (SHARD-v2 R56 §5.1)": "let arms = submit\\.ops\\.iter\\(\\)\\.chain\\(submit\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\)\\);"
       }
@@ -30,7 +31,9 @@
         "a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)": "if directory\\.retains_abandonment\\(meta\\.staging_root\\(\\), id, meta\\.witnessed_lo\\(\\)\\)\\.await\\? \\{\\s*return Err",
         "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
         "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "Some\\(edit\\) => \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;",
-        "a Publish that erases by unit is refused before any owner is held until its Xact carries the scoped erase (SHARD-v2 R56 §5.1)": "if !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE"
+        "a Publish that erases by unit is refused before any owner is held until its Xact carries the scoped erase (SHARD-v2 R56 §5.1)": "if !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE",
+        "staged payload keys retire against every owner's staging root (R37, SHARD-v2 R37, R57 §7)": "let roots: Vec<StagingRoot> = heads\\.values\\(\\)\\.map\\(\\|head\\| head\\.meta\\.staging_root\\(\\)\\.clone\\(\\)\\)\\.collect\\(\\);\\s*ground\\.pages\\.retire_unheld_payloads\\(&roots\\)\\.await",
+        "a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)": "if expected\\.is_some\\(\\) \\{\\s*Self::retire_unheld\\(ground, &heads\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.commit_edits\\(edits, buffers\\)\\.await\\?;[^\\n]*\\n(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(released\\)[\\s\\S]*?let receipt = receipt\\?;(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(receipt\\)"
       }
     },
     {

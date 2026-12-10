@@ -21,6 +21,12 @@ pub trait StagingPages: Send + Sync {
     /// Publishes the keyring of every page allocated through [`Self::store`]: called before the edit that references them is
     /// ordered, so a replay of the edit opens them.
     async fn finish(&self) -> rtdb_value::error::Result<()>;
+
+    /// Retires the key custody of every protected payload this ground's database claimed that no root of `roots` references
+    /// (R37): `roots` is every staging root that may hold a part, each owner's in a database of shards (SHARD-v2 R37, R57 §7),
+    /// read once every edit home posted a seat was appended. Only an operation over writers at rest calls it, so no edit that
+    /// names a claimed payload is in flight.
+    async fn retire_unheld_payloads(&self, roots: &[rtdb_fold_persisted::history::StagingRoot]) -> rtdb_value::error::Result<()>;
 }
 
 /// An in-memory page store, which publishes no keyring: the staging ground of tests.
@@ -29,6 +35,11 @@ impl StagingPages for rtdb_fold_persisted::cow_tree::PackedPageStore {
     fn store(&self) -> &dyn rtdb_fold_persisted::cow_tree::AllocatedPageStore { self }
 
     async fn finish(&self) -> rtdb_value::error::Result<()> { Ok(()) }
+
+    /// An in-memory store claims no key custody, so it holds no protected payload key to retire.
+    async fn retire_unheld_payloads(&self, _roots: &[rtdb_fold_persisted::history::StagingRoot]) -> rtdb_value::error::Result<()> {
+        Ok(())
+    }
 }
 
 /// Where a shard's staged publication parts are edited (SHARD-v2 R37, R57 §7): the pages a staging edit is allocated in, the

@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rtdb_fold_persisted::{head::HeadState, history::StagingRootEdit};
+use rtdb_fold_persisted::{head::HeadState, history::{StagingRoot, StagingRootEdit}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{publication::{Part, PartKey, PublicationId}, transact::Receipt};
@@ -155,7 +155,20 @@ impl Sharded {
             None => heads,
         };
         let manifest = manifest_across(&Self::holdings(ground, &heads, id).await?)?.ok_or_else(|| moved("The staged part is no longer held"))?;
+        // A replacement detaches the part it replaced: its key is retired once no owner's root names it (R37).
+        if expected.is_some() {
+            Self::retire_unheld(ground, &heads).await?;
+        }
         Ok(StagedPart { part: staged.part, manifest })
+    }
+
+    /// Retires the key custody of every protected payload that no owner's staging root names (R37, SHARD-v2 R37, R57 §7), with
+    /// `heads` read at every owner once each seat appended what home posted it ([`Self::heads`]). The roots of every owner are the
+    /// evidence, so a part a handoff installed at its receiver, or one a seat staged, keeps its key wherever it lives now; the
+    /// giver of a handoff retires its parts only once the receiver's `Adopted` is durable.
+    async fn retire_unheld(ground: &StagingGround, heads: &BTreeMap<ShardId, HeadState>) -> Result<()> {
+        let roots: Vec<StagingRoot> = heads.values().map(|head| head.meta.staging_root().clone()).collect();
+        ground.pages.retire_unheld_payloads(&roots).await
     }
 
     async fn abandon_across(
@@ -185,6 +198,8 @@ impl Sharded {
             ground.pages.finish().await?;
         }
         self.commit_edits(edits, buffers).await?;
+        // The released parts' keys, and those of a release a repeat answers, retire against every owner's root as it is now.
+        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;
         Ok(released)
     }
 
@@ -234,6 +249,10 @@ impl Sharded {
             .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request")));
         self.rest().await?;
         self.enforce_flush().await?;
-        receipt
+        let receipt = receipt?;
+        // The settled parts' keys retire once no owner's root names them: an owner whose copy is not durable yet still names
+        // its parts, and a later verb retires them.
+        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;
+        Ok(receipt)
     }
 }

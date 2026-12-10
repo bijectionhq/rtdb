@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::Bytes;
 use logkeeper_contract::Lsn;
 use rtdb_blob::key::ObjectKey;
 use rtdb_fold_persisted::{
     cow_tree::{AllocatedPageStore, PageReader},
-    history::StagingPageReader,
+    history::{StagingPageReader, StagingRoot},
 };
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
@@ -23,7 +23,44 @@ pub(super) struct PublicationPages {
     allocator: ObjectAllocator,
     database: Uuid,
     epoch: u64,
+    lineage: rtdb_keys::names::LineageId,
     next: Lsn,
+}
+
+/// Retires the key custody of every protected staged payload `database` claimed under a writer epoch at or below `epoch` that
+/// no root of `roots` references (R37): the one staging root at N = 1, every owner's in a database of shards (SHARD-v2 R37,
+/// R57 §7), where a part lives at the owner of its cells, a handoff installs it at the receiver before the giver retires it,
+/// and a seat appends what home posted it. A payload any root names keeps its key; a newer writer's claim is left to that
+/// writer; a custody record of another lineage is refused.
+pub(in crate::multi) async fn retire_unheld_payloads(
+    store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, roots: &[StagingRoot],
+) -> Result<()> {
+    let records = CollectionRecords::new(store);
+    let mut after = None;
+    let mut held: Option<BTreeSet<PhysicalObjectName>> = None;
+    loop {
+        let (page, next) = records.staged_payload_page(database, after.as_ref()).await?;
+        if held.is_none() && !page.is_empty() {
+            let reader = StagingPageReader::new(store);
+            let mut every = BTreeSet::new();
+            for root in roots {
+                every.extend(root.protected_payloads(&reader).await?);
+            }
+            held = Some(every);
+        }
+        for payload in page {
+            if payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address)) {
+                continue;
+            }
+            if payload.seal.lineage != lineage {
+                return Err(rtdb_value::error::Anomaly::from_code(
+                    rtdb_unit_store::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
+            }
+            records.retire_staged_payload(database, payload).await?;
+        }
+        let Some(cursor) = next else { return Ok(()); };
+        after = Some(cursor);
+    }
 }
 
 impl WriterCore {
@@ -33,29 +70,8 @@ impl WriterCore {
         if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
         let authority = self.authority()?;
         if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }
-        let database = self.options.database;
-        let records = CollectionRecords::new(&self.store);
-        let mut after = None;
-        let mut held = None;
-        loop {
-            let (page, next) = records.staged_payload_page(database, after.as_ref()).await?;
-            if held.is_none() && !page.is_empty() {
-                let root = self.state().transactions.head().meta.staging_root();
-                held = Some(root.protected_payloads(&StagingPageReader::new(&self.store)).await?);
-            }
-            for payload in page {
-                if payload.epoch > authority.epoch.0 || held.as_ref().is_some_and(|held| held.contains(&payload.address)) {
-                    continue;
-                }
-                if payload.seal.lineage != self.options.units.lineage() {
-                    return Err(rtdb_value::error::Anomaly::from_code(
-                        rtdb_unit_store::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
-                }
-                records.retire_staged_payload(database, payload).await?;
-            }
-            let Some(cursor) = next else { return Ok(()); };
-            after = Some(cursor);
-        }
+        let root = self.state().transactions.head().meta.staging_root().clone();
+        retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &[root]).await
     }
 
     /// Removes active parts that carry a unit closed by an ordered erase, then settles their keys and orphan allocations.
@@ -89,6 +105,7 @@ impl WriterCore {
             allocator: ObjectAllocator::fresh(),
             database: self.options.database,
             epoch: authority.epoch.0,
+            lineage: self.options.units.lineage(),
             next: rtdb_log::segment_log::next(self.state().head)?,
         })
     }
@@ -138,6 +155,10 @@ impl crate::publication::StagingPages for PublicationPages {
     fn store(&self) -> &dyn AllocatedPageStore { self }
 
     async fn finish(&self) -> Result<()> { Ok(self.output.keys.publish().await?) }
+
+    async fn retire_unheld_payloads(&self, roots: &[StagingRoot]) -> Result<()> {
+        retire_unheld_payloads(&self.reader, self.database, self.epoch, self.lineage, roots).await
+    }
 }
 
 impl WriterCore {

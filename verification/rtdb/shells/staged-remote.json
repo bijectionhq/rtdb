@@ -33,7 +33,7 @@
         "an Abandon's pages are published before any owner's release is ordered or posted (SHARD-v2 R37)": "if !edits\\.is_empty\\(\\) \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*\\}\\s*self\\.commit_edits\\(edits, buffers\\)\\.await\\?;",
         "an owner that runs neither here nor on its seat is refused retryably, never skipped (SHARD-v2 R37)": "if !self\\.seated_elsewhere\\(shard\\) \\{\\s*return Err\\(moved",
         "a staging reply follows the owner's StagingDone: a Stage answers its manifest only after its edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?",
-        "a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(edits, buffers\\)\\.await\\?;\\s*Ok\\(released\\)"
+        "a staging reply follows the owner's StagingDone: an Abandon answers its release only after every edit is appended and acknowledged by its owner (SHARD-v2 R37)": "self\\.commit_edits\\(edits, buffers\\)\\.await\\?;(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(released\\)"
       }
     },
     {
