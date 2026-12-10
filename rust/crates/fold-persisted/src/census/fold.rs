@@ -188,6 +188,13 @@ impl CensusFold {
         Ok(())
     }
 
+    /// Whether this head's visible version of the row is among the versions the ledger masks.
+    pub(crate) fn removes_visible_row(&self, id: RowId, masks: &rtdb_fold_core::erasure::ErasedIids) -> bool {
+        self.rows.get(&id).and_then(|row| row.timeline.contribution()).is_some_and(|version| {
+            masks.erases(id.1, version.system_from, version.ordinal)
+        })
+    }
+
     pub(crate) fn apply_masks<'a>(
         &mut self, at: Timestamp, keys: &rtdb_keys::lineage::LineageKeys, tables: impl Iterator<Item = &'a TableRef>,
         erasures: &rtdb_fold_core::erasure::LineageErasures,

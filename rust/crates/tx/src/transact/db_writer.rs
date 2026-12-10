@@ -327,7 +327,7 @@ impl<'a> Reads<'a> {
     /// ([`ReadSet::across`]).
     pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
 
-    pub(crate) fn deadline_identity(&self, armed: rtdb_log::deadline::row::Armed) -> rtdb_log::deadline::row::Armed {
+    pub(crate) fn deadline_identity(&self, armed: rtdb_log::deadline::row::Armed) -> Option<rtdb_log::deadline::row::Armed> {
         self.set.deadline_identity(armed)
     }
 

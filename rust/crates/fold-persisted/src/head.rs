@@ -399,6 +399,19 @@ impl HeadState {
         Ok(census)
     }
 
+    /// Whether the lineage advance removes the row named by an existing deadline slot.
+    pub fn deadline_row_removed_by_mask(
+        &self, row: &crate::row_deadlines::RowAddress, masks: &rtdb_fold_core::erasure::LineageErasures,
+    ) -> Result<bool> {
+        if !masks.inherits_erase_of(&row.table) { return Ok(false); }
+        let Some(masks) = masks.table(&row.table) else { return Ok(false); };
+        let keys = self.snapshot().lineage_keys();
+        let id = rtdb_value::id::EntityId::Binary(row.row_key.clone());
+        let iid = crate::live::row_iid(keys, &row.table, self.snapshot().placement(&row.table), &id, None)?;
+        let table = crate::census::table_id(keys, &row.table);
+        Ok(self.meta.census_fold().removes_visible_row((table, iid), masks))
+    }
+
     pub async fn load_lineage_mask_census(
         &self, persisted: &[crate::sections::PersistedCensus], shard: rtdb_format::log_record::shard::ShardId,
     ) -> Result<crate::census::CensusFold> {

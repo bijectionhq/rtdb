@@ -24,8 +24,11 @@ struct DeadlineEdits {
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_sections(sections: &rtdb_history::Entry) -> Result<Option<Self>> {
-        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(None); };
+    fn from_append(write: &Append) -> Result<Option<Self>> {
+        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
+            return Ok((!write.head_removals.is_empty())
+                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new() }));
+        };
         let removals = tx.row_removals();
         let row_deadlines = match tx.adapter_frame().map(SubmitFrame::decode).transpose()? {
             Some(frame) => match frame.outcome() {
@@ -55,7 +58,7 @@ impl DeadlineEdits {
 /// head: such a write is a batch alone, sent with nothing in flight, and nothing is sent behind it until it lands and
 /// settles its reservation.
 pub(super) fn reserves(write: &Append) -> bool {
-    !matches!(DeadlineEdits::from_sections(&write.entry.sections), Ok(None))
+    !matches!(DeadlineEdits::from_append(write), Ok(None))
 }
 
 impl Authority {
@@ -66,7 +69,7 @@ impl Authority {
         &self, writes: &[Append], records: &[(Lsn, KeeperRecord)],
     ) -> std::result::Result<Option<ReservedRowDeadlines>, AttemptError> {
         let mut decisions = writes.iter().zip(records).filter_map(|(write, (at, record))| {
-            DeadlineEdits::from_sections(&write.entry.sections).transpose().map(|edits| edits.map(|edits| (edits, *at, record.plain_commit)))
+            DeadlineEdits::from_append(write).transpose().map(|edits| edits.map(|edits| (edits, *at, record.plain_commit)))
         });
         let Some((edits, at, plain_commit)) = decisions.next().transpose().map_err(AttemptError::BeforeAppend)? else { return Ok(None); };
         if writes.len() != 1 { return Err(AttemptError::BeforeAppend(invalid_frame())); }

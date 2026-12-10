@@ -1791,6 +1791,78 @@ async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_remov
 }
 
 #[tokio::test]
+async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
+    use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowAddress, RowDeadlineIndex}};
+    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use rtdb_store::register::{Db, Pool};
+
+    #[derive(Default)]
+    struct Timer(std::sync::Mutex<Vec<crate::due::RowDeadlineDue>>);
+    impl crate::due::DueReporter for Timer {
+        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, due: &'a [crate::due::RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async move { self.0.lock().unwrap().extend_from_slice(due); Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, epoch) = writer_with_history(&cell).await;
+    let put = submission(&cell, &parent, 1, vec![], vec![put_value(b"gone", b"parent"), put_value(b"kept", b"parent")]);
+    submit(&mut parent, epoch, put).await;
+    let (mut child, epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+    let objects = child.options.row_deadline_store.clone().unwrap();
+    let reporter = Arc::new(Timer::default());
+    child.options.due_reporter = Some(reporter.clone());
+    let arm = |id: &[u8], role: &str| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: deadline_key(id), role: role.to_owned() },
+        edit: Edit::Set { at_micros: 10_000 },
+    });
+    let write = submission(&cell, &child, 2, vec![], vec![arm(b"gone", "fire"), arm(b"gone", "wait"), arm(b"kept", "wait")]);
+    let receipt = submit(&mut child, epoch, write).await;
+    let Some(Evidence::Applied { row_deadlines, .. }) = &receipt.adapter else { panic!("applied arm: {receipt:?}"); };
+    let event = row_deadlines[0].armed.unwrap().event_id;
+
+    let row = |id: &[u8]| RowAddress { table: adapter_table().table_ref(), row_key: adapter_key(id) };
+    let log = cell.logs.observer(CHILD);
+    let pool = Pool::new(log.db.pool.as_str());
+    let memory = Arc::clone(&child.options.memory);
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(CHILD));
+    let read = |head| match RowDeadlineHead::from_head(&head).unwrap() {
+        RowDeadlineHead::Open(roots) => roots,
+        head => panic!("open deadline head: {head:?}"),
+    };
+    let head = log.head().await.unwrap();
+    let (fired, _) = index.stage_fire(read(head.clone()), row(b"gone"), "fire", event, 10_000).await.unwrap().unwrap();
+    log.compare_row_deadline_roots(head, fired).await.unwrap();
+
+    cell.at(20_000);
+    let erase = request(42, RowEffect::Erase {
+        table: adapter_table().table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], permit_digest: None,
+    });
+    assert!(matches!(parent.apply_transaction(&erase).await.unwrap().outcome, Outcome::Then));
+    assert!(child.apply_lineage_masks().await.unwrap());
+    let after = read(log.head().await.unwrap());
+    assert!(index.slots(after, &row(b"gone")).await.unwrap().is_empty());
+    assert_eq!(after.fired, None);
+    assert_eq!(index.slots(after, &row(b"kept")).await.unwrap().armed().count(), 1);
+    let ended: std::collections::BTreeSet<_> = reporter.0.lock().unwrap().iter().map(|due| due.event_id).collect();
+    assert_eq!(ended, row_deadlines[..2].iter().map(|deadline| deadline.armed.unwrap().event_id).collect());
+
+    let delete = request(43, RowEffect::Delete {
+        table: adapter_table().table_ref(), ids: vec![EntityId::Binary(adapter_key(b"gone"))], valid: None,
+    });
+    assert!(child.apply_transaction(&delete).await.unwrap().cancelled_deadlines.is_empty());
+}
+
+#[tokio::test]
 async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_log::deadline::{RowDeadlineHead, row::Edit};

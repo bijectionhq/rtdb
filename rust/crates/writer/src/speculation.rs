@@ -171,13 +171,13 @@ impl SpeculativeHead {
         self
     }
 
-    pub(crate) async fn read_restored_deadlines(
+    pub(crate) async fn settle_deadline_reads(
         &self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission,
     ) -> Result<()> {
-        if head.meta.last_restore_marker().is_some()
+        if (head.meta.last_restore_marker().is_some() || !head.meta.ancestors().is_empty())
             && let Some((log, objects)) = &self.deadline_index
         {
-            reads.read_restored_deadlines(log, objects, admission).await?;
+            reads.settle_deadline_reads(log, objects, self.durable.cut(), admission).await?;
         }
         Ok(())
     }

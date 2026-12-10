@@ -522,6 +522,22 @@ impl<'a> RowDeadlineIndex<'a> {
         }
     }
 
+    /// Selects slot addresses from one table's contiguous index range.
+    pub async fn table_rows(&self, roots: RowDeadlineRoots, table: &TableRef) -> Result<Vec<RowAddress>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
+        self.read_table_rows(&root, table).await
+    }
+
+    async fn read_table_rows(&self, root: &RootRef, table: &TableRef) -> Result<Vec<RowAddress>> {
+        let mut rows = Vec::new();
+        cow_tree::visit(&self.pages, root, table_rows(table), &|_| true, self.memory, |row| {
+            let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+            rows.push(address);
+            Ok(true)
+        }).await?;
+        Ok(rows)
+    }
+
     pub async fn slots(&self, roots: RowDeadlineRoots, row: &RowAddress) -> Result<Slots> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Slots::default()) };
         self.read_slots(&root, &slot_key(row)).await
@@ -545,12 +561,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut removed: BTreeMap<RowAddress, Slots> = removals.rows.iter().map(|row| (row.clone(), Slots::default())).collect();
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok((removed, Vec::new())) };
         for table in &removals.tables {
-            let mut rows = Vec::new();
-            cow_tree::visit(&self.pages, &root, table_rows(table), &|_| true, self.memory, |row| {
-                let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-                rows.push(address);
-                Ok(true)
-            }).await?;
+            let rows = self.read_table_rows(&root, table).await?;
             removed.extend(rows.into_iter().map(|row| (row, Slots::default())));
         }
         let mut armed = Vec::new();

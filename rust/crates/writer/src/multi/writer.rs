@@ -730,6 +730,8 @@ pub(super) struct Append {
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
     pub(super) at: Lsn,
     pub(super) entry: Entry<Record>,
+    /// Rows removed by this control decision's head transition.
+    head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
     pub(super) admit_before: Option<Timestamp>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(super) _admission: Option<Admission>,
@@ -1922,7 +1924,7 @@ async fn resolve_reads(
 ) -> Result<Decision> {
     let cut = head.cut();
     loop {
-        pipeline.read_restored_deadlines(&head, &mut reads, admission).await?;
+        pipeline.settle_deadline_reads(&head, &mut reads, admission).await?;
         match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
             Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
             decided @ Decision::Append { .. } => {
@@ -2758,6 +2760,16 @@ impl Writes<'_> {
         self.commit_one(writer_epoch, write).await.map(drop)
     }
 
+    pub(super) async fn append_lineage_mask(
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
+        removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
+    ) -> Result<()> {
+        let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
+        write.entry.sections = sections;
+        write.head_removals = removals;
+        self.commit_one(writer_epoch, write).await.map(drop)
+    }
+
     /// Appends a per-family [`rtdb_history::admission::SchemaAdmitted`] section for every family whose
     /// admitted schema differs from this build's write schema (Pass B §3.3, TB-25).
     pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
@@ -2815,6 +2827,7 @@ impl Writes<'_> {
             at,
             admit_before: None,
             _admission: None,
+            head_removals: Default::default(),
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record,
@@ -2934,6 +2947,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: AppendAuthority, stream: Fr
             at: stream.own_lsn(Version(position))?,
             admit_before: None,
             _admission: None,
+            head_removals: Default::default(),
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record: Record::Beacon,

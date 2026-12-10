@@ -386,9 +386,9 @@ fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8]>) -> Resu
     }
     Ok(live_folded_slots(entries).into_iter()
         .filter(|(row, _)| row.table == *table && key.is_none_or(|key| row.row_key == key))
-        .flat_map(|(row, slots)| slots.into_iter().map(move |(role, armed)| HeldDeadline {
-            row_key: row.row_key.clone(), role, armed: view.reads.deadline_identity(armed),
-        }))
+        .flat_map(|(row, slots)| slots.into_iter().filter_map(move |(role, armed)| Some(HeldDeadline {
+            row_key: row.row_key.clone(), role, armed: view.reads.deadline_identity(armed)?,
+        })))
         .collect())
 }
 

@@ -105,7 +105,7 @@ pub struct ReadSet {
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
-    restored_deadlines: BTreeMap<uuid::Uuid, Armed>,
+    settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
     across: Option<u64>,
@@ -115,28 +115,32 @@ pub struct ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), restored_deadlines: BTreeMap::new(), across: None, bytes: 0 }
+            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0 }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
 
     pub fn cut(&self) -> Cut { self.cut }
 
-    /// Resolves the current identity only for the historical armings named by this decision's deadline seeks.
-    /// A fire preserves the identity, and a speculative rearm is a different arming, so the index can only
-    /// replace an identity when the slot explicitly names that arming as its source.
-    pub async fn read_restored_deadlines(
-        &mut self, log: &DatabaseLog, objects: &RegisterStore, admission: &mut Admission,
+    /// Gets the head's settlement of each durable arming named by the decision's deadline seeks.
+    /// A restore may rekey it, and an inherited mask may already have ended it.
+    /// Speculative armings still take their identity from the write that staged them.
+    pub async fn settle_deadline_reads(
+        &mut self, log: &DatabaseLog, objects: &RegisterStore, durable: Cut, admission: &mut Admission,
     ) -> Result<()> {
         let folded = row_deadlines_table();
         let mut armings = BTreeMap::new();
         for ((table, ..), entries) in &self.seeks {
             if table != &folded { continue; }
             for (_, events) in entries {
-                let Some(StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue; };
+                let Some(event) = events.first() else { continue; };
+                let settled = event.position.and_then(|position| u64::try_from(position.transaction.0).ok())
+                    .map_or(event.system_from <= durable.system_time, |position| position <= durable.basis.position());
+                if !settled { continue; }
+                let StoredOperation::Put(cells) = &event.operation else { continue; };
                 let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
                 if let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)?
-                    && !self.restored_deadlines.contains_key(&armed.event_id)
+                    && !self.settled_deadlines.contains_key(&armed.event_id)
                 {
                     armings.entry(row).or_insert_with(BTreeMap::new).insert((role, armed.event_id), armed);
                 }
@@ -152,16 +156,18 @@ impl ReadSet {
         for (row, roles) in armings {
             let slots = index.slots(roots, &row).await?;
             for ((role, id), armed) in roles {
-                let effective = slots.rekeyed_event(&role, armed).unwrap_or(armed);
-                admission.charge((std::mem::size_of::<(uuid::Uuid, Armed)>() * 2) as u64)?;
-                self.restored_deadlines.insert(id, effective);
+                let effective = slots.rekeyed_event(&role, armed).or_else(|| {
+                    slots.get(&role).map(|slot| slot.schedule()).filter(|effective| *effective == armed)
+                });
+                admission.charge((std::mem::size_of::<(uuid::Uuid, Option<Armed>)>() * 2) as u64)?;
+                self.settled_deadlines.insert(id, effective);
             }
         }
         Ok(())
     }
 
-    pub fn deadline_identity(&self, armed: Armed) -> Armed {
-        self.restored_deadlines.get(&armed.event_id).copied().unwrap_or(armed)
+    pub fn deadline_identity(&self, armed: Armed) -> Option<Armed> {
+        self.settled_deadlines.get(&armed.event_id).copied().unwrap_or(Some(armed))
     }
 
     /// Marks the set as read across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): the reader read every
