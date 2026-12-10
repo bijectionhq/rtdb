@@ -313,6 +313,7 @@ An ordered single-owner typed write carries the cut-bound numeric transition in 
 When publication needs a new baseline, the section includes its numeric predecessor image and the signed successor changes.
 Replay consumes those changes at their maintained projection while deriving the signed posting entries normally under the current mask.
 A whole-place replay copy retains an update only where the recipient owns that whole place.
+Split owners require cell-scoped evidence before they can consume a transition sourced from a single owner's complete place image.
 Retractions end the live contribution while preserving numeric before-images for retained samples.
 The encoded checkpoint carries those histories across reopen and place transfer.
 On restore the checkpoint clips the histories at the restore cap and incorporates the re-seeded source image.

@@ -662,6 +662,31 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
 }
 
 #[test]
+fn whole_place_text_evidence_refuses_each_partial_owner_of_a_split_place() -> Result<()> {
+    use rtdb_fold_persisted::history::ShardPlacement;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+
+    let place = Place::At(9u32.to_be_bytes());
+    let record = ShardRecord::Place {
+        places: vec![PlaceRange::Cells { start: (9u64 << 32).to_be_bytes(), end: Some(((9u64 << 32) + 10).to_be_bytes()) }],
+        shard: ShardId(1), epoch: 1, seat: None,
+    };
+    let placement = ShardPlacement::default().fold_record(&record, 1)?;
+    for shard in [ShardId::HOME, ShardId(1)] {
+        let owns = OwnedBy { placement: &placement, shard };
+        assert_eq!(
+            keep_text_evidence(&placement, &owns, place).unwrap_err().code.name,
+            rtdb_fold_persisted::errors::PLACE_SPLIT.name,
+        );
+    }
+    let outsider = OwnedBy { placement: &placement, shard: ShardId(2) };
+    assert!(!keep_text_evidence(&placement, &outsider, place)?);
+    let home = OwnedBy { placement: &placement, shard: ShardId::HOME };
+    assert!(keep_text_evidence(&placement, &home, Place::Home)?);
+    Ok(())
+}
+
+#[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
     let place = b"here".to_vec();
     let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));

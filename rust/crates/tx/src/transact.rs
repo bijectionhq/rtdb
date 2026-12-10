@@ -681,6 +681,15 @@ impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
     fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { (self.0)(Place::Home) }
 }
 
+fn keep_text_evidence(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, owns: &impl Owns, place: Place,
+) -> Result<bool> {
+    if !owns.partial_place(place) { return Ok(false); }
+    // Single-owner evidence contains a complete place image and has no partition by cell.
+    placement.require_sole_owner(place)?;
+    Ok(true)
+}
+
 #[derive(Clone, Debug)]
 pub struct ResolvedTransact {
     fingerprint: [u8; 32],
@@ -823,13 +832,15 @@ impl ResolvedTransact {
                 declared.insert(table.clone(), placement.clone());
             }
         }
+        let placement = head.meta.shard_placement();
         let keep_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
-            // The text deltas of a place count into the partial of the shard that applies them (SHARD-v2 R57 §3.1).
-            Ok(owns.partial_place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place)))
+            let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);
+            keep_text_evidence(placement, owns, place)
         };
         let keep_sql_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
             let class = class_of(&declared, head, &key.table);
-            owns.place(rtdb_fold_persisted::live::sql_place(keys, &class, place))
+            let place = rtdb_fold_persisted::live::sql_place(keys, &class, place);
+            keep_text_evidence(placement, owns, place)
         };
         let text_writes = self.text_writes().map(|updates| {
             updates.retaining_places(keep_text_place, keep_sql_text_place)
