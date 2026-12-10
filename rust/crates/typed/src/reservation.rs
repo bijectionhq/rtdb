@@ -22,6 +22,71 @@ pub struct Limits {
     pub attempt_lease_micros: NonZeroU64,
 }
 
+/// Absolute stock limits for live attempts and the sum of their admitted lease durations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StockLimit {
+    pub count: NonZeroU32,
+    pub lease_micros: NonZeroU64,
+}
+
+/// Policy supplied by the deployment for one ordering authority.
+/// Holder stock is keyed by the authenticated principal and its opaque class.
+/// Tier stock is shared by every live turn of this authority.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChargingLimits {
+    pub attempt_lease_micros: NonZeroU64,
+    pub holder: StockLimit,
+    pub tier: StockLimit,
+}
+
+/// One live turn's stock charge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LiveCharge {
+    pub principal: Digest,
+    pub class: ClassToken,
+    pub lease_micros: u64,
+}
+
+impl ChargingLimits {
+    pub fn turn_limits(self) -> Limits {
+        Limits { outstanding: self.tier.count, attempt_lease_micros: self.attempt_lease_micros }
+    }
+
+    /// Admits the new charge against both stocks at the same ordered cut.
+    pub fn require_stock(self, proposed: LiveCharge, live: impl IntoIterator<Item = LiveCharge>) -> Result<(), Refusal> {
+        let mut holder = StockLeft::from(self.holder);
+        let mut tier = StockLeft::from(self.tier);
+        holder.take(proposed.lease_micros)?;
+        tier.take(proposed.lease_micros)?;
+        for held in live {
+            tier.take(held.lease_micros)?;
+            if held.principal == proposed.principal && held.class == proposed.class {
+                holder.take(held.lease_micros)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+struct StockLeft {
+    count: u32,
+    lease_micros: u64,
+}
+
+impl From<StockLimit> for StockLeft {
+    fn from(limit: StockLimit) -> Self {
+        Self { count: limit.count.get(), lease_micros: limit.lease_micros.get() }
+    }
+}
+
+impl StockLeft {
+    fn take(&mut self, lease_micros: u64) -> Result<(), Refusal> {
+        self.count = self.count.checked_sub(1).ok_or(Refusal::CapacityExceeded)?;
+        self.lease_micros = self.lease_micros.checked_sub(lease_micros).ok_or(Refusal::CapacityExceeded)?;
+        Ok(())
+    }
+}
+
 /// Evidence that this principal's prior attempt ended with a caller guard conflict.
 #[derive(Clone, Debug)]
 pub struct AfterConflict {
@@ -400,6 +465,25 @@ mod tests {
             table: TableName::new("app", "items").unwrap(), places: [place.to_vec()].into(), families: Default::default(),
             valid: ValidSelect::All, filter: None,
         })
+    }
+
+    #[test]
+    fn reservation_stock_checks_both_dimensions_at_the_holder_label_and_tier() {
+        let stock = |count, lease| StockLimit {
+            count: NonZeroU32::new(count).unwrap(), lease_micros: NonZeroU64::new(lease).unwrap(),
+        };
+        let policy = ChargingLimits {
+            attempt_lease_micros: NonZeroU64::new(100).unwrap(), holder: stock(2, 60), tier: stock(4, 150),
+        };
+        let charge = |principal, class, lease_micros| LiveCharge { principal: [principal; 32], class: ClassToken([class; 32]), lease_micros };
+        let proposed = charge(1, 2, 30);
+        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 30)]), Ok(()));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 1); 2]), Err(Refusal::CapacityExceeded));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 31)]), Err(Refusal::CapacityExceeded));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 60), charge(7, 2, 60)]), Ok(()));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 61), charge(7, 2, 60)]), Err(Refusal::CapacityExceeded));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 3]), Ok(()));
+        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 4]), Err(Refusal::CapacityExceeded));
     }
 
     /// SHARD-v2 R40: a footprint a durable record carries decodes to the footprint it encoded, and bytes that are not exactly one

@@ -27,6 +27,13 @@
       }
     },
     {
+      "paths": ["rust/crates/typed/src/reservation.rs"],
+      "require": {
+        "every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock": "(?s)let mut holder = StockLeft::from\\(self\\.holder\\);\\s*let mut tier = StockLeft::from\\(self\\.tier\\);\\s*holder\\.take\\(proposed\\.lease_micros\\)\\?;\\s*tier\\.take\\(proposed\\.lease_micros\\)\\?;\\s*for held in live \\{\\s*tier\\.take\\(held\\.lease_micros\\)\\?;\\s*if held\\.principal == proposed\\.principal && held\\.class == proposed\\.class \\{\\s*holder\\.take\\(held\\.lease_micros\\)\\?;",
+        "each stock independently refuses excess count or lease time": "self\\.count = self\\.count\\.checked_sub\\(1\\)\\.ok_or\\(Refusal::CapacityExceeded\\)\\?;\\s*self\\.lease_micros = self\\.lease_micros\\.checked_sub\\(lease_micros\\)\\.ok_or\\(Refusal::CapacityExceeded\\)\\?;"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
@@ -39,7 +46,8 @@
         "rust/crates/writer/src/multi/turns.rs"
       ],
       "require": {
-        "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?if let Some\\(grant\\) = placement\\.reservation_redemption\\(deciding\\).*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
+        "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?if let Some\\(grant\\) = placement\\.reservation_redemption\\(deciding\\).*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
+        "a first grant charges both stocks for its exact lease before the redemption record is built": "(?s)let grant = book\\.reserve\\(.*?limits\\.require_stock\\(LiveCharge \\{ principal, class, lease_micros: grant\\.lease_micros \\}, placement\\.reservation_charges\\(now\\)\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
       }
     },
     {
@@ -153,6 +161,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
+        "checkpointed live redemptions restore their full charge and elapsed turns spend no stock": "(?s)pub fn reservation_charges\\(.*?filter\\(move \\|turn\\| turn\\.lapse > now\\.0\\).*?lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.reservation_redemptions.*?turn\\.lease_micros = Some\\(receipt\\.lease_micros\\);",
         "the placement map folds home's reservation records, so every replay and every root holds the book (SHARD-v2 R40)": "ShardRecord::Reservation\\s*\\{\\s*sequence,\\s*event\\s*\\}\\s*=>\\s*next\\.reservation\\(\\*sequence,\\s*event\\)\\?,",
         "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)if let Some\\(granted\\) = self\\.reservation_redemptions\\.get\\(&conflict\\) \\{\\s*return if \\*granted == receipt \\{ Ok\\(\\(\\)\\) \\} else \\{.*?self\\.reservation_redemptions\\.insert\\(conflict, receipt\\);\\s*self\\.reservations\\.insert\\(sequence, LiveReservation.*?reservation_redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.reservation_redemptions.*?reservation_redemptions,\\s*seats,",
         "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "self\\.reservations\\.entry\\(sequence\\)\\.or_insert_with\\(",

@@ -108,7 +108,7 @@ impl super::WriterCore {
         &mut self, epoch: u64, conflict: AfterConflict, class: ClassToken, deadline: Timestamp,
     ) -> Result<Grant> {
         use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
-        use rtdb_typed::reservation::Footprint;
+        use rtdb_typed::reservation::{Footprint, LiveCharge};
 
         self.refresh_for_write().await?;
         self.write_view().require_adapter_epoch(epoch)?;
@@ -130,14 +130,16 @@ impl super::WriterCore {
             return Ok(Grant { ticket: Ticket::new(basis.database_id(), grant.sequence, lapse), lapse, count: 1, lease_micros: grant.lease_micros });
         }
 
-        let limits = self.turns.lock().limits.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
+        let limits = self.options.reservation_limits.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.reservation_now();
         let mut book = placement.reservation_book(now)?;
         book.resume_above(basis.position());
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
             .map_err(rtdb_tx::transact::reservation_refused)?;
         let principal = conflict.principal();
-        let grant = book.reserve(basis.database_id(), incarnation, conflict, class, now, deadline, limits)
+        let grant = book.reserve(basis.database_id(), incarnation, conflict, class, now, deadline, limits.turn_limits())
+            .map_err(rtdb_tx::transact::reservation_refused)?;
+        limits.require_stock(LiveCharge { principal, class, lease_micros: grant.lease_micros }, placement.reservation_charges(now))
             .map_err(rtdb_tx::transact::reservation_refused)?;
 
         let mut records = Vec::new();

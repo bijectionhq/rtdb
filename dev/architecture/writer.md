@@ -17,7 +17,12 @@ A reserved attempt defers only to an earlier turn whose footprint its writes wou
 Lapse is the earlier of the caller deadline and the configured attempt lease.
 Deferred work has no effects, and lapse settles the attempt as `Expired`.
 The grant reports the reservation count and admitted lease duration for charging.
-A deployment enables single-log issuance with `DatabaseOpener::with_reservation_limits`, which caps the live grants and the lease of each attempt.
+A deployment enables single-log issuance with `DatabaseOpener::with_reservation_limits`.
+The policy caps the attempt lease and gives each holder-label stock and the ordering authority's tier stock absolute limits for live count and total admitted lease duration.
+The holder key combines the authenticated principal with the opaque class token the application supplies.
+The original lease duration occupies stock until settlement or lapse, including after a checkpoint or take-over.
+An over-limit offer returns `CapacityExceeded` before issuing a turn or consuming the conflict.
+A repeated redemption returns its original grant without another charge.
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
 On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.

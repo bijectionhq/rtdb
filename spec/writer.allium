@@ -132,6 +132,10 @@ use "./read.allium" as read
 -- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.
 -- A lapsed attempt has an Expired result and applies no effects.
 -- The grant reports one reservation and the admitted lease duration for charging.
+-- Before a first grant, its count and full admitted lease are charged against the authenticated holder and opaque class stock and the absolute tier stock of the same ordering authority.
+-- The charge holds until the attempt settles or the lease lapses.
+-- Either count or duration above either limit refuses CapacityExceeded without issuing a turn or consuming the conflict.
+-- A replay of the same redemption returns the original grant without taking another charge.
 
 value RetryKey {
     namespace: String

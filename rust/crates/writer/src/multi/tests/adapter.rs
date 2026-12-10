@@ -1153,28 +1153,34 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
 #[tokio::test]
 async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{AfterConflict, ClassToken, DecidingConflict, Footprint, Limits, Turn};
+    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, ClassToken, DecidingConflict, Footprint, StockLimit, Turn};
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    writer.local_turns().set_limits(Limits {
-        outstanding: NonZeroU32::new(4).unwrap(), attempt_lease_micros: NonZeroU64::new(1000).unwrap(),
+    writer.options.reservation_limits = Some(ChargingLimits {
+        attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
+        holder: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
+        tier: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
     });
     let head = writer.head();
     let basis = head.cut().basis;
     let class = ClassToken([5; 32]);
-    let conflict = AfterConflict::admitted(DecidingConflict {
+    let incarnation = head.meta.incarnation_at(basis.position());
+    let conflict_at = |attempt| AfterConflict::admitted(DecidingConflict {
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
-        incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
+        incarnation, position: basis.position(), attempt: [attempt; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let deadline = Timestamp(head.cut().system_time.0 + 500);
-    let issued = writer.redeem_local_conflict(epoch, conflict.clone(), class, deadline).await.unwrap();
-    let repeated = writer.redeem_local_conflict(epoch, conflict, ClassToken([9; 32]), deadline).await.unwrap();
+    let issued = writer.redeem_local_conflict(epoch, conflict_at(4), class, deadline).await.unwrap();
+    let repeated = writer.redeem_local_conflict(epoch, conflict_at(4), ClassToken([9; 32]), deadline).await.unwrap();
     assert_eq!(issued.ticket, repeated.ticket);
     assert_eq!((issued.count, issued.lease_micros), (repeated.count, repeated.lease_micros));
     let before = writer.head().cut();
+    let full = writer.redeem_local_conflict(epoch, conflict_at(6), class, deadline).await.unwrap_err();
+    assert_eq!(full.code, rtdb_value::error::Anomaly::capacity_exceeded().code);
+    assert_eq!(writer.head().cut(), before);
     let competing = GuardedWrite::adapter(
         [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
     ).with_turn(Turn { attempt: None, yields_to: [class].into() });

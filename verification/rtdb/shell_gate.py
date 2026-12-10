@@ -17452,6 +17452,22 @@ class ShellTests(unittest.TestCase):
     def test_hosted_reservation_evidence_comes_from_the_deciding_conflict(self):
         shell = "reservation-order"
         for law, original, replacement in (
+            ("a first grant charges both stocks for its exact lease before the redemption record is built",
+             "placement.reservation_charges(now))", "std::iter::empty())"),
+            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
+             "tier.take(held.lease_micros)?;", ""),
+            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
+             "holder.take(proposed.lease_micros)?;", ""),
+            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
+             "held.principal == proposed.principal && held.class == proposed.class", "held.principal == proposed.principal"),
+            ("each stock independently refuses excess count or lease time",
+             "self.count.checked_sub(1)", "self.count.checked_sub(0)"),
+            ("each stock independently refuses excess count or lease time",
+             "self.lease_micros.checked_sub(lease_micros)", "self.lease_micros.checked_sub(0)"),
+            ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
+             "turn.lease_micros = Some(receipt.lease_micros);", ""),
+            ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
+             "filter(move |turn| turn.lapse > now.0)", "filter(move |_| true)"),
             ("the local order compares the candidate before taking the grant and discards a deferred candidate",
              "pipeline.discard_unpublished_from(*position);", ""),
             ("the local grant ends in the same frame and bounds its append",

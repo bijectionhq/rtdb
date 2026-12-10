@@ -294,6 +294,8 @@ pub struct LiveReservation {
     pub class: [u8; 32],
     pub lapse: i64,
     pub footprint: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lease_micros: Option<u64>,
 }
 
 /// A durable grant receipt, with its original charge of one reservation and `lease_micros` of lease time.
@@ -577,7 +579,7 @@ impl ShardPlacement {
                         "A reservation has a sequence above 0 and a footprint within its byte budget"));
                 }
                 self.reservations.entry(sequence).or_insert_with(|| LiveReservation {
-                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(),
+                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
                 });
             }
             ReservationEvent::Redeemed { principal, class, lapse, footprint, predecessor, attempt, lease_micros } => {
@@ -598,7 +600,7 @@ impl ShardPlacement {
                 }
                 self.reservation_redemptions.insert(conflict, receipt);
                 self.reservations.insert(sequence, LiveReservation {
-                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(),
+                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
                 });
             }
             ReservationEvent::Ended | ReservationEvent::Lapsed => {
@@ -614,6 +616,15 @@ impl ShardPlacement {
     /// The original grant of a conflict, even if its turn has finished or lapsed.
     pub fn reservation_redemption(&self, conflict: rtdb_typed::reservation::ConflictId) -> Option<ReservationRedemption> {
         self.reservation_redemptions.get(&conflict).copied()
+    }
+
+    /// Charges live redemptions for their original lease. An older Reserved record has only its remaining lease.
+    pub fn reservation_charges(&self, now: Timestamp) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
+        use rtdb_typed::reservation::{ClassToken, LiveCharge};
+
+        self.reservations.values().filter(move |turn| turn.lapse > now.0).map(move |turn| LiveCharge {
+            principal: turn.principal, class: ClassToken(turn.class), lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
+        })
     }
 
     /// Reopens the durable reservation book independently of the placement topology.
@@ -1220,6 +1231,7 @@ impl ShardPlacement {
                 class: entry.class.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation class"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
                 footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
+                lease_micros: None,
             };
             if turn.footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES || reservations.insert(sequence, turn).is_some() {
                 return Err(invalid_snapshot("A reservation is held once, within its footprint's byte budget"));
@@ -1237,10 +1249,14 @@ impl ShardPlacement {
                 lapse: entry.lapse.ok_or_else(|| field("a redemption's lapse"))?,
                 lease_micros: entry.lease_micros.filter(|lease| *lease > 0).ok_or_else(|| field("a redemption's positive lease"))?,
             };
-            if !redeemed_turns.insert(receipt.sequence) || reservation_redemptions.insert(conflict, receipt).is_some()
-                || reservations.get(&receipt.sequence).is_some_and(|turn| turn.lapse != receipt.lapse)
-            {
+            if !redeemed_turns.insert(receipt.sequence) || reservation_redemptions.insert(conflict, receipt).is_some() {
                 return Err(invalid_snapshot("A conflict and its turn can be redeemed only once"));
+            }
+            if let Some(turn) = reservations.get_mut(&receipt.sequence) {
+                if turn.lapse != receipt.lapse {
+                    return Err(invalid_snapshot("A redeemed turn keeps its original lapse"));
+                }
+                turn.lease_micros = Some(receipt.lease_micros);
             }
         }
         Ok(Self {
@@ -2286,14 +2302,19 @@ mod tests {
             predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 300,
         } };
         let held = ShardPlacement::default().fold_record(&reserve(3), 12).unwrap();
+        let reopened = ShardPlacement::try_decode(&held.encode().unwrap()).unwrap();
         assert!(ShardPlacement::reads(PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID));
         assert_eq!(held.reservations().count(), 1);
         assert!(held.fold_record(&reserve(4), 13).is_err());
+        assert_eq!(held.reservation_charges(Timestamp(850)).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850)).collect::<Vec<_>>());
+        assert_eq!(reopened.reservation_charges(Timestamp(899)).next().unwrap().lease_micros, 300);
+        assert!(reopened.reservation_charges(Timestamp(900)).next().is_none());
 
         for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
             let ended = held.fold_record(&ShardRecord::Reservation { sequence: 3, event }, 14).unwrap();
             let reopened = ShardPlacement::try_decode(&ended.encode().unwrap()).unwrap();
             assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300 }));
+            assert!(reopened.reservation_charges(Timestamp(899)).next().is_none());
             assert_eq!(reopened.fold_record(&reserve(3), 15).unwrap().reservations().count(), 0);
             assert!(reopened.fold_record(&reserve(4), 15).is_err());
         }

@@ -143,7 +143,7 @@ pub struct DatabaseOpener {
     keys: Arc<dyn KeyService>,
     settings: DatabaseSettings,
     staging_stock_bytes: u64,
-    reservation_limits: Option<rtdb_typed::reservation::Limits>,
+    reservation_limits: Option<rtdb_typed::reservation::ChargingLimits>,
     buffers: Arc<BufferPool>,
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
@@ -168,8 +168,8 @@ impl DatabaseOpener {
         self
     }
 
-    /// Enables conflict reservations for single-log databases opened by this deployment.
-    pub fn with_reservation_limits(mut self, limits: rtdb_typed::reservation::Limits) -> Self {
+    /// Sets the holder and tier stocks and attempt lease for each single-log database opened with this policy.
+    pub fn with_reservation_limits(mut self, limits: rtdb_typed::reservation::ChargingLimits) -> Self {
         self.reservation_limits = Some(limits);
         self
     }
