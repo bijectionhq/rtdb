@@ -70,6 +70,8 @@ pub struct AdapterSubmission {
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::witness::WitnessEvidence>>,
+    /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
+    pub(crate) closed_ancestors: bool,
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -126,10 +128,18 @@ impl GuardedWrite {
             then: Effects::default(),
             otherwise: Effects::default(),
             requires: Vec::new(),
-            adapter: Some(AdapterSubmission { principal, submit, visibility, witnesses: Default::default() }),
+            adapter: Some(AdapterSubmission { principal, submit, visibility, witnesses: Default::default(), closed_ancestors: false }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
         }
+    }
+
+    /// Admit erasure by a fork after the writer observes the end or disposal of every ancestor.
+    pub fn with_closed_ancestors(mut self) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.closed_ancestors = true;
+        }
+        self
     }
 
     pub async fn open_adapter_witnesses(

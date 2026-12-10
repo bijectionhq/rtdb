@@ -765,7 +765,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-                if !view.family_root() { return Err(Refusal::InvalidMutation { mutation }); }
+                if view.has_open_ancestor() { return Err(Refusal::InvalidMutation { mutation }); }
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();

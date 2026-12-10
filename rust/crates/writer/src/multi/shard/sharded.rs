@@ -1353,7 +1353,7 @@ impl WriterCore {
     pub(crate) async fn shard_adapter(
         &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> Result<ShardRequest> {
-        let transact = self.anchor_typed(transact)?;
+        let transact = self.erasure().admit_erase_ancestry(&self.anchor_typed(transact)?).await?;
         match grant {
             Some(grant) => {
                 let kind = super::super::writer::granted_kind(&transact, grant.erases);

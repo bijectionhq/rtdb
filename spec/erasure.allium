@@ -175,8 +175,9 @@ entity EraseStatusAnswer {
 ---- Rules
 
 rule EraseByUnit {
-    -- An erase by unit is issued only at the root of its fork family; a database with an ancestor refuses it
-    -- InvalidMutation.
+    -- An erase by unit is issued only by a database with no open fork ancestor.
+    -- A database with any open ancestor refuses InvalidMutation.
+    -- Ending or disposing the last open ancestor admits the fork to issue erases that reach its own descendants.
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
     -- The unit index names a unit by the digest its marker and its ledger entry name it by, never in plaintext, so a
     -- database holding only that digest seeks the unit's rows as the issuer does.
@@ -248,7 +249,9 @@ rule EveryMemberResolvesTheFamilyErase {
     -- member's own history, while it masks the versions the member inherits from that ancestor.
     -- The resolution is one decision in the member's own log, at its head: it seeks the member's own unit index by the
     -- erased units' digests, erases exactly the versions carrying one of them, as an erase by unit does, and ends their
-    -- unit index entries; it records no change, so it conflicts with no guard.
+    -- unit index entries.
+    -- The resolution publishes a payload-free change boundary at the member's own ordered position.
+    -- The embedded purge advances the member's cut and delivers its reached rows as erased, so live readers invalidate at that position.
     -- Its entry names the versions it erased, the units, and the erase it resolves, and is written and marked before the
     -- member serves further; its legal deadline runs from the resolution, and the member's erase job purges it as any
     -- entry it owes, with its own progress and receipt.

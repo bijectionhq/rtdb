@@ -14,19 +14,30 @@ use rtdb_value::{
 };
 
 use crate::{
-    changes::ChangeAction,
+    changes::{ChangeAction, RowChange},
+    index::section::IndexDelta,
     index::kept_total::KeptTotalIdentity,
     purge::{ErasureState, PurgeFacts},
-    submit::erasure_of,
+    submit::{TableChanges, erasure_of},
 };
 
-use super::{MemoryDatabase, Result, row_erased};
+use super::{MemoryDatabase, Result, StoredChange, row_erased};
 
 #[derive(Default)]
 pub(super) struct Family {
-    pub(super) units: BTreeSet<UnitDigest>,
-    members: BTreeMap<DatabaseId, Weak<()>>,
-    erases: BTreeMap<Version, CommittedErase>,
+    members: BTreeMap<DatabaseId, Member>,
+    erases: BTreeMap<(DatabaseId, Version), CommittedErase>,
+}
+
+struct Member {
+    parent: Option<DatabaseId>,
+    lease: Weak<()>,
+    terminal: bool,
+    closed_units: BTreeSet<UnitDigest>,
+}
+
+impl Member {
+    fn open(&self) -> bool { !self.terminal && self.lease.strong_count() > 0 }
 }
 
 struct CommittedErase {
@@ -52,28 +63,48 @@ pub(super) struct PurgeWork {
 }
 
 impl Family {
-    pub(super) fn join(&mut self, id: DatabaseId) -> Result<Arc<()>> {
+    pub(super) fn join(&mut self, id: DatabaseId, parent: Option<DatabaseId>) -> Result<Arc<()>> {
         if self.members.contains_key(&id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A fork requires a distinct database identity"));
         }
         let member = Arc::new(());
-        self.members.insert(id, Arc::downgrade(&member));
+        self.members.insert(id, Member { parent, lease: Arc::downgrade(&member), terminal: false, closed_units: BTreeSet::new() });
         Ok(member)
     }
+
+    fn lineage(&self, id: DatabaseId) -> impl Iterator<Item = (DatabaseId, &Member)> {
+        std::iter::successors(Some(id), |id| self.members[id].parent).map(|id| (id, &self.members[&id]))
+    }
+
+    pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
+        self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
+    }
+
+    pub(super) fn has_open_ancestor(&self, id: DatabaseId) -> bool {
+        self.lineage(id).skip(1).any(|(_, ancestor)| ancestor.open())
+    }
+
+    pub(super) fn seal(&mut self, id: DatabaseId) {
+        self.members.get_mut(&id).expect("a memory database is registered").terminal = true;
+    }
+
+    pub(super) fn open(&self, id: DatabaseId) -> bool { self.members[&id].open() }
 
     pub(super) fn record(
         &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, held: u64,
         kept_totals: BTreeSet<KeptTotalIdentity>,
     ) {
-        self.units.extend(units.iter().copied());
-        let members = self.members.iter().filter(|(_, member)| member.strong_count() > 0)
-            .map(|(id, member)| (*id, MemberPurge::Awaiting(member.clone()))).collect();
+        let issuer = DatabaseId(erased.basis.database_id());
+        self.members.get_mut(&issuer).expect("an erase issuer is registered").closed_units.extend(units.iter().copied());
+        let members = self.members.iter().filter(|(id, member)| member.lease.strong_count() > 0
+            && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
+            .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
         let receipt = CommittedErase {
             erased, ids: ids.iter().copied().collect(), units, held, kept_totals, members,
             target: purge_target(erased.system_time), erase_by: legal_erase_by(erased.system_time),
         };
-        self.erases.insert(Version(erased.basis.position()), receipt);
+        self.erases.insert((issuer, Version(erased.basis.position())), receipt);
     }
 }
 
@@ -85,8 +116,8 @@ impl MemoryDatabase {
             Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid erasure identity")
         })?;
         let family = self.erasures.lock().expect("memory erase ledger");
-        let all_copies = family.erases.get(&position)
-            .filter(|erase| erase.erased.basis.database_id() == self.id && erase.ids.contains(id))
+        let all_copies = family.erases.get(&(DatabaseId(self.id), position))
+            .filter(|erase| erase.ids.contains(id))
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::NotFound).code(), "No such erase was recorded"))?;
         let (erased, target, erase_by) = (all_copies.erased, all_copies.target, all_copies.erase_by);
         if all_copies.members.values().any(|member| matches!(member, MemberPurge::Awaiting(lease) if lease.strong_count() > 0)) {
@@ -111,23 +142,58 @@ impl MemoryDatabase {
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 
-    /// Settle the family erases observable at this witnessed time on this member's retained storage.
-    /// The issuer settles its own copies when it submits. Forks settle each member's copies independently.
+    /// Publish one ordered resolution for the witnessed outstanding ancestor erases and settle their storage.
+    /// The issuer settles its own copies at the submit's commit.
     pub fn purge(&mut self, observed: Timestamp) -> Result<()> {
         self.require_live()?;
-        self.settle_erases(observed);
+        let family = Arc::clone(&self.erasures);
+        let mut family = family.lock().expect("memory erase ledger");
+        let own = DatabaseId(self.id);
+        let pending: Vec<_> = family.erases.values_mut().filter(|erase| erase.erased.system_time <= observed
+            && matches!(erase.members.get(&own), Some(MemberPurge::Awaiting(_)))).collect();
+        if pending.is_empty() { return Ok(()); }
+
+        let position = self.next_cut(observed)?;
+        let units = pending.iter().flat_map(|erase| erase.units.iter().copied()).collect();
+        let (changes, feed) = self.purge_changes(&units, Version(position));
+        for erase in pending {
+            let work = self.purge_payloads(&erase.units);
+            erase.members.insert(own, MemberPurge::Settled { observed, work });
+        }
+        let mut state = self.state.as_ref().clone();
+        state.time = Some(observed);
+        self.publish(position, state, IndexDelta::new(), changes, feed);
         Ok(())
     }
 
-    pub(super) fn settle_erases(&mut self, observed: Timestamp) {
-        let family = Arc::clone(&self.erasures);
-        let mut family = family.lock().expect("memory erase ledger");
-        for erase in family.erases.values_mut().filter(|erase| erase.erased.system_time <= observed) {
-            if let Some(member @ MemberPurge::Awaiting(_)) = erase.members.get_mut(&DatabaseId(self.id)) {
-                let work = self.purge_payloads(&erase.units);
-                *member = MemberPurge::Settled { observed, work };
+    pub(super) fn settle_issued(&mut self, family: &mut Family, position: Version, observed: Timestamp) {
+        let own = DatabaseId(self.id);
+        let erase = family.erases.get_mut(&(own, position)).expect("the issuer just recorded this erase");
+        let work = self.purge_payloads(&erase.units);
+        erase.members.insert(own, MemberPurge::Settled { observed, work });
+    }
+
+    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, position: Version) -> (BTreeMap<crate::model::TableName, TableChanges>, Vec<StoredChange>) {
+        let mut changes = BTreeMap::new();
+        let mut rows = BTreeMap::new();
+        for entry in self.history.values() {
+            for (name, table) in &entry.state.tables {
+                for (key, history) in &table.rows {
+                    if history.iter().any(|event| event.erased(units)) {
+                        changes.insert(name.clone(), TableChanges { wholesale: Some(position), ..TableChanges::default() });
+                        rows.insert((name.clone(), key), &table.visibility);
+                    }
+                }
             }
         }
+        let feed = rows.into_iter().filter_map(|((table, key), visibility)| {
+            let (place, id) = rtdb_value::place::split_key(key)?;
+            Some(StoredChange {
+                visibility: visibility.clone(),
+                change: RowChange { table, place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased },
+            })
+        }).collect();
+        (changes, feed)
     }
 
     pub(super) fn purge_payloads(&mut self, units: &BTreeSet<UnitDigest>) -> PurgeWork {

@@ -218,6 +218,47 @@ impl ErasureWork<'_> {
 }
 
 impl ErasureView<'_> {
+    pub(super) async fn admit_erase_ancestry(
+        &self, request: &rtdb_tx::transact::GuardedWrite,
+    ) -> Result<rtdb_tx::transact::GuardedWrite> {
+        use logkeeper_contract::{EndCause, Head, Refusal};
+        use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+
+        let mut request = request.clone();
+        let ancestors = self.database.state().transactions.head().meta.ancestors();
+        if ancestors.is_empty() || !request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) {
+            return Ok(request);
+        }
+        let log = self.database.db_log.seat().map(|seat| &seat.log)
+            .or_else(|| self.database.seat.fresh.as_ref().map(|fresh| fresh.log())).ok_or_else(rtdb_log::no_writer)?;
+        let records = CollectionRecords::new(self.database.options.domain_objects.as_ref());
+        for ancestor in ancestors {
+            let id = Uuid::from_bytes(ancestor.database_id);
+            if records.is_disposed(id).await? { continue; }
+            let mut probe = log.sibling(id);
+            let mut visited = Vec::new();
+            loop {
+                if visited.contains(&probe.db) {
+                    return Err(rtdb_log::log_error(Refusal::Corrupted));
+                }
+                visited.push(probe.db.clone());
+                let head = probe.head().await.map_err(rtdb_log::log_error)?;
+                probe.check_head(&head.value).map_err(rtdb_log::log_error)?;
+                match head.value {
+                    Head::End { cause: EndCause::Moved { to }, .. } => {
+                        probe.db.pool = to.0;
+                        probe.db.db = to.1;
+                    }
+                    Head::End { .. } => break,
+                    Head::Hot { .. } | Head::Cold(_) => return Ok(request),
+                }
+            }
+        }
+        request = request.with_closed_ancestors();
+        Ok(request)
+    }
+
+
     /// Reads the chain without the ancestor mark lease. Historical reads can use the durable masks even when their
     /// captured replica has not folded the corresponding log records.
     pub(super) async fn read_masks(&self) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {

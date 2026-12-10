@@ -2518,7 +2518,7 @@ impl Writes<'_> {
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
-        let kernel = Request::Write(Box::new(request.clone()));
+        let kernel = Request::Write(Box::new(self.database.erasure().admit_erase_ancestry(request).await?));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility);
         if request.validates_only() {

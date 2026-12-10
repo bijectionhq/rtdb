@@ -72,7 +72,7 @@ impl Predecessor for View {
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
 
-    fn family_root(&self) -> bool { !self.forked }
+    fn has_open_ancestor(&self) -> bool { self.forked }
 
     fn covered(&self, _: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { Ok(!self.building.contains(identity)) }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
@@ -793,7 +793,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
-        fn family_root(&self) -> bool { self.0.family_root() }
+        fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
         fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { self.0.covered(table, identity) }
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)

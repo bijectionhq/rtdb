@@ -2832,6 +2832,25 @@ async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position
     rtdb_fold_persisted::ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
 }
 
+#[tokio::test]
+async fn a_fork_can_erase_after_its_ancestor_ends() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, _) = writer_with_history(&cell).await;
+    let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let erase = submission(&cell, &fork, 1, vec![], vec![erase_unit(UNIT)]);
+    let refused = submit(&mut fork, epoch, erase.clone()).await;
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::InvalidMutation { mutation: 0 }))));
+
+    drop(root);
+    cell.end(DATABASE).await;
+    let applied = submit(&mut fork, epoch, erase).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(newest_erase(&fork, CHILD).await, applied.basis.position());
+}
+
 /// R5c: a fork's own row carrying the unit, written before the root's erase, is masked at every cut once the fork
 /// holds the closure, by the fork's own resolution, whose entry names the root's erase and the unit's digest; a row of
 /// an unrelated unit is untouched.

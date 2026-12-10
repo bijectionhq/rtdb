@@ -21,8 +21,8 @@ impl MemoryDatabase {
         self.require_live()?;
         self.witness_time(witnessed);
         let now = self.retention.witnessed_time().0;
-        let family = self.erasures.lock().expect("memory erase ledger");
-        let due: Vec<_> = self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &family.units))
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
+        let due: Vec<_> = self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased))
             .flat_map(|(row, slots)| slots.armed().filter(|(_, armed)| armed.at_micros <= now)
                 .map(move |(role, armed)| (row.clone(), role.to_owned(), armed.event_id)))
             .collect();
@@ -46,9 +46,9 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fired deadline page size"));
         }
         let limit = if limit == 0 { DEFAULT_FIRED_PAGE_SIZE } else { limit as usize };
-        let family = self.erasures.lock().expect("memory erase ledger");
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
         let fired = self.state.deadlines.iter()
-            .filter(|(row, _)| rows.contains(row) && !self.state.deadline_row_erased(row, &family.units))
+            .filter(|(row, _)| rows.contains(row) && !self.state.deadline_row_erased(row, &erased))
             .flat_map(|(row, slots)| {
                 let mut pending = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot })
                     .collect::<Vec<_>>();
@@ -62,10 +62,10 @@ impl MemoryDatabase {
     }
 
     pub(super) fn restore_deadlines(&mut self, state: &mut State, cap: u64, marker: u64) {
-        let family = self.erasures.lock().expect("memory erase ledger");
-        self.masked_armings.extend(self.state.erased_armings(&family.units));
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
+        self.masked_armings.extend(self.state.erased_armings(&erased));
         let cap_time = self.timed_cut(cap, state).system_time;
-        let folded = state.deadlines.iter().filter(|(row, _)| !state.deadline_row_erased(row, &family.units))
+        let folded = state.deadlines.iter().filter(|(row, _)| !state.deadline_row_erased(row, &erased))
             .map(|(row, slots)| {
                 let armings = slots.folded_armings().filter(|(_, armed)| !self.masked_armings.contains(&armed.event_id))
                     .map(|(role, armed)| (role.to_owned(), armed)).collect();

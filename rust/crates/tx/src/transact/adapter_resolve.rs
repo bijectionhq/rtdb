@@ -208,7 +208,7 @@ struct ViewPredecessor {
     /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
-    root: bool,
+    has_open_ancestor: bool,
 }
 
 impl ViewPredecessor {
@@ -229,7 +229,7 @@ impl ViewPredecessor {
             head, key, receipt, definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             covered: BTreeMap::new(), deadlines: BTreeMap::new(),
-            root: view.meta().ancestors().is_empty(),
+            has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
         };
         if predecessor.receipt.is_some() {
             return Ok(predecessor);
@@ -387,7 +387,7 @@ impl Predecessor for ViewPredecessor {
         Ok(&self.unit_versions)
     }
 
-    fn family_root(&self) -> bool { self.root }
+    fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
 
     fn covered(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<bool, Refusal> {
         self.covered.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)

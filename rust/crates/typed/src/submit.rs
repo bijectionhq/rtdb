@@ -711,8 +711,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
-    /// Whether the database is the root of its fork family, with no ancestor: the only database an erase is issued at.
-    fn family_root(&self) -> bool;
+    /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
+    fn has_open_ancestor(&self) -> bool;
     /// Whether every live file of `table`'s generation at the head carries the section of the index whose projection
     /// is `identity`, staged there (wave 46 I5): a define naming it commits only then.
     fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal>;
