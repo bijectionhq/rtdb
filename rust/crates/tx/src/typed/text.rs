@@ -40,12 +40,7 @@ impl TextRead {
             ordered_bytes(term.as_bytes(), &mut suffix);
             ranges(&prefixes, &suffix)
         }).collect();
-        let window = match valid {
-            ValidSelect::All => ValidSlice { from: i64::MIN, to: i64::MAX },
-            ValidSelect::At(from) => ValidSlice { from: *from, to: from.saturating_add(1) },
-            ValidSelect::Overlaps(interval) => ValidSlice { from: interval.from, to: interval.to.unwrap_or(i64::MAX) },
-        };
-        Self { documents, postings, window, now }
+        Self { documents, postings, window: valid.section_window(), now }
     }
 
     pub fn section_range(&self) -> Option<KeyRange> {

@@ -79,6 +79,18 @@ rule ReadAtCut {
             if e.plus then e.rows else 0 - e.rows)
 }
 
+rule ReadTotal {
+    -- Wave 46 I6 and round-27 E7: a total is an ordered projection keyed by place and group values.
+    -- A replacement retracts each affected valid slice in full and asserts any fragments that remain.
+    -- The queried group's count and integer sums add the signed contributions of live slices intersecting the requested valid window.
+    -- Erase masks remove both signs of an erased version, so no counter increment or decrement enters the log.
+    when: TotalRead(state, candidate_entries, count)
+    requires: state.active_identity = state.projection.identity
+
+    ensures:
+        count = sum(e in candidate_entries: if e.plus then e.rows else 0 - e.rows)
+}
+
 rule RankTextAtCut {
     -- I4, round 27 converged 8 and E6: document count and length and each query term's document frequency are exact at the cut over the selected places.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe.

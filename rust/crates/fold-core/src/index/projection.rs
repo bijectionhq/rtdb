@@ -69,8 +69,7 @@ impl VectorRouting for FlatRouting {
 /// residual check (round-27 converged 1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// One entry per version, keyed by the values of `columns` in order.
-    Ordered { columns: Vec<String> },
+    Ordered(Ordered),
     /// One document entry per version (its token count) and one term entry per distinct token (its frequency).
     Text { column: String, analyzer: Analyzer },
     /// One entry per version holding a point, keyed by the leaf cell of the point.
@@ -78,6 +77,23 @@ pub enum Kind {
     /// One entry per version holding a vector of `dimensions`, keyed by its router generation and cell path, with a
     /// data-independent one-bit code as payload.
     Vector { column: String, dimensions: u16 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ordered {
+    /// One entry per version, keyed by the indexed columns.
+    Rows { columns: Vec<String> },
+    /// Signed valid slices, keyed by the group fields.
+    Total { group_by: Vec<String> },
+}
+
+impl Ordered {
+    fn columns(&self) -> &[String] {
+        match self {
+            Self::Rows { columns } => columns,
+            Self::Total { group_by } => group_by,
+        }
+    }
 }
 
 /// The leading byte of a text document entry's key after its place and partitions.
@@ -112,8 +128,9 @@ impl Projection {
         }
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
         match &self.kind {
-            Kind::Ordered { columns } => {
-                digest.update([1]);
+            Kind::Ordered(ordered) => {
+                digest.update([match ordered { Ordered::Rows { .. } => 1, Ordered::Total { .. } => 5 }]);
+                let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
                 for column in columns { text(&mut digest, column); }
             }
@@ -182,9 +199,9 @@ impl Projection {
         let keyed = |body: &[u8]| [prefix.as_slice(), body, id.as_slice()].concat();
         let mut entries = Vec::new();
         match &self.kind {
-            Kind::Ordered { columns } => {
+            Kind::Ordered(ordered) => {
                 let mut body = Vec::new();
-                for column in columns {
+                for column in ordered.columns() {
                     if !ordered_field(&row.field(column), &mut body) { return Derived::default(); }
                 }
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
@@ -249,7 +266,8 @@ impl Projection {
     /// Refuses a projection whose kind has no column, or whose summed columns repeat.
     pub fn validate(&self) -> Result<()> {
         let empty = match &self.kind {
-            Kind::Ordered { columns } => columns.is_empty() || columns.iter().any(String::is_empty),
+            Kind::Ordered(Ordered::Rows { columns }) => columns.is_empty() || columns.iter().any(String::is_empty),
+            Kind::Ordered(Ordered::Total { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
             Kind::Vector { column, dimensions } => column.is_empty() || *dimensions == 0,
         };
@@ -316,7 +334,7 @@ mod tests {
 
     #[test]
     fn an_ordered_entry_leads_with_its_place_then_its_values_then_its_id() {
-        let ordered = projection(Kind::Ordered { columns: vec!["rank".to_owned()] });
+        let ordered = projection(Kind::Ordered(Ordered::Rows { columns: vec!["rank".to_owned()] }));
         let low = ordered.derive(&version(1, [("rank", Owned::Int(1))]), &FlatRouting);
         let high = ordered.derive(&version(2, [("rank", Owned::Int(2))]), &FlatRouting);
         assert_eq!(low.entries.len(), 1);
@@ -337,7 +355,10 @@ mod tests {
 
     #[test]
     fn a_delta_retracts_the_superseded_version_and_asserts_the_new_one() {
-        let ordered = Projection { sums: vec!["rank".to_owned()], ..projection(Kind::Ordered { columns: vec!["rank".to_owned()] }) };
+        let ordered = Projection {
+            sums: vec!["rank".to_owned()],
+            ..projection(Kind::Ordered(Ordered::Total { group_by: vec!["rank".to_owned()] }))
+        };
         let before = version(1, [("rank", Owned::Int(4))]);
         let after = version(2, [("rank", Owned::Int(9))]);
         let delta = ordered.delta((7, 70), Some(&before), Some(&after), &FlatRouting);
@@ -380,6 +401,6 @@ mod tests {
         assert_ne!(base.identity(), other_analyzer.identity());
         assert_ne!(base.identity(), filtered.identity());
         assert_eq!(base.identity(), base.clone().identity());
-        assert!(projection(Kind::Ordered { columns: Vec::new() }).validate().is_err());
+        assert!(projection(Kind::Ordered(Ordered::Rows { columns: Vec::new() })).validate().is_err());
     }
 }

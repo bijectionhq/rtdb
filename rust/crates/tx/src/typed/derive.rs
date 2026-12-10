@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 pub use rtdb_fold_core::index::projection::VersionId;
 use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
-    index::{projection::{FlatRouting, Kind, Projection, RowImage}, section::{Section, Sign, SignedEntry, ValidSlice}},
+    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage}, section::{Section, Sign, SignedEntry, ValidSlice}},
 };
 use std::sync::Arc;
 
@@ -40,7 +40,12 @@ use super::{cells, model::{Defined, ID, IndexKind, Row, TableDef, TableName}};
 pub fn projection(kind: &IndexKind) -> Option<Projection> {
     match kind {
         IndexKind::Ordered { columns } => Some(Projection {
-            kind: Kind::Ordered { columns: columns.clone() }, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
+            kind: Kind::Ordered(Ordered::Rows { columns: columns.clone() }),
+            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
+        }),
+        IndexKind::Total { group_by, sums } => Some(Projection {
+            kind: Kind::Ordered(Ordered::Total { group_by: group_by.clone() }),
+            filters: Vec::new(), partitions: Vec::new(), sums: sums.clone(),
         }),
         IndexKind::Text { column, analyzer } => Some(Projection {
             kind: Kind::Text { column: column.clone(), analyzer: analyzer.0 },
@@ -145,7 +150,7 @@ fn signed(
     projection: &Projection, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
-    if matches!(projection.kind, Kind::Text { .. }) {
+    if matches!(projection.kind, Kind::Text { .. } | Kind::Ordered(Ordered::Total { .. })) {
         let derived = projection.derive(image, &FlatRouting);
         for &(from, to) in slices {
             if from >= to { continue; }
@@ -179,12 +184,20 @@ fn derive_event(
         let previous = std::mem::take(&mut version.remaining);
         version.remaining = outside(&previous, replaced);
         if let Some(stamp) = stamp {
-            let ended: Vec<_> = previous.into_iter().map(|(from, to)| (from.max(replaced.0), to.min(replaced.1)))
+            let ended: Vec<_> = previous.iter().map(|&(from, to)| (from.max(replaced.0), to.min(replaced.1)))
                 .filter(|(from, to)| from < to).collect();
             if !ended.is_empty() {
                 for (projection, key) in indexes {
-                    signed(projection, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(),
-                        delta.entry(key.clone()).or_default());
+                    let entries = delta.entry(key.clone()).or_default();
+                    if matches!(projection.kind, Kind::Ordered(Ordered::Total { .. })) {
+                        let replaced_slices: Vec<_> = previous.iter().copied()
+                            .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
+                        let fragments = outside(&replaced_slices, replaced);
+                        signed(projection, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
+                        signed(projection, stamp, &version.image, Sign::Plus, &fragments, true, entries);
+                    } else {
+                        signed(projection, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
+                    }
                 }
             }
         }
@@ -516,6 +529,37 @@ mod tests {
         assert_eq!(section_keys(&defined.def, 7).map(|(name, ..)| name).collect::<Vec<_>>(), ["by_part", "by_text"]);
         assert_ne!(section_key(&defined.def, "by_text", 7), section_key(&defined.def, "by_part", 7));
         assert_eq!(section_key(&defined.def, "by_part", 7).unwrap().generation, 7);
+    }
+
+    #[test]
+    fn total_retractions_preserve_the_valid_fragments_and_respect_expiry_and_erase() {
+        use crate::typed::{filter::ValidSelect, query::Answer, total};
+
+        let mut defined = parts();
+        defined.def.valid_time = true;
+        defined.def.expires = true;
+        defined.def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+        defined.def.indexes[0].kind = IndexKind::Total { group_by: vec!["part".into()], sums: vec!["amount".into()] };
+        let mut original = row(b"a", b"one");
+        original.columns.insert("amount".into(), Value::Int64(7));
+        let mut overwrite = original.clone();
+        overwrite.columns.insert("amount".into(), Value::Int64(11));
+        overwrite.expires = Some(25);
+        let mut before = put(1, 1, &original);
+        before.valid_time = Interval::from_micros(0, 30).unwrap();
+        let mut after = put(1, 2, &overwrite);
+        after.valid_time = Interval::from_micros(10, 20).unwrap();
+        let erased = EraseMask::new([version_of(&before)]);
+        let mask = EraseMask::default();
+        let entries = derive_rows(&defined, 0, vec![before, after]).unwrap().into_values().next().unwrap();
+        let sections = [Section::new(entries)];
+        let ranges = [ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()];
+        let total = |cut, valid, now, mask| total::answer::<()>(&IndexRead { sections: &sections, cut, mask }, &ranges, valid, now, 1).unwrap();
+        assert_eq!(total(1, ValidSelect::All, 10, &mask), Answer::Total { count: 1, sums: vec![7] });
+        assert_eq!(total(2, ValidSelect::All, 20, &mask), Answer::Total { count: 3, sums: vec![25] });
+        assert_eq!(total(2, ValidSelect::At(15), 20, &mask), Answer::Total { count: 1, sums: vec![11] });
+        assert_eq!(total(2, ValidSelect::All, 25, &mask), Answer::Total { count: 2, sums: vec![14] });
+        assert_eq!(total(2, ValidSelect::All, 20, &erased), Answer::Total { count: 1, sums: vec![11] });
     }
 
     #[test]

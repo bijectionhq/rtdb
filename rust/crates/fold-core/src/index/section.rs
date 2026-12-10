@@ -401,6 +401,12 @@ impl<'a> IndexRead<'a> {
         self.scan_valid(range, window, now).fold(Summary::default(), |total, entry| total.add(&entry.summary))
     }
 
+    /// Totals whose retractions name the whole asserted slice.
+    /// At any valid window a retraction removes exactly the contribution of the slice it names.
+    pub fn summary_slices(&self, range: &KeyRange, window: ValidSlice, now: i64, sums: usize) -> Summary {
+        self.summarize(range, sums, |entry| valid_weight(entry, window, now) > 0)
+    }
+
     fn summarize(&self, range: &KeyRange, sums: usize, applies: impl Fn(&SignedEntry) -> bool) -> Summary {
         self.sections.iter()
             .flat_map(|section| section.in_range(range).iter())

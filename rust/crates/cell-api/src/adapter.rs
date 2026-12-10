@@ -262,7 +262,7 @@ pub fn typed_read_page(
 /// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
 /// and, ranked, its score.
 fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
-    use proto::answer::{Answer as Wire, Groups, Rows};
+    use proto::answer::{Answer as Wire, Groups, Rows, Total};
     use rtdb_tx::typed::query::Answer;
 
     let extra = |origin: &AdapterOrigin, score| typed_rows::ReadExtra { origin: origin.position, origin_database: origin.database, score };
@@ -276,6 +276,10 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
         }
         Answer::Count(count) => Wire::Count(*count),
         Answer::Groups(groups) => Wire::Groups(Groups { groups: groups.iter().map(typed_wire::group_to_wire).collect() }),
+        Answer::Total { count, sums } => Wire::Total(Total {
+            count: *count,
+            sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+        }),
         Answer::Ranked(ranked) => {
             let (rows, extras): (Vec<_>, Vec<_>) =
                 ranked.iter().map(|((row, origin), score)| (row.clone(), extra(origin, Some(score.0)))).unzip();

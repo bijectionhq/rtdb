@@ -23,6 +23,10 @@ A query naming no place and no family selects every place and seeks its table wh
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_tx::typed::index::predicate_seek`).
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
+A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
+The query predicate supplies the selected places and valid window.
+The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
+`Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
 The page returns each queried table's definition at the cut, so a client that ranks the rows a query selected finds its index's column; RTDB builds no further ranking into the adapter.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.

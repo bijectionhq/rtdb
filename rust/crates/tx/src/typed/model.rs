@@ -267,6 +267,8 @@ pub enum IndexKind {
     Vector { column: String },
     /// Distance and containment over one `Point` column.
     Spatial { column: String },
+    /// An ordered projection over group fields with a count and integer sums.
+    Total { group_by: Vec<String>, sums: Vec<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -384,6 +386,12 @@ impl TableDef {
                     !columns.is_empty()
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
                         && columns.iter().all(|column| fits(column, &ColumnType::ordered))
+                }
+                IndexKind::Total { group_by, sums } => {
+                    group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
+                        && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
+                        && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()
+                        && sums.iter().all(|column| fits(column, &|ty| *ty == ColumnType::Int64))
                 }
                 IndexKind::Text { column, .. } => fits(column, &|ty| *ty == ColumnType::Utf8),
                 IndexKind::Vector { column } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. })),
@@ -552,6 +560,10 @@ mod tests {
         let mut def = held_table();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+        def.indexes.push(IndexDef {
+            name: "by_note_total".to_owned(),
+            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()] },
+        });
         let bytes = crate::family::typed::table_def(&def).encode_to_vec();
         let decoded = crate::family::typed::table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);

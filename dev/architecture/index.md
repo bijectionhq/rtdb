@@ -40,6 +40,12 @@ The writer derives them at apply from the row it writes and the before-image it 
 - A staged write carries the signed entries it derives (`StagedWrite::with_index`), a key for every index of every typed table it writes.
   The typed store derives them in `rtdb-tx::typed::derive` from the versions the write starts from, read from each written row's history at the write's basis (`RowHistories`): the leader reads them in its decision's read set (a history it did not read is a miss, prefetched before it decides again), and a follower or replay prefetches them at its head before the synchronous apply (`TransactState::index_reads`, `Committed::make_resident`).
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
+- A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared integer sums.
+  Its entries name exact valid slices.
+  An overwrite retracts the previous slices it touches and asserts their surviving fragments, so a valid window counts only the live slices that intersect it.
+  An expiry excludes both signs at the expiry time and an erase masks both signs by version.
+  The read adds these signed section contributions at the selected cut.
+  An `erased: true` total whose contributions have no surviving versions still belongs to the caller's counter-row protocol.
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
   A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output: each entry goes with the output holding the event that wrote it (an assertion with its own version, a retraction with its row's first event at its system time), so every file's section holds exactly the entries its own rows wrote.

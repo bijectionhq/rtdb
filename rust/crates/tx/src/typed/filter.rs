@@ -242,6 +242,15 @@ pub enum ValidSelect {
 }
 
 impl ValidSelect {
+    pub fn section_window(self) -> rtdb_fold_core::index::section::ValidSlice {
+        use rtdb_fold_core::index::section::ValidSlice;
+        match self {
+            Self::All => ValidSlice { from: i64::MIN, to: i64::MAX },
+            Self::At(from) => ValidSlice { from, to: from.saturating_add(1) },
+            Self::Overlaps(interval) => ValidSlice { from: interval.from, to: interval.to.unwrap_or(i64::MAX) },
+        }
+    }
+
     pub fn admits(&self, valid: &ValidTime) -> bool {
         match self {
             Self::All => true,

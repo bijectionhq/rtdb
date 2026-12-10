@@ -154,11 +154,12 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
 }
 
 fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
-    use proto::typed_index_def::{Kind, Ordered};
+    use proto::typed_index_def::{Kind, Ordered, Total};
     proto::TypedIndexDef {
         name: Some(index.name.clone()),
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+            IndexKind::Total { group_by, sums } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone() }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column } => Kind::Vector(column.clone()),
             IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
@@ -176,6 +177,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
         name: required(index.name, "an index's name")?,
         kind: match required(index.kind, "an index's kind")? {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
+            Kind::Total(total) => IndexKind::Total { group_by: total.group_by, sums: total.sums },
             Kind::Text(column) => IndexKind::Text {
                 column,
                 analyzer: index.text_analyzer.map(TryInto::try_into).transpose()

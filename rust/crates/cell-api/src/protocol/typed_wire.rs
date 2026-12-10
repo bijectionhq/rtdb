@@ -104,6 +104,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             name: index.name.clone(),
             kind: match index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))? {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
+                Kind::Total(total) => IndexKind::Total { group_by: total.group_by.clone(), sums: total.sums.clone() },
                 Kind::Text(column) => IndexKind::Text {
                     column: column.clone(),
                     analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
@@ -121,7 +122,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
 }
 
 pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
-    use proto::index_def::{Kind, Ordered};
+    use proto::index_def::{Kind, Ordered, Total};
     proto::TableDef {
         table: Some(table_to_wire(&def.table)),
         columns: def.columns.iter().map(|column| proto::ColumnDef {
@@ -134,6 +135,7 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             name: index.name.clone(),
             kind: Some(match &index.kind {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+                IndexKind::Total { group_by, sums } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone() }),
                 IndexKind::Text { column, .. } => Kind::Text(column.clone()),
                 IndexKind::Vector { column } => Kind::Vector(column.clone()),
                 IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
@@ -287,6 +289,10 @@ pub fn query(query: &proto::Query) -> Result<Query, Status> {
                 WireMeasure::Min(column) => Measure::Min(column.clone()),
                 WireMeasure::Max(column) => Measure::Max(column.clone()),
             })).collect::<Result<_, Status>>()?,
+        },
+        Wire::Total(total) => Shape::Total {
+            index: total.index.clone(),
+            group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
         },
         Wire::Text(text) => Shape::Text {
             index: text.index.clone(), query: text.query.clone(), project: projection(text.project.as_ref()), limit: text.limit,

@@ -559,12 +559,17 @@ message TypedIndexDef {
   message Ordered {
     repeated string columns = 1;
   }
+  message Total {
+    repeated string group_by = 1;
+    repeated string sums = 2;
+  }
   optional string name = 1;
   oneof kind {
     Ordered ordered = 2;
     string text = 3;
     string vector = 4;
     string spatial = 5;
+    Total total = 20;
   }
   optional string text_analyzer = 6;
 }

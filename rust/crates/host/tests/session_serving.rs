@@ -1427,6 +1427,64 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     }
 }
 
+#[tokio::test]
+async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Evidence, Mutation, Term},
+        typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}},
+    };
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let mut definition = notes_definition();
+    let Mutation::Define(def) = &mut definition else { unreachable!() };
+    def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+    def.indexes.push(IndexDef {
+        name: "total_by_text".into(),
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()] },
+    });
+    let installed = submit_typed!(&writer, epoch, 0, vec![definition]);
+    assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
+    let put = |id: &[u8], place: &[u8], group: &str, amount| {
+        let mut op = note_write(id, Some(group));
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.place = place.to_vec();
+        row.columns.insert("amount".into(), Term::Value(amount));
+        op
+    };
+    let at = submit_typed!(&writer, epoch, 1, vec![
+        put(b"a", b"public", "picked", Value::Int64(i64::MAX)),
+        put(b"b", b"public", "picked", Value::Int64(i64::MAX)),
+        put(b"nullable", b"public", "picked", Value::Null),
+        put(b"other-place", b"other", "picked", Value::Int64(19)),
+    ]);
+    assert!(matches!(at.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let head = submit_typed!(&writer, epoch, 2, vec![
+        put(b"a", b"public", "elsewhere", Value::Int64(19)),
+        note_write(b"b", None),
+        put(b"live", b"public", "picked", Value::Int64(-4)),
+    ]);
+    assert!(matches!(head.adapter, Some(Evidence::Applied { .. })));
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let query = notes_query(Shape::Total { index: "total_by_text".into(), group: vec![Value::Utf8("picked".into())] });
+    for (cut, count, sum) in [(at, 3, 2 * i128::from(i64::MAX)), (head, 2, -4)] {
+        let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.basis.position()), NoEvidence, &cancel).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Total { count, sums: vec![sum] });
+        assert_eq!(page.work[&notes().table_ref()].ordered_versions, 0);
+    }
+}
+
 /// R11 on a read at any cut (SHARD-v2 §6): a typed read answers a row only while it is live at the cut's own time. The
 /// same `read_typed_at` serves a shard's head, an exact cut, a follower and a pinned cut's rows, so each hides a row its
 /// cut's time has reached the expiry of, and an earlier cut still shows it.

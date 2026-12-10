@@ -178,6 +178,11 @@ message ColumnDef {
 // _place leads every index.
 message IndexDef {
   message Ordered { repeated string columns = 1; }
+  message Total {
+    repeated string group_by = 1;
+    // Int64 columns, in answer order. A null contributes zero.
+    repeated string sums = 2;
+  }
   string name = 1;
   oneof kind {
     Ordered ordered = 2;
@@ -187,6 +192,7 @@ message IndexDef {
     string vector = 4;
     // Distance and containment over one Point column.
     string spatial = 5;
+    Total total = 20;
   }
   // For a text index. Defaults to "simple". Language analyzers ending in
   // "_stop" remove that language's stop words.
@@ -860,6 +866,12 @@ message Query {
     repeated string group_by = 1;
     repeated Measure measures = 2;
   }
+  // Reads a single group from a total projection. The predicate selects
+  // places and valid time.
+  message Total {
+    string index = 1;
+    repeated TypedValue group = 2;
+  }
   message Text {
     string index = 1;
     string query = 2;
@@ -900,6 +912,7 @@ message Query {
     Text text = 5;
     Vector vector = 6;
     Spatial spatial = 7;
+    Total total = 20;
   }
 }
 
@@ -1018,12 +1031,19 @@ message Answer {
     Keyset resume = 2;
   }
   message Groups { repeated Group groups = 1; }
+  message Total {
+    uint64 count = 1;
+    // Exactly 16 bytes per sum, signed two's-complement, most significant
+    // byte first. Sums are in the order declared by IndexDef.Total.
+    repeated bytes sums = 2;
+  }
   oneof answer {
     Rows rows = 1;
     uint64 count = 2;
     Groups groups = 3;
     // Rows best first, each with its _score.
     Rows ranked = 4;
+    Total total = 20;
   }
 }
 

@@ -90,7 +90,7 @@ impl IndexSurface {
     pub fn of(kind: &Kind) -> &'static [IndexSurface] {
         match kind {
             Kind::Vector { .. } => &[Self::Sections, Self::Head, Self::Router],
-            Kind::Ordered { .. } | Kind::Text { .. } | Kind::Spatial { .. } => &[Self::Sections, Self::Head],
+            Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { .. } => &[Self::Sections, Self::Head],
         }
     }
 }

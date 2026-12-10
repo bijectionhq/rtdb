@@ -38,7 +38,7 @@ use rtdb_tx::typed::{
     cells,
     derive::{TypedDerivation, VersionId, section_key, version_of},
     index::{self, Index, ReadSeek},
-    model::{Defined, IndexKind, Row, TableDef, TableName, held_table},
+    model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     query::{Answer, Query, Shape},
     text::TextRead,
 };
@@ -126,7 +126,7 @@ pub(crate) async fn read_typed_at(
     let names: BTreeSet<TableName> = queries.iter().map(|query| query.predicate.table.clone()).collect();
     let mut opened: BTreeSet<TableRef> = names.iter().map(TableName::table_ref).collect();
     opened.extend(queries.iter()
-        .filter(|query| !query.predicate.families.is_empty() || (is_text(query) && query.predicate.every_place()))
+        .filter(|query| !query.predicate.families.is_empty() || (is_section_query(query) && query.predicate.every_place()))
         .map(|query| Index::Places.of(&query.predicate.table)));
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
@@ -142,36 +142,47 @@ pub(crate) async fn read_typed_at(
     let indexed = if entry_tables.is_empty() { None } else { Some(OrderedRanges::open(head, storage, cut, &entry_tables).await?) };
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut work = BTreeMap::new();
-    let mut ranked = BTreeMap::new();
+    let mut section_answers = BTreeMap::new();
     let derivation = TypedDerivation { definitions: definitions.clone() };
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| query.predicate.table == *name).collect();
         let families: BTreeSet<Vec<u8>> = selected.iter().flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
-        let all_ranked_places = selected.iter().any(|(_, query)| is_text(query) && query.predicate.every_place());
+        let all_section_places = selected.iter().any(|(_, query)| is_section_query(query) && query.predicate.every_place());
         let mut pages = 0u64;
         let mut versions = 0u64;
         let mut members = BTreeSet::new();
-        if all_ranked_places || !families.is_empty() {
-            let ranges = if all_ranked_places { vec![index::whole_range()] }
+        if all_section_places || !families.is_empty() {
+            let ranges = if all_section_places { vec![index::whole_range()] }
                 else { families.iter().map(|family| index::family_entries(family)).collect() };
             let found = seek_ranges(&captured, &Index::Places.of(name), ranges, &mut admission).await?;
             (pages, versions) = (found.pages, found.versions);
             for (id, _) in found.entries.into_iter().flatten() {
                 let EntityId::Binary(key) = id else { continue };
-                if let Some((place, _)) = split_ordered_place(&key) && (all_ranked_places || families.contains(family_of(&place))) {
+                if let Some((place, _)) = split_ordered_place(&key) && (all_section_places || families.contains(family_of(&place))) {
                     members.insert(place);
                 }
             }
         }
-        for &(number, query) in selected.iter().filter(|(_, query)| is_text(query)) {
-            let (answer, cost) = text_answer(&captured, cut, defined, query, &members, &derivation, &mut admission).await?;
-            ranked.insert(number, answer);
-            pages = pages.saturating_add(cost.ordered_pages);
-            versions = versions.saturating_add(cost.ordered_versions);
+        for &(number, query) in &selected {
+            match &query.shape {
+                Shape::Text { .. } => {
+                    let (answer, cost) = text_answer(&captured, cut, defined, query, &members, &derivation, &mut admission).await?;
+                    section_answers.insert(number, answer);
+                    pages = pages.saturating_add(cost.ordered_pages);
+                    versions = versions.saturating_add(cost.ordered_versions);
+                }
+                Shape::Total { index, group } => {
+                    let answer = total_answer(
+                        &captured, cut, defined, &query.predicate, index, group, &members, &derivation, &mut admission,
+                    ).await?;
+                    section_answers.insert(number, answer);
+                }
+                _ => {}
+            }
         }
-        let selected: Vec<_> = selected.into_iter().filter(|(_, query)| !is_text(query)).map(|(_, query)| &query.predicate).collect();
+        let selected: Vec<_> = selected.into_iter().filter(|(_, query)| !is_section_query(query)).map(|(_, query)| &query.predicate).collect();
         // A query no index serves reads every row at its places, or the whole table where it selects every place; one
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
@@ -243,14 +254,21 @@ pub(crate) async fn read_typed_at(
     }
     let answers = queries.iter().enumerate().map(|(number, query)| {
         let def = &definitions[&query.predicate.table].def;
-        let answer = ranked.remove(&number).or_else(|| query.answer(def, &rows[&query.predicate.table]))
-            .ok_or_else(|| invalid_predicate("No section plan for the ranked query"))?;
+        let answer = section_answers.remove(&number).or_else(|| query.answer(def, &rows[&query.predicate.table]))
+            .ok_or_else(|| invalid_predicate("No section plan for the query"))?;
         Ok(TypedAnswer { def: def.clone(), answer })
     }).collect::<Result<Vec<_>>>()?;
     Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
 }
 
-fn is_text(query: &Query) -> bool { matches!(query.shape, Shape::Text { .. }) }
+fn is_section_query(query: &Query) -> bool { matches!(query.shape, Shape::Text { .. } | Shape::Total { .. }) }
+
+fn section_places(
+    predicate: &rtdb_tx::typed::filter::Predicate, members: &BTreeSet<Vec<u8>>,
+) -> BTreeSet<Vec<u8>> {
+    predicate.places.iter().cloned()
+        .chain(members.iter().filter(|place| predicate.admits_place(place)).cloned()).collect()
+}
 
 fn invalid_predicate(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
@@ -262,8 +280,7 @@ async fn text_answer(
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Text { index: name, query: terms, project, limit } = &query.shape else { unreachable!() };
     let Some(IndexKind::Text { analyzer, .. }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
-    let selected = query.predicate.places.iter().cloned()
-        .chain(members.iter().filter(|place| query.predicate.admits_place(place)).cloned()).collect();
+    let selected = section_places(&query.predicate, members);
     let text = TextRead::new(&selected, *analyzer, terms, &query.predicate.valid, cut.system_time.0);
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let Some(range) = text.section_range() else { return Ok((Answer::Ranked(Vec::new()), work)); };
@@ -294,6 +311,25 @@ async fn text_answer(
         }
     }
     Ok((Answer::Ranked(answers), work))
+}
+
+async fn total_answer(
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, predicate: &rtdb_tx::typed::filter::Predicate,
+    name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
+) -> Result<Answer<AdapterRow>> {
+    let Some(IndexKind::Total { sums, .. }) = defined.def.index(name).map(|index| &index.kind) else {
+        return Err(invalid_predicate("No total projection"));
+    };
+    let ranges: Vec<_> = section_places(predicate, members).iter()
+        .map(|place| index::ordered_prefix(place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable")))
+        .collect::<Result<_>>()?;
+    let Some((first, last)) = ranges.first().zip(ranges.last()) else {
+        return Ok(Answer::Total { count: 0, sums: vec![0; sums.len()] });
+    };
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
+    let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
+    rtdb_tx::typed::total::answer(&sections.read(), &ranges, predicate.valid, cut.system_time.0, sums.len())
 }
 
 /// The typed version slices this captured cut sees, before any query-specific filter or projection.
@@ -362,7 +398,7 @@ fn ordered_seeks(
     captured: &OrderedRanges<'_>, queries: &[Query], definitions: &BTreeMap<TableName, Defined>,
 ) -> BTreeMap<TableName, Vec<Option<IndexSeek>>> {
     let mut seeks: BTreeMap<TableName, Vec<Option<IndexSeek>>> = BTreeMap::new();
-    for query in queries.iter().filter(|query| !is_text(query)) {
+    for query in queries.iter().filter(|query| !is_section_query(query)) {
         let name = &query.predicate.table;
         let seek = definitions.get(name).and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
             ReadSeek::Places => None,

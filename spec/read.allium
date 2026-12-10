@@ -103,6 +103,9 @@ entity TypedRead {
     -- Statistics for scoring are independent of the row filter (index RankTextAtCut).
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
+    -- A total names a declared summarized ordered projection and one group tuple.
+    -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
+    -- Its exact result is the count of live valid slices and one signed integer sum per declared column.
     -- An entry names exactly a version visible at the cut; the query applies its whole filter to the rows read, so its
     -- answer is the one a seek of every row at its places gives.
     -- A query naming no place and no family selects every place.

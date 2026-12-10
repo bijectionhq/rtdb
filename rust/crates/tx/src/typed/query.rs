@@ -57,6 +57,7 @@ pub enum Shape {
     Text { index: String, query: String, project: Projection, limit: u32 },
     Vector { index: String, vector: Vec<F32>, project: Projection, limit: u32 },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32 },
+    Total { index: String, group: Vec<Value> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +79,7 @@ pub enum Answer<R> {
     Rows { rows: Vec<R>, resume: Option<Keyset> },
     Count(u64),
     Groups(Vec<Group>),
+    Total { count: u64, sums: Vec<i128> },
     /// Rows with their scores, best first.
     Ranked(Vec<(R, F64)>),
 }
@@ -146,6 +148,22 @@ impl Query {
                 }
                 Ok(())
             }
+            Shape::Total { index: name, group } => {
+                let Some(IndexKind::Total { group_by, .. }) = def.index(name).map(|index| &index.kind) else {
+                    return Err(format!("Table {} has no total projection {name}", def.table));
+                };
+                if self.predicate.filter.is_some() {
+                    return Err("A total selects its group by its group values".to_owned());
+                }
+                if group.len() != group_by.len() || !group.iter().zip(group_by).all(|(value, name)| {
+                    def.column(name).is_some_and(|column| {
+                        if value.is_null() { column.nullable } else { column.ty.admits(value) }
+                    })
+                }) {
+                    return Err(format!("The group values do not fit the total projection {name}"));
+                }
+                Ok(())
+            }
             Shape::Text { index: name, project: projection, .. } => {
                 project(projection)?;
                 index(name, &|kind| matches!(kind, IndexKind::Text { .. }))
@@ -198,7 +216,7 @@ impl Query {
                     measures: measures.iter().map(|measure| measured(measure, &rows)).collect(),
                 }).collect())
             }
-            Shape::Text { .. } => return None,
+            Shape::Text { .. } | Shape::Total { .. } => return None,
             Shape::Vector { index, vector, project, limit } => {
                 let IndexKind::Vector { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
                 let mut ranked: Vec<_> = selected.iter().filter_map(|(row, extra)| match row.columns.get(column) {
