@@ -16,17 +16,18 @@ with tempfile.TemporaryDirectory(prefix='trend-fixture-') as d:
     (out / 'deadmods.json').write_text(json.dumps({'dead': [{}, {}, {}]}))
     (out / 'concepts.json').write_text(json.dumps({'multi': {'spread': 8}, 'erasure': {'spread': 7}}))
     (out / 'stalerefs.txt').write_text('771 stale references in 206 files\n')
-    (out / 'purity.txt').write_text('PURITY: 122 effects in 18 pure crates\nCLOCK: 56 reads of the node clock\n')
+    (out / 'purity.txt').write_text('PURITY: 122 ambient effects in 18 pure crates: runtime 100, fs 22\n')
     trend = Path(d) / 'trend.jsonl'
     run = lambda *a: subprocess.run([sys.executable, '-I', '-B', str(script), '--file', str(trend), *a], capture_output=True, text=True)
     run('--append', str(out)); r = run('--append', str(out))
     rows = [json.loads(l) for l in trend.read_text().splitlines()]
     table = run().stdout
 want = dict(max_depth=2, band_inversions=1, unused_edges=1, dead_modules=3, concept_spread={'multi': 8, 'erasure': 7},
-            stale_refs=771, purity_violations=122, clock_violations=56)
+            stale_refs=771, purity_violations=122)
 checks = [
     ('one line per commit, re-measuring replaces it', r.returncode == 0 and len(rows) == 1, r.stderr),
-    ('the line holds every headline number', rows and {k: rows[0][k] for k in want} == want, rows),
+    ('the line holds exactly the current headline numbers',
+     rows and {k: v for k, v in rows[0].items() if k not in {'sha', 'date'}} == want, rows),
     ('the table prints the curve', 'spread.multi' in table and '771' in table, table),
 ]
 failed = [(n, x) for n, ok, x in checks if not ok]

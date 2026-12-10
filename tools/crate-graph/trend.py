@@ -10,7 +10,7 @@ import graphlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREND = os.path.join(HERE, 'trend.jsonl')
 COLUMNS = [('depth', 'max_depth'), ('inv', 'band_inversions'), ('unused', 'unused_edges'), ('deadmod', 'dead_modules'),
-           ('stale', 'stale_refs'), ('pure', 'purity_violations'), ('clock', 'clock_violations')]
+           ('stale', 'stale_refs'), ('pure', 'purity_violations')]
 
 
 def measure(out):
@@ -28,8 +28,7 @@ def measure(out):
         dead_modules=len(dead['dead']),
         concept_spread={k: v['spread'] for k, v in concepts.items()},
         stale_refs=first('stalerefs.txt', r'(\d+) stale references'),
-        purity_violations=first('purity.txt', r'PURITY: (\d+) effects'),
-        clock_violations=first('purity.txt', r'CLOCK: (\d+) reads'))
+        purity_violations=first('purity.txt', r'(?m)^PURITY: (\d+) ambient effects in \d+ pure crates:'))
 
 
 def git(*args):

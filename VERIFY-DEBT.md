@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(crate-graph): read the current purity report in trends` (r-fixup). Built: no. The trend fixture and manifest-only graph report ran. Cargo-backed report input was unrun.
+
 - `docs(typed): repoint transaction and window references` (r-fixup). Built: no. The manifest-only stale-reference check and adapter-window shell ran. Lean was unrun.
 
 - `test(reclaim): bind the condemned series to the Gone arm` (r-fixup). Built: no. From repo root, run `cargo test --locked -p rtdb-reclaim --lib disposal` for the disposal verdict.
