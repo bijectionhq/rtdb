@@ -595,17 +595,6 @@ impl Session {
 fn control_session_env(timezone: &str, database: &str, principal: &str) -> Result<Arc<SessionEnv>> {
     let zone = rtdb_value::zone::ZoneId::parse(timezone)
         .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
-    let raw = rtdb_budget::version::runtime_version();
-    let engine_version = match rtdb_budget::version::runtime_revision() {
-        Some(revision) => format!("XTDB @ {raw} [{revision}]"),
-        None => format!("XTDB @ {raw}"),
-    };
-    let identity = ServerIdentity {
-        version: format!("PostgreSQL 16 (XTDB {raw})"),
-        version_num: "160000".into(),
-        engine_version,
-        raw_version: raw.into(),
-    };
     let session_memory = MemoryBudget::new(32 << 20);
     SessionEnv::new(
         zone,
@@ -613,7 +602,7 @@ fn control_session_env(timezone: &str, database: &str, principal: &str) -> Resul
         principal,
         database,
         vec!["public".into()],
-        identity,
+        ServerIdentity::current(),
         &session_memory,
     )
 }

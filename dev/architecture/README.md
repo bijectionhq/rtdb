@@ -249,6 +249,7 @@ Route data operations through the session and lifecycle operations through the c
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
 The servers use auth, session and cell for admission and requests, and native-api and adapter-api for messages and framing.
+Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.

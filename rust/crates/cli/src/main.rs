@@ -10,6 +10,7 @@
 
 mod errors;
 mod arguments;
+mod provenance;
 mod grant_root;
 
 use std::path::Path;
@@ -50,11 +51,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         #[derive(serde::Serialize)]
         struct BuildInfo {
             #[serde(flatten)]
-            provenance: rtdb_budget::version::BuildInfo,
+            provenance: provenance::BuildInfo,
             local_process_protocol: u32,
         }
         return print(&BuildInfo {
-            provenance: rtdb_budget::version::compiled_build_info(),
+            provenance: provenance::compiled_build_info(),
             local_process_protocol: LOCAL_PROCESS_PROTOCOL,
         });
     }

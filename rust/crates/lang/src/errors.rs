@@ -220,3 +220,8 @@ pub const UNSUPPORTED_MIN_MAX_TYPE: Code = Code::new(
     "rtdb.query-operators/unsupported-min-max-type",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+
+pub const ALREADY_SELECTED: Code = Code::new(
+    "rtdb.version/already-selected",
+    Kind::Fault(FaultKind::Internal),
+);

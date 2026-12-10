@@ -265,7 +265,7 @@ impl Service {
         let mut entries = BTreeMap::new();
         for (info, value) in [
             (SqlInfo::FlightSqlServerName, driver.server_name),
-            (SqlInfo::FlightSqlServerVersion, rtdb_budget::version::runtime_version()),
+            (SqlInfo::FlightSqlServerVersion, rtdb_lang::env::version::runtime_version()),
         ] {
             if includes(info) {
                 entries.insert(info as u32, SqlInfoEntry::String(value));

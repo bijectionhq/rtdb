@@ -52,13 +52,13 @@ async fn session_information_keywords_aliases_and_scalar_calls_share_reference_v
     assert_eq!(query("SELECT CURRENT_USER,CURRENT_CATALOG,CURRENT_SCHEMA,CURRENT_SCHEMA() AS test_output_4,CURRENT_DATABASE(),pg_catalog.CURRENT_SCHEMA(),CURRENT_SCHEMAS(TRUE),CURRENT_SCHEMAS(FALSE) AS test_output_8,CURRENT_SETTING('search_path'),CURRENT_SETTING('server_version_num') AS test_output_10").await.unwrap(),
         [vec![text("xtdb"),text("xtdb"),text("public"),text("public"),text("xtdb"),text("public"),V::list(vec![text("pg_catalog"),text("public")]),V::list(vec![text("public")]),text("public"),text("160000")]]);
     assert_eq!(query("SELECT CURRENT_SCHEMAS(NULL),CURRENT_SETTING(NULL)").await.unwrap(), [vec![V::Null,V::Null]]);
-    assert_eq!(query("SELECT CURRENT_SETTING('xtdb.version')").await.unwrap(), [vec![text(rtdb_budget::version::runtime_version())]]);
+    assert_eq!(query("SELECT CURRENT_SETTING('xtdb.version')").await.unwrap(), [vec![text(rtdb_lang::env::version::runtime_version())]]);
     for source in ["SELECT VERSION()", "SELECT pg_catalog.VERSION()"] {
-        assert_eq!(query(source).await.unwrap(), [vec![text(&format!("PostgreSQL 16 (XTDB {})", rtdb_budget::version::runtime_version()))]]);
+        assert_eq!(query(source).await.unwrap(), [vec![text(&format!("PostgreSQL 16 (XTDB {})", rtdb_lang::env::version::runtime_version()))]]);
     }
-    let expected = match rtdb_budget::version::runtime_revision() {
-        Some(revision) => format!("XTDB @ {} [{revision}]",rtdb_budget::version::runtime_version()),
-        None => format!("XTDB @ {}",rtdb_budget::version::runtime_version()),
+    let expected = match rtdb_lang::env::version::runtime_revision() {
+        Some(revision) => format!("XTDB @ {} [{revision}]",rtdb_lang::env::version::runtime_version()),
+        None => format!("XTDB @ {}",rtdb_lang::env::version::runtime_version()),
     };
     assert_eq!(query("SELECT xt.VERSION()").await.unwrap(), [vec![text(&expected)]]);
 }

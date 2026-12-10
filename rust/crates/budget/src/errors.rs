@@ -14,10 +14,6 @@ pub const ALLOCATION_OVERFLOW: Code = Code::new(
     "rtdb.tx/allocation-overflow",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
 );
-pub const ALREADY_SELECTED: Code = Code::new(
-    "rtdb.version/already-selected",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const RTDB_ALLOCATION_OVERFLOW: Code = Code::new(
     "rtdb/allocation-overflow",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),

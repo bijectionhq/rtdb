@@ -7,5 +7,4 @@ pub mod future;
 pub mod kernel;
 pub mod lru;
 pub mod memory;
-pub mod version;
 pub mod errors;

@@ -662,20 +662,6 @@ pub struct QueryContext {
     read_ctx: rtdb_unit_store::ReadContextSlot,
 }
 
-fn default_server_identity() -> rtdb_lang::ServerIdentity {
-    let raw = rtdb_budget::version::runtime_version();
-    let engine_version = match rtdb_budget::version::runtime_revision() {
-        Some(revision) => format!("XTDB @ {raw} [{revision}]"),
-        None => format!("XTDB @ {raw}"),
-    };
-    rtdb_lang::ServerIdentity {
-        version: format!("PostgreSQL 16 (XTDB {raw})"),
-        version_num: "160000".into(),
-        engine_version,
-        raw_version: raw.into(),
-    }
-}
-
 fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::SessionEnv>> {
     let zone = rtdb_value::zone::ZoneId::parse(timezone)
         .unwrap_or_else(|_| rtdb_value::zone::ZoneId::utc());
@@ -686,7 +672,7 @@ fn default_session_env(timezone: &str, database: &str) -> Result<Arc<rtdb_lang::
         "xtdb",
         database,
         vec!["public".into()],
-        default_server_identity(),
+        rtdb_lang::ServerIdentity::current(),
         &session_memory,
     )
 }

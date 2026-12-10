@@ -4023,3 +4023,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - r2-outbound slice 2, typed egress grants and metadata. Built: no. From the repo root run `cargo test --locked -p rtdb-outbound --lib infrastructure`.
 - `tidy(value): relocate passive coordinate and keying vocabulary` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-value --lib coordinates_order`, `cargo test --locked -p rtdb-fold-core --lib intake` and `cargo test --locked -p rtdb-reclaim --lib history`; Verus reclaim_kernel.
 - `tidy(writer): rename fork preparation records` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-writer --lib fork`.
+- `tidy(lang): centralize server identity construction` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-lang --lib env::version`, `cargo test --locked -p rtdb-sql --test session_info` and `cargo test --locked -p rtdb-cli compiled_build_info`.

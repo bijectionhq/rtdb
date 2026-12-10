@@ -52,23 +52,13 @@ impl TestEnv {
     pub fn in_timezone(timezone: &str) -> Self {
         let session_budget = MemoryBudget::new(32 << 20);
         let zone = ZoneId::parse(timezone).unwrap_or_else(|_| ZoneId::utc());
-        let raw = rtdb_budget::version::runtime_version();
-        let engine_version = match rtdb_budget::version::runtime_revision() {
-            Some(rev) => format!("XTDB @ {raw} [{rev}]"),
-            None => format!("XTDB @ {raw}"),
-        };
         let session = SessionEnv::new(
             zone,
             DeclaredLocale::root(),
             "xtdb",
             "xtdb",
             vec!["public".into()],
-            ServerIdentity {
-                version: format!("PostgreSQL 16 (XTDB {raw})"),
-                version_num: "160000".into(),
-                engine_version,
-                raw_version: raw.into(),
-            },
+            ServerIdentity::current(),
             &session_budget,
         )
         .unwrap();

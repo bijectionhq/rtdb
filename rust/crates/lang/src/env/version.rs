@@ -1,21 +1,5 @@
 use std::sync::OnceLock;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct BuildInfo {
-    pub schema_version: u32,
-    pub engine: &'static str,
-    pub version: &'static str,
-    pub revision: Option<&'static str>,
-    pub tzdb_version: &'static str,
-    pub tzdb_sha256: &'static str,
-}
-
-/// Identifies the compiled artifact and selected time-zone data, independently of runtime version overrides.
-/// The full revision is absent when the build did not supply `RTDB_REVISION`.
-pub fn compiled_build_info() -> BuildInfo {
-    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), tzdb_version: rtdb_value::zone::TZDB_VERSION, tzdb_sha256: rtdb_value::zone::TZDB_SHA256 }
-}
-
 /// The reference version this engine is compatible with: what the reference's own build of the tracked `main` reports.
 pub const XTDB_COMPATIBLE_VERSION: &str = "2.x-SNAPSHOT";
 
@@ -62,7 +46,6 @@ mod tests {
     fn default_version_matches_the_compatible_reference_version() {
         assert_eq!(DEFAULT_RUNTIME_VERSION, XTDB_COMPATIBLE_VERSION);
         assert_eq!(DEFAULT_RUNTIME_VERSION, "2.x-SNAPSHOT");
-        assert_eq!(compiled_build_info().version, env!("CARGO_PKG_VERSION"));
     }
 
     #[test]
@@ -86,6 +69,11 @@ mod tests {
         install_runtime_version(Some(" installed-version "), Some("0123456")).unwrap();
         assert_eq!(runtime_version(), "installed-version");
         assert_eq!(runtime_revision(), Some("0123456"));
+        let identity = super::super::ServerIdentity::current();
+        assert_eq!(identity.version, "PostgreSQL 16 (XTDB installed-version)");
+        assert_eq!(identity.version_num, "160000");
+        assert_eq!(identity.engine_version, "XTDB @ installed-version [0123456]");
+        assert_eq!(identity.raw_version, "installed-version");
         assert!(install_runtime_version(None, None).is_err());
     }
 }

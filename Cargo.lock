@@ -4342,7 +4342,6 @@ version = "0.1.0"
 dependencies = [
  "rtdb-adapter-api",
  "rtdb-adapter-server",
- "rtdb-budget",
  "rtdb-cell",
  "rtdb-deploy",
  "rtdb-effects",
@@ -4593,6 +4592,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-format",
  "rtdb-grpc",
+ "rtdb-lang",
  "rtdb-net",
  "rtdb-observe",
  "rtdb-session",

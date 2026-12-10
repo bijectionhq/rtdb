@@ -1,6 +1,8 @@
 //! Immutable per-session evaluation environment (`SessionEnv`, `DeclaredLocale`, `ServerIdentity`)
 //! shared across query execution, control handling, and static DML resolution.
 
+pub mod version;
+
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
@@ -53,6 +55,22 @@ pub struct ServerIdentity {
     pub version_num: String,
     pub engine_version: String,
     pub raw_version: String,
+}
+
+impl ServerIdentity {
+    pub fn current() -> Self {
+        let raw = version::runtime_version();
+        let engine_version = match version::runtime_revision() {
+            Some(revision) => format!("XTDB @ {raw} [{revision}]"),
+            None => format!("XTDB @ {raw}"),
+        };
+        Self {
+            version: format!("PostgreSQL 16 (XTDB {raw})"),
+            version_num: "160000".into(),
+            engine_version,
+            raw_version: raw.into(),
+        }
+    }
 }
 
 /// Immutable per-session evaluation environment held behind an `Arc` and replaced whole on `SET`.
