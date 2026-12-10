@@ -49,6 +49,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(adapter): publish shared floor and purge receipt evidence`: run `cargo test --locked -p rtdb-adapter-api`, `cargo test --locked -p rtdb-adapter-server --lib` and `cargo test --locked -p rtdb-host --test flight adapter`.
+- Per commit: `tidy(source-postgres): move source value admission out of pg-codec` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-source-postgres value::` and `cargo test --locked -p rtdb-pg-codec`.
 
 - `tidy(adapter): move adapter message generation to the client contract`: run `cargo test --locked -p rtdb-adapter-api` and `cargo test --locked -p rtdb-adapter-server --lib`.
 - `refactor(cell): run peers and gossip over the network port` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-cell --lib peer`, `cargo test --locked -p rtdb-cell --lib membership_gossips`, and `cargo test --locked -p rtdb-cell-api --lib root_admin`.

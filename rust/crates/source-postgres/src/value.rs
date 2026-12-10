@@ -5,14 +5,13 @@
 //! (`schema.type`) appears in the binding's folded `DecodeEnvironment::text_types`. OID-16384
 //! transit is never admitted here.
 
+use rtdb_pg_codec::{Format, PgType, read_text, read_value};
 use rtdb_record_decode::{
     DecodeContext, Refusal,
     admit::{admit_decimal_str, admit_utf8, admit_uuid_str},
 };
 use rtdb_source_state::RefusalCode;
 use rtdb_value::value::Value;
-
-use crate::{Format, PgType};
 
 /// Schema-qualified PostgreSQL column type identity from the catalog or pgoutput `Type` message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,13 +159,13 @@ pub fn decode_source_value(
             } else {
                 PgType::Float8s
             };
-            crate::float_array::read_value(pg, Format::Text, bytes)
+            read_value(pg, Format::Text, bytes)
                 .map_err(|e| Refusal::new(RefusalCode::InvalidField, e.to_string()))
         }
         (Format::Text, other) => {
             let text = admit_utf8(bytes)?;
             let oid = other.builtin_oid().expect("mapped type has builtin oid");
-            crate::text::read_text(oid, &text)
+            read_text(oid, &text)
                 .map_err(|e| Refusal::new(RefusalCode::InvalidField, e.to_string()))
         }
         (Format::Binary, PgSourceType::Text | PgSourceType::TextOptIn) => {
@@ -178,7 +177,7 @@ pub fn decode_source_value(
             } else {
                 PgType::Float8s
             };
-            crate::float_array::read_value(pg, Format::Binary, bytes)
+            read_value(pg, Format::Binary, bytes)
                 .map_err(|e| Refusal::new(RefusalCode::InvalidField, e.to_string()))
         }
         (Format::Binary, other) => {
@@ -189,7 +188,7 @@ pub fn decode_source_value(
                     format!("No binary PostgreSQL decoder for {other:?}"),
                 )
             })?;
-            crate::binary::read(pg, bytes)
+            read_value(pg, Format::Binary, bytes)
                 .map_err(|e| Refusal::new(RefusalCode::InvalidField, e.to_string()))
         }
     }

@@ -5199,8 +5199,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-format",
- "rtdb-record-decode",
- "rtdb-source-state",
  "rtdb-value",
  "serde",
  "serde_json",

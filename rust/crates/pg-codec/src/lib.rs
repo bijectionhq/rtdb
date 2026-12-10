@@ -6,7 +6,6 @@ mod interval;
 mod numeric;
 mod output;
 pub mod pg_type;
-pub mod source_value;
 mod text;
 
 pub use binary::read_source_binary_column;
@@ -36,15 +35,20 @@ impl EncodedValue {
 /// Reserves before decoding; the returned owner covers the value, excluding the borrowed input bytes.
 pub fn decode(ty: PgType, format: Format, bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<DecodedValue> {
     let reservation = memory.reserve(decode_bound(bytes)?)?;
-    let value = match (format, ty) {
-        (Format::Text, PgType::Float4s | PgType::Float8s) => float_array::read_value(ty, format, bytes)?,
-        (Format::Text, PgType::Float4) => Value::F32(bind::float32(std::str::from_utf8(bytes).map_err(invalid)?)?),
-        (Format::Text, PgType::Float8) => Value::F64(bind::float64(std::str::from_utf8(bytes).map_err(invalid)?)?),
-        (Format::Text, _) => text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?)?,
-        (Format::Binary, _) => binary::read(ty, bytes)?,
-    };
+    let value = read_value(ty, format, bytes)?;
     if value.retained_bytes()? > reservation.bytes() { return Err(size_error()); }
     Ok(DecodedValue { value, _reservation: reservation })
+}
+
+/// Decodes a value under the caller's reservation for the input and the decoded value.
+pub fn read_value(ty: PgType, format: Format, bytes: &[u8]) -> Result<Value> {
+    match (format, ty) {
+        (Format::Text, PgType::Float4s | PgType::Float8s) => float_array::read_value(ty, format, bytes),
+        (Format::Text, PgType::Float4) => bind::float32(std::str::from_utf8(bytes).map_err(invalid)?).map(Value::F32),
+        (Format::Text, PgType::Float8) => bind::float64(std::str::from_utf8(bytes).map_err(invalid)?).map(Value::F64),
+        (Format::Text, _) => text::read_text(ty.descriptor().oid as u32, std::str::from_utf8(bytes).map_err(invalid)?),
+        (Format::Binary, _) => binary::read(ty, bytes),
+    }
 }
 
 fn decode_bound(bytes: &[u8]) -> Result<usize> {

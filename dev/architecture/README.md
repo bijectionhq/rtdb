@@ -47,7 +47,7 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-format` owns the trie encoding and layout, table storage keys, the immutable copy-on-write page codec, and the plaintext log record encoding in `log_record`.
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
 `rtdb-observe` defines observation traits and the values they carry.
-`rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire, using `rtdb-record-decode` primitives for source value admission.
+`rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
 `rtdb-record-decode` owns pure synchronous record decoders (Avro, JSON, Connect JSON, Protobuf, primitives), `Refusal`, exact-conversion primitives, closed WHATWG charsets, and the native locale-free timestamp grammar.
 `rtdb-sql-syntax` owns the single RTDB SQL lexicon, lexer, recursive-descent + Pratt parser, exact RTDB-only AST, `ParseBudget`, and furthest-failure `SyntaxError`.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.

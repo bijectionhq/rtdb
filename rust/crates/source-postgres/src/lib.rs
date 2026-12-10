@@ -9,6 +9,7 @@ pub mod decoder;
 pub mod kind;
 pub mod reader;
 pub mod settings;
+mod value;
 pub mod wire;
 
 pub use decoder::{PgColumnDef, PgRelation, PgRowDecoder, PgTuplePayload};

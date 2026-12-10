@@ -1,18 +1,17 @@
-//! Pure synchronous PostgreSQL row decoder assembled from `rtdb-pg-codec::source_value` and
+//! Pure synchronous PostgreSQL row decoder assembled from `crate::value` and
 //! `rtdb-record-decode` primitives (Pass F §1.4, §3.3, M11, M15, D4, I10-19, I10-20, I10-21).
 //!
 //! - Emits `DecodedRow` directly with NO Arrow intermediate.
 //! - Refuses unmapped PostgreSQL types unless listed in `DecodeEnvironment::text_types`.
 //! - Refuses tuple/relation width mismatch as `DecodeError::Protocol` (never truncated).
 
-use rtdb_pg_codec::{
-    Format,
-    source_value::{PgTypeInfo, admit_source_type, decode_source_value},
-};
+use rtdb_pg_codec::Format;
 use rtdb_record_decode::{DecodeContext, DecodeError, DecodedRow, Decoder, RawRecord};
 use rtdb_source_state::RtdbCheck;
 use rtdb_value::{ordered::StructFields, value::Value};
 use serde::{Deserialize, Serialize};
+
+use crate::value::{PgTypeInfo, admit_source_type, decode_source_value};
 
 /// One PostgreSQL column description with schema-qualified type info (never raw OID-16384 transit).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
