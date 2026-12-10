@@ -9842,6 +9842,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("Stage registrations are opaque digests at exact cells",
+             "let digest = UnitDigest::of(unit);", "let digest = UnitDigest::of(b\"shared\");"),
+            ("Stage registrations are opaque digests at exact cells",
+             "let cell = crate::typed::placer::cell_in(keys, &table, place, &key);", "let cell = place.anchor_cell();"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "self.primary.iter().chain(self.alternative.iter().flat_map(|arm| &arm.on_false))", "self.primary.iter()"),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create);\n        }\n", ""),
+            ("Stage registers newly carried units in both arms and condition creates",
+             "if self.ops().any(|op| matches!(op, Mutation::Erase(_))) {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
         select = "a bounded add's headroom and refusal read the evolving state"

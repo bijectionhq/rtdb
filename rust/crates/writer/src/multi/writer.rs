@@ -259,10 +259,12 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         let head = self.head();
         let snapshot = head.snapshot();
-        part.validate_cell(snapshot, key.cell).map_err(|_| Anomaly::from_code(
-            rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range",
-        ))?;
-        let units = part.new_units();
+        let units = part.validate_stage(snapshot, key.cell).map_err(|error| {
+            if error == rtdb_tx::publication::PartError::WriterControl {
+                return Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure");
+            }
+            Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range")
+        })?.into_units();
         self.require_staging_units_open(&units).await?;
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let read = TransactState::receipt_read_key(&receipt_key, None);

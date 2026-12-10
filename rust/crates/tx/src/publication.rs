@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
-use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit};
+use rtdb_typed::{model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::UnitDigest};
 use sha2::{Digest as _, Sha256};
 
@@ -103,6 +103,23 @@ pub enum PartError {
     CellMismatch,
 }
 
+/// Protected staged rows grouped by unit and exact writing cell.
+/// The attach coordinator reads the owners of these cells at its grant.
+pub struct StageUnits(BTreeMap<Vec<u8>, BTreeSet<Cell>>);
+
+impl StageUnits {
+    /// Opaque registration inputs for an admitted Stage.
+    pub fn registrations(&self) -> impl Iterator<Item = (UnitDigest, Cell)> + '_ {
+        self.0.iter().flat_map(|(unit, cells)| {
+            let digest = UnitDigest::of(unit);
+            cells.iter().map(move |cell| (digest, *cell))
+        })
+    }
+
+    /// The caller can still receive an erased-unit refusal naming one of its supplied units.
+    pub fn into_units(self) -> BTreeSet<Vec<u8>> { self.0.into_keys().collect() }
+}
+
 impl Part {
     pub fn new(guards: Vec<Guard>, primary: Vec<Mutation>, alternative: Option<Alternative>) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(alternative.iter().flat_map(|arm| &arm.on_false));
@@ -159,14 +176,37 @@ impl Part {
     /// Validate both arms and condition adds before admitting durable bytes.
     pub fn validate_cell(&self, snapshot: &Snapshot, scope: PartCell) -> Result<(), PartError> {
         let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        Self::check_cell(snapshot, scope, self.ops(), self.condition_adds(), |table| {
-            if snapshot.contains_table(table) || scope == PartCell::HOME {
-                snapshot.placement(table)
-            } else {
-                // A definition can arrive in a different part. Verify its actual class again at Publish.
-                &placed
+        Self::check_cell(snapshot, scope, self.ops(), self.condition_adds(), |table| stage_class(snapshot, scope, table, &placed))
+    }
+
+    /// Validate a Stage and locate every unit it can carry in either arm or in a condition's counter creation.
+    pub fn validate_stage(&self, snapshot: &Snapshot, scope: PartCell) -> Result<StageUnits, PartError> {
+        if self.ops().any(|op| matches!(op, Mutation::Erase(_))) {
+            return Err(PartError::WriterControl);
+        }
+        self.validate_cell(snapshot, scope)?;
+        let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let keys = snapshot.lineage_keys();
+        let mut units: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+        let mut collect = |table: &TableName, name: &[u8], id: &[u8], attached: &BTreeSet<Vec<u8>>| {
+            if attached.is_empty() { return; }
+            let table = table.table_ref();
+            let place = crate::typed::placer::place_in(keys, stage_class(snapshot, scope, &table, &placed), name);
+            let key = rtdb_value::place::row_key(name, id);
+            let cell = crate::typed::placer::cell_in(keys, &table, place, &key);
+            for unit in attached { units.entry(unit.clone()).or_default().insert(cell); }
+        };
+        for op in self.ops() {
+            match op {
+                Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units),
+                Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create),
+                _ => {}
             }
-        })
+        }
+        for add in self.condition_adds() {
+            collect(&add.table, &add.place, &add.id, &add.units_on_create);
+        }
+        Ok(StageUnits(units))
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.
@@ -202,6 +242,17 @@ impl Part {
             }
         }
         Ok(())
+    }
+}
+
+fn stage_class<'a>(
+    snapshot: &'a Snapshot, scope: PartCell, table: &TableRef, provisional: &'a PlacementClass,
+) -> &'a PlacementClass {
+    if snapshot.contains_table(table) || scope == PartCell::HOME {
+        snapshot.placement(table)
+    } else {
+        // A definition can arrive in a different part. Verify its actual class again at Publish.
+        provisional
     }
 }
 
@@ -344,16 +395,26 @@ mod tests {
         assert_eq!(left.place(), right.place());
         let span = CellRange::new(left.number().unwrap().min(right.number().unwrap()),
             left.number().unwrap().max(right.number().unwrap()).checked_add(1)).unwrap();
+        let common = b"shared".to_vec();
+        let other = b"other".to_vec();
         let part = Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
                 table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),
-                delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+                delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
+                units_on_create: [common.clone()].into(),
             }]).unwrap()),
-            on_false: vec![Mutation::Delete { table, place: place.to_vec(), id: b"right".to_vec() }],
+            on_false: vec![Mutation::Put { table, row: rtdb_typed::submit::PutRow {
+                id: b"right".to_vec(), place: place.to_vec(), units: [common.clone(), other.clone()].into(),
+                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            } }],
         })).unwrap();
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(left)), Err(PartError::CellMismatch));
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(right)), Err(PartError::CellMismatch));
-        assert_eq!(part.validate_cell(&snapshot, PartCell::range(span).unwrap()), Ok(()));
+        let units = part.validate_stage(&snapshot, PartCell::range(span).unwrap()).unwrap();
+        assert_eq!(units.registrations().collect::<BTreeSet<_>>(), BTreeSet::from([
+            (UnitDigest::of(&common), left), (UnitDigest::of(&common), right), (UnitDigest::of(&other), right),
+        ]));
+        assert_eq!(units.into_units(), part.new_units());
     }
 
     #[test]

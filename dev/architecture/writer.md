@@ -132,6 +132,9 @@ The directory stores small part references in its keyed copy-on-write tree and k
 The same staging root orders a reverse index from protected unit digests to the directory addresses of staged bodies.
 Replacement and settlement change both trees and the charge in the same root edit.
 Condition adds that can create a protected counter contribute its unit digests before Stage.
+`Part::validate_stage` derives the unit and cell pairs from both arms and from condition counter creations.
+The R56 attach coordinator can use those cells at its grant to deduplicate markers by writing owner and place, including the two owners of a split place.
+`StageUnits::registrations` supplies digests to that coordinator and the original submitted unit names stay local to typed closure refusals.
 `Directory::discard_closed_units` prepares the staged-part removal for an R56 scoped-erase participant at its grant.
 It confirms each reverse-index hit against the authenticated directory leaf without opening the staged payload.
 Each matched part releases its charge and all of its custody entries once, even when the scope closes several of its units.
