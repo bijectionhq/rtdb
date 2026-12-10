@@ -5,16 +5,15 @@ use base64::Engine;
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request};
 use http_body_util::{BodyExt, Full};
-use hyper::client::conn::http1;
-use hyper_util::rt::TokioIo;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use hyper::body::Body;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_net::{NetStream, Network, timeout};
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use crate::{
     Destination, DestinationScheme, External, Infrastructure, MetadataDestination, NonZeroTimeout, TransportSecurity,
-    connector::transport_error,
+    connection_pool::{Pool, RequestBody}, connector::transport_error, http_stream::HttpStream,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,11 +81,12 @@ pub trait HttpExchange: Send + Sync {
 pub struct HttpClient<C = External> {
     connector: C,
     memory: Arc<MemoryBudget>,
+    pool: Arc<Pool>,
 }
 
 impl<C> HttpClient<C> {
     pub fn new(connector: C, memory: Arc<MemoryBudget>) -> Self {
-        Self { connector, memory }
+        Self { connector, memory, pool: Arc::new(Pool::default()) }
     }
 }
 
@@ -106,7 +106,9 @@ impl HttpExchange for HttpClient {
                 return Err(Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, "HttpClient requires an HTTP or HTTPS destination"));
             }
         }
-        let has_secret = !matches!(request.auth, HttpAuth::None);
+        let has_secret = !matches!(request.auth, HttpAuth::None) || request.headers.iter().any(|(name, _)| {
+            name.eq_ignore_ascii_case("authorization") || name.eq_ignore_ascii_case("proxy-authorization")
+        });
         request.security.require_tls_for_password(has_secret)?;
 
         let method = match request.method {
@@ -148,11 +150,13 @@ impl HttpExchange for HttpClient {
             set_authority(headers, &request.destination)?;
         }
         let req = builder
-            .body(Full::new(request.body))
+            .body(box_body(Full::new(request.body)))
             .map_err(|e| Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Failed to build HTTP request: {e}")))?;
 
         let stream = self.connector.connect(&request.destination, &request.security, request.timeout);
-        self.exchange(req, self.connector.network(), stream, request.timeout, request.maximum_response_bytes).await
+        let response = self.start(&request.destination, &request.security, req,
+            self.connector.network(), stream, request.timeout, request.maximum_response_bytes).await?;
+        collect(response).await
     }
 }
 
@@ -163,10 +167,36 @@ impl HttpClient<Infrastructure> {
         timeout: NonZeroTimeout,
         maximum_response_bytes: NonZeroUsize,
     ) -> Result<HttpResponse> {
+        collect(self.stream(request, timeout, maximum_response_bytes).await?).await
+    }
+
+    pub async fn stream(
+        &self,
+        request: Request<Bytes>,
+        timeout: NonZeroTimeout,
+        maximum_response_bytes: NonZeroUsize,
+    ) -> Result<HttpStream> {
+        self.stream_body(request.map(Full::new), timeout, maximum_response_bytes).await
+    }
+
+    /// Sends a streaming request and returns after the response head has arrived.
+    pub async fn stream_body<B>(
+        &self,
+        request: Request<B>,
+        timeout: NonZeroTimeout,
+        maximum_response_bytes: NonZeroUsize,
+    ) -> Result<HttpStream>
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
         let (destination, security) = self.connector.admit_url(&request.uri().to_string())?;
-        let stream = self.connector.connect(&destination, security, timeout);
-        let request = infrastructure_request(request, &destination)?;
-        self.exchange(request, self.connector.network(), stream, timeout, maximum_response_bytes).await
+        let connect = self.connector.connect(&destination, security, timeout);
+        let (mut parts, body) = request.into_parts();
+        parts.uri = request_uri(&destination)?;
+        set_authority(&mut parts.headers, &destination)?;
+        let request = Request::from_parts(parts, box_body(body));
+        self.start(&destination, security, request, self.connector.network(), connect, timeout, maximum_response_bytes).await
     }
 
     pub async fn send_metadata(
@@ -179,72 +209,54 @@ impl HttpClient<Infrastructure> {
     ) -> Result<HttpResponse> {
         let target = self.connector.admit_metadata(destination)?;
         set_authority(&mut headers, target)?;
-        let mut request = Request::new(Full::new(Bytes::new()));
+        let mut request = Request::new(box_body(Full::new(Bytes::new())));
         *request.method_mut() = method;
         *request.headers_mut() = headers;
         *request.uri_mut() = request_uri(target)?;
-        let stream = self.connector.connect_metadata(destination, timeout);
-        self.exchange(request, self.connector.network(), stream, timeout, maximum_response_bytes).await
+        let connect = self.connector.connect_metadata(destination, timeout);
+        let response = self.start(target, &TransportSecurity::Plaintext, request,
+            self.connector.network(), connect, timeout, maximum_response_bytes).await?;
+        collect(response).await
     }
 }
 
 impl<C> HttpClient<C> {
-    async fn exchange(
+    async fn start(
         &self,
-        request: Request<Full<Bytes>>,
+        destination: &Destination,
+        security: &TransportSecurity,
+        request: Request<RequestBody>,
         network: &dyn Network,
         connect: impl Future<Output = Result<NetStream>> + Send,
         timeout_limit: NonZeroTimeout,
         maximum_response_bytes: NonZeroUsize,
-    ) -> Result<HttpResponse> {
+    ) -> Result<HttpStream> {
         let clock = network.monotonic();
         let within = timeout_limit.as_duration();
-        timeout(clock.as_ref(), within, async {
-            let stream = connect.await?;
-            let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await
-                .map_err(|error| transport_error(format!("HTTP handshake failed: {error}")))?;
-            let exchange = async {
-                sender.ready().await.map_err(|error| transport_error(format!("HTTP connection closed: {error}")))?;
-                let response = sender.send_request(request).await
-                    .map_err(|error| transport_error(format!("HTTP request failed: {error}")))?;
-                let status = response.status().as_u16();
-                let headers = response.headers().iter()
-                    .map(|(key, value)| (key.as_str().to_owned(), value.to_str().unwrap_or("").to_owned()))
-                    .collect();
-                let mut incoming = response.into_body();
-                let limit = maximum_response_bytes.get();
-                if hyper::body::Body::size_hint(&incoming).lower() > limit as u64 {
-                    return Err(response_too_large());
-                }
-                let reservation = self.memory.reserve(limit)?;
-                let mut bytes = Vec::with_capacity(limit);
-                while let Some(frame) = incoming.frame().await {
-                    let frame = frame.map_err(|error| transport_error(format!("HTTP response body failed: {error}")))?;
-                    if let Ok(chunk) = frame.into_data() {
-                        if chunk.len() > limit - bytes.len() {
-                            return Err(response_too_large());
-                        }
-                        bytes.extend_from_slice(&chunk);
-                    }
-                }
-                let body = Bytes::from_owner(CollectedBody { bytes, _reservation: reservation });
-                Ok(HttpResponse { status, headers, body })
-            };
-            tokio::pin!(exchange);
-            tokio::select! {
-                biased;
-                result = &mut exchange => result,
-                _ = connection => exchange.await,
-            }
-        }).await.ok_or_else(|| transport_error("HTTP exchange timed out"))?
+        let now = clock.now();
+        let deadline = now.saturating_add(within);
+        let (lease, response) = timeout(clock.as_ref(), within,
+            self.pool.send(destination, security, now, connect, request),
+        ).await.ok_or_else(|| transport_error("HTTP exchange timed out"))??;
+        HttpStream::new(response, lease, maximum_response_bytes, deadline, clock.clone(), self.memory.clone(), self.pool.clone())
     }
 }
 
-fn infrastructure_request(request: Request<Bytes>, destination: &Destination) -> Result<Request<Full<Bytes>>> {
-    let (mut parts, body) = request.into_parts();
-    parts.uri = request_uri(destination)?;
-    set_authority(&mut parts.headers, destination)?;
-    Ok(Request::from_parts(parts, Full::new(body)))
+async fn collect(stream: HttpStream) -> Result<HttpResponse> {
+    let status = stream.status().as_u16();
+    let headers = stream.headers().iter()
+        .map(|(key, value)| (key.as_str().to_owned(), value.to_str().unwrap_or("").to_owned()))
+        .collect();
+    let body = stream.bytes().await?;
+    Ok(HttpResponse { status, headers, body })
+}
+
+fn box_body<B>(body: B) -> RequestBody
+where
+    B: Body<Data = Bytes> + Send + 'static,
+    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    body.map_err(Into::into).boxed_unsync()
 }
 
 fn request_uri(destination: &Destination) -> Result<http::Uri> {
@@ -259,21 +271,6 @@ fn set_authority(headers: &mut HeaderMap, destination: &Destination) -> Result<(
     Ok(())
 }
 
-struct CollectedBody {
-    bytes: Vec<u8>,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl AsRef<[u8]> for CollectedBody {
-    fn as_ref(&self) -> &[u8] {
-        &self.bytes
-    }
-}
-
-fn response_too_large() -> Anomaly {
-    Anomaly::from_code(crate::errors::OUTBOUND_HTTP, "Outbound HTTP body exceeds its response byte limit")
-}
-
 #[cfg(test)]
 mod tests {
     use rtdb_effects::system;
@@ -281,6 +278,45 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+
+    #[tokio::test]
+    async fn streams_and_reuses_an_admitted_connection_only_after_the_body_finishes() {
+        let network = Arc::new(rtdb_net::TcpNetwork::new(system::monotonic()));
+        let mut listener = network.bind(NetAddress::Tcp("127.0.0.1:0".parse().unwrap())).await.unwrap();
+        let url = format!("http://{}/", listener.local_addr());
+        let endpoint = crate::InfrastructureEndpoint::new(&url, None).unwrap();
+        let infrastructure = Infrastructure::new(network, vec![endpoint], None).unwrap();
+        let memory = MemoryBudget::new(64);
+        let client = HttpClient::new(infrastructure, memory.clone());
+        let timeout = NonZeroTimeout::from_secs(2).unwrap();
+        let limit = NonZeroUsize::new(16).unwrap();
+        let request = |url: &str| Request::get(url).body(Bytes::new()).unwrap();
+        let server = async {
+            let mut stream = listener.accept().await.unwrap();
+            for path in ["/first", "/second"] {
+                let mut headers = Vec::new();
+                while !headers.ends_with(b"\r\n\r\n") { headers.push(stream.read_u8().await.unwrap()); }
+                assert!(headers.starts_with(format!("GET {path} HTTP/1.1\r\n").as_bytes()));
+                stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await.unwrap();
+            }
+        };
+        let use_client = async {
+            let denied = client.stream(request("http://unlisted.example/"), timeout, limit).await;
+            assert_eq!(denied.err().unwrap().code, crate::errors::OUTBOUND_EGRESS);
+            let mut response = client.stream(request(&format!("{url}first")), timeout, limit).await.unwrap();
+            let chunk = response.chunk().await.unwrap().unwrap();
+            assert_eq!(&chunk[..], b"abc");
+            assert_eq!(memory.used_bytes(), 3);
+            assert!(response.chunk().await.unwrap().is_none());
+            drop(chunk);
+            let response = client.send(request(&format!("{url}second")), timeout, limit).await.unwrap();
+            assert_eq!(&response.body[..], b"abc");
+            drop(response);
+            assert_eq!(memory.used_bytes(), 0);
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async { tokio::join!(server, use_client) })
+            .await.unwrap();
+    }
 
     #[tokio::test]
     async fn refuses_oversized_content_length_and_chunked_response_without_retaining_memory() {

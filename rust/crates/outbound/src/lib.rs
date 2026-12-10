@@ -6,9 +6,11 @@
 //! [`Infrastructure`] grants exact configured HTTP origins and can mint a typed instance metadata destination.
 //! Connections use the injected network port and a [`NonZeroTimeout`].
 
+mod connection_pool;
 pub mod connector;
 pub mod egress;
 pub mod http_client;
+mod http_stream;
 pub mod infrastructure;
 pub mod oauth;
 pub mod security;
@@ -18,6 +20,7 @@ pub mod errors;
 pub use connector::External;
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
+pub use http_stream::HttpStream;
 pub use infrastructure::{Infrastructure, InfrastructureEndpoint, MetadataDestination, MetadataService};
 pub use oauth::{OAuthClientConfig, OAuthToken, TokenSource};
 pub use security::{ClientIdentity, TransportSecurity, TrustAnchors};
