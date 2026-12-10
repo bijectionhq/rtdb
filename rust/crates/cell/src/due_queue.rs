@@ -1042,6 +1042,23 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
+    /// Every scoped-erase job of `issuer` still armed in `pool` (SHARD-v2 §5.1 R56), as its body names it: the jobs its owners
+    /// still owe. A job that ran to its end is cleared and is not listed; one with work left stays armed for its next fire.
+    pub async fn scope_jobs_of(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::ScopeJobDue>> {
+        let mut jobs = Vec::new();
+        for marker in self.markers_of(pool, &issuer.to_string()).await? {
+            if marker.kind != DueKind::ScopeJob || !self.armed(&marker).await? {
+                continue;
+            }
+            let Some(payload) = self.marker_name(&marker).await? else { continue };
+            let due: crate::due::ScopeJobDue = serde_json::from_str(&payload).map_err(|_| invalid_key(&marker.id))?;
+            if marker.names_scope_job(issuer, &due) {
+                jobs.push(due);
+            }
+        }
+        Ok(jobs)
+    }
+
     /// Every `RowDeadline` marker currently armed for `db` in `pool`, each with the deadline it was armed for: a claimed or
     /// backed-off deadline is indexed under a later time than its own.
     pub async fn row_deadline_markers_of(&self, pool: &Pool, db: Db) -> Result<Vec<(DueMarker, Millis)>> {

@@ -889,7 +889,8 @@ impl Sharded {
         Ok(confirmed)
     }
 
-    /// Runs `job`, a scoped-erase job the shard `due` names owes (SHARD-v2 §5.1 R56), over `jobs`, on that shard's writer at rest.
+    /// Runs `job`, a scoped-erase job the shard `due` names owes (SHARD-v2 §5.1 R56), over `jobs`, on that shard's writer at rest,
+    /// a scan reading the owner's staged parts through `staging`.
     /// A writer first folds what home appended on its behalf, so a scan fired right after the switch reads the stage it was armed
     /// for.
     ///
@@ -898,7 +899,7 @@ impl Sharded {
     /// [`ScopeRun::Mailed`], whose caller waits for the seat's report outside this writer. A report the seat answered after an
     /// earlier fire stopped waiting is taken here, and the job is not posted again.
     pub(crate) async fn run_scope_job(
-        &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &super::ScopeJobs,
+        &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &super::ScopeJobs, staging: Option<&rtdb_writer::publication::StagingGround>,
     ) -> Result<ScopeRun> {
         let Some(shard) = due.shard() else { return Ok(ScopeRun::Ran(super::JobsReport::default())) };
         self.resume();
@@ -915,7 +916,7 @@ impl Sharded {
         let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
         writer.catch_up().await?;
-        writer.run_scope_job(due.job, jobs).await.map(ScopeRun::Ran)
+        writer.run_scope_job(due.job, jobs, staging).await.map(ScopeRun::Ran)
     }
 
     /// Moves the database to the switch-over stage `stage` through home's writer at rest (SHARD-v2 §5.1 §6): `Registering` arms

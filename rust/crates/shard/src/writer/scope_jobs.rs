@@ -3,12 +3,15 @@
 //! 1. **The switch-over scan (§6 step 2).** Registration is on before the scan starts (`ScopeSwitch{Registering}`), so every
 //!    row written from then on attaches itself (K3). The scan covers the rows written before: the history within retention
 //!    and the staged parts the shard's older files and stage hold. For each file it registers every (unit, cell) the rows
-//!    attach, at the unit's anchor with the owner's marker, as one [`AnchorCommit::Backfill`]; then it writes the file's
-//!    fingerprint-set sidecar ([`rtdb_fold_persisted::catalog::unit_set_sidecar`]), which only a scan that registered the file's
-//!    rows may publish. It keeps no state of its own and is restartable at any point: a pair already marked at this owner is
-//!    left out of its next step, a unit an erase froze defers the file to the next pass, and a run that stopped is run again
-//!    over the same files. When every shard's scan is durable, home appends the stage `Scoped`, which is the switch-over's
-//!    `Migrated`: an erase by unit leaves the gating list.
+//!    attach, at the unit's anchor with the owner's marker, as one [`AnchorCommit::Backfill`]; then it hands the ground the
+//!    file's fingerprint-set sidecar ([`rtdb_fold_persisted::catalog::unit_set_sidecar`]), which only a scan that registered the
+//!    file's rows may publish, and which the caller that fired the job publishes once the job returned, through the writer's
+//!    derived-publication path. After the files, the open staged parts of the owner's staging root
+//!    ([`rtdb_writer::publication::Directory::staged_registrations`]) register the same way. It keeps no state of its own and
+//!    is restartable at any point: a pair already marked at this owner is left out of its next step, a unit an erase froze
+//!    defers the file or part to the next pass, and a run that stopped is run again over the same files and parts. When every
+//!    shard's scan is durable, home appends the stage `Scoped`, which is the switch-over's `Migrated`: an erase by unit leaves
+//!    the gating list.
 //! 2. **The freeze clear (K4).** An erase whose coordinator died before its grant leaves `Erasing{plan}` on its units' anchors.
 //!    The anchor's current owner clears each one once `slot_window_max` (X8) passed since the freeze, by
 //!    [`AnchorCommit::Clear`] naming the plan: a late grant of that erase then finds no freeze at `v - 1` and refuses (K5). A
@@ -37,7 +40,7 @@ use rtdb_fold_persisted::{catalog::PublishRecord, errors::UNIT_ERASING, history:
 use rtdb_format::log_record::shard::{ScopeStage, ShardId};
 use rtdb_tx::{anchors::{AnchorCommit, Attach}, transact::HeadState};
 use rtdb_value::{cell::Cell, error::Result, id::Place, timestamp::Timestamp};
-use rtdb_writer::due::{DueReporter, OwedScope, ScopeJobDue};
+use rtdb_writer::{due::{DueReporter, OwedScope, ScopeJobDue}, publication::StagingGround};
 use uuid::Uuid;
 
 use super::{SLOT_WINDOW_MAX, ShardWriter};
@@ -48,6 +51,9 @@ pub const FREEZE_CLEAR_AFTER: Duration = SLOT_WINDOW_MAX;
 
 /// The pairs one [`AnchorCommit::Backfill`] registers: its decision reads an anchor path for each.
 pub const BACKFILL_BATCH: usize = 256;
+
+/// The staged parts the switch-over scan reads from the staging directory at a time.
+pub const STAGED_PAGE: usize = 64;
 
 /// Where a shard writer arms the due of a job an owner owes (SHARD-v2 §5.1 R56): the pool's due reporter, under the database the
 /// pool knows the shards by (home's).
@@ -72,16 +78,22 @@ pub struct FileScan {
     pub sidecar: Option<PublishRecord>,
 }
 
-/// Where the switch-over scan reads the files and staged parts of a shard (SHARD-v2 §6 step 2): its retained history within
-/// retention and its staged parts and staged bytes. The runtime supplies it over the shard's catalog and stage.
+/// Where the switch-over scan reads the files of a shard (SHARD-v2 §6 step 2): its history within retention, every live file
+/// its head's catalog lists. The node supplies it over the shard's catalog and store; the staged parts are read from the
+/// owner's staging root through the writer's staging ground.
 #[async_trait]
 pub trait BackfillGround: Send + Sync {
     /// The file after `after` (the first for `None`) that this shard's head still lists and the scan has to cover, with what
     /// its rows attach. `None` once there is no later file.
     async fn next(&self, head: &HeadState, after: Option<&str>) -> Result<Option<FileScan>>;
 
-    /// Publishes a sidecar the scan built, once its file's pairs are registered.
+    /// Takes a sidecar the scan built, once its file's pairs are registered. The job runs on the writer, which publishes nothing
+    /// for it while it runs: the ground holds the sidecar for the caller that fired the job ([`Self::take_sidecars`]).
     async fn publish_sidecar(&self, record: PublishRecord) -> Result<()>;
+
+    /// The sidecars the scan handed over, in the order it did, each to be published once the job returned, through the
+    /// derived-publication path of the catalog its file lies in. Taken once.
+    fn take_sidecars(&self) -> Vec<PublishRecord>;
 
     /// Whether every shard of the database finished its scan: what home waits for before it appends `Scoped`.
     async fn every_shard_scanned(&self) -> Result<bool>;
@@ -140,7 +152,10 @@ pub struct BackfillReport {
     pub registered: usize,
     /// The files covered.
     pub files: usize,
-    /// The files left to the next pass, because a unit of theirs stands frozen by an erase.
+    /// The open staged parts covered.
+    pub parts: usize,
+    /// The files and staged parts left to the next pass, because a unit of theirs stands frozen by an erase, and the staged
+    /// parts as a whole where the owner holds some and the scan had no staging ground to read them through.
     pub deferred: usize,
 }
 
@@ -200,15 +215,16 @@ impl ShardWriter {
     /// Runs `job`, which this shard owes (SHARD-v2 §5.1 R56), over `jobs`: what its due, fired by the due runner, asks. Answers
     /// what it did and whether work is left for a later fire ([`JobsReport::waiting`]).
     ///
-    /// - [`OwedScope::Backfill`]: this shard's scan, and at home, once no other owner's scan is owed, the switch to `Scoped`. A
-    ///   database that does not register units yet waits for its `ScopeSwitch{Registering}`.
+    /// - [`OwedScope::Backfill`]: this shard's scan of its files and, through `staging`, its open staged parts, and at home, once
+    ///   no other owner's scan is owed, the switch to `Scoped`. A database that does not register units yet waits for its
+    ///   `ScopeSwitch{Registering}`.
     /// - [`OwedScope::FreezeClear`]: the clear of every freeze the shard owns that stands since before the bound; one younger
     ///   waits.
     /// - [`OwedScope::Compaction`]: the compaction of the closed anchors whose purge receipt landed, in the live row and in every
     ///   retained version.
     ///
     /// Nothing is owed at N = 1, nor in a database that registers no unit but for a scan, which waits for the switch.
-    pub async fn run_scope_job(&mut self, job: OwedScope, jobs: &ScopeJobs) -> Result<JobsReport> {
+    pub async fn run_scope_job(&mut self, job: OwedScope, jobs: &ScopeJobs, staging: Option<&StagingGround>) -> Result<JobsReport> {
         let mut report = JobsReport::default();
         let registers = self.head().meta.shard_placement().registers_units();
         match job {
@@ -220,8 +236,8 @@ impl ShardWriter {
                 if self.head().meta.shard_placement().unit_scopes().scoped() {
                     return Ok(report);
                 }
-                let done = self.backfill_scope(jobs.backfill.as_ref()).await?;
-                (report.registered, report.files, report.deferred) = (done.registered, done.files, done.deferred);
+                let done = self.backfill_scope(jobs.backfill.as_ref(), staging).await?;
+                (report.registered, report.files, report.deferred) = (done.registered, done.files + done.parts, done.deferred);
                 if !done.complete() {
                     report.waiting = true;
                 } else if self.shard == ShardId::HOME {
@@ -346,28 +362,39 @@ impl ShardWriter {
             .collect()
     }
 
-    /// Runs the switch-over scan over this shard's files (§6 step 2): for each file `ground` lists, registers the pairs its rows
-    /// attach that this owner has not marked, a batch at a time, then publishes the file's sidecar. A file whose unit an erase
-    /// froze is deferred, not failed: the freeze closes or clears, and the next pass registers it. Restartable and idempotent:
-    /// it keeps no state, and what an earlier pass registered is marked and skipped.
-    pub async fn backfill_scope(&mut self, ground: &dyn BackfillGround) -> Result<BackfillReport> {
+    /// Registers `attaches`, the pairs one file or staged part attaches that this owner has not marked, a batch at a time.
+    /// Answers whether a unit of theirs stands frozen by an erase, which defers the file or part to the next pass; the batches
+    /// registered before it stay registered, and are marked.
+    async fn register_attaches(&mut self, attaches: &[Attach], report: &mut BackfillReport) -> Result<bool> {
+        let mut deferred = false;
+        for batch in attaches.chunks(BACKFILL_BATCH) {
+            match self.commit_anchors(AnchorCommit::Backfill { attaches: batch.to_vec() }).await {
+                Ok(_) => report.registered += batch.len(),
+                Err(error) if error.code == UNIT_ERASING => {
+                    deferred = true;
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(deferred)
+    }
+
+    /// Runs the switch-over scan over this shard's files and staged parts (§6 step 2): for each file `ground` lists, registers
+    /// the pairs its rows attach that this owner has not marked, a batch at a time, then hands the ground the file's sidecar;
+    /// then, through `staging`, the same for every open staged part of this owner's staging root. A file or part whose unit an
+    /// erase froze is deferred, not failed: the freeze closes or clears, and the next pass registers it. Restartable and
+    /// idempotent: it keeps no state, and what an earlier pass registered is marked and skipped. With no `staging` the parts
+    /// are not read, and a scan of an owner that holds any is not complete.
+    pub async fn backfill_scope(&mut self, ground: &dyn BackfillGround, staging: Option<&StagingGround>) -> Result<BackfillReport> {
         let mut report = BackfillReport::default();
         let mut after: Option<String> = None;
         loop {
             let head = self.head().clone();
-            let Some(scan) = ground.next(&head, after.as_deref()).await? else { return Ok(report) };
+            let Some(scan) = ground.next(&head, after.as_deref()).await? else { break };
             after = Some(scan.name.clone());
-            let mut deferred = false;
-            for batch in self.unregistered(&scan).chunks(BACKFILL_BATCH) {
-                match self.commit_anchors(AnchorCommit::Backfill { attaches: batch.to_vec() }).await {
-                    Ok(_) => report.registered += batch.len(),
-                    Err(error) if error.code == UNIT_ERASING => {
-                        deferred = true;
-                        break;
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
+            let attaches = self.unregistered(&scan);
+            let deferred = self.register_attaches(&attaches, &mut report).await?;
             if deferred {
                 report.deferred += 1;
                 continue;
@@ -379,6 +406,32 @@ impl ShardWriter {
             }
             report.files += 1;
         }
+        let Some(staging) = staging else {
+            // With no ground the parts cannot be read: a root that holds a directory leaves the scan not durable until a pass
+            // reads them, and one that holds none has none to read.
+            if self.head().meta.staging_root().directory().is_some() {
+                report.deferred += 1;
+            }
+            return Ok(report);
+        };
+        let mut after: Option<Vec<u8>> = None;
+        loop {
+            let head = self.head().clone();
+            let page = staging.directory()
+                .staged_registrations(head.meta.staging_root(), head.snapshot(), after.as_deref(), STAGED_PAGE).await?;
+            let Some((last, _)) = page.last() else { break };
+            after = Some(last.clone());
+            for (_, registrations) in page {
+                let scan = FileScan { attaches: registrations.into_iter().map(|(unit, cell)| (unit.0, cell)).collect(), ..FileScan::default() };
+                let attaches = self.unregistered(&scan);
+                if self.register_attaches(&attaches, &mut report).await? {
+                    report.deferred += 1;
+                } else {
+                    report.parts += 1;
+                }
+            }
+        }
+        Ok(report)
     }
 
     /// Appends the stage `Scoped` once every shard's scan is durable (§6 step 3, the switch-over's `Migrated`): at home alone,

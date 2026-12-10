@@ -56,7 +56,7 @@ pub mod register_disposal;
 pub(crate) mod row_deadlines;
 pub mod scope_ground;
 
-pub use scope_ground::ScopeGrounds;
+pub use scope_ground::{NodeScopeGrounds, ScopeGrounds};
 pub use node_executor::{
     DeadlineHolder, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
     SourceDuePort,

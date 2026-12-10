@@ -64,6 +64,8 @@ impl BackfillGround for Files {
 
     async fn publish_sidecar(&self, _: rtdb_fold_persisted::catalog::PublishRecord) -> Result<()> { Ok(()) }
 
+    fn take_sidecars(&self) -> Vec<rtdb_fold_persisted::catalog::PublishRecord> { Vec::new() }
+
     async fn every_shard_scanned(&self) -> Result<bool> { Ok(self.scanned) }
 }
 
@@ -166,7 +168,7 @@ async fn s6_an_interrupted_backfill_resumes_and_registers_each_pair_once() {
     ]);
     *ground.fail_at.lock().unwrap() = Some("f2".to_owned());
 
-    let interrupted = two.backfill_scope(&ground).await;
+    let interrupted = two.backfill_scope(&ground, Some(&super::staged::ground())).await;
     assert!(interrupted.is_err(), "the scan stopped at the second file");
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
@@ -176,7 +178,7 @@ async fn s6_an_interrupted_backfill_resumes_and_registers_each_pair_once() {
     assert!(!two.head().meta.shard_placement().unit_scopes().is_marked(&at_two, place(second)), "the second file was not reached");
     assert!(!two.head().meta.shard_placement().unit_scopes().is_marked(&at_home, place(elsewhere)), "another owner's cell is not marked here");
 
-    let resumed = two.backfill_scope(&ground).await.unwrap();
+    let resumed = two.backfill_scope(&ground, Some(&super::staged::ground())).await.unwrap();
     assert_eq!((resumed.registered, resumed.files, resumed.deferred), (2, 3, 0), "the pairs not yet marked register, every file is covered");
     assert!(resumed.complete());
     home.catch_up().await.unwrap();
@@ -185,7 +187,7 @@ async fn s6_an_interrupted_backfill_resumes_and_registers_each_pair_once() {
         assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&unit, place(cell)));
     }
     assert!(anchor_of(&two, &at_two).is_some_and(|anchor| anchor.places.contains(&place(second))), "an anchor this shard owns registers locally");
-    assert_eq!(two.backfill_scope(&ground).await.unwrap().registered, 0, "a scan run again over registered files changes nothing");
+    assert_eq!(two.backfill_scope(&ground, Some(&super::staged::ground())).await.unwrap().registered, 0, "a scan run again over registered files changes nothing");
 }
 
 /// SHARD-v2 §5.1 K2, §6: a file whose unit an erase froze is deferred, not failed, and registers once the freeze clears.
@@ -196,11 +198,11 @@ async fn s6_a_file_holding_a_frozen_unit_is_deferred_and_registers_after_the_fre
     let unit = digest(&unit_anchored_at(&two, ShardId(2)));
     let ground = Files::of(vec![file("f1", [(unit, cell_at(0x8000_0000, 1))])]);
     inject(&mut two, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
-    let deferred = two.backfill_scope(&ground).await.unwrap();
+    let deferred = two.backfill_scope(&ground, Some(&super::staged::ground())).await.unwrap();
     assert_eq!((deferred.registered, deferred.deferred), (0, 1));
     assert!(!deferred.complete(), "a scan that deferred a file is not durable");
     inject(&mut two, &unit, AnchorChange::Clear { plan: [7; 32] });
-    let done = two.backfill_scope(&ground).await.unwrap();
+    let done = two.backfill_scope(&ground, Some(&super::staged::ground())).await.unwrap();
     assert_eq!((done.registered, done.deferred), (1, 0));
     assert!(done.complete());
 }
@@ -215,7 +217,7 @@ async fn s6_home_migrates_once_every_shard_s_scan_is_durable_and_not_before() {
         ground.scanned = scanned;
         let purges = Arc::new(Purges::default());
         let jobs = ScopeJobs { backfill: Arc::new(ground), receipts: purges.clone(), retained: purges };
-        let report = home.run_scope_job(OwedScope::Backfill, &jobs).await.unwrap();
+        let report = home.run_scope_job(OwedScope::Backfill, &jobs, Some(&super::staged::ground())).await.unwrap();
         assert_eq!((report.switched, report.waiting), (switched, !switched), "home waits on another owner's scan, which a later fire asks again");
         two.catch_up().await.unwrap();
         assert_eq!(home.head().meta.shard_placement().scopes_erasure(), switched);
@@ -382,9 +384,9 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let jobs = jobs_over(Files::of(Vec::new()), Arc::new(Purges::default()));
     let mut two = two;
     assert!(!two.head().meta.shard_placement().registers_units());
-    assert_eq!(two.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap(), crate::JobsReport::default(), "nothing owed before the switch");
-    assert_eq!(two.run_scope_job(OwedScope::Compaction, &jobs).await.unwrap(), crate::JobsReport::default());
-    assert!(two.run_scope_job(OwedScope::Backfill, &jobs).await.unwrap().waiting, "a scan fired ahead of the stage waits for it");
+    assert_eq!(two.run_scope_job(OwedScope::FreezeClear, &jobs, Some(&super::staged::ground())).await.unwrap(), crate::JobsReport::default(), "nothing owed before the switch");
+    assert_eq!(two.run_scope_job(OwedScope::Compaction, &jobs, Some(&super::staged::ground())).await.unwrap(), crate::JobsReport::default());
+    assert!(two.run_scope_job(OwedScope::Backfill, &jobs, Some(&super::staged::ground())).await.unwrap().waiting, "a scan fired ahead of the stage waits for it");
 
     register_units(&mut home, &mut two).await;
     let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
@@ -396,12 +398,84 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     let now = home.head().cut().system_time.0;
     inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000 });
     inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now });
-    let first = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    let first = home.run_scope_job(OwedScope::FreezeClear, &jobs, Some(&super::staged::ground())).await.unwrap();
     assert_eq!((first.cleared, first.waiting), (1, true), "the stale freeze clears and the live one waits for a later fire");
     assert_eq!(first.until, Some(Timestamp(now + 5_000_000)), "which comes due when the live freeze passes the bound");
     home.catch_up().await.unwrap();
     assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None);
     inject(&mut home, &live, AnchorChange::Clear { plan: [8; 32] });
-    let second = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    let second = home.run_scope_job(OwedScope::FreezeClear, &jobs, Some(&super::staged::ground())).await.unwrap();
     assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
+}
+
+/// SHARD-v2 §5.1 §6 step 2 (R56): a protected part staged before the database registered units is covered by the scan through
+/// the owner's staging root: its unit registers at its anchor with the owner's marker at the part's row cell, the part counts
+/// as covered, and a second pass registers nothing. Guessed fixture: one in-memory page store as the staging ground.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_a_part_staged_before_the_switch_registers_its_unit_through_the_scan() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey};
+    let (_database, mut home, mut two) = defined().await;
+    let (ground, id) = (super::staged::ground(), super::staged::publication(&two));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let place = name_in(&keys, 0x80);
+    let unit = unit_anchored_at(&two, ShardId::HOME);
+    let cell = super::staged::cell_of(&two, &place, b"row");
+    let part = Part::new(Vec::new(), vec![put_with(&place, b"row", &[&unit], None)], None).unwrap();
+    let root = two.head().meta.staging_root().clone();
+    let (_, edit) = ground.directory()
+        .stage(&root, &id, PartKey { cell: PartCell::at(cell), name: vec![1] }, None, part, ground.limit, None).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    two.commit_staging_edit(edit.expect("a new part edits the root")).await.unwrap();
+    register_units(&mut home, &mut two).await;
+    let place_of = rtdb_fold_persisted::history::registered_place(cell);
+    assert!(!two.head().meta.shard_placement().unit_scopes().is_marked(&digest(&unit), place_of), "a part staged before the switch attached nothing");
+
+    let files = Files::of(Vec::new());
+    let scanned = two.backfill_scope(&files, Some(&ground)).await.unwrap();
+    assert_eq!((scanned.registered, scanned.parts, scanned.deferred), (1, 1, 0), "the staged part's unit registers and the part is covered");
+    assert!(scanned.complete());
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&digest(&unit), place_of), "the owner takes the marker");
+    assert!(anchor_of(&home, &digest(&unit)).is_some_and(|anchor| anchor.places.contains(&place_of)), "the anchor registers the place");
+    let again = two.backfill_scope(&files, Some(&ground)).await.unwrap();
+    assert_eq!((again.registered, again.parts), (0, 1), "a second pass registers nothing and covers the part again");
+}
+
+/// SHARD-v2 §5.1 §6 step 2 (R56): a scan with no staging ground covers the files but not the staged parts: an owner that holds
+/// some is not durable, and home does not switch on it; an owner that holds none has none to read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_a_scan_that_did_not_read_the_staged_parts_is_not_durable() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey};
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let files = Files::of(Vec::new());
+    assert!(two.backfill_scope(&files, None).await.unwrap().complete(), "an owner that holds no staged part has none to read");
+
+    let (ground, id) = (super::staged::ground(), super::staged::publication(&two));
+    let place = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let cell = super::staged::cell_of(&two, &place, b"row");
+    let part = Part::new(Vec::new(), vec![put_with(&place, b"row", &[], None)], None).unwrap();
+    let root = two.head().meta.staging_root().clone();
+    let (_, edit) = ground.directory()
+        .stage(&root, &id, PartKey { cell: PartCell::at(cell), name: vec![1] }, None, part, ground.limit, None).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    two.commit_staging_edit(edit.expect("a new part edits the root")).await.unwrap();
+    let scanned = two.backfill_scope(&files, None).await.unwrap();
+    assert_eq!(scanned.deferred, 1);
+    assert!(!scanned.complete(), "the parts were not read");
+
+    home.commit_staging_edit({
+        let root = home.head().meta.staging_root().clone();
+        let near = name_in(home.head().snapshot().lineage_keys(), 0xC0);
+        let part = Part::new(Vec::new(), vec![put_with(&near, b"row", &[], None)], None).unwrap();
+        let key = PartKey { cell: PartCell::at(super::staged::cell_of(&home, &near, b"row")), name: vec![2] };
+        let (_, edit) = ground.directory().stage(&root, &id, key, None, part, ground.limit, None).await.unwrap();
+        ground.pages.finish().await.unwrap();
+        edit.expect("a new part edits the root")
+    }).await.unwrap();
+    let purges = Arc::new(Purges::default());
+    let jobs = ScopeJobs { backfill: Arc::new(Files::of(Vec::new())), receipts: purges.clone(), retained: purges };
+    let report = home.run_scope_job(OwedScope::Backfill, &jobs, None).await.unwrap();
+    assert!(report.waiting && !report.switched, "home waits for a pass that reads its staged parts");
 }

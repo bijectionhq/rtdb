@@ -625,8 +625,8 @@ class ShellTests(unittest.TestCase):
              '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)\n            .filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))',
              ('.filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))', '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)', '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)\n            .filter(|(unit, cell)| scopes.is_marked(unit, registered_place(*cell)))',)),
             ('a file whose unit an erase froze is deferred to the next pass, never published as covered (SHARD-v2 §5.1 §6 step 2)',
-             'Err(error) if error.code == UNIT_ERASING => {\n                        deferred = true;\n                        break;\n                    }',
-             ('Err(error) if false => {\n                        deferred = true;\n                        break;\n                    }', 'Err(error) if error.code == UNIT_ERASING => {\n                        break;\n                    }',)),
+             'Err(error) if error.code == UNIT_ERASING => {\n                    deferred = true;\n                    break;\n                }',
+             ('Err(error) if false => {\n                    deferred = true;\n                    break;\n                }', 'Err(error) if error.code == UNIT_ERASING => {\n                    break;\n                }',)),
             ("a file's sidecar is published only after its pairs are registered (SHARD-v2 §5.1 §6 step 2)",
              'if deferred {\n                report.deferred += 1;\n                continue;\n            }',
              ('if false {\n                report.deferred += 1;\n                continue;\n            }',)),
@@ -7332,6 +7332,58 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_the_switch_over_scan_reads_real_history_and_staged_parts(self):
+        """SHARD-v2 §5.1 §6 step 2, 3 (R56): the node's ground lists the head's live files in one order, the scan covers the owner's
+        staged parts through the writer's staging ground, home waits on every other owner's armed scan due, and a sidecar is
+        published by the database's writer once the job returned."""
+        shell = "scope-backfill"
+        for law, original, mutants in (
+            ("a scan with no staging ground is not durable where the owner holds staged parts, and is where it holds none (SHARD-v2 §5.1 §6 step 2, R56)",
+             "if self.head().meta.staging_root().directory().is_some() {\n                report.deferred += 1;\n            }",
+             ("if false {\n                report.deferred += 1;\n            }", "if self.head().meta.staging_root().directory().is_some() {\n            }")),
+            ("the scan covers every open staged part of the owner's staging root after its files (SHARD-v2 §5.1 §6 step 2, R56)",
+             "after = Some(last.clone());\n            for (_, registrations) in page {",
+             ("after = None;\n            for (_, registrations) in page {",)),
+            ("a staged part whose unit an erase froze is deferred, never counted covered (SHARD-v2 §5.1 §6 step 2, R56)",
+             "if self.register_attaches(&attaches, &mut report).await? {\n                    report.deferred += 1;\n                } else {\n                    report.parts += 1;\n                }",
+             ("if self.register_attaches(&attaches, &mut report).await? {\n                    report.parts += 1;\n                } else {\n                    report.parts += 1;\n                }",)),
+            ("a staged part registers only the pairs its owner has not marked, at the cells it owns (SHARD-v2 §5.1 §6 step 2, R56)",
+             "let attaches = self.unregistered(&scan);\n                if self.register_attaches",
+             ("let attaches: Vec<Attach> = scan.attaches.iter().map(|(unit, cell)| Attach { unit: *unit, cell: *cell }).collect();\n                if self.register_attaches",)),
+            ("a staged part's registrations are its body's units at the cells its writes land, checked inside its part's cell range (SHARD-v2 §5.1 §6 step 2, R56)",
+             "let units = body.validate_stage(snapshot, address.cell)",
+             ("let units = body.validate_stage(snapshot, PartCell::HOME)",)),
+            ("the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)",
+             "let mut next = key.to_vec();\n            next.push(0);\n            next",
+             ("let next = key.to_vec();\n            next",)),
+            ("a scan reads the owner's staged parts through the writer's staging ground (SHARD-v2 §5.1 §6 step 2, R56)",
+             "let staging = if due.job == rtdb_writer::due::OwedScope::Backfill { Some(core.staging_ground()?) } else { None };",
+             ("let staging = None::<rtdb_writer::publication::StagingGround>;",)),
+            ("home's scan waits while another owner's scan due is still armed in the pool's registers (SHARD-v2 §5.1 §6 step 3, R56)",
+             "Ok(!owed.iter().any(|due| due.job == OwedScope::Backfill && due.shard().is_some_and(|shard| shard != ShardId::HOME)))",
+             ("Ok(true)", "Ok(!owed.iter().any(|due| due.job == OwedScope::Compaction && due.shard().is_some_and(|shard| shard != ShardId::HOME)))",
+              "Ok(!owed.iter().any(|due| due.job == OwedScope::Backfill && due.shard().is_some_and(|shard| shard == ShardId::HOME)))")),
+            ("a sidecar is built only for the catalog the database's writer takes derived publications into: home's (SHARD-v2 §5.1 §6 step 2, K11)",
+             "sidecars: due.shard() == Some(ShardId::HOME)", ("sidecars: true",)),
+            ("a sidecar is built only for a file that carries no fingerprint set (SHARD-v2 §5.1 §6 step 2, K11)",
+             "if self.sidecars && trie.unit_set_object().is_none() {", ("if self.sidecars {",)),
+            ("the scan lists the head's live files in one total order and resumes strictly after the last it read (SHARD-v2 §5.1 §6 step 2, R56)",
+             "if after.is_some_and(|after| name.as_str() <= after) || least.as_ref().is_some_and(|least| least.name <= name) {",
+             ("if after.is_some_and(|after| name.as_str() < after) || least.as_ref().is_some_and(|least| least.name <= name) {",
+              "if after.is_some_and(|after| name.as_str() <= after) {")),
+            ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 §6 step 2)",
+             "let placed = !head.snapshot().placement(&listed.table).is_home();", ("let placed = true;",)),
+            ("a scan's sidecars are planned before it reads any file and published only once the job returned (SHARD-v2 §5.1 §6 step 2, K11)",
+             "let publisher = if due.job == OwedScope::Backfill { Some(writer.planned_head().await?.1) } else { None };\n        let report = writer.run_scope_job(*due, jobs).await?;",
+             ("let report = writer.run_scope_job(*due, jobs).await?;\n        let publisher = if due.job == OwedScope::Backfill { Some(writer.planned_head().await?.1) } else { None };",)),
+            ("the node runs its scoped-erase jobs, home's and its seats', over its real grounds (SHARD-v2 §5.1 R56)",
+             ".with_family_peers(Arc::clone(&mover)).with_scope_grounds(scope_grounds)", (".with_family_peers(Arc::clone(&mover))",)),
+            ("a seat on this node runs the scoped-erase jobs home posts it over the node's grounds (SHARD-v2 §5.1 R56, R4)",
+             "NodeSeatedHost::new(Arc::clone(&followers), home).with_scope_grounds(seat_scope_grounds)",
+             ("NodeSeatedHost::new(Arc::clone(&followers), home)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_retained_anchors_are_compacted_to_tombstones_through_the_removal_rewrite(self):
         # SHARD-v2 §5.1 §2, K11 (R56): root snapshots are digest-bound, so a retained version's anchor rows are compacted by K11's
         # rewrite of the anchor-table file that holds them: Bloom, then the exact set keyed by the anchored digests, then a new file
@@ -7394,8 +7446,8 @@ class ShellTests(unittest.TestCase):
              "None => super::JobsReport { elsewhere: true, waiting: true, ..Default::default() },",
              ("None => super::JobsReport { elsewhere: true, ..Default::default() },",)),
             ("a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)",
-             "            writer.catch_up().await?;\n            writer.run_scope_job(due.job, &jobs).await",
-             ("            writer.run_scope_job(due.job, &jobs).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
+             "            writer.catch_up().await?;\n            writer.run_scope_job(due.job, &jobs, None).await",
+             ("            writer.run_scope_job(due.job, &jobs, None).await", "            writer.catch_up().await?;\n            Ok(JobsReport::default())")),
             ("a job the seat could not run is not answered and stays posted (SHARD-v2 R56)",
              "            Err(failed) => {\n                failure = Some(failed);\n                break;",
              ("            Err(_) => {\n                break;",)),

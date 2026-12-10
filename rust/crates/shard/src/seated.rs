@@ -305,9 +305,10 @@ pub(super) async fn deliver_scope(writer: &mut ShardWriter, home: &dyn HomeSide,
     let mut failure = None;
     for due in work {
         let ran = async {
+            // A seat allocates no staging page of its own: its scan reads no staged part, and is durable only where it holds none.
             let jobs = scope.jobs.jobs(scope.issuer, &due).await?;
             writer.catch_up().await?;
-            writer.run_scope_job(due.job, &jobs).await
+            writer.run_scope_job(due.job, &jobs, None).await
         }.await;
         match ran {
             Ok(report) => answered.push((due, report)),

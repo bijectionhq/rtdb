@@ -257,6 +257,44 @@ impl<'a> Directory<'a> {
         Ok(Some(StagedUnitRemoval { edit, retired_parts: retired.into_iter().map(|(_, _, part)| part).collect() }))
     }
 
+    /// The open staged parts under `root` after the directory key `after` (from the first for `None`), at most `limit` of them,
+    /// each by its directory key with every (unit, cell) its rows attach, as `snapshot`'s tables place them (SHARD-v2 §5.1 §6
+    /// step 2, R56): what the switch-over scan registers for the parts staged before the database registered units. A part
+    /// that carries no unit attaches nothing. Reads only: the root is left as it is.
+    pub async fn staged_registrations(
+        &self, root: &StagingRoot, snapshot: &Snapshot, after: Option<&[u8]>, limit: usize,
+    ) -> Result<Vec<(Vec<u8>, Vec<(UnitDigest, rtdb_value::cell::Cell)>)>> {
+        let Some(directory) = root.directory() else { return Ok(Vec::new()); };
+        let start = after.map_or_else(Vec::new, |key| {
+            let mut next = key.to_vec();
+            next.push(0);
+            next
+        });
+        // Every directory key is a 32-byte receipt key, a zero separator, a cell and a name: none reaches this bound.
+        let mut end = vec![0xff; 32];
+        end.push(1);
+        let mut rows = Vec::new();
+        let limit = limit.max(1);
+        cow_tree::visit(self.pages, directory, start..end, &|_| true, self.memory, |row| {
+            rows.push(row);
+            Ok(rows.len() < limit)
+        }).await?;
+        let mut parts = Vec::with_capacity(rows.len());
+        for row in rows {
+            let address = parse_entry(&row.key)?;
+            let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
+            if part.units.is_empty() {
+                parts.push((row.key, Vec::new()));
+                continue;
+            }
+            let body = self.read_body(&part).await?;
+            let units = body.validate_stage(snapshot, address.cell)
+                .map_err(|_| invalid("A staged part's writes lie outside its part's cell range"))?;
+            parts.push((row.key, units.registrations().collect()));
+        }
+        Ok(parts)
+    }
+
     /// Opaque directory keys indexed under a unit digest at the held root.
     pub async fn part_keys_for_unit(&self, root: &StagingRoot, unit: UnitDigest) -> Result<Vec<Vec<u8>>> {
         let Some(custody) = root.unit_custody() else { return Ok(Vec::new()); };

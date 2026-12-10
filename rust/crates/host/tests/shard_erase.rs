@@ -639,3 +639,77 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
     assert!(outcomes.values().all(|outcome| outcome.audit == Some(Default::default())),
         "no owner's file of the member still holds a version of the erased unit: {outcomes:?}");
 }
+
+/// Purge receipts that never land and retained versions that take any rewrite: a scan reads neither.
+struct NoPurges;
+
+#[async_trait::async_trait]
+impl rtdb_shard::PurgeReceipts for NoPurges {
+    async fn purged(&self, _: &std::collections::BTreeSet<u64>) -> rtdb_value::error::Result<std::collections::BTreeSet<u64>> {
+        Ok(std::collections::BTreeSet::new())
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_shard::RetainedScopes for NoPurges {
+    async fn compact_retained(
+        &self, _: &std::collections::BTreeMap<[u8; 32], rtdb_fold_persisted::history::UnitAnchor>,
+    ) -> rtdb_value::error::Result<()> {
+        Ok(())
+    }
+}
+
+/// SHARD-v2 §5.1 §6 step 2, 3 (R56, unrun): the switch-over scan over real history. Rows carrying a unit, written and flushed at
+/// both owners of a placed table before the database registered units, are registered by each owner's scan through the node's
+/// ground, which reads the files the owner's catalog lists; a second scan registers nothing; home, once no other owner's scan
+/// due is armed, appends `Scoped`. Guessed fixture: the pool's due registers are in memory and hold no armed scan.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_switch_over_scan_registers_the_units_of_rows_flushed_before_the_switch() {
+    use rtdb_cell::{due::ScopeJobDue, due_runner::{NodeScopeGrounds, ScopeGrounds as _}};
+    use rtdb_shard::ScopeJobs;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+    clock.store(105, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
+    clock.store(110, Ordering::SeqCst);
+    let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    writer.flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    writer.switch_scope(rtdb_format::log_record::shard::ScopeStage::Registering).await.unwrap();
+    let grounds = NodeScopeGrounds::new(
+        cell.storage().units().clone(), Arc::clone(&cell.storage().settings().memory),
+        rtdb_cell::registers::Registers::in_memory(), rtdb_store::register::Pool::new("p"),
+    );
+    let issuer = rtdb_store::register::Db(DATABASE);
+    let run = |owner: ShardId| {
+        let due = ScopeJobDue::backfill(owner, 1, DATABASE);
+        let backfill = grounds.backfill(issuer, &due);
+        (due, ScopeJobs { backfill, receipts: Arc::new(NoPurges), retained: Arc::new(NoPurges) })
+    };
+
+    let (due, jobs) = run(ShardId(1));
+    let scanned = writer.run_scope_job(due, jobs.clone()).await.unwrap();
+    assert!(scanned.registered > 0 && scanned.files > 0, "shard 1's flushed rows register their unit at its places: {scanned:?}");
+    assert!(!scanned.waiting && !scanned.switched, "a shard's complete scan leaves nothing and switches nothing: {scanned:?}");
+    let again = writer.run_scope_job(due, jobs).await.unwrap();
+    assert_eq!(again.registered, 0, "a scan run again over registered files changes nothing: {again:?}");
+
+    let (due, jobs) = run(ShardId::HOME);
+    let home = writer.run_scope_job(due, jobs).await.unwrap();
+    assert!(home.registered > 0, "home's flushed rows register too: {home:?}");
+    assert!(home.switched, "no other owner's scan is owed, so home appends Scoped: {home:?}");
+}

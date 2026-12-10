@@ -601,12 +601,23 @@ impl PoolDueWork for NodePoolDueWork {
         let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
             .ok_or_else(|| scope_job_pending("no writer of the database is held here"))?;
         let writer = seated.seat.writer();
+        let backfill = grounds.backfill(issuer, due);
         let jobs = ScopeJobs {
-            backfill: grounds.backfill(issuer, due),
+            backfill: Arc::clone(&backfill),
             receipts: Arc::new(super::scope_ground::LedgerReceipts::over(writer.erase_site().await?)),
             retained: grounds.retained(issuer, due),
         };
+        // A scan's sidecars are planned under the chain's ledgers as read before it reads any file, and published once the job
+        // returned, through the writer's derived-publication path: the job runs on the writer, which publishes nothing for it
+        // while it runs (SHARD-v2 §5.1 §6 step 2, K11).
+        let publisher = if due.job == OwedScope::Backfill { Some(writer.planned_head().await?.1) } else { None };
         let report = writer.run_scope_job(*due, jobs).await?;
+        if let Some(publisher) = publisher {
+            use rtdb_fold_persisted::derived::DerivedPublisher as _;
+            for record in backfill.take_sidecars() {
+                publisher.publish_derived(record).await?;
+            }
+        }
         Ok(match (report.until, report.waiting) {
             (Some(until), _) => ScopeJobLeft::Until(until.0),
             (None, true) => ScopeJobLeft::Waiting,

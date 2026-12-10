@@ -442,6 +442,11 @@ impl Agent {
         });
         let exit = CancellationToken::new();
         let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
+        // The scoped-erase jobs' files are read through the node's store, and whether every owner scanned from the pool's due
+        // registers (SHARD-v2 §5.1 R56).
+        let scope_grounds = Arc::new(crate::due_runner::NodeScopeGrounds::new(
+            databases.opener().units().clone(), Arc::clone(&databases.opener().settings().memory), registers.clone(), pool.clone(),
+        ));
         let pool_work = Arc::new(NodePoolDueWork::new(
             Arc::clone(&wall),
             cell_id.clone(),
@@ -451,7 +456,7 @@ impl Agent {
             log.clone(),
             databases,
             Arc::clone(residency.acts()),
-        ).with_family_peers(Arc::clone(&mover)));
+        ).with_family_peers(Arc::clone(&mover)).with_scope_grounds(scope_grounds));
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
             cell: cell_id,
             pool: pool.clone(),

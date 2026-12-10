@@ -255,10 +255,14 @@ impl Plane for ShardPlane {
             }
             Request::Split { giver, receiver, places, node } => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
             Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
-            Request::ScopeJob { due, jobs } => match core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await? {
-                super::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
-                super::sharded::ScopeRun::Mailed(home) => Answer::ScopeMailed(home),
-            },
+            Request::ScopeJob { due, jobs } => {
+                // A scan reads the owner's staged parts through this writer's staging ground (SHARD-v2 §5.1 §6 step 2, R56).
+                let staging = if due.job == rtdb_writer::due::OwedScope::Backfill { Some(core.staging_ground()?) } else { None };
+                match core.sharded_or_refuse()?.run_scope_job(&due, &jobs, staging.as_ref()).await? {
+                    super::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
+                    super::sharded::ScopeRun::Mailed(home) => Answer::ScopeMailed(home),
+                }
+            }
             Request::SwitchScope(stage) => Answer::ScopeSwitched(core.sharded_or_refuse()?.switch_scope(stage).await?),
         };
         Ok(Box::new(answer))
