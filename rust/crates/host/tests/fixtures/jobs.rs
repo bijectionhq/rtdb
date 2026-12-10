@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_value::{error::Result, names::NodeId};
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing, JobWorkers};
 use rtdb_maintenance::jobs::DomainJobs;
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 
 struct NoWorkers;
 

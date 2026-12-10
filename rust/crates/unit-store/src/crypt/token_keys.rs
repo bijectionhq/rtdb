@@ -4,7 +4,7 @@ use rtdb_store::ObjectRead;
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use crate::crypt::{database_keys::DatabaseKeys, tokens::{TokenKey, WrappedTokenKeys}};
+use {rtdb_keys::database_keys::DatabaseKeys, crate::crypt::tokens::{TokenKey, WrappedTokenKeys}};
 use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
 use rtdb_blob::{error::Error, key::ObjectKey};

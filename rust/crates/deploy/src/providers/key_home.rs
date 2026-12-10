@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use keyhome::{AwsKms, KeyBucket, Kms, Versioning};
 use rtdb_host::KeyHomeMedia;
-use rtdb_unit_store::crypt::{BucketKeyService, StorageDomain};
+use rtdb_keys::{BucketKeyService, StorageDomain};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::deployment::{Deployment, KmsKeyArn};
@@ -37,7 +37,7 @@ pub(super) async fn open(deployment: &Deployment) -> Result<KeyHomeMedia> {
 /// directories under one local path.
 pub(super) async fn key_service(deployment: &Deployment) -> Result<BucketKeyService> {
     use rtdb_s3::key_bucket::{KmsDomainKey, S3KeyBucket};
-    use rtdb_unit_store::crypt::Medium;
+    use rtdb_keys::Medium;
 
     async fn medium(bucket: &str, key: &KmsKeyArn) -> Medium {
         let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())

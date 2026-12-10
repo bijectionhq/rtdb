@@ -193,7 +193,7 @@ struct OpenedDomain {
 
 fn open_domain(
     configuration: &NodeConfiguration,
-    domain: &rtdb_unit_store::crypt::StorageDomain,
+    domain: &rtdb_keys::StorageDomain,
     opened: rtdb_blob::OpenedProvider,
     keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
     memory: &Arc<MemoryBudget>,

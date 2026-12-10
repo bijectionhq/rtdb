@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use rtdb_format::event::{StoredEvent, StoredOperation};

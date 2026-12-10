@@ -27,7 +27,7 @@ use rtdb_unit_store::cache::BufferPool;
 use crate::{allocation::FreshNames, key_tables::put_section};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_unit_store::reclaim_ledger::CollectionRecords;
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};

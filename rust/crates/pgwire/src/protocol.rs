@@ -1915,7 +1915,7 @@ mod tests {
         let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
             opened, keyrings, rtdb_unit_store::unit_store::PlaintextTier::Off,
         ).expect("a unit store opens over the leaf");
-        let domain = rtdb_unit_store::crypt::StorageDomain::new("test").unwrap();
+        let domain = rtdb_keys::StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
             rtdb_log::terminal_register::Registers::in_memory(),
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),

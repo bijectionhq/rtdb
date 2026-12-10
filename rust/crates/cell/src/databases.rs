@@ -11,7 +11,7 @@ use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, reque
 use rtdb_net::{Network, dial_name, timeout};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
-use rtdb_unit_store::{crypt::StorageDomain, keyrings::LeaseClock};
+use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
 use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
 use crate::membership::Membership;

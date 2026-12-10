@@ -339,7 +339,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
 
 #[tokio::test]
 async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
-    use rtdb_unit_store::crypt::KeyService;
+    use rtdb_keys::KeyService;
     use rtdb_keys::memory::LocalKeyService;
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
     use rtdb_session::serving::Attachment;

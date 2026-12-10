@@ -3,7 +3,7 @@
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};

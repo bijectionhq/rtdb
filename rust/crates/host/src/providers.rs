@@ -15,7 +15,7 @@ use rtdb_log::keeper::KeeperBoundary;
 use rtdb_net::Network;
 use rtdb_observe::IncidentSink;
 use rtdb_source::SourceKind;
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 use rtdb_unit_store::crypt::session_state::SessionStateKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use tokio::sync::watch;

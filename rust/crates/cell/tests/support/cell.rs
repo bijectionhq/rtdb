@@ -63,7 +63,7 @@ pub(crate) use rtdb_tx::ingest::{
     IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
     SourceStatusSnapshot, SourceStatusView, UnrunnableReason, source_refusal,
 };
-pub(crate) use rtdb_unit_store::crypt::StorageDomain;
+pub(crate) use rtdb_keys::StorageDomain;
 pub(crate) use rtdb_value::coord::DatabaseId;
 pub(crate) use rtdb_value::error::{Anomaly, Result};
 pub(crate) use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};

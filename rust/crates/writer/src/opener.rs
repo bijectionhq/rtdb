@@ -11,7 +11,7 @@ use rtdb_log::segment_log::SegmentLog;
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_unit_store::crypt::{KeyService, StorageDomain, database_keys::DatabaseKeys, lineage_secrets};
+use {rtdb_keys::{KeyService, StorageDomain, database_keys::DatabaseKeys}, rtdb_unit_store::crypt::lineage_secrets};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;

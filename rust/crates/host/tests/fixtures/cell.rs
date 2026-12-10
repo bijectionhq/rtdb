@@ -63,7 +63,7 @@ use rtdb_tx::ingest::{
     IngestPort, SourceHealthState, SourceRunHandle, SourceRuntime,
     SourceStatusSnapshot, SourceStatusView, UnrunnableReason, source_refusal,
 };
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};

@@ -1,5 +1,5 @@
 use rtdb_unit_store::reclaim_ledger::{CollectionRecords, FinalRetirement, Retirement};
-use rtdb_unit_store::crypt::{StorageDomain, lineage, lineage_secrets};
+use {rtdb_keys::StorageDomain, rtdb_unit_store::crypt::{lineage, lineage_secrets}};
 
 use bytes::Bytes;
 use keyhome::KeyBucket as _;

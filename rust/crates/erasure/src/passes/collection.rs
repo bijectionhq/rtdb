@@ -1482,7 +1482,7 @@ impl Reclamation<'_> {
         if let (Some(retirement), rtdb_reclaim::DisposalVerdict::Gone(condemned)) =
             (self.retirement, rtdb_reclaim::disposal_verdict(&gone_evidence))
         {
-            let db_keys = rtdb_unit_store::crypt::database_keys::DatabaseKeys::new(
+            let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(
                 Arc::clone(self.storage.keys()),
                 db_id,
                 rtdb_fold_persisted::catalog::database_id(db_id),

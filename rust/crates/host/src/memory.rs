@@ -18,7 +18,7 @@ use rtdb_log::CellLimits;
 use rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
 use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
-use rtdb_unit_store::crypt::StorageDomain;
+use rtdb_keys::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_rustls::rustls::pki_types::CertificateDer;
 

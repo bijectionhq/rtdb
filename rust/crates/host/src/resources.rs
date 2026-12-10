@@ -183,7 +183,7 @@ impl rtdb_observe::IncidentSink for LoggedIncidents {
 #[cfg(feature = "multi")]
 #[derive(Clone)]
 pub struct KeyHomeMedia {
-    domain: rtdb_unit_store::crypt::StorageDomain,
+    domain: rtdb_keys::StorageDomain,
     primary: Arc<dyn keyhome::KeyBucket>,
     secondary: Arc<dyn keyhome::KeyBucket>,
     kms: Arc<dyn keyhome::Kms>,
@@ -193,7 +193,7 @@ pub struct KeyHomeMedia {
 impl KeyHomeMedia {
     /// The key home of `domain` over its two key buckets and its KMS.
     pub fn new(
-        domain: rtdb_unit_store::crypt::StorageDomain,
+        domain: rtdb_keys::StorageDomain,
         primary: Arc<dyn keyhome::KeyBucket>,
         secondary: Arc<dyn keyhome::KeyBucket>,
         kms: Arc<dyn keyhome::Kms>,
@@ -202,7 +202,7 @@ impl KeyHomeMedia {
     }
 
     /// The storage domain this key home keeps the keys of.
-    pub fn domain(&self) -> &rtdb_unit_store::crypt::StorageDomain { &self.domain }
+    pub fn domain(&self) -> &rtdb_keys::StorageDomain { &self.domain }
 
     /// The source credentials kept in this key home.
     pub fn source_credentials(&self) -> Result<rtdb_keys::secret_vault::KeyHomeSecretVault> {
@@ -236,7 +236,7 @@ impl KeyHomeMedia {
 
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
     pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
-        let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(
+        let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
             self.domain.as_str(), scope.to_string(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
         ).await.map_err(key_home_error)?;
         Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))

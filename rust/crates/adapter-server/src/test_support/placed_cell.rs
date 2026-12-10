@@ -8,9 +8,9 @@ use rtdb_erasure::{ByReachability, Collector};
 use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::CellLimits;
-use rtdb_unit_store::{
-    cache::BufferPool, crypt::StorageDomain, keyrings::L_KEY, retirement::ObjectRetirement,
-    unit_store::{PlaintextTier, UnitStore},
+use {
+    rtdb_keys::StorageDomain,
+    rtdb_unit_store::{cache::BufferPool, keyrings::L_KEY, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};

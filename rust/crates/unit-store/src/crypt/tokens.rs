@@ -14,7 +14,7 @@ use {
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use {crate::crypt::{KeyService, aead, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
+use {rtdb_keys::{KeyService, aead, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
 
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
@@ -160,7 +160,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
 
     async fn check_readable(&self, generation: u64) -> Result<()> {
         let generation = ServiceGeneration { space: self.domain, generation };
-        if self.service.state(generation).await? == crate::crypt::GenerationState::Destroyed {
+        if self.service.state(generation).await? == rtdb_keys::GenerationState::Destroyed {
             return Err(erased_under_view());
         }
         Ok(())
@@ -454,7 +454,7 @@ mod tests {
 
     async fn service() -> Arc<dyn KeyService> {
         Arc::new(
-            crate::crypt::BucketKeyService::memory(crate::crypt::StorageDomain::new("tokens").unwrap())
+            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("tokens").unwrap())
                 .await
                 .unwrap(),
         )
