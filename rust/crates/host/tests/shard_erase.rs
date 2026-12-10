@@ -7,8 +7,9 @@ mod fixtures;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard::WriterShards as _;
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value}};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use uuid::Uuid;
 
 use fixtures::placed_cell::PlacedCell;
@@ -185,19 +186,19 @@ async fn an_erase_by_unit_with_rows_in_a_shared_base_file_is_covered_in_the_give
     let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     // Rows carrying the unit, in places on both sides of the later split, flushed by shard 1 into the file shard 2 will share.
     let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
     clock.store(110, Ordering::SeqCst);
     let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
-    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
     // Shard 2 takes the upper half of shard 1's places by reference: its base is shard 1's flushed image.
     writer.split_shard(ShardId(1), ShardId(2), vec![PlaceRange::Prefixes { start: [0x60, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap()[0];
@@ -244,16 +245,16 @@ async fn an_erase_by_unit_over_a_placed_table_is_covered_in_every_owner() {
     let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
     clock.store(110, Ordering::SeqCst);
     let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
-    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None).await
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await
         .expect("a submission over both owners commits as one cross-shard transaction");
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None).await
+    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await
         .expect("an erase by unit over a table placed across owners is a global record home decides");
     writer.flush().await.unwrap();
 
@@ -273,6 +274,73 @@ async fn an_erase_by_unit_over_a_placed_table_is_covered_in_every_owner() {
     for shard in &shards {
         assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, so the member's purge can reach Purged: {evidence:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scoped_erase_closure_survives_restore_at_the_owning_shard() {
+    use std::{collections::BTreeSet, num::NonZeroU32};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |epoch, retry, mutation| writer.adapter_submit(
+        epoch, [4; 32], adapter::Submit {
+            database_id, retry_key: vec![retry; 16], guards: vec![], ops: vec![mutation], alternative: None, within: None,
+        },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+
+    clock.store(105, Ordering::SeqCst);
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let (definition, _) = submit(epoch, 1, define_placed()).await.unwrap();
+    assert!(matches!(definition.adapter, Some(adapter::Evidence::Applied { .. })));
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let table = table().table_ref();
+    let other_owner = BTreeSet::from([ShardId(1)]);
+    let place = (0..256).map(|id| format!("restore-{id}").into_bytes()).find(|name| {
+        let place = rtdb_tx::typed::placer::declared_place(&head, &table, name);
+        reads.placement.owner_shards_at(place, reads.placement.version()).unwrap() == other_owner
+    }).unwrap();
+
+    clock.store(110, Ordering::SeqCst);
+    let (before, _) = submit(epoch, 2, put(b"before", &place, UNIT)).await.unwrap();
+    assert!(matches!(before.adapter, Some(adapter::Evidence::Applied { .. })));
+    writer.flush().await.unwrap();
+    clock.store(120, Ordering::SeqCst);
+    let (erase, _) = submit(epoch, 3, erase(UNIT)).await.unwrap();
+    assert!(matches!(erase.adapter, Some(adapter::Evidence::Applied { .. })));
+    writer.flush().await.unwrap();
+
+    clock.store(130, Ordering::SeqCst);
+    let restored = writer.restore_to(before.system_time, None).await.unwrap();
+    assert_eq!(restored.cap, before.system_time);
+    assert!(restored.cap < erase.system_time);
+    let restored_head = writer.confirmed_head().await.unwrap();
+    let restored_reads = writer.shard_reads().await.unwrap().unwrap();
+    let restored_place = rtdb_tx::typed::placer::declared_place(&restored_head, &table, &place);
+    assert_eq!(
+        restored_reads.placement.owner_shards_at(restored_place, restored_reads.placement.version()).unwrap(),
+        other_owner,
+    );
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let (late, _) = submit(epoch, 4, put(b"late", &place, UNIT)).await.unwrap();
+    assert!(matches!(
+        late.adapter,
+        Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
+            | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
+    ));
+    let (unrelated, _) = submit(epoch, 5, put(b"free", &place, b"tenant/free")).await.unwrap();
+    assert!(matches!(unrelated.adapter, Some(adapter::Evidence::Applied { .. })));
 }
 
 /// SHARD-v2 R53 (unrun; fixtures follow the merged-shard test and are guesses): a shard merged away before an erase is not
