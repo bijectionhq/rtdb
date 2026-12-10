@@ -35,7 +35,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
-    binding::GeometryAllowance,
+    predicates::evaluation::{reply, GeometryLimits},
     offset::Side,
     overlay::{
         Created,
@@ -58,14 +58,14 @@ pub enum GeneratorRequest {
         left: Term,
         right: Term,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        limits: Option<GeometryLimits>,
     },
     Inverse {
         space: GeometrySpace,
         from: [f64; 2],
         to: [f64; 2],
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        limits: Option<GeometryLimits>,
     },
     Direct {
         space: GeometrySpace,
@@ -73,14 +73,14 @@ pub enum GeneratorRequest {
         azimuth_degrees: f64,
         distance_m: f64,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        limits: Option<GeometryLimits>,
     },
     Sep {
         space: GeometrySpace,
         left: Term,
         right: Term,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        limits: Option<GeometryLimits>,
     },
     Chart {
         space: GeometrySpace,
@@ -88,7 +88,7 @@ pub enum GeneratorRequest {
         direction: Direction,
         positions: Vec<[f64; 2]>,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        limits: Option<GeometryLimits>,
     },
     Realize {
         space: GeometrySpace,
@@ -97,7 +97,7 @@ pub enum GeneratorRequest {
         max_deviation_m: f64,
         side: String,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        limits: Option<GeometryLimits>,
     },
 }
 
@@ -906,21 +906,19 @@ fn evaluate(request: GeneratorRequest, work: &mut GeometryWork) -> Result<Value,
 pub fn invoke(input: Value) -> Value {
     let request = match serde_json::from_value::<GeneratorRequest>(input) {
         Ok(request) => request,
-        Err(error) => return crate::binding::reply(Err(crate::invalid(error)), GeometryWork::with_limits(0, 0).usage()),
+        Err(error) => return reply(Err(crate::invalid(error)), GeometryWork::with_limits(0, 0).usage()),
     };
-    let allowance = match &request {
-        GeneratorRequest::Relate { allowance, .. }
-        | GeneratorRequest::Inverse { allowance, .. }
-        | GeneratorRequest::Direct { allowance, .. }
-        | GeneratorRequest::Sep { allowance, .. }
-        | GeneratorRequest::Chart { allowance, .. }
-        | GeneratorRequest::Realize { allowance, .. } => *allowance,
+    let limits = match &request {
+        GeneratorRequest::Relate { limits, .. }
+        | GeneratorRequest::Inverse { limits, .. }
+        | GeneratorRequest::Direct { limits, .. }
+        | GeneratorRequest::Sep { limits, .. }
+        | GeneratorRequest::Chart { limits, .. }
+        | GeneratorRequest::Realize { limits, .. } => *limits,
     };
-    let mut work = allowance.map_or_else(GeometryWork::default, |allowance| {
-        GeometryWork::with_limits(allowance.steps as usize, allowance.allocated_bytes as usize)
-    });
+    let mut work = GeometryLimits::start(limits);
     let result = evaluate(request, &mut work);
-    crate::binding::reply(result, work.usage())
+    reply(result, work.usage())
 }
 
 #[cfg(test)]

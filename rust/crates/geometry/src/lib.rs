@@ -9,6 +9,7 @@
 //!
 //! Every transcendental function goes through `libm`, so native and Wasm
 //! builds return identical bits; a source test refuses the `std` methods.
+use std::borrow::Cow;
 use std::fmt::{
     self,
     Write as _,
@@ -44,6 +45,7 @@ pub const HEIGHT_LIMIT_METRES: f64 = bounds::GEOMETRY_HEIGHT_LIMIT_METRES as f64
 /// Conservative coordinate-plane padding for physical candidate bounds.
 pub const TOLERANCE: f64 = bounds::GEOMETRY_TOLERANCE_DEGREES;
 pub mod predicates;
+pub mod raster;
 pub mod space;
 pub mod spatial_tree;
 mod sphere;
@@ -72,6 +74,11 @@ mod value_tests;
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
+
+
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "bindings", ts(rename = "GeometrySize"))]
 pub enum Size {
     Standard,
     Large,
@@ -99,6 +106,7 @@ impl Size {
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct GeometryDeclaration {
     pub space: GeometrySpace,
     pub size: Size,
@@ -353,64 +361,89 @@ impl From<&serde_json::Value> for Gv {
     }
 }
 
-/// A borrowed, validated input to geometry admission.
-#[doc(hidden)]
-pub trait ValueView<'a>: Copy {
-    fn scalar(self) -> Scalar;
-    fn text(self) -> Option<std::borrow::Cow<'a, str>>;
-    fn array(self) -> Option<impl ExactSizeIterator<Item = Self>>;
-    fn object(self) -> Option<impl Iterator<Item = (std::borrow::Cow<'a, str>, Self)>>;
-
-    fn field(self, name: &str) -> Option<Self> {
-        self.object()?.find(|(key, _)| key == name).map(|(_, value)| value)
-    }
-
-    fn number(self) -> Option<f64> {
-        match self.scalar() {
-            Scalar::Float(value) if value.is_finite() => Some(value),
-            Scalar::Integer(value) => Some(value as f64),
-            _ => None,
-        }
-    }
-
-    fn is_empty_array(self) -> bool {
-        self.array().is_some_and(|items| items.len() == 0)
-    }
+/// A borrowed input to geometry admission. Container traversal borrows from
+/// the original value or its validated encoding.
+pub trait AdmissionValue<'a>: Copy {
+    fn view(self) -> AdmissionView<
+        'a,
+        impl AdmissionArray<Self>,
+        impl Iterator<Item = (Cow<'a, str>, Self)>,
+    >;
 }
 
-#[doc(hidden)]
-pub enum Scalar {
+pub enum AdmissionView<'a, A, O> {
     Null,
     Bool(bool),
-    Integer(i64),
+    Int64(i64),
     Float(f64),
+    String(Cow<'a, str>),
     Other,
+    Array(A),
+    Object(O),
 }
 
-impl<'a> ValueView<'a> for &'a Gv {
-    fn scalar(self) -> Scalar {
-        match *self {
-            Gv::Null => Scalar::Null,
-            Gv::Bool(value) => Scalar::Bool(value),
-            Gv::Int64(value) => Scalar::Integer(value),
-            Gv::Float(value) => Scalar::Float(value),
-            _ => Scalar::Other,
-        }
-    }
+pub trait AdmissionArray<V>: IntoIterator<Item = V> {
+    fn len(&self) -> usize;
 
-    fn text(self) -> Option<std::borrow::Cow<'a, str>> {
-        if let Gv::String(text) = self { Some(text.as_str().into()) } else { None }
+    fn is_empty(&self) -> bool {
+        self.len() == 0
     }
+}
 
-    fn array(self) -> Option<impl ExactSizeIterator<Item = Self>> {
-        if let Gv::Array(items) = self { Some(items.iter()) } else { None }
+impl<'a, V> AdmissionArray<&'a V> for &'a [V] {
+    fn len(&self) -> usize {
+        <[V]>::len(self)
     }
+}
 
-    fn object(self) -> Option<impl Iterator<Item = (std::borrow::Cow<'a, str>, Self)>> {
-        if let Gv::Object(fields) = self {
-            Some(fields.iter().map(|(name, value)| (name.as_str().into(), value)))
-        } else {
-            None
+/// Charge a native value's full input tree before admitting its geometry.
+pub fn charge_native_input<'a>(
+    value: impl AdmissionValue<'a>,
+    work: &mut GeometryWork,
+) -> Result<(), GeometryRefusal> {
+    work.charge(1)?;
+    work.allocate(std::mem::size_of::<Gv>())?;
+    match value.view() {
+        AdmissionView::Array(items) => {
+            for item in items {
+                charge_native_input(item, work)?;
+            }
+        },
+        AdmissionView::Object(fields) => {
+            for (key, value) in fields {
+                work.allocate(key.len())?;
+                charge_native_input(value, work)?;
+            }
+        },
+        AdmissionView::String(value) => work.allocate(value.len())?,
+        AdmissionView::Null
+        | AdmissionView::Bool(_)
+        | AdmissionView::Int64(_)
+        | AdmissionView::Float(_)
+        | AdmissionView::Other => (),
+    }
+    Ok(())
+}
+
+impl<'a> AdmissionValue<'a> for &'a Gv {
+    fn view(self) -> AdmissionView<
+        'a,
+        impl AdmissionArray<Self>,
+        impl Iterator<Item = (Cow<'a, str>, Self)>,
+    > {
+        match self {
+            Gv::Null => AdmissionView::Null,
+            Gv::Bool(value) => AdmissionView::Bool(*value),
+            Gv::Int64(value) => AdmissionView::Int64(*value),
+            Gv::Float(value) => AdmissionView::Float(*value),
+            Gv::String(value) => AdmissionView::String(Cow::Borrowed(value)),
+            Gv::Other => AdmissionView::Other,
+            Gv::Array(values) => AdmissionView::Array(values.as_slice()),
+            Gv::Object(fields) => AdmissionView::Object(
+                fields
+                    .iter()
+                    .map(|(key, value)| (Cow::Borrowed(key.as_str()), value)),
+            ),
         }
     }
 }
@@ -418,7 +451,7 @@ impl<'a> ValueView<'a> for &'a Gv {
 /// Admits a decoded value as a geometry of one of `types` under
 /// `declaration`, the engine validator's check of a property declared
 /// `geometry: { space, size }`. Bindings admit the same values; they
-/// twins also return the canonical value (`-0` as `0`), which the engine
+/// also return the canonical value (`-0` as `0`), which the engine
 /// never returns: it stores the value as written, as it stores every
 /// float64, and every reader that admits it canonicalises it. A native
 /// series alone stores an archived geometry payload field canonically, since
@@ -445,7 +478,7 @@ fn require_kind(g: Geometry, types: &[Kind]) -> Result<Geometry, GeometryRefusal
     Ok(g)
 }
 
-/// A declared stored value's admission under one enclosing work allowance.
+/// A declared stored value's admission under one enclosing work budget.
 /// Preserves ellipsoid heights; projection into a spatial ground query is an
 /// explicit operation, independent of this lossless storage codec.
 pub fn admit_declared_with_work(
@@ -454,11 +487,20 @@ pub fn admit_declared_with_work(
     declaration: &GeometryDeclaration,
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
-    let geometry = admit_value_with_work(value, declaration, work)?;
+    admit_declared_input(value, types, declaration, work)
+}
+
+pub fn admit_declared_input<'a>(
+    value: impl AdmissionValue<'a>,
+    types: &[Kind],
+    declaration: &GeometryDeclaration,
+    work: &mut GeometryWork,
+) -> Result<Geometry, GeometryRefusal> {
+    let geometry = admit_value_input(value, declaration, work)?;
     require_kind(geometry, types)
 }
 
-/// Admit a value in its declared space and physical allowance.
+/// Admit a value in its declared space and physical limit.
 pub fn admit_value(
     value: &Gv,
     declaration: &GeometryDeclaration,
@@ -471,12 +513,11 @@ pub fn admit_value_with_work(
     declaration: &GeometryDeclaration,
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
-    admit_view_with_work(value, declaration, work)
+    admit_value_input(value, declaration, work)
 }
 
-#[doc(hidden)]
-pub fn admit_view_with_work<'a>(
-    value: impl ValueView<'a>,
+pub fn admit_value_input<'a>(
+    value: impl AdmissionValue<'a>,
     declaration: &GeometryDeclaration,
     work: &mut GeometryWork,
 ) -> Result<Geometry, GeometryRefusal> {
@@ -509,6 +550,8 @@ pub type Pos = [f64; 2];
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "bindings", ts(rename = "GeometryKind"))]
 pub enum Kind {
     Point,
     MultiPoint,
@@ -935,7 +978,7 @@ pub fn js_json(value: &Gv, out: &mut String) -> Result<(), GeometryRefusal> {
 /// Count canonical JSON bytes without constructing a second geometry-sized
 /// string. One bounded scalar scratch reservation covers number formatting.
 fn json_length<'a>(
-    value: impl ValueView<'a>,
+    value: impl AdmissionValue<'a>,
     work: &mut GeometryWork,
     depth: usize,
 ) -> Result<usize, GeometryRefusal> {
@@ -954,33 +997,32 @@ fn json_length<'a>(
             })
             .sum::<usize>())
     }
-    Ok(match value.scalar() {
-        Scalar::Null => 4,
-        Scalar::Bool(value) => if value { 4 } else { 5 },
-        Scalar::Integer(value) if value.unsigned_abs() >= 1 << 53 => json::number_len(value as f64),
-        Scalar::Integer(value) => decimal_digits(value.unsigned_abs()) + usize::from(value < 0),
-        Scalar::Float(value) if value.is_finite() => json::number_len(value),
-        Scalar::Float(_) => 4,
-        Scalar::Other => {
-            if let Some(text) = value.text() {
-                quoted(&text, work)?
-            } else if let Some(values) = value.array() {
-                let mut length = 2 + values.len().saturating_sub(1);
-                for value in values {
-                    length += json_length(value, work, depth + 1)?;
-                }
-                length
-            } else if let Some(values) = value.object() {
-                let mut length = 2;
-                for (index, (key, value)) in values.enumerate() {
-                    length += usize::from(index != 0) + quoted(&key, work)? + 1
-                        + json_length(value, work, depth + 1)?;
-                }
-                length
-            } else {
-                return Err(invalid("expected geometry object"));
-            }
+    Ok(match value.view() {
+        AdmissionView::Null => 4,
+        AdmissionView::Bool(value) => if value { 4 } else { 5 },
+        AdmissionView::Int64(value) if value.unsigned_abs() >= 1 << 53 => {
+            json::number_len(value as f64)
         },
+        AdmissionView::Int64(value) => decimal_digits(value.unsigned_abs()) + usize::from(value < 0),
+        AdmissionView::Float(value) if value.is_finite() => json::number_len(value),
+        AdmissionView::Float(_) => 4,
+        AdmissionView::String(value) => quoted(&value, work)?,
+        AdmissionView::Array(values) => {
+            let mut length = 2 + values.len().saturating_sub(1);
+            for value in values {
+                length += json_length(value, work, depth + 1)?;
+            }
+            length
+        },
+        AdmissionView::Object(values) => {
+            let mut length = 2;
+            for (index, (key, value)) in values.enumerate() {
+                length += usize::from(index != 0) + quoted(&key, work)? + 1
+                    + json_length(value, work, depth + 1)?;
+            }
+            length
+        },
+        AdmissionView::Other => return Err(invalid("expected geometry object")),
     })
 }
 
@@ -1021,35 +1063,46 @@ fn spatial_arrow_decimal_length_matches_rendered_json_across_binary64() {
 /// with whether it is an integer (an int64, or a zero the profile
 /// normalizes to the integer 0).
 pub fn number(x: &Gv) -> Option<f64> {
-    match x {
-        Gv::Float(f) if f.is_finite() => Some(*f),
-        Gv::Int64(i) => Some(*i as f64),
+    admission_number(x)
+}
+
+fn admission_number<'a>(value: impl AdmissionValue<'a>) -> Option<f64> {
+    match value.view() {
+        AdmissionView::Float(value) if value.is_finite() => Some(value),
+        AdmissionView::Int64(value) => Some(value as f64),
         _ => None,
     }
 }
 
-fn array<'a, V: ValueView<'a>>(
-    v: Option<V>,
+fn is_empty_array<'a>(value: impl AdmissionValue<'a>) -> bool {
+    matches!(value.view(), AdmissionView::Array(items) if items.is_empty())
+}
+
+fn array<'a, V: AdmissionValue<'a>>(
+    value: Option<V>,
     limits: &Limits,
-) -> Result<impl ExactSizeIterator<Item = V>, GeometryRefusal> {
-    let items = v.and_then(ValueView::array).ok_or_else(|| invalid("array bound"))?;
-    if items.len() > limits.ring_coordinates {
+) -> Result<(usize, impl Iterator<Item = V>), GeometryRefusal> {
+    let Some(AdmissionView::Array(items)) = value.map(AdmissionValue::view) else {
+        return Err(invalid("array bound"));
+    };
+    let count = items.len();
+    if count > limits.ring_coordinates {
         return Err(limits.over(
             format!(
                 "array bound{}",
                 limits.detail(|| format!(
                     "{} elements in one array, at most {}",
-                    items.len(),
+                    count,
                     limits.ring_coordinates
                 ))
             ),
             TierBound::Array,
         ));
     }
-    Ok(items)
+    Ok((count, items.into_iter()))
 }
 
-/// Optional enclosing native read allowance. Portable evaluation has none.
+/// Optional enclosing native read budget. Portable evaluation has none.
 pub trait WorkObserver: Send + Sync {
     fn charge(&self, steps: usize) -> Result<(), GeometryRefusal>;
     fn allocate(&self, bytes: usize) -> Result<(), GeometryRefusal>;
@@ -1222,9 +1275,12 @@ struct Admission<'l, 'w> {
 }
 
 impl Admission<'_, '_> {
-    /// One position, -0 normalized to 0, and whether both coordinates are
+    /// One coordinate, -0 normalized to 0, and whether both ordinates are
     /// Python integers.
-    fn point<'a, V: ValueView<'a>>(&mut self, v: Option<V>) -> Result<Pos, GeometryRefusal> {
+    fn point<'a>(
+        &mut self,
+        value: Option<impl AdmissionValue<'a>>,
+    ) -> Result<Pos, GeometryRefusal> {
         self.work.charge(1)?;
         self.count += 1;
         if self.count > self.limits.coordinates {
@@ -1253,18 +1309,29 @@ impl Admission<'_, '_> {
                 },
             })
         };
-        let mut items = v.and_then(ValueView::array).ok_or_else(refused)?;
+        let Some(AdmissionView::Array(items)) = value.map(AdmissionValue::view) else {
+            return Err(refused());
+        };
         if items.len() != if self.heights.is_some() { 3 } else { 2 } {
             return Err(refused());
         }
-        let mut next = || items.next().and_then(ValueView::number).ok_or_else(refused);
-        let (x, y) = (next()?, next()?);
+        let mut items = items.into_iter();
+        let (x, y) = match (
+            items.next().and_then(admission_number),
+            items.next().and_then(admission_number),
+        ) {
+            (Some(x), Some(y)) => (x, y),
+            _ => return Err(refused()),
+        };
         if self.space.frame.is_geographic() && (x.abs() > 180.0 || y.abs() > 90.0) {
             return Err(refused());
         }
         if let Some(heights) = &mut self.heights {
             self.work.allocate(16)?;
-            let height = next()?;
+            let height = items
+                .next()
+                .and_then(admission_number)
+                .ok_or_else(refused)?;
             if (self.space.frame == CoordinateFrame::Wgs84
                 && height.abs()
                     * match &self.space.dimensions {
@@ -1280,7 +1347,7 @@ impl Admission<'_, '_> {
         }
         let coordinate_limit = f64::MAX.sqrt().sqrt() / 16.0;
         if x.abs() > coordinate_limit || y.abs() > coordinate_limit {
-            return Err(invalid("Coordinate exceeds the binary64 topology domain"));
+            return Err(invalid("Pos exceeds the binary64 topology domain"));
         }
         Ok([
             if x == 0.0 { 0.0 } else { x },
@@ -1288,11 +1355,15 @@ impl Admission<'_, '_> {
         ])
     }
 
-    fn line<'a, V: ValueView<'a>>(&mut self, v: Option<V>, ring: bool) -> Result<Vec<Pos>, GeometryRefusal> {
-        let items = array(v, self.limits)?;
-        self.work.allocate(items.len().saturating_mul(32))?;
+    fn line<'a>(
+        &mut self,
+        value: Option<impl AdmissionValue<'a>>,
+        ring: bool,
+    ) -> Result<Vec<Pos>, GeometryRefusal> {
+        let (count, items) = array(value, self.limits)?;
+        self.work.allocate(count.saturating_mul(32))?;
         let height_start = self.heights.as_ref().map_or(0, Vec::len);
-        let mut ps = Vec::with_capacity(items.len());
+        let mut ps = Vec::with_capacity(count);
         for item in items {
             ps.push(self.point(Some(item))?);
         }
@@ -1342,7 +1413,10 @@ impl Admission<'_, '_> {
     }
 
     /// A closed ring of great elliptic arcs (or segments), simple.
-    fn ring<'a>(&mut self, v: impl ValueView<'a>) -> Result<(Vec<Pos>, arcs::Ring), GeometryRefusal> {
+    fn ring<'a>(
+        &mut self,
+        v: impl AdmissionValue<'a>,
+    ) -> Result<(Vec<Pos>, arcs::Ring), GeometryRefusal> {
         let ps = self.line(Some(v), true)?;
         let ring = self.work.scoped(|work| {
             work.charge(ps.len())?;
@@ -1354,24 +1428,27 @@ impl Admission<'_, '_> {
         Ok((ps, ring))
     }
 
-    fn polygon<'a, V: ValueView<'a>>(&mut self, v: Option<V>) -> Result<(Vec<Vec<Pos>>, Vec<arcs::Ring>), GeometryRefusal> {
-        let items = array(v, self.limits)?;
-        let mut positions = Vec::with_capacity(items.len());
-        let mut rings = Vec::with_capacity(items.len());
+    fn polygon<'a>(
+        &mut self,
+        value: Option<impl AdmissionValue<'a>>,
+    ) -> Result<(Vec<Vec<Pos>>, Vec<arcs::Ring>), GeometryRefusal> {
+        let (count, items) = array(value, self.limits)?;
+        let mut coordinate_rings = Vec::with_capacity(count);
+        let mut rings = Vec::with_capacity(count);
         for item in items {
             let (ps, ring) = self.ring(item)?;
-            positions.push(ps);
+            coordinate_rings.push(ps);
             rings.push(ring);
         }
         let geographic = self.space.frame.is_geographic();
         if let Some(defect) = topology::polygon_defect(geographic, &rings, self.work)? {
             return Err(invalid(defect));
         }
-        Ok((positions, rings))
+        Ok((coordinate_rings, rings))
     }
 }
 
-/// Canonical geometry admission in a declared frame and physical allowance.
+/// Canonical geometry admission in a declared frame and physical limit.
 /// Language bindings use this kernel; nothing is repaired.
 pub fn admit_geometry(
     value: &Gv,
@@ -1382,7 +1459,7 @@ pub fn admit_geometry(
 }
 
 fn admit_coordinates<'a>(
-    value: impl ValueView<'a>,
+    value: impl AdmissionValue<'a>,
     space: &GeometrySpace,
     limits: &Limits,
     work: &mut GeometryWork,
@@ -1391,7 +1468,7 @@ fn admit_coordinates<'a>(
 }
 
 fn admit_coordinates_nested<'a>(
-    value: impl ValueView<'a>,
+    value: impl AdmissionValue<'a>,
     space: &GeometrySpace,
     limits: &Limits,
     work: &mut GeometryWork,
@@ -1406,11 +1483,37 @@ fn admit_coordinates_nested<'a>(
     space.validate_kernel()?;
     work.charge(1)?;
     work.allocate(space.retained_bytes())?;
-    let mut members = value.object().ok_or_else(|| invalid("expected geometry object"))?;
-    let kind = value.field("type").and_then(ValueView::text)
-        .and_then(|name| Kind::parse(&name))
-        .ok_or_else(|| invalid("unsupported geometry type"))?;
-    if members.any(|(key, _)| key != "type" && key != kind.contents_key())    {
+    let AdmissionView::Object(members) = value.view() else {
+        return Err(invalid("expected geometry object"));
+    };
+    let mut kind_value = None;
+    let mut coordinates = None;
+    let mut geometries = None;
+    let mut unsupported_member = false;
+    for (key, member) in members {
+        match key.as_ref() {
+            "type" => {
+                kind_value.get_or_insert(member);
+            },
+            "coordinates" => {
+                coordinates.get_or_insert(member);
+            },
+            "geometries" => {
+                geometries.get_or_insert(member);
+            },
+            _ => unsupported_member = true,
+        }
+    }
+    let kind = match kind_value.map(AdmissionValue::view) {
+        Some(AdmissionView::String(name)) => Kind::parse(&name),
+        _ => None,
+    }
+    .ok_or_else(|| invalid("unsupported geometry type"))?;
+    let collection = kind == Kind::GeometryCollection;
+    if unsupported_member
+        || (collection && coordinates.is_some())
+        || (!collection && geometries.is_some())
+    {
         return Err(invalid("unsupported member"));
     }
     let size = work.scoped(|work| {
@@ -1426,16 +1529,12 @@ fn admit_coordinates_nested<'a>(
             TierBound::Bytes,
         ));
     }
-    if kind == Kind::GeometryCollection {
-        let members = array(value.field("geometries"), limits)?;
-        work.allocate(
-            members
-                .len()
-                .saturating_mul(std::mem::size_of::<Geometry>()),
-        )?;
-        let mut geometries = Vec::with_capacity(members.len());
+    if collection {
+        let (count, members) = array(geometries, limits)?;
+        work.allocate(count.saturating_mul(std::mem::size_of::<Geometry>()))?;
+        let mut geometries = Vec::with_capacity(count);
         let mut components = 1usize;
-        let mut positions = 0usize;
+        let mut position_count = 0usize;
         let mut rings = 0usize;
         for member in members {
             let geometry = work
@@ -1444,9 +1543,9 @@ fn admit_coordinates_nested<'a>(
             if components > limits.ring_coordinates {
                 return Err(limits.over("collection component bound".into(), TierBound::Components));
             }
-            positions = positions.saturating_add(geometry.position_count());
+            position_count = position_count.saturating_add(geometry.position_count());
             rings = rings.saturating_add(geometry.ring_count());
-            if positions > limits.coordinates {
+            if position_count > limits.coordinates {
                 return Err(limits.over("position bound".into(), TierBound::Positions));
             }
             if rings > limits.rings {
@@ -1470,24 +1569,23 @@ fn admit_coordinates_nested<'a>(
         rings: 0,
         heights: (!space.is_ground()).then(Vec::new),
     };
-    let coordinates = value.field("coordinates");
     let coords = match kind {
         Kind::GeometryCollection => unreachable!("collection admitted above"),
-        Kind::Point if coordinates.is_some_and(ValueView::is_empty_array) => {
+        Kind::Point if coordinates.is_some_and(is_empty_array) => {
             Coords::Empty
         },
         Kind::Point => Coords::Point(admission.point(coordinates)?),
         Kind::MultiPoint => {
-            let items = array(coordinates, limits)?;
-            admission.work.allocate(
-                items
-                    .len()
-                    .saturating_mul(std::mem::size_of::<Option<Pos>>()),
-            )?;
+            let (count, items) = array(coordinates, limits)?;
+            admission.work.allocate(count.saturating_mul(std::mem::size_of::<Option<Pos>>()))?;
             let ps = items
                 .map(|x| {
                     admission.work.charge(1)?;
-                    if x.is_empty_array() { Ok(None) } else { admission.point(Some(x)).map(Some) }
+                    if is_empty_array(x) {
+                        Ok(None)
+                    } else {
+                        admission.point(Some(x)).map(Some)
+                    }
                 })
                 .collect::<Result<Vec<_>, GeometryRefusal>>()?;
             Coords::MultiPoint(ps)
@@ -1496,7 +1594,7 @@ fn admit_coordinates_nested<'a>(
             Coords::Points(admission.line(coordinates, false)?)
         },
         Kind::MultiLineString => {
-            let items = array(coordinates, limits)?;
+            let (_, items) = array(coordinates, limits)?;
             let ls = items
                 .map(|x| admission.line(Some(x), false))
                 .collect::<Result<Vec<_>, GeometryRefusal>>()?;
@@ -1504,7 +1602,7 @@ fn admit_coordinates_nested<'a>(
         },
         Kind::Polygon => Coords::Lines(admission.polygon(coordinates)?.0),
         Kind::MultiPolygon => {
-            let items = array(coordinates, limits)?;
+            let (_, items) = array(coordinates, limits)?;
             let (ps, rings): (Vec<_>, Vec<_>) = items
                 .map(|x| admission.polygon(Some(x)))
                 .collect::<Result<Vec<_>, GeometryRefusal>>()?
@@ -1757,35 +1855,43 @@ pub fn admit_position_with_work(
     declaration: &GeometryDeclaration,
     work: &mut GeometryWork,
 ) -> Result<Position, GeometryRefusal> {
-    admit_position_view_with_work(value, declaration, work)
+    admit_position_input(value, declaration, work)
 }
 
-#[doc(hidden)]
-pub fn admit_position_view_with_work<'a>(
-    value: impl ValueView<'a>,
+pub fn admit_position_input<'a>(
+    value: impl AdmissionValue<'a>,
     declaration: &GeometryDeclaration,
     work: &mut GeometryWork,
 ) -> Result<Position, GeometryRefusal> {
     if !declaration.space.is_ground() {
         return Err(invalid("Positions require XY coordinates"));
     }
-    let object = value.object().ok_or_else(|| invalid("A position is an object"))?;
-    if object.take(3).count() != 2 {
-        return Err(invalid("A position has point and accuracy_m"));
-    }
-    let accuracy_m = match value.field("accuracy_m") {
-        Some(radius) if matches!(radius.scalar(), Scalar::Null) => None,
-        Some(radius) if radius.number().is_some_and(|radius| radius >= 0.0) => radius.number(),
-        _ => {
-            return Err(invalid(
-                "Accuracy must be finite non-negative metres or explicit null",
-            ))
-        },
+    let AdmissionView::Object(mut object) = value.view() else {
+        return Err(invalid("A position is an object"));
     };
-    let point = value
-        .field("point")
-        .ok_or_else(|| invalid("A position requires a point"))?;
-    let geometry = require_kind(admit_view_with_work(point, declaration, work)?, &[Kind::Point])?;
+    let (Some(first), Some(second), None) = (object.next(), object.next(), object.next()) else {
+        return Err(invalid("A position has point and accuracy_m"));
+    };
+    let fields = [first, second];
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| key.as_ref() == name)
+            .map(|(_, value)| *value)
+    };
+    let accuracy_m = match field("accuracy_m") {
+        Some(value) if matches!(value.view(), AdmissionView::Null) => None,
+        value => Some(
+            value
+                .and_then(admission_number)
+                .filter(|radius| *radius >= 0.0)
+                .ok_or_else(|| {
+                    invalid("Accuracy must be finite non-negative metres or explicit null")
+                })?,
+        ),
+    };
+    let point = field("point").ok_or_else(|| invalid("A position requires a point"))?;
+    let geometry = admit_declared_input(point, &[Kind::Point], declaration, work)?;
     let Coords::Point(point) = geometry.coords else {
         return Err(invalid("A position requires a Point"));
     };

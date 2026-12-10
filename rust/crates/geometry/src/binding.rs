@@ -7,50 +7,58 @@ use serde::{
 use serde_json::Value;
 
 use crate::{
+    predicates::evaluation::{reply, GeometryLimits},
     GeometryDeclaration,
     GeometryRefusal,
     GeometryWork,
     Gv,
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct GeometryAllowance {
-    pub steps: u32,
-    pub allocated_bytes: u32,
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum SegmentDistanceOperand {
+    Segment([crate::Pos; 2]),
+    /// Ask for lower and upper distance bounds for each point, in order.
+    PointBounds { points: Vec<crate::Pos> },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum GeometryRequest {
     Supports {
         operator: crate::GeometryOperation,
         space: crate::GeometrySpace,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     Evaluate {
         operator: crate::GeometryOperation,
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     Measure {
         measurement: crate::measure::Measurement,
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// Great elliptic pieces may use an adjacent WGS84 longitude turn.
     /// They are kernel coordinates, not stored GeoJSON geometry values.
     SegmentDistance {
         space: crate::GeometrySpace,
-        left: [[f64; 2]; 2],
+        left: SegmentDistanceOperand,
         right: [[f64; 2]; 2],
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// The position a fraction of the way along the WGS84 geodesic.
     GeodesicPosition {
@@ -58,21 +66,24 @@ pub enum GeometryRequest {
         end: [f64; 2],
         fraction: f64,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// Initial geodesic azimuth in degrees, the inverse of `destination`.
     Bearing {
         from: [f64; 2],
         to: [f64; 2],
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// The smallest cap holding a WGS84 value and its segments.
     BoundingCap {
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// Coordinate bounds of complete native geometries in one space, including
     /// curved edges and held poles. Empty members contribute no bounds; east
@@ -81,7 +92,8 @@ pub enum GeometryRequest {
         values: Vec<Value>,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// Metres east and north in the azimuthal equidistant frame at `centre`.
     LocalFrame {
@@ -89,14 +101,16 @@ pub enum GeometryRequest {
         centre: [f64; 2],
         positions: Vec<[f64; 2]>,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     SimplifyTrajectory {
         runs: Vec<Vec<[f64; 2]>>,
         tolerance_m: f64,
         max_points: u32,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// The `geometry_union` reducer for external accumulators: callers drop
     /// missing values; an empty population yields an empty collection.
@@ -104,7 +118,8 @@ pub enum GeometryRequest {
         values: Vec<Value>,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// Admits a WGS84 value whose edges are straight in longitude/latitude
     /// (RFC 7946 GeoJSON, most files) as the same region with great
@@ -115,7 +130,8 @@ pub enum GeometryRequest {
         /// How far a densified piece may stray from its edge, in metres.
         tolerance_m: f64,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     /// A value with edges straight in longitude/latitude describing an
     /// admitted one within the distance slack, cut at the antimeridian.
@@ -125,64 +141,68 @@ pub enum GeometryRequest {
         /// How far a densified piece may stray from its edge, in metres.
         tolerance_m: f64,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     Admit {
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     AdmitPosition {
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     GroundProjection {
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     Encode {
         value: Value,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
     Decode {
         bytes: Vec<u8>,
         declaration: GeometryDeclaration,
         #[serde(default)]
-        allowance: Option<GeometryAllowance>,
+        #[cfg_attr(feature = "bindings", ts(optional))]
+        limits: Option<GeometryLimits>,
     },
 }
 
 fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
-    let allowance = match &request {
-        GeometryRequest::Supports { allowance, .. }
-        | GeometryRequest::Evaluate { allowance, .. }
-        | GeometryRequest::Measure { allowance, .. }
-        | GeometryRequest::Union { allowance, .. }
-        | GeometryRequest::FromPlanar { allowance, .. }
-        | GeometryRequest::ToPlanar { allowance, .. }
-        | GeometryRequest::Admit { allowance, .. }
-        | GeometryRequest::AdmitPosition { allowance, .. }
-        | GeometryRequest::GroundProjection { allowance, .. }
-        | GeometryRequest::Encode { allowance, .. }
-        | GeometryRequest::Decode { allowance, .. }
-        | GeometryRequest::SegmentDistance { allowance, .. } => *allowance,
-        GeometryRequest::GeodesicPosition { allowance, .. }
-        | GeometryRequest::Bearing { allowance, .. }
-        | GeometryRequest::BoundingCap { allowance, .. }
-        | GeometryRequest::Bounds { allowance, .. }
-        | GeometryRequest::LocalFrame { allowance, .. }
-        | GeometryRequest::SimplifyTrajectory { allowance, .. } => *allowance,
+    let limits = match &request {
+        GeometryRequest::Supports { limits, .. }
+        | GeometryRequest::Evaluate { limits, .. }
+        | GeometryRequest::Measure { limits, .. }
+        | GeometryRequest::Union { limits, .. }
+        | GeometryRequest::FromPlanar { limits, .. }
+        | GeometryRequest::ToPlanar { limits, .. }
+        | GeometryRequest::Admit { limits, .. }
+        | GeometryRequest::AdmitPosition { limits, .. }
+        | GeometryRequest::GroundProjection { limits, .. }
+        | GeometryRequest::Encode { limits, .. }
+        | GeometryRequest::Decode { limits, .. }
+        | GeometryRequest::SegmentDistance { limits, .. } => *limits,
+        GeometryRequest::GeodesicPosition { limits, .. }
+        | GeometryRequest::Bearing { limits, .. }
+        | GeometryRequest::BoundingCap { limits, .. }
+        | GeometryRequest::Bounds { limits, .. }
+        | GeometryRequest::LocalFrame { limits, .. }
+        | GeometryRequest::SimplifyTrajectory { limits, .. } => *limits,
     };
-    let mut work = allowance.map_or_else(GeometryWork::default, |allowance| {
-        GeometryWork::with_limits(allowance.steps as usize, allowance.allocated_bytes as usize)
-    });
+    let mut work = GeometryLimits::start(limits);
     fn admit(
         value: &Value,
         declaration: &GeometryDeclaration,
@@ -227,10 +247,17 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
             },
             GeometryRequest::SegmentDistance {
                 space, left, right, ..
-            } => {
-                serde_json::json!(crate::predicates::segments_distance(
-                    &space, left, right, &mut work
-                )?)
+            } => match left {
+                SegmentDistanceOperand::Segment(left) => {
+                    serde_json::json!(crate::predicates::segments_distance(
+                        &space, left, right, &mut work
+                    )?)
+                },
+                SegmentDistanceOperand::PointBounds { points } => {
+                    serde_json::json!(crate::predicates::point_arc_distance_bounds(
+                        &space, &points, right, &mut work
+                    )?)
+                },
             },
             GeometryRequest::GeodesicPosition {
                 start,
@@ -393,28 +420,12 @@ fn evaluate(request: GeometryRequest) -> Result<Value, GeometryRefusal> {
     Ok(reply(value, work.usage()))
 }
 
-/// A value and the physical work consumed before success or refusal.
-pub fn reply(result: Result<Value, GeometryRefusal>, usage: crate::GeometryWorkUsage) -> Value {
-    match result {
-        Ok(value) => serde_json::json!({"value":value,"usage":usage}),
-        Err(refusal) => refusal_reply(refusal, usage),
-    }
-}
-
-fn refusal_reply(refusal: GeometryRefusal, usage: crate::GeometryWorkUsage) -> Value {
-    serde_json::json!({"refusal": {
-        "code": refusal.code.name(),
-        "message": refusal.message,
-        "bound": refusal.bound.map(|bound| serde_json::json!({"kind": bound.kind.name(), "limit": bound.limit})),
-    }, "usage":usage})
-}
-
 pub fn invoke(input: Value) -> Value {
     let result = serde_json::from_value::<GeometryRequest>(input)
         .map_err(crate::invalid)
         .and_then(evaluate);
     match result {
         Ok(value) => value,
-        Err(refusal) => refusal_reply(refusal, GeometryWork::with_limits(0, 0).usage()),
+        Err(refusal) => reply(Err(refusal), GeometryWork::with_limits(0, 0).usage()),
     }
 }

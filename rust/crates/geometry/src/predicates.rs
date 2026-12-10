@@ -1,6 +1,10 @@
 //! Bounded reference spatial execution in a declared coordinate space.
 //! Index covers accelerate these answers and never replace their predicates.
+#[cfg(test)]
+mod arc_intervals_tests;
 pub(crate) mod collection;
+pub mod evaluation;
+pub mod operation;
 pub mod prepared;
 pub use crate::topology::relation::Predicate as TopologyPredicate;
 
@@ -571,16 +575,7 @@ pub fn segments_distance(
     work.charge(4)?;
     work.allocate(std::mem::size_of::<[Pos; 4]>())?;
     for point in left.iter().chain(&right) {
-        if point.iter().any(|coordinate| !coordinate.is_finite()) {
-            return Err(crate::invalid("Segment coordinates must be finite"));
-        }
-        if space.frame.is_geographic()
-            && (point[0].abs() > 540.0 || point[1].abs() > 90.0)
-        {
-            return Err(crate::invalid(
-                "Segment coordinates exceed adjacent WGS84 turns",
-            ));
-        }
+        validate_segment_coordinate(*point, space.frame.is_geographic())?;
     }
     // Great elliptic arcs have no seam: longitudes a turn apart are the same
     // direction.
@@ -597,6 +592,66 @@ pub fn segments_distance(
         ));
     }
     Ok(best)
+}
+
+fn validate_segment_coordinate(point: Pos, geographic: bool) -> Result<(), GeometryRefusal> {
+    if point.iter().any(|coordinate| !coordinate.is_finite()) {
+        return Err(crate::invalid("Segment coordinates must be finite"));
+    }
+    if geographic && (point[0].abs() > 540.0 || point[1].abs() > 90.0) {
+        return Err(crate::invalid(
+            "Segment coordinates exceed adjacent WGS84 turns",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct ArcDistanceBounds {
+    lower: f64,
+    upper: f64,
+}
+
+/// Bracket each point's distance from a WGS84 great elliptic arc. The nearest
+/// point on the auxiliary sphere gives a lower bound by angle and an upper
+/// bound by taking the geodesic distance to its coordinate on the ellipsoid.
+pub fn point_arc_distance_bounds(
+    space: &crate::GeometrySpace,
+    points: &[Pos],
+    [start, end]: [Pos; 2],
+    work: &mut GeometryWork,
+) -> Result<Vec<ArcDistanceBounds>, GeometryRefusal> {
+    if space != &crate::GeometrySpace::wgs84_xy() {
+        return Err(crate::unsupported_space(
+            "Arc distance bounds require WGS84 XY",
+        ));
+    }
+    if points.len() > crate::LARGE.coordinates {
+        return Err(crate::LARGE.over(
+            "Too many arc distance points".into(),
+            crate::TierBound::Positions,
+        ));
+    }
+    validate_segment_coordinate(start, true)?;
+    validate_segment_coordinate(end, true)?;
+    work.allocate(
+        std::mem::size_of_val(points) + points.len() * std::mem::size_of::<ArcDistanceBounds>(),
+    )?;
+    let from = crate::arcs::direction(start);
+    let to = crate::arcs::direction(end);
+    points
+        .iter()
+        .map(|&point| {
+            work.charge(4)?;
+            validate_segment_coordinate(point, true)?;
+            let (angle, fraction) =
+                crate::arcs::nearest_on_arc(crate::arcs::direction(point), from, to);
+            Ok(ArcDistanceBounds {
+                lower: segment_distance::lower_bound(angle),
+                upper: point_distance(point, crate::trajectory::position_at(start, end, fraction)),
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn space_segment_distance(

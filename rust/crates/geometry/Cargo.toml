@@ -9,15 +9,17 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[features]
+bindings = ["dep:ts-rs"]
+
 [dependencies]
+anyhow = "1"
 num-rational.workspace = true
 num-traits.workspace = true
 libm = "=0.2.16"
 serde.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-anyhow = "1"
+ts-rs = { version = "=11.1.0", features = ["serde-json-impl", "no-serde-warnings"], optional = true }
 
 [lints]
 workspace = true

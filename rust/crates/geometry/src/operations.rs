@@ -16,6 +16,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
+
 enum SpaceRule {
     Xy,
     Wgs84Xy,
@@ -36,6 +37,7 @@ enum PureKernel {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum BufferCap {
     Round,
     Square,
@@ -44,6 +46,7 @@ pub enum BufferCap {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum BufferJoin {
     Round,
     Mitre,
@@ -52,6 +55,7 @@ pub enum BufferJoin {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum Overlay {
     Intersection,
     Union,
@@ -62,6 +66,7 @@ pub enum Overlay {
 /// Finite binary64 constants normalize signed zero at semantic admission.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct Finite(f64);
 impl Eq for Finite {}
 impl Finite {
@@ -93,6 +98,7 @@ impl<'de> Deserialize<'de> for Finite {
 /// logical operands: their content changes the map; installation paths do not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct CoordinateMap {
     pub pipeline: String,
     pub resources: BTreeMap<String, String>,
@@ -139,6 +145,7 @@ impl CoordinateMap {
 /// Operand roles and result domains also generate the SDK authoring surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum GeometryOperand {
     Geometry,
     Point,
@@ -158,6 +165,7 @@ impl GeometryOperand {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum GeometryResult {
     Geometry,
     Same,
@@ -167,6 +175,7 @@ pub enum GeometryResult {
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct GeometryOperatorDescription {
     pub id: &'static str,
     pub operands: &'static [GeometryOperand],
@@ -180,6 +189,7 @@ macro_rules! geometry_operations {
         /// Mathematical parameters are independent of libraries and work policy.
         #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(tag = "kind", deny_unknown_fields)]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         pub enum GeometryOperation {
             $( #[serde(rename = $id)] $variant $( { $($field: $field_type),* } )? ),*
         }

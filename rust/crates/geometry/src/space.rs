@@ -61,6 +61,7 @@ impl<'de> Deserialize<'de> for Positive {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum CoordinateFrame {
     /// Longitude and latitude in degrees on WGS84, in that order.
     Wgs84,
@@ -114,7 +115,9 @@ impl CoordinateFrame {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct LinearUnit {
+    #[cfg_attr(feature = "bindings", ts(type = "number"))]
     pub metres_per_unit: Positive,
 }
 
@@ -128,6 +131,7 @@ impl LinearUnit {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum Dimensions {
     Xy,
     Xyz {
@@ -138,6 +142,7 @@ pub enum Dimensions {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum VerticalReference {
     Wgs84Ellipsoid,
     CartesianAxis,
@@ -146,6 +151,7 @@ pub enum VerticalReference {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum SegmentModel {
     CoordinateLinear,
     /// The shorter intersection of WGS84 with the plane through the two
@@ -162,23 +168,28 @@ pub enum SegmentModel {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub enum TopologyModel {
     Binary64Exact,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct NumericalPolicy {
     /// Topology uses exact admitted coordinates; metric error never thickens a
     /// boundary.
     pub topology: TopologyModel,
     /// Absolute distance error, in metres, independent of the coordinate frame.
+    #[cfg_attr(feature = "bindings", ts(type = "number"))]
     pub distance_absolute_m: Positive,
+    #[cfg_attr(feature = "bindings", ts(type = "number"))]
     pub distance_relative: Positive,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct GeometrySpace {
     pub frame: CoordinateFrame,
     pub dimensions: Dimensions,

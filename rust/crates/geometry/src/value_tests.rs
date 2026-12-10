@@ -33,7 +33,7 @@ fn edge_contracts_and_native_bounds_are_explicit() -> anyhow::Result<()> {
 
 #[test]
 fn bindings_enforce_the_callers_work_allowance_and_declaration() {
-    let request = json!({"operation":"admit", "value":{"type":"Point","coordinates":[0,0]}, "declaration":{"space":crate::GeometrySpace::wgs84_xy(),"size":"standard"},"allowance":{"steps":0,"allocated_bytes":1000000}});
+    let request = json!({"operation":"admit", "value":{"type":"Point","coordinates":[0,0]}, "declaration":{"space":crate::GeometrySpace::wgs84_xy(),"size":"standard"},"limits":{"steps":0,"allocated_bytes":1000000}});
     let reply = crate::binding::invoke(request);
     assert_eq!(reply["refusal"]["code"], "SpatialWorkLimit");
     assert_eq!(reply["refusal"]["bound"]["kind"], "geometry_work_steps");
@@ -540,7 +540,7 @@ fn position_binding_retains_unknown_accuracy_and_refuses_invalid_centers() {
     let reply = crate::binding::invoke(
         json!({"operation":"admit_position","declaration":declaration,
         "value":{"point":{"type":"Point","coordinates":[0,0]},"accuracy_m":null},
-        "allowance":{"steps":0,"allocated_bytes":1000000}}),
+        "limits":{"steps":0,"allocated_bytes":1000000}}),
     );
     assert_eq!(reply["refusal"]["bound"]["kind"], "geometry_work_steps");
 }
@@ -566,7 +566,7 @@ fn union_binding_reduces_admitted_values_to_one_canonical_collection() {
     let invalid = union(json!([a, {"type":"LineString","coordinates":[[0,0],[0,0]]}]));
     assert_eq!(invalid["refusal"]["code"], "InvalidGeometry");
     let bounded = crate::binding::invoke(json!({"operation":"union","declaration":declaration,
-        "values":[a],"allowance":{"steps":0,"allocated_bytes":1000000}}));
+        "values":[a],"limits":{"steps":0,"allocated_bytes":1000000}}));
     assert_eq!(bounded["refusal"]["bound"]["kind"], "geometry_work_steps");
 }
 
@@ -612,7 +612,7 @@ fn touching_parts_locate_contact_samples_through_the_packed_edges() {
         crate::binding::invoke(json!({"operation":"admit",
             "value":{"type":"MultiPolygon","coordinates":coordinates},
             "declaration":{"space":crate::GeometrySpace::wgs84_xy(),"size":"large"},
-            "allowance":{"steps":1000000,"allocated_bytes":16777216}}))
+            "limits":{"steps":1000000,"allocated_bytes":16777216}}))
     };
     let reply = admit(json!([[shell], [island]]));
     assert!(reply.get("refusal").is_none(), "{reply}");
@@ -653,4 +653,49 @@ fn kernel_sources_call_no_platform_maths() -> anyhow::Result<()> {
     assert!(files > 20, "{files} source files");
     assert!(found.is_empty(), "{found:?}");
     Ok(())
+}
+
+#[test]
+fn native_input_work_covers_the_position_wrapper_and_its_point() {
+    let point = Gv::from(&json!({"type": "Point", "coordinates": [15, 60]}));
+    let input = Gv::from(&json!({
+        "point": {"type": "Point", "coordinates": [15, 60]},
+        "accuracy_m": null,
+    }));
+    let mut work = crate::GeometryWork::with_limits(8, usize::MAX);
+    crate::charge_native_input(&input, &mut work).unwrap();
+    assert_eq!(work.usage().steps, 7);
+    let mut work = crate::GeometryWork::with_limits(6, usize::MAX);
+    assert_eq!(
+        crate::charge_native_input(&input, &mut work).unwrap_err().bound.unwrap().kind,
+        crate::TierBound::WorkSteps
+    );
+    let declaration = crate::GeometryDeclaration {
+        space: crate::GeometrySpace::wgs84_xy(),
+        size: crate::Size::Standard,
+    };
+    let mut work = crate::GeometryWork::default();
+    let position = crate::admit_position_input(&input, &declaration, &mut work).unwrap();
+    let geometry = crate::admit_declared_input(&point, &[crate::Kind::Point], &declaration, &mut work)
+        .unwrap();
+    assert_eq!(geometry.coords, crate::Coords::Point(position.point));
+    assert_eq!(position.accuracy_m, None);
+}
+
+#[test]
+fn arc_distance_binding_brackets_the_distance_to_an_endpoint() {
+    let space = crate::GeometrySpace::wgs84_xy();
+    let query = |left| crate::binding::invoke(json!({
+        "operation": "segment_distance",
+        "space": space,
+        "left": left,
+        "right": [[0, 0], [1, 0]],
+    }));
+    let exact = query(json!([[1, 1], [1, 1]]))["value"].as_f64().unwrap();
+    let bounds = query(json!({"points": [[1, 1], [0, 0]]}));
+    let value = bounds["value"].as_array().unwrap();
+    let lower = value[0]["lower"].as_f64().unwrap();
+    let upper = value[0]["upper"].as_f64().unwrap();
+    assert!(lower > 0.0 && lower <= exact && exact <= upper);
+    assert_eq!(value[1], json!({"lower": 0.0, "upper": 0.0}));
 }

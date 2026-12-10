@@ -11,7 +11,7 @@ use crate::{
     GeometryWork,
     Kind,
     Limits,
-    Pos, Scalar, ValueView,
+    AdmissionArray, AdmissionValue, AdmissionView, Pos,
 };
 
 const WKB_Z: i64 = 1000;
@@ -232,25 +232,45 @@ enum Value<'a> {
     Float(f64),
 }
 
-impl<'a> ValueView<'a> for Value<'a> {
-    fn scalar(self) -> Scalar {
-        match self { Self::Float(value) => Scalar::Float(value), _ => Scalar::Other }
-    }
+struct WkbArray<I>(I);
 
-    fn text(self) -> Option<Cow<'a, str>> {
-        match self { Self::Text(text) => Some(text.into()), _ => None }
-    }
+impl<I: ExactSizeIterator> IntoIterator for WkbArray<I> {
+    type Item = I::Item;
+    type IntoIter = I;
 
-    fn object(self) -> Option<impl Iterator<Item = (Cow<'a, str>, Self)>> {
-        let Self::Object(reader, order, kind) = self else { return None; };
-        Some([
-            ("type".into(), Self::Text(kind.name())),
-            (kind.contents_key().into(), Self::Coordinates(reader, order, kind)),
-        ].into_iter())
+    fn into_iter(self) -> I {
+        self.0
     }
+}
 
-    fn array(self) -> Option<impl ExactSizeIterator<Item = Self>> {
-        let Self::Coordinates(mut reader, order, kind) = self else { return None; };
+impl<I: ExactSizeIterator> AdmissionArray<I::Item> for WkbArray<I> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl<'a> AdmissionValue<'a> for Value<'a> {
+    fn view(self) -> AdmissionView<
+        'a,
+        impl AdmissionArray<Self>,
+        impl Iterator<Item = (Cow<'a, str>, Self)>,
+    > {
+        match self {
+            Self::Object(reader, order, kind) => AdmissionView::Object([
+                ("type".into(), Self::Text(kind.name())),
+                (kind.contents_key().into(), Self::Coordinates(reader, order, kind)),
+            ].into_iter()),
+            Self::Coordinates(reader, order, kind) => {
+                AdmissionView::Array(WkbArray(Self::coordinates(reader, order, kind)))
+            },
+            Self::Text(text) => AdmissionView::String(text.into()),
+            Self::Float(value) => AdmissionView::Float(value),
+        }
+    }
+}
+
+impl<'a> Value<'a> {
+    fn coordinates(mut reader: Reader<'a>, order: u8, kind: Kind) -> impl ExactSizeIterator<Item = Self> {
         let mut point = [0.0; 3];
         let mut next = 0;
         let len = if kind == Kind::Point {
@@ -264,7 +284,7 @@ impl<'a> ValueView<'a> for Value<'a> {
         } else {
             reader.count(order).expect("validated WKB")
         };
-        Some((0..len).map(move |_| {
+        (0..len).map(move |_| {
             if kind == Kind::Point {
                 let value = point[next];
                 next += 1;
@@ -282,7 +302,7 @@ impl<'a> ValueView<'a> for Value<'a> {
             } else {
                 Self::Coordinates(start, child_order, child_kind)
             }
-        }))
+        })
     }
 }
 

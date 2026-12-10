@@ -15,6 +15,8 @@ pub mod geodesic;
 /// equirectangular model is an explicit local approximation of it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "model", deny_unknown_fields)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "bindings", ts(rename = "TrajectoryEncounterMetric"))]
 pub enum Metric {
     #[serde(rename = "wgs84-fixed-latitude-equirectangular-v1")]
     FixedLatitudeEquirectangular {

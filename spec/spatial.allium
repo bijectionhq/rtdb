@@ -5,6 +5,13 @@
 use "./catalog.allium" as catalog
 use "./read.allium" as read
 
+-- Native values and ISO WKB are admitted in the declared coordinate space under the same geometry tier.
+-- Admission preserves kind, dimensions, typed empties and the distinction between absent geometry and unknown position accuracy.
+-- Exact evaluation and its portable binding use the same operation arity, operand rules and typed refusals.
+-- Raster declarations require a valid coordinate frame and at least one uniquely named band.
+-- Band identifiers are at most 64 bytes and optional measurement labels are at most 128 bytes.
+-- The cube-face cover used by geometry generators and by the spatial index uses the same cell IDs and bounded refinement.
+
 value SpatialDefinition {
     name: String
     table: catalog/TableRef
