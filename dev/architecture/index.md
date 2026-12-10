@@ -45,6 +45,9 @@ The writer derives them at apply from the row it writes and the before-image it 
   An overwrite retracts the previous slices it touches and asserts their surviving fragments, so a valid window counts only the live slices that intersect it.
   An expiry excludes both signs at the expiry time and an erase masks both signs by version.
   The read adds these signed section contributions at the selected cut.
+  Complete key blocks use signed commit prefixes grouped by exact valid slice and expiry.
+  The section derives each block summary from its entries on first use.
+  Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
   An `erased: true` total whose contributions have no surviving versions still belongs to the caller's counter-row protocol.
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).

@@ -84,6 +84,8 @@ rule ReadTotal {
     -- A replacement retracts each affected valid slice in full and asserts any fragments that remain.
     -- The queried group's count and integer sums add the signed contributions of live slices intersecting the requested valid window.
     -- Erase masks remove both signs of an erased version, so no counter increment or decrement enters the log.
+    -- Complete key blocks contribute signed prefixes through the requested commit, grouped by valid slice and expiry.
+    -- A boundary or erase-masked block applies the same cut, slice and expiry tests to its entries.
     when: TotalRead(state, candidate_entries, count)
     requires: state.active_identity = state.projection.identity
 

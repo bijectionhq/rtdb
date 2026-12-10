@@ -7,7 +7,12 @@
 //! Summaries are sums of signed contributions, so a row count, a sum, a text index's document count and total length,
 //! and a term's document frequency are exact at any cut with no correction and no row read.
 
-use std::{cmp::Ordering, collections::{BinaryHeap, BTreeSet}};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
+    ops::Range,
+    sync::OnceLock,
+};
 
 use rtdb_format::index_key::KeyRange;
 use rtdb_value::error::{Anomaly, Result};
@@ -85,7 +90,7 @@ impl SignedEntry {
 
 /// The valid-time slice over which a ranked entry asserts or retracts its version.
 /// The slice is a key suffix, so compaction can cancel entries only over the same slice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ValidSlice {
     pub from: i64,
     pub to: i64,
@@ -131,15 +136,27 @@ impl EraseMask {
 fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
 
 /// A sorted run of signed entries: the in-memory head section the writer builds at apply, or one segment's section.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Section {
     entries: Vec<SignedEntry>,
+    blocks: Vec<OnceLock<SummaryBlock>>,
 }
+
+impl PartialEq for Section {
+    fn eq(&self, other: &Self) -> bool { self.entries == other.entries }
+}
+
+impl Eq for Section {}
 
 impl Section {
     pub fn new(mut entries: Vec<SignedEntry>) -> Self {
         entries.sort_by(|left, right| left.order().cmp(&right.order()));
-        Self { entries }
+        Self::sorted(entries)
+    }
+
+    fn sorted(entries: Vec<SignedEntry>) -> Self {
+        let blocks = std::iter::repeat_with(OnceLock::new).take(entries.len().div_ceil(SUMMARY_BLOCK_ENTRIES)).collect();
+        Self { entries, blocks }
     }
 
     pub fn entries(&self) -> &[SignedEntry] { &self.entries }
@@ -162,15 +179,15 @@ impl Section {
             };
             merged.extend(next);
         }
-        self.entries = merged;
+        *self = Self::sorted(merged);
     }
 
     /// The entries whose keys lie in `range`, as a section of their own.
-    pub fn within(&self, range: &KeyRange) -> Section { Section { entries: self.in_range(range).to_vec() } }
+    pub fn within(&self, range: &KeyRange) -> Section { Self::sorted(self.in_range(range).to_vec()) }
 
     /// This section without the entries `keep` refuses, as an erase rewrites a segment's section.
     pub fn retaining(&self, keep: impl Fn(&SignedEntry) -> bool) -> Section {
-        Section { entries: self.entries.iter().filter(|entry| keep(entry)).cloned().collect() }
+        Self::sorted(self.entries.iter().filter(|entry| keep(entry)).cloned().collect())
     }
 
     /// The stored form of this section, which [`Section::decode`] reads back: a format tag, then each entry in order.
@@ -221,14 +238,38 @@ impl Section {
         if entries.windows(2).any(|pair| pair[0].order() > pair[1].order()) {
             return Err(corrupt("An index section's entries are out of order"));
         }
-        Ok(Section { entries })
+        Ok(Self::sorted(entries))
     }
 
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
-    fn in_range(&self, range: &KeyRange) -> &[SignedEntry] {
+    pub fn in_range(&self, range: &KeyRange) -> &[SignedEntry] { &self.entries[self.indexes_in_range(range)] }
+
+    fn indexes_in_range(&self, range: &KeyRange) -> Range<usize> {
         let start = self.entries.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
         let length = self.entries[start..].partition_point(|entry| within(range, &entry.key));
-        &self.entries[start..start + length]
+        start..start + length
+    }
+
+    fn summarize(&self, range: &KeyRange, cut: u64, mask: &EraseMask, window: Option<(ValidSlice, i64)>, total: &mut Summary) {
+        let range = self.indexes_in_range(range);
+        if range.is_empty() { return; }
+        for index in range.start / SUMMARY_BLOCK_ENTRIES..=(range.end - 1) / SUMMARY_BLOCK_ENTRIES {
+            let start = index * SUMMARY_BLOCK_ENTRIES;
+            let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.entries.len());
+            if range.start <= start && end <= range.end {
+                let block = self.blocks[index].get_or_init(|| SummaryBlock::new(&self.entries[start..end]));
+                if mask.erased.is_disjoint(&block.versions) {
+                    block.add_at(cut, window, total);
+                    continue;
+                }
+            }
+            for entry in &self.entries[start.max(range.start)..end.min(range.end)] {
+                if entry.at <= cut && !mask.hides(&entry.version)
+                    && window.is_none_or(|(window, now)| valid_weight(entry, window, now) > 0) {
+                    *total = total.add(&entry.signed_summary());
+                }
+            }
+        }
     }
 
     /// Merges sections in key order (compaction). An assertion and its retraction cancel only where both were written
@@ -251,7 +292,79 @@ impl Section {
             if !settled { kept.extend_from_slice(group); }
             index = end;
         }
-        Ok(Section { entries: kept })
+        Ok(Self::sorted(kept))
+    }
+}
+
+const SUMMARY_BLOCK_ENTRIES: usize = 128;
+
+/// Signed prefix sums by commit position, including all signs written by a commit before publishing its prefix.
+#[derive(Clone, Debug, Default)]
+struct CutSummary(Vec<(u64, Summary)>);
+
+impl CutSummary {
+    fn from_deltas(mut deltas: Vec<(u64, Summary)>) -> Self {
+        deltas.sort_unstable_by_key(|(at, _)| *at);
+        let mut total = Summary::default();
+        let mut prefixes: Vec<(u64, Summary)> = Vec::new();
+        for (at, delta) in deltas {
+            total = total.add(&delta);
+            if let Some((previous, summary)) = prefixes.last_mut() && *previous == at {
+                *summary = total.clone();
+            } else {
+                prefixes.push((at, total.clone()));
+            }
+        }
+        Self(prefixes)
+    }
+
+    fn add_at(&self, cut: u64, total: &mut Summary) {
+        let end = self.0.partition_point(|(at, _)| *at <= cut);
+        if end > 0 {
+            *total = total.add(&self.0[end - 1].1);
+        }
+    }
+}
+
+/// A contiguous key block. Temporal prefixes are grouped by their exact valid slice and expiry, so a query can
+/// select summaries using the same overlap test for assertions and their retractions.
+#[derive(Clone, Debug)]
+struct SummaryBlock {
+    versions: BTreeSet<VersionId>,
+    all: CutSummary,
+    temporal: Vec<(ValidSlice, i64, CutSummary)>,
+}
+
+impl SummaryBlock {
+    fn new(entries: &[SignedEntry]) -> Self {
+        let mut versions = BTreeSet::new();
+        let mut all = Vec::with_capacity(entries.len());
+        let mut temporal: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for entry in entries {
+            versions.insert(entry.version);
+            let summary = entry.signed_summary();
+            if let Some(bounds) = temporal_bounds(entry) {
+                temporal.entry(bounds).or_default().push((entry.at, summary.clone()));
+            }
+            all.push((entry.at, summary));
+        }
+        Self {
+            versions,
+            all: CutSummary::from_deltas(all),
+            temporal: temporal.into_iter().map(|((slice, expiry), deltas)| (slice, expiry, CutSummary::from_deltas(deltas))).collect(),
+        }
+    }
+
+    fn add_at(&self, cut: u64, window: Option<(ValidSlice, i64)>, total: &mut Summary) {
+        if let Some((window, now)) = window {
+            for (slice, expiry, summary) in &self.temporal {
+                if now < *expiry && slice.within(window) > 0 {
+                    summary.add_at(cut, total);
+                }
+            }
+        } else {
+            self.all.add_at(cut, total);
+        }
     }
 }
 
@@ -390,13 +503,13 @@ impl<'a> IndexRead<'a> {
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
     /// contribution, with no netting needed.
     pub fn summary(&self, range: &KeyRange, sums: usize) -> Summary {
-        self.summarize(range, sums, |_| true)
+        self.summarize(range, sums, None)
     }
 
     /// Exact signed totals for ranked entries at the same system cut and valid instant as `scan_valid`.
     pub fn summary_valid(&self, range: &KeyRange, window: ValidSlice, now: i64) -> Summary {
         if window.width() == 1 {
-            return self.summarize(range, 0, |entry| valid_weight(entry, window, now) > 0);
+            return self.summarize(range, 0, Some((window, now)));
         }
         self.scan_valid(range, window, now).fold(Summary::default(), |total, entry| total.add(&entry.summary))
     }
@@ -404,23 +517,29 @@ impl<'a> IndexRead<'a> {
     /// Totals whose retractions name the whole asserted slice.
     /// At any valid window a retraction removes exactly the contribution of the slice it names.
     pub fn summary_slices(&self, range: &KeyRange, window: ValidSlice, now: i64, sums: usize) -> Summary {
-        self.summarize(range, sums, |entry| valid_weight(entry, window, now) > 0)
+        self.summarize(range, sums, Some((window, now)))
     }
 
-    fn summarize(&self, range: &KeyRange, sums: usize, applies: impl Fn(&SignedEntry) -> bool) -> Summary {
-        self.sections.iter()
-            .flat_map(|section| section.in_range(range).iter())
-            .filter(|entry| self.counted(entry) && applies(entry))
-            .fold(Summary::zero(sums), |total, entry| total.add(&entry.signed_summary()))
+    fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> Summary {
+        let mut total = Summary::zero(sums);
+        for section in self.sections {
+            section.summarize(range, self.cut, self.mask, window, &mut total);
+        }
+        total
     }
 }
 
 fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
 
 fn valid_weight(entry: &SignedEntry, window: ValidSlice, now: i64) -> i128 {
-    let Some(expiry) = entry.payload.last_chunk::<8>().copied().map(i64::from_be_bytes) else { return 0 };
-    if now >= expiry { return 0; }
-    ValidSlice::split(&entry.key).map_or(0, |(_, slice)| slice.within(window))
+    temporal_bounds(entry).filter(|(_, expiry)| now < *expiry).map_or(0, |(slice, _)| slice.within(window))
+}
+
+fn temporal_bounds(entry: &SignedEntry) -> Option<(ValidSlice, i64)> {
+    let (key, slice) = ValidSlice::split(&entry.key)?;
+    let version = VersionId::decode(key.last_chunk::<{ VersionId::ENCODED }>()?);
+    let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>()?);
+    (version == entry.version).then_some((slice, expiry))
 }
 
 #[cfg(test)]
@@ -489,6 +608,45 @@ mod tests {
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), Summary { rows: 0, length: 0, sums: vec![0] });
         let erased_first = EraseMask::new([VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }]);
         assert_eq!(read(&sections, 6, &erased_first).summary(&all, 1), Summary::zero(1));
+    }
+
+    #[test]
+    fn block_summaries_match_signed_entries_at_partial_cuts_ranges_and_masks() {
+        let expired = 30_i64;
+        let slice = ValidSlice { from: -2, to: 8 };
+        let mut older = Vec::new();
+        let mut newer = Vec::new();
+        for key in 0..=u8::MAX {
+            let mut assertion = entry(&[key], key, 2, Sign::Plus, i128::from(key));
+            assertion.version.encode(&mut assertion.key);
+            slice.append(&mut assertion.key);
+            assertion.payload = expired.to_be_bytes().to_vec();
+            if key % 2 == 0 {
+                let mut retraction = assertion.clone();
+                retraction.at = 3;
+                retraction.sign = Sign::Minus;
+                newer.push(retraction);
+            }
+            older.push(assertion);
+        }
+        let sections = [Section::new(older), Section::new(newer)];
+        let spans = [(vec![], vec![]), (vec![8], vec![211])];
+        let windows = [slice, ValidSlice { from: 6, to: 9 }, ValidSlice { from: 8, to: 9 }];
+        let masks = [EraseMask::default(), EraseMask::new([sections[0].entries()[131].version])];
+        for range in &spans {
+            for cut in 1..=4 {
+                for mask in &masks {
+                    for window in windows {
+                        for now in [expired - 1, expired] {
+                            let expected = sections.iter().flat_map(|section| section.in_range(range))
+                                .filter(|entry| entry.at <= cut && !mask.hides(&entry.version) && valid_weight(entry, window, now) > 0)
+                                .fold(Summary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
+                            assert_eq!(read(&sections, cut, mask).summary_slices(range, window, now, 1), expected);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
