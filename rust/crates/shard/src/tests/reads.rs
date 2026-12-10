@@ -346,8 +346,7 @@ async fn a_deadline_holder_is_refused_retryably_between_a_committed_place_and_th
     let owner = reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap();
     assert_eq!((owner.shard, owner.place, owner.epoch), (ShardId(3), Some(split), Some(1)));
 
-    // A place the Place left with its giver, and one home owns, are answered at once: only a moved place waits.
-    assert_eq!(reads_of(&database, []).deadline_owner_of(home, ONE.anchor_cell()).unwrap().shard, ShardId(1));
+    // A place home owns is answered at once: only a place a `Place` moved to its owner waits for its adoption.
     assert_eq!(reads_of(&database, []).deadline_owner_of(home, Place::Home.anchor_cell()).unwrap().shard, ShardId::HOME);
 }
 
@@ -364,4 +363,70 @@ async fn a_receiver_whose_listed_root_lies_above_the_place_has_adopted_it() {
     assert!(reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).is_err(), "a root at the Place covers nothing above it");
     three.note_rooted(Version(split.0 + 1));
     assert_eq!(reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap().shard, ShardId(3));
+}
+
+/// Waits, in a few turns of the runtime, until home's placement map holds the adoption of `place` by `shard`: home records it
+/// in the background once the receiver's `Adopted` has landed (SHARD-v2 R63).
+async fn recorded(database: &Database, shard: ShardId, place: Version) -> bool {
+    for _ in 0..200 {
+        if database.home.placement().adopted(shard, place.0) { return true; }
+        tokio::task::yield_now().await;
+    }
+    false
+}
+
+/// SHARD-v2 R63: the placement map alone judges a deadline holder, before and after `Adopted`, as the cell's hot-home replay
+/// of a head reads it ([`deadline_owner_in`](crate::deadline_owner_in)): no reader of the owner is needed, and the verdict is
+/// home's durable record.
+#[tokio::test]
+async fn the_hot_home_replay_judges_the_holder_by_the_placement_map_before_and_after_adopted() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let tail = Place::At([0x70, 0, 0, 0]);
+    let home = uuid::Uuid::from_u128(0x7001);
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    let none = |_: ShardId, _: Version| false;
+
+    let before = crate::deadline_owner_in(&database.home.placement(), &[], home, tail.anchor_cell(), none).unwrap_err();
+    assert_eq!(before.code, crate::errors::DEADLINE_HOLDER_UNADOPTED, "a committed Place before the Adopted is the retryable interval");
+
+    let mut three = database.writer(ShardId(3), 1).await;
+    three.append_adopted(split, ShardId(1), None, crate::own_log::copied_within(&[], u64::MAX).unwrap()).await.unwrap().unwrap();
+    assert!(recorded(&database, ShardId(3), split).await, "home records the receiver's Adopted once it landed, with no caller asking");
+    let after = crate::deadline_owner_in(&database.home.placement(), &[], home, tail.anchor_cell(), none).unwrap();
+    assert_eq!((after.shard, after.place, after.epoch), (ShardId(3), Some(split), Some(1)), "answered from the map's record alone");
+    assert!(database.home.record_adoption(ShardId(3), split).await.unwrap().is_none(), "a recorded adoption is not written twice");
+    assert_eq!(crate::deadline_owner_in(&database.home.placement(), &[], home, Place::Home.anchor_cell(), none).unwrap().shard, ShardId::HOME,
+        "a place home owns is answered at once");
+}
+
+/// SHARD-v2 R63: the adoption evidence is part of the placement a home resumed over its log rebuilds, so a restart loses none.
+#[tokio::test]
+async fn the_adoption_evidence_survives_a_home_restart() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let tail = Place::At([0x70, 0, 0, 0]);
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    let mut three = database.writer(ShardId(3), 1).await;
+    three.append_adopted(split, ShardId(1), None, crate::own_log::copied_within(&[], u64::MAX).unwrap()).await.unwrap().unwrap();
+    assert!(recorded(&database, ShardId(3), split).await);
+
+    let (_, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
+    assert!(meta.shard_placement().adopted(ShardId(3), split.0), "the resumed placement holds the adoption");
+    let custody = meta.shard_placement().custody_at(tail.anchor_cell(), meta.shard_placement().version(), &[]).unwrap();
+    assert!(custody.adopted && custody.place == Some(split.0));
+}
+
+/// SHARD-v2 R63: a home that is told of nothing still finds the adoptions its receivers' streams hold: the repair writes none
+/// where the map holds every one, and the record it writes for one it holds not is the one a landing writes.
+#[tokio::test]
+async fn home_reconciles_the_adoptions_its_receivers_streams_hold() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    assert_eq!(database.home.reconcile_adoptions().await.unwrap(), 0, "no receiver has adopted: nothing to record");
+    let mut three = database.writer(ShardId(3), 1).await;
+    three.append_adopted(split, ShardId(1), None, crate::own_log::copied_within(&[], u64::MAX).unwrap()).await.unwrap().unwrap();
+    assert!(recorded(&database, ShardId(3), split).await);
+    assert_eq!(database.home.reconcile_adoptions().await.unwrap(), 0, "nothing is left unrecorded");
 }

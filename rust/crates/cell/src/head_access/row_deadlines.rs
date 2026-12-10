@@ -83,14 +83,20 @@ fn shard_databases(placement: &ShardPlacement) -> Vec<(ShardId, Db)> {
 
 /// The shard that owns `row`'s cell at `placement`'s head, and the database that holds that shard's slots: home's own for
 /// home and for a shard whose stream lies in home's log (SHARD-v2 R4, R57 §1). A row's deadline slot lies at its base
-/// row's cell, never at the hash of its own key.
-fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> (ShardId, Db) {
+/// row's cell, never at the hash of its own key. Answered only once the owner has adopted the `Place` that gave it the cell
+/// (SHARD-v2 R63), refused retryably before.
+fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> Result<(ShardId, Db)> {
     deadline_owner_at_head(head, home, &row.table, &row.row_key)
 }
 
+/// The hot-home replay's holder of a row's deadline slot, read from the head's placement alone: the same verdict
+/// [`rtdb_shard::ShardReads::deadline_owner_of`] gives the seat that runs the shards ([`rtdb_shard::deadline_owner_in`]),
+/// from the head's placement map and the shard roots its catalog lists, which hold home's durable record of each receiver's
+/// `Adopted`. A cell the owner has not adopted is refused `rtdb.shard/deadline-holder-unadopted`, so a caller keeps its
+/// invitation and its fired-index record, and a slot missing after adoption is never mistaken for the interval.
 pub(crate) fn deadline_owner_at_head(
     head: &rtdb_database::read_capture::CapturedHead, home: Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8],
-) -> (ShardId, Db) {
+) -> Result<(ShardId, Db)> {
     // A typed row's cell is located by its table's placement in the head: `Home` for a table no placement declares.
     let cell = match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
@@ -100,9 +106,11 @@ pub(crate) fn deadline_owner_at_head(
         }
         None => rtdb_value::cell::Cell::Home,
     };
-    owner_at_cell(head.shard_placement(), home, cell)
+    let holder = rtdb_shard::deadline_owner_in(head.shard_placement(), head.shard_roots(), home, cell, |_, _| false)?;
+    Ok((holder.shard, Db(holder.database)))
 }
 
+#[cfg(test)]
 fn owner_at_cell(placement: &ShardPlacement, home: Uuid, cell: rtdb_value::cell::Cell) -> (ShardId, Db) {
     let shard = placement.owner(cell).shard;
     (shard, Db(placement.stream_of(shard).map_or(home, |own| own.database())))
@@ -370,7 +378,7 @@ impl HeadAccess {
         let mut pending = BTreeMap::new();
         for row in selected {
             // The row's slot is where its place's owner holds it now, home's or a shard's own database (SHARD-v2 R12).
-            let (owner, db) = owner_of(&head, database, &row);
+            let (owner, db) = owner_of(&head, database, &row)?;
             let roots = match shards.iter().find(|held| held.shard == owner) {
                 Some(held) => held.roots,
                 None => read.roots,
@@ -452,7 +460,7 @@ impl HeadAccess {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if owner_of(&head, database, &row.row).0 != shard { continue; }
+                    if owner_of(&head, database, &row.row)?.0 != shard { continue; }
                     // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
                     // live row's. Home's rows are read at home's cut, as at one shard.
                     if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
@@ -481,10 +489,12 @@ impl HeadAccess {
                                 fired_at_micros: timer.at_micros,
                             },
                         };
-                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row)
-                            && owner_of(&head, database, &row.row).0 == shard
-                        {
-                            deferred.push((shard, row));
+                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
+                            match owner_of(&head, database, &row.row) {
+                                Ok((owner, _)) if owner == shard => deferred.push((shard, row)),
+                                Ok(_) => {}
+                                Err(error) => return std::future::ready(Err(error)),
+                            }
                         }
                     }
                     std::future::ready(Ok(()))

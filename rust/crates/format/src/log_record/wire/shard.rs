@@ -1,4 +1,4 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 and 57 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56, 57 and 58 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::error::Result;
@@ -131,6 +131,15 @@ enum WireAdoptedTail {
     Copied(CopiedTail),
 }
 
+/// SHARD-v2 R63: home's record that `shard` holds the `Adopted` of the `Place` at version `place`.
+#[derive(Message)]
+pub(super) struct Adoption {
+    #[prost(uint64, tag = "1")]
+    place: u64,
+    #[prost(uint32, tag = "2")]
+    shard: u32,
+}
+
 #[derive(Message)]
 struct TailReference {
     #[prost(uint64, tag = "1")]
@@ -213,6 +222,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 AdoptedTail::Copied(frames) => WireAdoptedTail::Copied(CopiedTail { frames: frames.clone() }),
             }),
         }),
+        ShardRecord::Adoption { place, shard } => Kind::Adoption(Adoption { place: *place, shard: shard.0 }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, last_grant } => Kind::Mark(Mark {
@@ -300,6 +310,10 @@ pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {
             WireAdoptedTail::Copied(copied) => AdoptedTail::Copied(copied.frames),
         },
     })
+}
+
+pub(super) fn adoption(adoption: Adoption) -> ShardRecord {
+    ShardRecord::Adoption { place: adoption.place, shard: ShardId(adoption.shard) }
 }
 
 pub(super) fn prepare(prepare: ShardDatabase) -> Result<ShardRecord> {

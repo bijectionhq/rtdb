@@ -125,6 +125,22 @@ pub struct Owner {
     pub epoch: Option<u64>,
 }
 
+/// Who holds a cell at a cut and whether it has adopted what gave it the cell (SHARD-v2 R63): the owner, the version of
+/// the `Place` that gave the owner the cell, and whether the owner's durable stream holds that `Place`'s `Adopted`.
+///
+/// **One rule of adoption.** A `Place` is adopted by its receiver once home recorded the receiver's `Adopted`
+/// ([`ShardRecord::Adoption`], folded here), or a root of the receiver's own that home lists lies above the `Place` (the
+/// root was written after the adoption). A cell no `Place` the map holds moved to its owner, and a cell home owns, are
+/// adopted from the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Custody {
+    pub owner: Owner,
+    /// The version of the newest `Place` at or below the cut that moved the cell to `owner` (a failover over the same
+    /// ranges is one), `None` where no `Place` the map still holds did, and for home.
+    pub place: Option<u64>,
+    pub adopted: bool,
+}
+
 /// The placement map: an interval map over the 64-bit cell space, disjoint cell ranges each owned by a shard other than
 /// home, and each such shard's current epoch. Home owns `Home` and every cell no range covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +187,12 @@ pub struct ShardPlacement {
     /// only once each of them is collected or gone, so the record outlives the merge that retired the database.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     retired: BTreeMap<u32, BTreeSet<[u8; 16]>>,
+    /// The adoptions home recorded (`Adoption`, SHARD-v2 R63), by shard number and then by the version of the `Place` the
+    /// shard adopted, each with the version of the `Adoption` record: the durable evidence that a receiver's stream holds
+    /// the `Adopted` of that `Place`, which a reader that sees only home's log judges a deadline holder by. A database of
+    /// one shard folds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    adoptions: BTreeMap<u32, BTreeMap<u64, u64>>,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -386,6 +408,18 @@ impl ShardPlacement {
         self.mark_w = Some(self.mark_w.map_or(w, |held| held.max(w)));
     }
 
+    /// Folds the `Adoption` at version `at` (SHARD-v2 R63): `shard`'s stream holds the `Adopted` of the `Place` at `place`.
+    /// It names a placed shard other than home and a `Place` the map folded below the record; one the shard adopted
+    /// already keeps the version of its first record, so a repeated record changes nothing.
+    pub(crate) fn adoption(&mut self, shard: ShardId, place: u64, at: u64) -> Result<()> {
+        if shard == ShardId::HOME || !self.epochs.contains_key(&shard.0) || place == 0 || place >= at || place > self.version {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+                "An adoption names a placed shard other than home and a Place the map folded below the record"));
+        }
+        self.adoptions.entry(shard.0).or_default().entry(place).or_insert(at);
+        Ok(())
+    }
+
     fn leased(&mut self, lease: VersionLease) {
         self.lease = Some(match self.lease {
             Some(current) => VersionLease {
@@ -414,6 +448,36 @@ impl ShardPlacement {
     pub fn owner_at(&self, cell: Cell, at: u64) -> Result<Owner> {
         let (ranges, epochs) = self.maps_at(at)?;
         Ok(self.owner_in(ranges, epochs, cell))
+    }
+
+    /// The custody of `cell` at the cut `at`: [`Self::owner_at`], the `Place` that gave the owner the cell, and whether the
+    /// owner has adopted it by the one rule of [`Custody`]. `roots` is the shard roots home's catalog lists, which carry
+    /// the second half of the rule. The adoption counts from the version of its record: at a cut below it the owner had
+    /// not adopted. Replays from the map alone, so a recovered home, a follower and the cell's hot-home replay give the
+    /// verdict the shard's own readers give.
+    pub fn custody_at(&self, cell: Cell, at: u64, roots: &[crate::catalog::ShardRoot]) -> Result<Custody> {
+        let owner = self.owner_at(cell, at)?;
+        if owner.shard == ShardId::HOME {
+            return Ok(Custody { owner, place: None, adopted: true });
+        }
+        let place = self.changes(0, at).into_iter().rev()
+            .find(|change| change.to == owner && change.places.iter().any(|range| range.holds(cell)))
+            .map(|change| change.version);
+        let adopted = place.is_none_or(|place| {
+            self.adoptions.get(&owner.shard.0).and_then(|places| places.get(&place)).is_some_and(|recorded| *recorded <= at)
+                || roots.iter().any(|root| root.shard == owner.shard && root.frontier.0 > place)
+        });
+        Ok(Custody { owner, place, adopted })
+    }
+
+    /// Whether `shard` adopted the `Place` at `place` as of the map's version: home recorded its `Adopted`.
+    pub fn adopted(&self, shard: ShardId, place: u64) -> bool {
+        self.adoptions.get(&shard.0).is_some_and(|places| places.contains_key(&place))
+    }
+
+    /// The `Place` versions `shard` adopted that home recorded, in order.
+    pub fn adopted_places(&self, shard: ShardId) -> impl Iterator<Item = u64> + '_ {
+        self.adoptions.get(&shard.0).into_iter().flat_map(|places| places.keys().copied())
     }
 
     /// The owner of every cell of `place` at the map's version, in cell order: the maximal runs of one owner, which tile the
@@ -700,6 +764,7 @@ impl ShardPlacement {
             ShardRecord::Mark { w, lease_v, lease_t, last_grant } => {
                 next.marked(*w, VersionLease { through_version: *lease_v, through_micros: *lease_t }, last_grant);
             }
+            ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
         }
         Ok(next)
@@ -759,6 +824,9 @@ impl Schema for ShardPlacement {
             seats: self.seats.iter().map(|(&shard, node)| proto::ShardSeatEntry { shard: Some(shard), node: Some(node.clone()) }).collect(),
             retired: self.retired.iter().flat_map(|(&shard, databases)| databases.iter().map(move |database| proto::RetiredStreamEntry {
                 shard: Some(shard), database: Some(database.to_vec()),
+            })).collect(),
+            adoptions: self.adoptions.iter().flat_map(|(&shard, places)| places.iter().map(move |(&place, &at)| proto::AdoptionEntry {
+                shard: Some(shard), place: Some(place), at: Some(at),
             })).collect(),
         }.encode_to_vec())
     }
@@ -852,6 +920,15 @@ impl ShardPlacement {
                 return Err(invalid_snapshot("A shard retires a database once, and never the nil id"));
             }
         }
+        let mut adoptions = BTreeMap::<u32, BTreeMap<u64, u64>>::new();
+        for entry in snapshot.adoptions {
+            let shard = not_home(entry.shard.ok_or_else(|| field("an adoption's shard"))?)?;
+            let place = entry.place.ok_or_else(|| field("an adoption's place"))?;
+            let at = entry.at.ok_or_else(|| field("an adoption's record version"))?;
+            if !epochs.contains_key(&shard) || place >= at || adoptions.entry(shard).or_default().insert(place, at).is_some() {
+                return Err(invalid_snapshot("A placed shard adopts a Place once, below the record that says so"));
+            }
+        }
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -868,6 +945,7 @@ impl ShardPlacement {
             erased_units: erased_units(snapshot.erased_units)?,
             seats,
             retired,
+            adoptions,
             trail: PlacementTrail::default(),
         })
     }
@@ -1579,5 +1657,61 @@ mod tests {
         assert_eq!(PlacedRange::from(&record), cells(9, None));
         assert_eq!(PlacedRange::from(&record).bounds(), Some((9, 1 << 64)));
         assert_eq!(PlacedRange::from(&PlaceRange::Prefixes { start: [0, 0, 0, 2], end: None }).bounds(), Some((2 << 32, 1 << 64)));
+    }
+
+    // Fixtures are guesses (unrun): shard 1 takes prefix 5 at version 10 under epoch 1.
+    fn adoption_record(shard: u32, place: u64) -> ShardRecord { ShardRecord::Adoption { place, shard: ShardId(shard) } }
+
+    #[test]
+    fn an_adoption_folds_once_below_its_record_for_a_placed_shard_and_is_refused_otherwise() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        assert!(!placement.adopted(ShardId(1), 10));
+        let adopted = placement.fold_record(&adoption_record(1, 10), 12).unwrap();
+        assert!(adopted.adopted(ShardId(1), 10));
+        assert_eq!(adopted.adopted_places(ShardId(1)).collect::<Vec<_>>(), vec![10]);
+        let again = adopted.fold_record(&adoption_record(1, 10), 15).unwrap();
+        assert_eq!(again, adopted, "a repeated adoption keeps the version of its first record");
+        for (record, why) in [
+            (adoption_record(0, 10), "home adopts nothing"),
+            (adoption_record(2, 10), "a shard no Place named"),
+            (adoption_record(1, 11), "a Place the map has not folded"),
+            (adoption_record(1, 0), "no Place at version 0"),
+        ] {
+            assert_eq!(placement.fold_record(&record, 12).unwrap_err().code.name, PLACEMENT_INVALID, "{why}");
+        }
+        assert_eq!(placement.fold_record(&adoption_record(1, 10), 10).unwrap_err().code.name, PLACEMENT_INVALID, "below its record");
+    }
+
+    #[test]
+    fn the_custody_of_a_moved_cell_is_adopted_from_the_version_of_its_adoption_record() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        let moved = Cell::in_place(at(5), 0);
+        let before = placement.custody_at(moved, 11, &[]).unwrap();
+        assert_eq!((before.owner.shard, before.place, before.adopted), (ShardId(1), Some(10), false), "a committed Place before Adopted");
+        let adopted = placement.fold_record(&adoption_record(1, 10), 12).unwrap();
+        assert!(!adopted.custody_at(moved, 11, &[]).unwrap().adopted, "a cut below the record had not adopted");
+        let after = adopted.custody_at(moved, 12, &[]).unwrap();
+        assert_eq!((after.place, after.adopted), (Some(10), true));
+        let home_cell = Cell::in_place(at(9), 0);
+        let home = adopted.custody_at(home_cell, 12, &[]).unwrap();
+        assert_eq!((home.owner.shard, home.place, home.adopted), (ShardId::HOME, None, true), "home's cell is answered at once");
+    }
+
+    #[test]
+    fn the_adoption_evidence_round_trips_a_snapshot_and_an_unadopted_map_encodes_none() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        assert!(proto::ShardPlacementSnapshot::decode(placement.encode().unwrap().as_slice()).unwrap().adoptions.is_empty(), "no adoption, no byte");
+        assert!(!serde_json::to_string(&placement).unwrap().contains("adoptions"));
+        let adopted = placement.fold_record(&adoption_record(1, 10), 12).unwrap();
+        let decoded = ShardPlacement::try_decode(&adopted.encode().unwrap()).unwrap();
+        assert_eq!(decoded, adopted);
+        assert!(decoded.adopted(ShardId(1), 10), "the evidence survives a restart from a root");
+        let refused = proto::ShardPlacementSnapshot {
+            version: Some(0), adoptions: vec![proto::AdoptionEntry { shard: Some(7), place: Some(1), at: Some(2) }], ..Default::default()
+        };
+        assert_eq!(ShardPlacement::try_decode(&refused.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
     }
 }

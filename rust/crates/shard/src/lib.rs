@@ -118,7 +118,7 @@ pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineOwner,
-    fresh_across, retired_below,
+    deadline_owner_in, fresh_across, retired_below,
 };
 pub use certified::CertifiedRounds;
 pub use change_scan::{EventAddress, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_owner as scan_change_owner};

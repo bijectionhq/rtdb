@@ -61,6 +61,7 @@ use super::port::{
 };
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 
+mod adoption;
 mod cursor_holds;
 mod failover;
 mod mark;
@@ -213,7 +214,7 @@ impl HomeState {
         // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the Mark (SHARD-v2 §3), whose lease a
         // waiting grant asks again on.
         let mut stage_2_record = false;
-        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) = record {
+        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
@@ -411,7 +412,7 @@ impl HomeResume {
             meta = admit_lazy_schemas(meta, sections)?;
             match record {
                 Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-                    | ShardRecord::Mark { .. })) => {
+                    | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {
                     meta = meta.fold_shard_record(placement, version.0)?;
                 }
                 _ => {}
@@ -511,7 +512,7 @@ pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Time
 /// folds, or one of stage 2's `Prepare`, `Stream` and `Mark`, which every replay of home's log folds into the
 /// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
 pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) {
+    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) {
         return true;
     }
     let entry = probe(record, sections);
@@ -1699,6 +1700,9 @@ impl Home {
         let mut bounds: Vec<Option<Bound>> = vec![None; accepted.len()];
         let mut committed_globals = false;
         let mut pushed = false;
+        // The `Place` versions each shard of stage 1 adopted in this group, which home records once they are durable
+        // (SHARD-v2 R63).
+        let mut adopted: Vec<(ShardId, Version)> = Vec::new();
         {
             let mut state = self.lock();
             let armed_before = state.armed.len();
@@ -1727,6 +1731,9 @@ impl Home {
                     committed_globals = true;
                 }
                 pushed |= behalf[index];
+                if shard != ShardId::HOME && let Record::Shard(ShardRecord::Adopted { place, .. }) = &record {
+                    adopted.push((shard, Version(*place)));
+                }
                 state.forwarded.entry(shard).or_default().push(CommittedFrame { version, lsn, record, sections });
                 bounds[index] = Some(Bound { lsn, seal, through: version, upper });
             }
@@ -1743,6 +1750,9 @@ impl Home {
         }
         for ((_, reply), bound) in accepted.into_iter().zip(bounds) {
             drop(reply.send(Ok(bound)));
+        }
+        for (shard, place) in adopted {
+            self.adopted_places_landed(shard, vec![place]);
         }
         self.resume_deferred(resumed);
     })

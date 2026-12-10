@@ -525,6 +525,33 @@ pub struct DeadlineOwner {
     pub epoch: Option<u64>,
 }
 
+/// The holder of the deadline slot of a row at `cell`, judged by the placement map alone (SHARD-v2 R63): the owner at the
+/// map's newest `Place`, the `Place` that gave it the cell and its epoch, and the database that holds its stream, answered
+/// only once the owner has adopted that `Place`.
+///
+/// **One rule of adoption** ([`rtdb_fold_persisted::history::Custody`]): the map holds home's durable record of the
+/// receiver's `Adopted`, or `roots`, the shard roots home lists, hold a root of the receiver's own above the `Place`. `live`
+/// is the one further piece of the same evidence a caller may hold, that the owner's own stream shows the `Adopted` before
+/// home's record of it landed. The interval after a committed `Place` is refused retryably
+/// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)); a cell no `Place` ever moved, or one home owns, is
+/// answered at once. [`ShardReads::deadline_owner_of`] and the cell's hot-home replay of a head both answer through it.
+pub fn deadline_owner_in(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    cell: rtdb_value::cell::Cell, live: impl Fn(ShardId, Version) -> bool,
+) -> Result<DeadlineOwner> {
+    let custody = placement.custody_at(cell, placement.version(), roots)?;
+    let owner = custody.owner;
+    if let Some(place) = custody.place.filter(|_| owner.shard != ShardId::HOME && !custody.adopted) {
+        if !live(owner.shard, Version(place)) {
+            return Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
+                "The shard that owns the row's place has not adopted the Place that gave it the place, so its slots are not yet its own")
+                .with_context("shard", owner.shard.0.into()).with_context("place", place.into()));
+        }
+    }
+    let database = placement.stream_of(owner.shard).map_or(home, |own| own.database());
+    Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch })
+}
+
 impl ShardReads {
     /// The owner of the row stored at `row_key` of `table`, resolved from this placement map at its head
     /// (`owner_at(cell, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A
@@ -544,34 +571,23 @@ impl ShardReads {
     /// placement map's newest `Place`, answered with the `Place` version and owner epoch it holds the cell under and the
     /// database that holds its stream (SHARD-v2 R63).
     ///
-    /// The slots of a moved cell lie at the receiver only once the receiver's durable stream holds its `Adopted`: the
-    /// handoff carries the giver's slot snapshot before it, so between a committed `Place` and `Adopted` the giver's slot is
-    /// the exact one and the receiver holds none. That interval is refused retryably
-    /// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as is an owner no reader here can vouch
-    /// for, so a caller keeps its invitation and its fired-index record, and a missing slot after adoption is never mistaken
-    /// for the interval. A cell no `Place` ever moved, or one home owns, is answered at once.
+    /// The slots of a moved cell lie at the receiver only once the receiver has adopted the `Place`: the handoff carries the
+    /// giver's slot snapshot before its `Adopted`, so between a committed `Place` and `Adopted` the giver's slot is the exact
+    /// one and the receiver holds none. That interval is refused retryably
+    /// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), so a caller keeps its invitation and its
+    /// fired-index record, and a missing slot after adoption is never mistaken for the interval. A cell no `Place` ever moved,
+    /// or one home owns, is answered at once.
+    ///
+    /// The verdict is the placement map's ([`ShardPlacement::custody_at`](rtdb_fold_persisted::history::ShardPlacement::custody_at)):
+    /// home's durable record of the receiver's `Adopted`, or a root of the receiver's own that home lists above the `Place`,
+    /// the one rule the cell's hot-home replay judges by too. A reader of the owner that has seen the `Adopted` in its own
+    /// stream answers it before home's record lands, which is the same evidence, one step earlier.
     pub fn deadline_owner_of(&self, home: uuid::Uuid, cell: rtdb_value::cell::Cell) -> Result<DeadlineOwner> {
-        let head = Version(self.placement.version());
-        let owner = self.owner_at(cell, head)?;
-        let custody = self.custody_place(cell, head, owner);
-        if let Some(place) = custody.filter(|_| owner.shard != ShardId::HOME) {
-            let adopted = self.readers.get(&owner.shard).is_some_and(|reader| reader.adopted(place));
-            if !adopted {
-                return Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
-                    "The shard that owns the row's place has not adopted the Place that gave it the place, so its slots are not yet its own")
-                    .with_context("shard", owner.shard.0.into()).with_context("place", place.0.into()));
-            }
-        }
-        let database = self.placement.stream_of(owner.shard).map_or(home, |own| own.database());
-        Ok(DeadlineOwner { shard: owner.shard, database, place: custody, epoch: owner.epoch })
-    }
-
-    /// The version of the `Place` that gave `owner` the cell `cell`, the newest one at or below `head` that moved the cell
-    /// to it (a failover over the same ranges is one too): `None` where no `Place` the map still holds did.
-    fn custody_place(&self, cell: rtdb_value::cell::Cell, head: Version, owner: rtdb_fold_persisted::history::PlaceOwner) -> Option<Version> {
-        self.placement.changes(0, head.0).into_iter().rev()
-            .find(|change| change.to == owner && change.places.iter().any(|range| range.holds(cell)))
-            .map(|change| Version(change.version))
+        let listed = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head());
+        let roots = listed.as_ref().map_or(&[][..], |head| head.catalog().shard_roots());
+        deadline_owner_in(&self.placement, roots, home, cell, |shard, place| {
+            self.readers.get(&shard).is_some_and(|reader| reader.adopted(place))
+        })
     }
 
     /// Every shard the placement map gives a range, and home: the shards a read no `PLACE BY` predicate bounds touches

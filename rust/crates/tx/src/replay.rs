@@ -1235,7 +1235,7 @@ impl Committed {
             }
             // Where a shard's stream lives, and the version lease (SHARD-v1 §9, V7). Only home's log of a database of shards
             // holds one, which the guard above checks.
-            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) => {
+            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
@@ -1284,7 +1284,7 @@ fn only_shards_hold(entry: &Entry<Record>) -> bool {
 /// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
 /// database of shards holds.
 fn stage_2(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })
+    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })
 }
 
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at

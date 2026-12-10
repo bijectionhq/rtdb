@@ -66,6 +66,14 @@ message RetiredStreamEntry {
   optional bytes database = 2;
 }
 
+// A `Place` that `shard`'s stream adopted, as home recorded it (SHARD-v2 R63): the `Place`'s version and the version of the
+// `Adoption` record.
+message AdoptionEntry {
+  optional uint32 shard = 1;
+  optional uint64 place = 2;
+  optional uint64 at = 3;
+}
+
 message ShardPlacementSnapshot {
   optional uint64 version = 1;
   repeated PlacedRangeEntry ranges = 2;
@@ -80,4 +88,5 @@ message ShardPlacementSnapshot {
   repeated ShardSeatEntry seats = 11;
   repeated RetiredStreamEntry retired = 12;
   repeated PlacedCellEntry cells = 13;
+  repeated AdoptionEntry adoptions = 14;
 }

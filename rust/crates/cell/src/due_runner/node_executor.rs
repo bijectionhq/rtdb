@@ -183,7 +183,7 @@ impl NodePoolDueWork {
         let buffers = opener.buffers();
         let writer = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?;
         let head = rtdb_database::DatabaseHandle::open(Arc::new(writer)).current_head().await?;
-        Ok(Some(crate::head_access::deadline_owner_at_head(&head, home.0, table, row_key)))
+        Ok(Some(crate::head_access::deadline_owner_at_head(&head, home.0, table, row_key)?))
     }
 
     #[allow(clippy::too_many_arguments)]

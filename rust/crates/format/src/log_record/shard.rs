@@ -187,6 +187,11 @@ pub enum ShardRecord {
     /// UTC microseconds, is granted to a shard writing its own database until a later Mark makes a later lease durable
     /// (V7). It replaces SHARD-v1's `VersionLease`.
     Mark { w: u64, lease_v: u64, lease_t: i64, last_grant: LastGrant },
+    /// SHARD-v2 R63: home's record that `shard`'s durable stream holds the `Adopted` of the `Place` at version `place`.
+    /// Home appends it once the receiver's `Adopted` is durable (it learns that as the receiver's batch lands), and the
+    /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream
+    /// carries to a reader that holds only home's log. Idempotent, keyed by `(shard, place)`.
+    Adoption { place: u64, shard: ShardId },
 }
 
 impl ShardRecord {
@@ -199,6 +204,7 @@ impl ShardRecord {
             Self::Prepare { .. } => "Prepare",
             Self::Stream { .. } => "Stream",
             Self::Mark { .. } => "Mark",
+            Self::Adoption { .. } => "Adoption",
         }
     }
 
@@ -206,7 +212,7 @@ impl ShardRecord {
     /// adopted tail belong to the stream that appends them.
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } => RecordScope::Global,
+            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

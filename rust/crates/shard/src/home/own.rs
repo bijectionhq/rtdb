@@ -259,8 +259,19 @@ impl Home {
 
     /// Registers `log`, the read side of `shard`'s own database's log: home reads the installed end of a coordinator
     /// of that shard from it (§6.6), and its stream's frames after a failover.
-    pub fn read_own_log(&self, shard: ShardId, log: Arc<dyn HomeLog>) {
+    ///
+    /// A shard attached after a restart may hold an `Adopted` home never recorded (SHARD-v2 R63): home repairs that in the
+    /// background ([`Self::reconcile_adoptions`]), so the evidence the placement map holds catches up with the streams.
+    pub fn read_own_log(self: &Arc<Self>, shard: ShardId, log: Arc<dyn HomeLog>) {
         self.lock().own.readers.insert(shard, log);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let home = Arc::clone(self);
+            drop(runtime.spawn(async move {
+                if let Err(error) = home.reconcile_adoptions().await {
+                    tracing::warn!(%error, "Home could not reconcile the adoptions its receivers hold");
+                }
+            }));
+        }
     }
 
     /// The log `shard`'s stream lives in: its own database's, once registered, or home's.
@@ -386,6 +397,8 @@ impl Home {
             self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
         };
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        // The receiver's `Adopted` is durable in its own log: home records the adoption (SHARD-v2 R63).
+        self.adopted_landed(shard, frames.iter().map(|frame| &frame.record));
         self.lead_detached(lead);
     }
 

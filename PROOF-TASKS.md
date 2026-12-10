@@ -2725,3 +2725,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) a witnessed guard's verdict at version v equals the merge of every owner's parts at v-1 (membership owner included, even with no data and no share) judged once, and equals the unsharded verdict at N = 1; (2) a certified version is at or above every decision acknowledged before the call, and only the current home tenure can answer it; (3) the cursor floor is the minimum of live holds, monotone under acknowledgement, never renewed, and `collected_before` never exceeds it; (4) a merged change page never contains an event above the position an unfinished owner reached.
 - maps-to: SHARD-v2 R41, R43, R49, R61, R62; `verification/rtdb/shells/{witness-owners,certified-cut,cursor-hold,change-scan}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_witness_is_judged_over_every_owner_of_its_data_and_membership_under_one_cut`, `::test_a_certified_cut_is_one_round_of_home_s_tenure_pinned_at_its_exact_version`, `::test_a_cursor_hold_clamps_every_owner_until_its_fixed_deadline`, `::test_an_owner_scan_stops_inside_a_commit_and_a_merge_never_outruns_an_owner`.
+
+## SHARD-v2 R63: the placement map carries the durable adoption evidence
+
+- status: todo
+- cause: a deadline holder of a moved cell is judged by the placement map alone (`ShardPlacement::custody_at`): home folds each receiver's `Adopted` as an `Adoption` control record (log tag 58), so the cell's hot-home replay, a follower and a recovered home give the verdict the shard's own readers give.
+- files: `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/shard/src/read.rs`, `rust/crates/shard/src/home/adoption.rs`, `rust/crates/shard/src/home.rs`, `rust/crates/tx/src/replay.rs`
+- obligation: a cell moved by a `Place` is answered by its owner only at cuts at or above the version of an `Adoption` of that `Place` by the owner, or once a listed root of the owner lies above the `Place`; an `Adoption` is recorded only for a placed shard and a `Place` the map folded below it, and a repeat changes nothing; every `Adopted` that lands is eventually recorded (the landing hook, or the repair on attach), and a restart from a root loses none.
+- maps-to: SHARD-v2 R63; `verification/rtdb/shells/deadline-adopted.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_deadline_holder_is_answered_only_after_adoption_and_its_snapshot_is_bound_to_the_handoff`.

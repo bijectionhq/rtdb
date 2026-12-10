@@ -671,6 +671,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                     ShardRecord::Prepare { .. } => "Prepare",
                     ShardRecord::Stream { .. } => "Stream",
                     ShardRecord::Mark { .. } => "Mark",
+                    ShardRecord::Adoption { .. } => "Adoption",
                     ShardRecord::Adopted { .. } => "Adopted",
                 };
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));
