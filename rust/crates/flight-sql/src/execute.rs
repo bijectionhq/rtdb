@@ -76,17 +76,17 @@ impl Service {
             return Ok(Shape { schema: control.statement().schema().map_err(status)?.as_ref().map(|schema| wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())).transpose()?, parameters: 0, plan: None });
         }
         let context = native.prepare_statement_read(None, &token).await.map_err(status)?;
-        let prepared = context.prepare(options, source, native.shared_plans())
+        let prepared = context.binding().prepare(options, source, native.shared_plans())
             .map_err(status)?;
         let schema = if prepared.is_dml() { None } else {
-            Some(self.parameterized_schema(&prepared, &context, prepared.parameter_types())?)
+            Some(self.parameterized_schema(&prepared, context.binding(), prepared.parameter_types())?)
         };
         Ok(Shape { schema, parameters: prepared.parameter_count(), plan: Some(prepared) })
     }
     fn parameterized_schema(
-        &self, prepared: &PreparedSql, context: &StatementRead, types: &[LogicalType],
+        &self, prepared: &PreparedSql, binding: rtdb_session::StatementBinding<'_>, types: &[LogicalType],
     ) -> Result<wire::OwnedSchema, Status> {
-        let schema = context.result_schema(prepared, types).map_err(status)?;
+        let schema = binding.result_schema(prepared, types).map_err(status)?;
         wire::OwnedSchema::of_fields(schema.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())
     }
 
@@ -115,7 +115,7 @@ impl Service {
         let mut native = connection.borrow().await?;
         let token = native.state().cancellation().child_token();
         let _cancel = token.clone().drop_guard();
-        native.prepare_statement_read(None, &token).await.map_err(status)?.check_cancelled().map_err(status)?;
+        native.prepare_statement_read(None, &token).await.map_err(status)?.binding().check_cancelled().map_err(status)?;
         execute_prepared_update(&mut native, plan, arguments, true).await
     }
     async fn execute_update_in(&self, native: &mut Session, source: &str, arguments: Option<UploadedSqlArguments>) -> Result<(), Status> {
@@ -126,7 +126,7 @@ impl Service {
             return execute_control_update(native, control.statement(), arguments.as_ref(), &token, self.memory()).await;
         }
         let context = native.prepare_statement_read(None, &token).await.map_err(status)?;
-        let prepared = context.prepare(options, source, native.shared_plans())
+        let prepared = context.binding().prepare(options, source, native.shared_plans())
             .map_err(status)?;
         execute_prepared_update(native, &prepared, arguments, false).await
     }
@@ -157,7 +157,7 @@ impl Service {
                 let context = native.prepare_statement_read(None, &token).await.map_err(status)?;
                 match previous.filter(|plan| plan.search_path() == options.search_path()) {
                     Some(plan) => plan.clone(),
-                    None => context.prepare(options.clone(), source, native.shared_plans()).map_err(status)?,
+                    None => context.binding().prepare(options.clone(), source, native.shared_plans()).map_err(status)?,
                 }
             };
             if prepared.is_dml() {
@@ -171,7 +171,7 @@ impl Service {
                 Some(params) => params.query_types(self.memory()).await?,
                 None => prepared.parameter_types(),
             };
-            let schema = self.parameterized_schema(&prepared, &context, types)?;
+            let schema = self.parameterized_schema(&prepared, context.binding(), types)?;
             drop(native);
             context.check_reading().await.map_err(status)?;
             let cut = match &basis.resume_token {
@@ -240,7 +240,7 @@ impl Service {
                 let plans = native.shared_plans().cloned();
                 drop(native);
                 if let Some(source) = source {
-                    let prepared = context.prepare(options, source, plans.as_ref()).map_err(status)?;
+                    let prepared = context.binding().prepare(options, source, plans.as_ref()).map_err(status)?;
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;

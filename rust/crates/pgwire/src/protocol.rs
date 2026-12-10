@@ -4,7 +4,7 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::host::SessionHost;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementRead};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementBinding, StatementRead};
 use rtdb_session::session::{CommitResult, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
@@ -628,7 +628,7 @@ impl ProtocolSession {
         } else {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
             let (hints, dynamic_pg) = pg_parameter_hints(&oids);
-            let prepared = context.prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
+            let prepared = context.binding().prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
             sql_shape(prepared, oids.len(), dynamic_pg)?
         };
         self.retain_prepared(source, oids, shape)
@@ -651,7 +651,7 @@ impl ProtocolSession {
                     let token = self.token();
                     let _active = self.cancellations.enter(&token);
                     let context = self.session.open_statement_read(&token, true).await?;
-                    let shape = Self::copy_out_shape(query, options, &[], &context, self.session.shared_plans())?;
+                    let shape = Self::copy_out_shape(query, options, &[], context.binding(), self.session.shared_plans())?;
                     read = Some((context, token));
                     shape
                 }
@@ -662,13 +662,16 @@ impl ProtocolSession {
                 let token = self.token();
                 let admitting = executing && query && !self.session.state().is_read_write();
                 let _active = admitting.then(|| self.cancellations.enter(&token));
-                let context = if admitting {
-                    self.session.open_statement_read(&token, true).await?
+                let prepared = if admitting {
+                    let context = self.session.open_statement_read(&token, true).await?;
+                    let prepared = syntax.prepare(context.binding(), options, self.session.shared_plans())?;
+                    read = Some((context, token));
+                    prepared
                 } else {
-                    self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &token).await?
+                    let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &token).await?;
+                    syntax.prepare(context.binding(), options, self.session.shared_plans())?
                 };
-                let shape = sql_shape(syntax.prepare(&context, options, self.session.shared_plans())?, 0, false)?;
-                if admitting { read = Some((context, token)); }
+                let shape = sql_shape(prepared, 0, false)?;
                 shape
             }
         };
@@ -680,15 +683,15 @@ impl ProtocolSession {
         &mut self, query: &str, options: StatementOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
         let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
-        Self::copy_out_shape(query, options, oids, &context, self.session.shared_plans())
+        Self::copy_out_shape(query, options, oids, context.binding(), self.session.shared_plans())
     }
 
     fn copy_out_shape(
         query: &str, options: StatementOptions, oids: &[i32],
-        context: &StatementRead, plans: Option<&Arc<rtdb_session::SharedPlans>>,
+        binding: StatementBinding<'_>, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
         let hints: Vec<Option<LogicalType>> = oids.iter().map(|&oid| PgType::from_oid(oid).and_then(PgType::logical_type)).collect();
-        let query = context.prepare_copy_query(query, options, &hints, plans)?;
+        let query = binding.prepare_copy_query(query, options, &hints, plans)?;
         let parameter_count = query.parameter_count();
         Ok(PreparedShape { kind: PreparedKind::CopyOut(query), columns: None, parameter_count })
     }

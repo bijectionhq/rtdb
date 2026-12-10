@@ -23,6 +23,7 @@ A statement's context also takes one `Observation` when it is built (execution o
 It takes one `ReadSettings` value when it is built too (statement clock, time zone, system-time cap, snapshot token, reader scope, delivery guard), resolved by the session from the statement's basis, and every context holds its plaintext delivery scope from construction; a statement's own `SETTING` clause, known only once the statement is bound against the context's catalog, settles the context in one step (`QueryContext::settled` with the session-resolved `StatementSettings`).
 SQL preparation, cached-plan rebinding and result-field emission consume a borrowed `QueryBinding` containing the catalog, time zone, dialect option, memory allowance, cancellation and preparation tracing.
 Direct session SQL and XTQL hold the selected catalog and its capture pins in `QueryAdmission` during binding.
+Protocol preparation and schema-only requests borrow the admitted catalog through `StatementPreparation` and leave a bare `BEGIN` pending.
 Direct SQL resolves statement settings against the bound plan and arguments, then opens the execution context once.
 The session records the transaction's claim read from that same capture before the cursor executes.
 Any read strictly inside `(cap, marker)` of an in-place restore is refused with `Undone{marker, cap}`.

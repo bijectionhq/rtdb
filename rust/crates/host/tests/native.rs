@@ -122,8 +122,8 @@ async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes(
     for _ in 0..2 {
         let mut session = node.session("xtdb", placed::principal()).unwrap();
         let cancellation = session.state().cancellation().child_token();
-        let context = session.prepare_context(&cancellation).await.unwrap();
-        PreparedSql::prepare(source, &context, Default::default()).unwrap();
+        let context = session.prepare_statement_read(None, &cancellation).await.unwrap();
+        context.binding().prepare(rtdb_session::StatementOptions::default(), source, None).unwrap();
     }
     let snapshot = provider.metrics().unwrap();
     let counter = |expected| snapshot.rows().iter().find_map(|metric| match metric {
@@ -256,7 +256,12 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     let parse = |sql| rtdb_sql::parse_control_in(sql, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap();
     session.execute_control(&parse("SET \"Clock_Time\" = 'session value'"), &[], &token).await.unwrap();
     session.execute_control(&parse("BEGIN"), &[], &token).await.unwrap();
-    session.prepare_context(&token).await.unwrap();
+    let preparation = session.prepare_statement_read(None, &token).await.unwrap();
+    let binding = preparation.binding();
+    let prepared = binding.prepare(Default::default(), "SELECT 1 AS pending_value", session.shared_plans()).unwrap();
+    let schema = binding.result_schema(&prepared, &[]).unwrap();
+    assert_eq!(schema.schema().fields()[0].name, "pending_value");
+    drop(preparation);
     assert_eq!(session.state().status(), TransactionStatus::Pending);
     let ControlResult::Rows(show) = session.execute_control(&parse("SHOW latest_submitted_tx"), &[], &token).await.unwrap() else { panic!() };
     assert!(rows(show).await.is_empty()); assert_eq!(session.state().status(), TransactionStatus::Pending);
@@ -276,7 +281,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
     let ControlResult::Rows(show) = session.execute_control(&parse("SHOW snapshot_token"), &[], &token).await.unwrap() else { panic!() };
     assert_eq!(rows(show).await.len(), 1); assert_eq!(session.state().status(), TransactionStatus::Reading);
     session.execute_control(&parse("ROLLBACK"), &[], &token).await.unwrap();
-    token.cancel(); assert!(session.prepare_context(&token).await.is_err());
+    token.cancel(); assert!(session.prepare_statement_read(None, &token).await.is_err());
     assert!(!session.state().cancellation().is_cancelled());
     placed.stop().await;
 }
@@ -882,7 +887,7 @@ async fn a_wire_read_is_traced_through_the_nodes_tracer() {
     let placed = Placed::start(NodeServices { tracer: Some(tracer.clone()), ..local() }).await;
     let cancellation = CancellationToken::new();
     let read = placed.node.wire_query_context("xtdb", placed::principal().as_ref(), false, &cancellation).await.unwrap();
-    let prepared = read.prepare(Default::default(), "SELECT 7 AS wire_traced", None).unwrap();
+    let prepared = read.binding().prepare(Default::default(), "SELECT 7 AS wire_traced", None).unwrap();
     let mut cursor = read.execute(&prepared, Vec::new()).await.unwrap();
     while cursor.next_batch().await.unwrap().is_some() {}
     drop(cursor);

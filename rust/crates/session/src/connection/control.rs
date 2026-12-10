@@ -5,7 +5,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_eval::Parameters};
 use rtdb_lang::{CatalogNamesAdapter, DeclaredLocale, NeverCancelled, PgCatalogLookup, ServerIdentity, SessionEnv, StatementInstant};
 use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
-use rtdb_query::{QueryContext, QueryCursor};
+use rtdb_query::{QueryAdmission, QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
@@ -214,24 +214,16 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
 }
 
 impl Session {
-    /// `cancellation` must descend from `state().cancellation()`; dropping preparation never pins a bare BEGIN.
-    pub async fn prepare_context(&mut self, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.prepare_context_with_timezone(None, cancellation).await
-    }
-
-    /// Prepares on the current catalogue with the timezone captured by a gateway before a move.
-    pub async fn prepare_context_with_timezone(&mut self, timezone: Option<&str>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.prepare_context_in(None, timezone, cancellation).await
-    }
-
-    pub(crate) async fn prepare_context_in(
+    /// Prepares on the admitted catalogue without pinning a bare BEGIN.
+    /// A gateway can supply the time zone captured before a move.
+    pub(crate) async fn prepare_admission_in(
         &mut self, database: Option<&str>, timezone: Option<&str>, cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
+    ) -> Result<QueryAdmission> {
         cancellation.run_until_cancelled(async {
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_lang::normalize_timezone(timezone)?; }
             let database = database.unwrap_or_else(|| self.state.database());
-            self.service.query_context(database, &basis, self.state.application_name(), cancellation).await
+            self.service.query_admission(database, &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 

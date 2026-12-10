@@ -5,7 +5,7 @@ use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
 use rtdb_value::error::Result;
 
-use crate::{PreparedSql, connection::SessionControl, SharedPlans, StatementOptions, StatementRead};
+use crate::{PreparedSql, connection::SessionControl, SharedPlans, StatementBinding, StatementOptions};
 
 /// A grammar-checked batch whose individual statements bind when reached.
 pub struct StatementBatch<'sql>(sql::StatementBatch<'sql>);
@@ -93,9 +93,9 @@ pub struct StatementSyntax<'sql>(sql::DeferredStatementSyntax<'sql>);
 
 impl StatementSyntax<'_> {
     pub fn prepare(
-        self, read: &StatementRead, options: StatementOptions, plans: Option<&Arc<SharedPlans>>,
+        self, binding: StatementBinding<'_>, options: StatementOptions, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
-        read.prepare_statement(self.0, options.into_search_path(), plans)
+        binding.prepare_statement(self.0, options.into_search_path(), plans)
     }
 }
 

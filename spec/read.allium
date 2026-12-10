@@ -11,6 +11,7 @@ use "./history.allium" as history
 
 -- A C ABI SQL statement prepares and reads against its creation-time default database through the session.
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
+-- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
 -- A direct session query binds against its admitted catalog.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- The transaction records the query's claim footprint before execution.

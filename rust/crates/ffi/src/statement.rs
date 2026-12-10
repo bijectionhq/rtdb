@@ -147,7 +147,7 @@ impl StatementHandle {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                    *prepared = Some(read.prepare(StatementOptions::default(), text, session.shared_plans())?);
+                    *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
                 }
                 Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
                 Source::Set(_) => { session.state().revalidate().await?; }
@@ -174,14 +174,14 @@ impl StatementHandle {
                     if parameters { return crate::arrow::OwnedSchema::parameters(prepared.parameter_count(), statement.session.region.memory()); }
                     if prepared.is_dml() { return crate::arrow::OwnedSchema::empty(statement.session.region.memory()); }
                     let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                    read.check_cancelled()?;
+                    read.binding().check_cancelled()?;
                     let result = if let Some(types) = types {
-                        read.result_schema(prepared, &types.types)?
+                        read.binding().result_schema(prepared, &types.types)?
                     } else {
                         let count = prepared.parameter_count();
-                        let _parameter_types = read.memory().reserve(super::mul(count, std::mem::size_of::<LogicalType>())?)?;
+                        let _parameter_types = read.binding().memory().reserve(super::mul(count, std::mem::size_of::<LogicalType>())?)?;
                         let types = vec![LogicalType::Null; count];
-                        read.result_schema(prepared, &types)?
+                        read.binding().result_schema(prepared, &types)?
                     };
                     crate::arrow::OwnedSchema::logical(result.schema(), statement.session.region.memory())
                 }
@@ -212,7 +212,7 @@ impl StatementHandle {
                     if prepared.is_none() {
                         if args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
                         let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(read.prepare(StatementOptions::default(), text, session.shared_plans())?);
+                        *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
                     }
                     let read = session.open_statement_read_for(&statement.creation_database, &token).await?;
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
@@ -246,7 +246,7 @@ impl StatementHandle {
                     if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     if prepared.is_none() {
                         let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(read.prepare(StatementOptions::default(), text, session.shared_plans())?);
+                        *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
                     }
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
                     let arguments = state.bound.as_ref().map(|bound| bound.arguments.clone());

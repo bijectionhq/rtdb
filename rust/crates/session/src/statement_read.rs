@@ -21,7 +21,7 @@ use rtdb_columnar::{
 use rtdb_value::claim::ClaimFootprint;
 pub use rtdb_plan::Schema;
 use rtdb_plan::{Binder, QualifiedTable, TableBinding};
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryCpu, QueryCursor, QueryHost, QueryOptions, ReadSettings, open_source};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -56,6 +56,80 @@ impl StatementRead {
     }
 }
 
+/// A session's admitted catalog for a protocol preparation or schema request.
+pub struct StatementPreparation(QueryAdmission);
+
+impl StatementPreparation {
+    pub fn binding(&self) -> StatementBinding<'_> {
+        StatementBinding(self.0.binding())
+    }
+}
+
+/// SQL preparation over the catalog a protocol is describing or executing.
+#[derive(Clone, Copy)]
+pub struct StatementBinding<'a>(QueryBinding<'a>);
+
+impl<'a> StatementBinding<'a> {
+    pub fn check_cancelled(self) -> Result<()> { self.0.check_cancelled() }
+
+    pub fn memory(self) -> &'a Arc<MemoryBudget> { self.0.memory }
+
+    pub fn prepare(
+        &self, options: StatementOptions, source: &str, plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        options.prepare(source, self.0, plans)
+    }
+
+    pub fn result_schema(
+        &self, prepared: &PreparedSql, types: &[LogicalType],
+    ) -> Result<Arc<rtdb_query_operators::RuntimeSchema>> {
+        prepared.result_schema_bound(self.0, types)
+    }
+
+    pub fn prepare_typed(
+        &self,
+        source: &str,
+        search_path: Vec<String>,
+        parameter_hints: &[Option<LogicalType>],
+        resolve_result_schema: bool,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        PreparedSql::prepare_typed_bound(source, self.0, search_path, parameter_hints, resolve_result_schema, plans)
+    }
+
+    pub(crate) fn prepare_statement(
+        &self,
+        syntax: DeferredStatementSyntax<'_>,
+        search_path: Vec<String>,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        PreparedSql::prepare_typed_statement(syntax, self.0, search_path, &[], true, plans)
+    }
+
+    pub fn prepare_copy_query(
+        &self,
+        source: &str,
+        mut options: StatementOptions,
+        parameter_hints: &[Option<LogicalType>],
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<PreparedSql> {
+        for (index, hint) in parameter_hints.iter().enumerate() {
+            if let Some(ty) = hint {
+                options.0.parameter_types.insert(index, ty.clone().maybe());
+            }
+        }
+        let query = options.prepare(source, self.0, plans)?;
+        if query.is_dml() {
+            return Err(protocol_violation("COPY TO requires a read query"));
+        }
+        if parameter_hints.len() > query.parameter_count() {
+            return Err(protocol_violation("Too many COPY parameter types"));
+        }
+        Ok(query)
+    }
+
+}
+
 /// The CPU allowance shared by statements on an enrolled read replica.
 #[derive(Clone)]
 pub struct ReadCpuAllowance(pub(crate) Arc<QueryCpu>);
@@ -73,15 +147,15 @@ impl ReadCpuAllowance {
 impl Session {
     pub async fn prepare_statement_read(
         &mut self, timezone: Option<&str>, cancellation: &CancellationToken,
-    ) -> Result<StatementRead> {
-        self.prepare_context_with_timezone(timezone, cancellation).await.map(StatementRead::new)
+    ) -> Result<StatementPreparation> {
+        self.prepare_admission_in(None, timezone, cancellation).await.map(StatementPreparation)
     }
 
     /// Prepares against the default database held by the statement when it was created.
     pub async fn prepare_statement_read_for(
         &mut self, database: &str, cancellation: &CancellationToken,
-    ) -> Result<StatementRead> {
-        self.prepare_context_in(Some(database), None, cancellation).await.map(StatementRead::new)
+    ) -> Result<StatementPreparation> {
+        self.prepare_admission_in(Some(database), None, cancellation).await.map(StatementPreparation)
     }
 
     /// Opens a checked read against the statement's default database and the session's read basis.
@@ -235,16 +309,8 @@ impl StatementRead {
         }))
     }
 
-    pub fn prepare(
-        &self, options: StatementOptions, source: &str, plans: Option<&Arc<SharedPlans>>,
-    ) -> Result<PreparedSql> {
-        options.prepare(source, &self.0, plans)
-    }
-
-    pub fn result_schema(
-        &self, prepared: &PreparedSql, types: &[LogicalType],
-    ) -> Result<Arc<rtdb_query_operators::RuntimeSchema>> {
-        prepared.result_schema(&self.0, types)
+    pub fn binding(&self) -> StatementBinding<'_> {
+        StatementBinding(self.0.binding())
     }
 
     pub async fn execute(self, query: &PreparedSql, values: Vec<Value>) -> Result<ResultCursor> {
@@ -265,48 +331,6 @@ impl StatementRead {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {
         &self.0.memory
-    }
-
-    pub fn prepare_typed(
-        &self,
-        source: &str,
-        search_path: Vec<String>,
-        parameter_hints: &[Option<LogicalType>],
-        resolve_result_schema: bool,
-        plans: Option<&Arc<SharedPlans>>,
-    ) -> Result<PreparedSql> {
-        PreparedSql::prepare_typed_with_cache(source, &self.0, search_path, parameter_hints, resolve_result_schema, plans)
-    }
-
-    pub(crate) fn prepare_statement(
-        &self,
-        syntax: DeferredStatementSyntax<'_>,
-        search_path: Vec<String>,
-        plans: Option<&Arc<SharedPlans>>,
-    ) -> Result<PreparedSql> {
-        PreparedSql::prepare_typed_statement(syntax, &self.0, search_path, &[], true, plans)
-    }
-
-    pub fn prepare_copy_query(
-        &self,
-        source: &str,
-        mut options: StatementOptions,
-        parameter_hints: &[Option<LogicalType>],
-        plans: Option<&Arc<SharedPlans>>,
-    ) -> Result<PreparedSql> {
-        for (index, hint) in parameter_hints.iter().enumerate() {
-            if let Some(ty) = hint {
-                options.0.parameter_types.insert(index, ty.clone().maybe());
-            }
-        }
-        let query = options.prepare(source, &self.0, plans)?;
-        if query.is_dml() {
-            return Err(protocol_violation("COPY TO requires a read query"));
-        }
-        if parameter_hints.len() > query.parameter_count() {
-            return Err(protocol_violation("Too many COPY parameter types"));
-        }
-        Ok(query)
     }
 
     pub async fn execute_rows(

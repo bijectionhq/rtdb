@@ -190,7 +190,7 @@ fn prepare_read(
     types: &[LogicalType],
     plans: Option<&Arc<SharedPlans>>,
 ) -> ValueResult<PreparedSql> {
-    let prepared = context.prepare(StatementOptions::with_parameter_types(types), sql, plans)?;
+    let prepared = context.binding().prepare(StatementOptions::with_parameter_types(types), sql, plans)?;
     if prepared.is_dml() || prepared.selects_read_settings() {
         return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Query requires read-only SQL and uses Source for its read settings"));
     }

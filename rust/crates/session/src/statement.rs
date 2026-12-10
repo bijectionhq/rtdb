@@ -37,10 +37,10 @@ impl StatementOptions {
         rtdb_sql::parse_admitted_control_in(source, &self.0, memory).map(|control| control.map(AdmittedSqlControl))
     }
 
-    pub fn prepare(
-        self, source: &str, context: &Arc<QueryContext>, plans: Option<&Arc<SharedPlans>>,
+    pub(crate) fn prepare(
+        self, source: &str, binding: QueryBinding<'_>, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql> {
-        PreparedSql::prepare_with_cache(source, context, self.0, plans)
+        PreparedSql::prepare_bound(source, binding, self.0, plans)
     }
 }
 
@@ -119,10 +119,16 @@ impl PreparedSql {
     }
 
     pub fn prepare_with_cache(
-        source: &str, context: &Arc<QueryContext>, mut options: PrepareOptions,
+        source: &str, context: &Arc<QueryContext>, options: PrepareOptions,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
-        let context = context.binding();
+        Self::prepare_bound(source, context.binding(), options, plans)
+    }
+
+    fn prepare_bound(
+        source: &str, context: QueryBinding<'_>, mut options: PrepareOptions,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
         let source_reservation = admit_source(source, context, &mut options)?;
         with_read_syntax(source, context, plans, || one_statement(source, context.memory), |parsed| {
             match parsed {
@@ -154,7 +160,17 @@ impl PreparedSql {
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
-        let context = context.binding();
+        Self::prepare_typed_bound(source, context.binding(), search_path, parameter_hints, resolve_result_schema, plans)
+    }
+
+    pub(crate) fn prepare_typed_bound(
+        source: &str,
+        context: QueryBinding<'_>,
+        search_path: Vec<String>,
+        parameter_hints: &[Option<LogicalType>],
+        resolve_result_schema: bool,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
         let parse = || {
             let syntax = rtdb_sql::parse_syntax_in(source, context.memory)?;
             exactly_one_statement(syntax.resolve_in(context.memory)?)
@@ -176,15 +192,14 @@ impl PreparedSql {
         Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, None)
     }
 
-    pub fn prepare_typed_statement(
+    pub(crate) fn prepare_typed_statement(
         syntax: DeferredStatementSyntax<'_>,
-        context: &Arc<QueryContext>,
+        context: QueryBinding<'_>,
         search_path: Vec<String>,
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
-        let context = context.binding();
         let parsed = syntax.resolve_in(context.memory)?;
         Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, plans)
     }
@@ -346,7 +361,11 @@ impl PreparedSql {
 
     /// Returns the current Arrow signature from supplied physical parameter fields without opening vectors.
     pub fn result_schema(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
-        deep(self.source(), || self.bind(context, argument_types, false))?.result_schema(context.binding())
+        self.result_schema_bound(context.binding(), argument_types)
+    }
+
+    pub(crate) fn result_schema_bound(&self, binding: QueryBinding<'_>, argument_types: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
+        deep(self.source(), || self.rebind(binding, argument_types, false))?.result_schema(binding)
     }
 
     pub async fn open_query(&self, context: Arc<QueryContext>, arguments: Vec<Value>) -> Result<QueryCursor> {
@@ -626,7 +645,10 @@ impl PreparedSql {
     }
 
     pub(crate) fn bind(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
-        let context = context.binding();
+        self.rebind(context.binding(), argument_types, execution)
+    }
+
+    fn rebind(&self, context: QueryBinding<'_>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
         context.check_cancelled()?;
         if self.is_dml() { return Err(kind_error()); }
         if argument_types.len() != self.parameter_count() { return Err(parameter_error("Parameter field count differs from the prepared statement")); }
@@ -1549,7 +1571,7 @@ mod shared_plan_tests {
         let start = source.find("XTQL").unwrap();
         let end = start + syntax.source().len();
 
-        let Err(error) = PreparedSql::prepare_typed_statement(syntax, &context, vec!["public".into()], &[], true, Some(&plans))
+        let Err(error) = PreparedSql::prepare_typed_statement(syntax, context.binding(), vec!["public".into()], &[], true, Some(&plans))
             else { panic!("expected database resolution to fail"); };
         assert_eq!(error.code.name, "rtdb.cell/unknown-db");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
