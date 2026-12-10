@@ -87,7 +87,9 @@ A terminal decision requires the exact manifest and orders the home or participa
 `WriterCore::stage_publication_part` and `WriterCore::abandon_publication` order the edits produced by the passive `Directory`.
 The directory stores small part references in its keyed copy-on-write tree and keeps bodies in separate bounded pages through an allocated-page store.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
-The deployment still needs to supply the allocated-page store with staging reachability and erasure custody.
+The single-log writer allocates immutable sealed units and records their log-tail claims before uploading them.
+It publishes the allocation keyring before ordering a staging-root transition.
+The claims protect an acknowledged staging edit through writer change until a checkpoint can take over reachability.
 On the single-log writer, `WriterCore::publish_publication` judges that assembled write at its ordered predecessor.
 An applied publication records its staging release in the same transaction as its receipt and row effects, including when its branch leaves the rows unchanged.
 The writer consults the durable receipt before opening a directory for Publish and refuses further staging under a completed key while that receipt is retained.
@@ -97,6 +99,6 @@ The retention interval uses the configured adapter receipt limit and readable hi
 Later staging edits prune expired receipt entries in bounded pages.
 An assertion refusal leaves the publication open.
 SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
-The publication path still needs authenticated replay for effects wider than one transaction frame, incremental guard validation, and the public verbs.
+The publication path still needs unit erasure custody, authenticated replay for effects wider than one transaction frame, incremental guard validation, and the public verbs.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

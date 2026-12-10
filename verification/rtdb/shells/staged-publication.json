@@ -64,7 +64,8 @@
       "paths": ["rust/crates/writer/src/multi/writer.rs"],
       "require": {
         "a staging directory install compares the predecessor and spends only the balance increase": "(?s)if current != &edit\\.predecessor \\{.*?if edit\\.next\\.charged_bytes\\(\\).saturating_sub\\(charged\\) > staging_limit\\.saturating_sub\\(charged\\) \\{.*?self\\.writes\\(\\).append_sections\\(epoch, sections\\).await",
-        "an exact Publish retry answers before opening released staging pages": "(?s)state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*return Ok\\(receipt\\);\\s*\\}\\s*let current = .*?;\\s*let request = directory\\.prepare_publish"
+        "an exact Publish retry answers before opening released staging pages": "(?s)state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*return Ok\\(receipt\\);\\s*\\}\\s*let pages = self\\.publication_pages\\(\\)\\?;\\s*let directory = crate::publication::Directory::new\\(&pages, &self\\.options\\.memory\\);\\s*let current = .*?;\\s*let request = directory\\.prepare_publish",
+        "the staging keyring publishes before ordering the root edit": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(edit, staging_limit\\)\\.await\\?;"
       }
     },
     {
@@ -97,6 +98,14 @@
       ],
       "require": {
         "checkpoint retirement compares the old and new staging graphs": "retired\\.extend\\(old_staging\\.difference\\(&new_staging\\)\\.cloned\\(\\)\\);\\s*added\\.extend\\(new_staging\\.difference\\(&old_staging\\)\\.cloned\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/publication.rs"
+      ],
+      "require": {
+        "a tail claim protects each stage allocation before its sealed upload": "CollectionRecords::new\\(&self\\.reader\\)\\.claim_log_tail\\(self\\.database, self\\.next\\.0, std::slice::from_ref\\(&key\\)\\)\\.await\\?;\\s*self\\.output\\.store\\.put_unit"
       }
     },
     {

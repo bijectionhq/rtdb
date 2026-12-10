@@ -8059,6 +8059,12 @@ class ShellTests(unittest.TestCase):
              "if historical {\n            let staging = BoundedCatalog::reachable_staging_objects"),
             ("checkpoint retirement compares the old and new staging graphs",
              "retired.extend(old_staging.difference(&new_staging).cloned());", ""),
+            ("the staging keyring publishes before ordering the root edit",
+             "            pages.finish().await?;\n            self.commit_staging_root(edit, staging_limit).await?;",
+             "            self.commit_staging_root(edit, staging_limit).await?;"),
+            ("a tail claim protects each stage allocation before its sealed upload",
+             "CollectionRecords::new(&self.reader).claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;",
+             ""),
             ("the staging stock admits growth before writing a part's body",
              "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):

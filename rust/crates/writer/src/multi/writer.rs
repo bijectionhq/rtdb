@@ -1,4 +1,5 @@
 mod ports;
+mod publication;
 pub mod row_deadlines;
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
@@ -227,7 +228,7 @@ impl<'a> TransactionOrder<'a> {
 impl WriterCore {
     /// Stage one keyed participant body against the caller's admitted staging stock.
     pub async fn stage_publication_part(
-        &mut self, directory: &crate::publication::Directory<'_>, id: &rtdb_tx::publication::PublicationId,
+        &mut self, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
         staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
@@ -235,38 +236,51 @@ impl WriterCore {
         self.require_admitted(RequestKind::Write)?;
         self.authority()?;
         self.require_publication_database(id)?;
+        if key.participant != rtdb_format::log_record::shard::ShardId::HOME {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A local staging part must belong to home"));
+        }
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let read = TransactState::receipt_read_key(&receipt_key, None);
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.require_open_publication(reads, &receipt_key)
         }).await?;
+        let pages = self.publication_pages()?;
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, part, staging_limit, meta.witnessed_lo()).await?;
-        if let Some(edit) = edit { self.commit_staging_root(edit, staging_limit).await?; }
+        if let Some(edit) = edit {
+            pages.finish().await?;
+            self.commit_staging_root(edit, staging_limit).await?;
+        }
         Ok(staged)
     }
 
     /// Abandon exactly the named publication manifest and answer the bytes released by its acknowledged edit.
     pub async fn abandon_publication(
-        &mut self, directory: &crate::publication::Directory<'_>, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
+        &mut self, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
         self.refresh_for_write().await?;
         self.require_admitted(RequestKind::Write)?;
         self.authority()?;
         self.require_publication_database(id)?;
+        let pages = self.publication_pages()?;
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
         let meta = &self.state().transactions.head().meta;
         let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
         let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
         let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
-        if let Some(edit) = edit { self.commit_staging_root(edit, 0).await?; }
+        if let Some(edit) = edit {
+            pages.finish().await?;
+            self.commit_staging_root(edit, 0).await?;
+        }
         Ok(released)
     }
 
     /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
     pub async fn publish_publication(
-        &mut self, directory: &crate::publication::Directory<'_>, id: &rtdb_tx::publication::PublicationId,
+        &mut self, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
@@ -287,13 +301,19 @@ impl WriterCore {
             self.erasure_work().finish_owed_erasure().await?;
             return Ok(receipt);
         }
+        let pages = self.publication_pages()?;
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head().meta.staging_root();
         let request = directory.prepare_publish(current, id, manifest, tail, within, visibility).await?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
+        pages.finish().await?;
         self.apply_serial_transaction(&request, TransactionOrder::Local).await
     }
 
     fn require_publication_database(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
+        if self.is_sharded() || self.options.shards.get() != 1 {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its participant plane"));
+        }
         if !(16..=64).contains(&id.key.len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
@@ -3579,7 +3599,6 @@ mod waiting_tests {
     #[tokio::test]
     async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
         use crate::test_support::{Cell, DATABASE};
-        use rtdb_fold_persisted::cow_tree::PackedPageStore;
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_tx::publication::{self, Part, PartKey, PublicationId};
         use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal};
@@ -3589,14 +3608,11 @@ mod waiting_tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let before = writer.head().cut();
-        let pages = PackedPageStore::default();
-        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let directory = crate::publication::Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
         let part_key = PartKey { participant: ShardId::HOME, name: vec![1] };
-        let staged = writer.stage_publication_part(&directory, &id, part_key.clone(), None, part.clone(), 1).await.unwrap();
-        let receipt = writer.publish_publication(&directory, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        let staged = writer.stage_publication_part(&id, part_key.clone(), None, part.clone(), 1).await.unwrap();
+        let receipt = writer.publish_publication(&id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         let Some(Evidence::Applied { head, .. }) = receipt.adapter else { panic!("applied receipt") };
         assert_eq!(head.cut.through, receipt.basis.version());
         assert!(receipt.basis.version() > before.basis.version());
@@ -3608,9 +3624,7 @@ mod waiting_tests {
         assert_eq!(reopened.basis, receipt.basis);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
 
-        let empty_pages = PackedPageStore::default();
-        let released = crate::publication::Directory::new(&empty_pages, &memory);
-        let replayed = writer.publish_publication(&released, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        let replayed = writer.publish_publication(&id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(replayed.replayed);
         assert_eq!(replayed, reopened);
         for (manifest, tail, within) in [
@@ -3618,10 +3632,10 @@ mod waiting_tests {
             (staged.manifest, Some(&part), None),
             (staged.manifest, None, Some(HistoryWindow::NotBefore(Timestamp(3)))),
         ] {
-            let changed = writer.publish_publication(&released, &id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
+            let changed = writer.publish_publication(&id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
             assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
         }
-        let error = writer.stage_publication_part(&released, &id, part_key, None, part, 1).await.unwrap_err();
+        let error = writer.stage_publication_part(&id, part_key, None, part, 1).await.unwrap_err();
         assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
         assert_eq!(writer.head().cut().basis, receipt.basis);
     }
@@ -3629,7 +3643,6 @@ mod waiting_tests {
     #[tokio::test]
     async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
         use crate::test_support::{Cell, DATABASE};
-        use rtdb_fold_persisted::cow_tree::PackedPageStore;
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_tx::publication::{Part, PartKey, PublicationId};
         use rtdb_value::coord::{DatabaseId, LogId};
@@ -3638,25 +3651,28 @@ mod waiting_tests {
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let before = writer.head().cut();
-        let pages = PackedPageStore::default();
-        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let directory = crate::publication::Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [2; 32], key: vec![3; 16] };
         let key = PartKey { participant: ShardId::HOME, name: vec![4] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let staged = writer.stage_publication_part(&directory, &id, key.clone(), None, part.clone(), 1).await.unwrap();
+        let staged = writer.stage_publication_part(&id, key.clone(), None, part.clone(), 1).await.unwrap();
         drop(writer);
         let mut writer = cell.writer(DATABASE, 2).await;
-        assert_eq!(writer.stage_publication_part(&directory, &id, key.clone(), None, part.clone(), 1).await.unwrap(), staged);
+        let pages = rtdb_fold_persisted::history::StagingPageReader::new(&writer.store);
+        let protected = writer.head().meta.staging_root().reachable_objects(&pages).await.unwrap();
+        let claims = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(&writer.store).log_tail_claims(DATABASE).await.unwrap();
+        let tail = claims.into_iter().map(|claim| claim.object).collect::<BTreeSet<_>>();
+        assert!(!protected.is_empty());
+        assert!(protected.is_subset(&tail));
+        assert_eq!(writer.stage_publication_part(&id, key.clone(), None, part.clone(), 1).await.unwrap(), staged);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 1);
-        assert_eq!(writer.abandon_publication(&directory, &id, staged.manifest).await.unwrap(), 1);
+        assert_eq!(writer.abandon_publication(&id, staged.manifest).await.unwrap(), 1);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
         assert_eq!(writer.head().cut(), before);
         drop(writer);
         let mut writer = cell.writer(DATABASE, 3).await;
-        assert_eq!(writer.abandon_publication(&directory, &id, staged.manifest).await.unwrap(), 1);
-        assert!(writer.abandon_publication(&directory, &id, [0; 32]).await.is_err());
-        assert!(writer.stage_publication_part(&directory, &id, key, None, part, 1).await.is_err());
+        assert_eq!(writer.abandon_publication(&id, staged.manifest).await.unwrap(), 1);
+        assert!(writer.abandon_publication(&id, [0; 32]).await.is_err());
+        assert!(writer.stage_publication_part(&id, key, None, part, 1).await.is_err());
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
         assert_eq!(writer.head().cut(), before);
     }

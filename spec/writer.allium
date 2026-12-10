@@ -60,6 +60,9 @@ rule ReleaseAbandonedPublication {
 -- Abandon installs a receipt for its manifest in the same control edit that releases the parts and their charge.
 -- A retained Abandon receipt answers an exact retry with the released byte count and precludes reuse of its key.
 -- Each later staging edit can prune a bounded page of Abandon receipts whose expiry has passed under witnessed time.
+-- The single-log writer claims each new allocation at its next uncheckpointed position before uploading the sealed page.
+-- The page keyring publishes before the root edit can enter the ordered log.
+-- The single-log entrypoint refuses a request that belongs to the shard participant plane.
 
 use "./history.allium" as history
 use "./log.allium" as log
