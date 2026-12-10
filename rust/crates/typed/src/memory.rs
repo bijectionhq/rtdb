@@ -591,15 +591,17 @@ impl MemoryDatabase {
         let mut matcher = witness.footprint().matcher(use_as);
         let selection = witness.selection();
         let predicate = selection.predicate();
-        let membership = witness.footprint().membership();
-        let membership_table = membership.and_then(|index| TableName::new(&index.section.table.schema, &index.section.table.table));
+        let membership_tables: BTreeMap<_, _> = witness.footprint().memberships().filter_map(|index| {
+            let table = TableName::new(&index.section.table.schema, &index.section.table.table)?;
+            Some((&index.section, table))
+        }).collect();
         let time = witness.footprint().total_time();
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let mut clock = if use_as == Use::Live { self.summary_clock(witness, basis, scope) } else { None };
         let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
             let changed = entry.changes.get(&selection.table);
-            let new_place = membership.is_none() && !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
+            let new_place = membership_tables.is_empty() && !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
                 predicate.admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
             let table = entry.state.tables.get(&selection.table);
             let label = table.and_then(|table| table.visibility.as_ref());
@@ -608,12 +610,12 @@ impl MemoryDatabase {
                 change.images.iter().any(|(_, row)| predicate.matches(row)
                     && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             });
-            let membership_replaced = membership_table.as_ref().and_then(|table| entry.changes.get(table))
-                .is_some_and(|change| change.wholesale.is_some());
+            let membership_replaced = membership_tables.values().filter_map(|table| entry.changes.get(table))
+                .any(|change| change.wholesale.is_some());
             let invalidated = place_changed || new_place || membership_replaced || changed.is_some_and(|change| change.wholesale.is_some());
             let admitted = |section: &SectionKey, signed: &rtdb_index::section::SignedEntry| {
-                let (table, valid, live_at) = if membership.is_some_and(|membership| &membership.section == section) {
-                    (membership_table.as_ref().and_then(|table| entry.state.tables.get(table)), ValidSelect::All, None)
+                let (table, valid, live_at) = if let Some(registry) = membership_tables.get(section) {
+                    (entry.state.tables.get(registry), ValidSelect::All, None)
                 } else {
                     (table, valid, captured_liveness)
                 };

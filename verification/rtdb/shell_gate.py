@@ -1328,11 +1328,15 @@ class ShellTests(unittest.TestCase):
              ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
             (interval, "width * i128::from(entry.signed_summary().rows)", ("width * i128::from(entry.summary.rows)",)),
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
-            (commits, "!predicate.families.is_empty() && membership.is_none() &&", ("!predicate.families.is_empty() &&",)),
+            (commits, "!predicate.families.is_empty() && !indexed &&", ("!predicate.families.is_empty() &&",)),
+            (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
             (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
             (routing, "owns(&table, place, None)", ("true",)),
             (routing, "keys.retain(|key| owned_row(key));", ("",)),
-            (routing, "owns(table, &membership.place, Some(key))", ("owns(table, &membership.place, None)", "true")),
+            (routing, "owns(table, place, Some(key))", ("owns(table, place, None)", "true")),
+            (routing, "registries.entry(&membership.section.table).or_default().push(membership);",
+             ("registries.insert(&membership.section.table, vec![membership]);",)),
+            ("one complete commit is compared against each selector independently", "membership.changed(entries)", ("Effect::Stable",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 

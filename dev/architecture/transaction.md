@@ -47,6 +47,8 @@ For a total with an implicit clock, expiry is evaluated at the assigned time.
 An explicit fixed frame retains the clock named by the query.
 A moving frame keeps the recorded offset between its expiry clock and valid instant and advances both through the assigned time.
 Indexed place-set observations also seal the signed membership dependency.
+Each signed membership interval has its own matcher, even when intervals share a registry and member.
+The owner collects a registry table's changed row histories once across its selected places and contributes the signed changes to the complete commit.
 When either dependency may have changed, the ordered evaluator resolves the recorded ordered interval at its registry place under the reader's scope and re-answers over the resulting member places.
 The predecessor supplies system time for the registry snapshot, while membership retains the observation's valid-time selection.
 Replay derives destinations from the declared member column used by the signed dependency.

@@ -166,10 +166,11 @@ impl Footprint {
         let Self::Signed { dependency, .. } = self else {
             return change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)));
         };
-        let membership = dependency.membership();
-        let invalidated = if let Some(membership) = membership {
-            TableName::new(&membership.section.table.schema, &membership.section.table.table)
+        let mut memberships = dependency.memberships().peekable();
+        let invalidated = if memberships.peek().is_some() {
+            memberships.any(|membership| TableName::new(&membership.section.table.schema, &membership.section.table.table)
                 .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
+            )
         } else {
             change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)
                 && (dependency.is_place_selection() || !predicate.families.is_empty() && !dependency.covers_place(&row.place))))

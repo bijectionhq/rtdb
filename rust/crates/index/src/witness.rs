@@ -68,7 +68,7 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
-        if self.footprint.membership().is_some() {
+        if self.footprint.memberships().next().is_some() {
             if let Some(exact) = self.try_encode_as(Self::MEMBERSHIP_ENCODING, witness_encoding)? { return Ok(Some(exact)); }
             return self.try_encode_as(Self::COMPACT_MEMBERSHIP_ENCODING, compact_witness_encoding);
         }
@@ -103,7 +103,7 @@ impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + Deserialize
     fn decode_as(body: &[u8], encoding: impl Options, membership: bool) -> Result<Self> {
         let evidence: Self = encoding.with_limit(DerivedReadToken::MAX_BYTES as u64)
             .deserialize(body).map_err(|_| DerivedReadToken::invalid())?;
-        if evidence.footprint.membership().is_some() != membership { return Err(DerivedReadToken::invalid()); }
+        if evidence.footprint.memberships().next().is_some() != membership { return Err(DerivedReadToken::invalid()); }
         Ok(evidence)
     }
 }
@@ -303,7 +303,11 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     pub fn membership(&self) -> Option<&MembershipRange> {
-        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
+        self.memberships().next()
+    }
+
+    pub fn memberships(&self) -> impl Iterator<Item = &MembershipRange> {
+        self.projections.iter().filter_map(|projection| match projection.sections.as_ref() {
             Sections::Membership(membership) => Some(membership),
             _ => None,
         })
