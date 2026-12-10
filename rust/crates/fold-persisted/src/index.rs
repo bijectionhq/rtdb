@@ -70,9 +70,9 @@ impl HeadSection {
             .collect())
     }
 
-    /// This section without the entries of the versions `erased` hides in `table`, as a flush writes none of them.
-    pub fn masking(&self, table: &TableRef, erased: &LineageErasures) -> Self {
-        Self { entries: self.entries.iter().filter(|(_, entry)| !hidden(erased, table, &entry.version))
+    /// This section without the entries of versions its flush masks.
+    pub(crate) fn masking(&self, hides: impl Fn(&VersionId) -> bool) -> Self {
+        Self { entries: self.entries.iter().filter(|(_, entry)| !hides(&entry.version))
             .map(|(order, entry)| (order.clone(), entry.clone())).collect() }
     }
 

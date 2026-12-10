@@ -13,6 +13,7 @@
 -- The due remains outstanding when the ledger lists a prepared suffix beyond that mark.
 -- A captured family closure matches a typed put by its attached unit digests even without a row-coordinate match in the ledger.
 -- The matching version keeps its valid-time slice as a payload-free tombstone, shadowing earlier versions of that slice.
+-- A frozen flush removes signed entries for each attached-unit match it found in its rows, including retractions of that version.
 -- Reads apply the masks this spec defines; the read surface itself is read.allium's.
 -- An erase names its versions by unit, or by the rows a SQL ERASE resolves to at resolve time; no erase names rows by an
 -- entity-id predicate, and no record carries one (owner ruling 2026-12-10: the predicate-erase family is deleted).

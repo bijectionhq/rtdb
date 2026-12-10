@@ -34,6 +34,15 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/live/state.rs"
+      ],
+      "require": {
+        "a flush examines typed attachments even when its table has no coordinate mask": "if erased\\.table\\(table\\)\\.is_none\\(\\) && unit_mask_column\\(erased, table\\)\\.is_none\\(\\) \\{ continue; \\}\\s*if let Some\\(\\(rebuilt, versions\\)\\) = live\\.masking_erased\\(erased, memory\\)\\?",
+        "a frozen row's unit match becomes a tombstone and removes that version's entries": "let slot = stored_event_slot\\(erased, &self\\.table, &event\\);[\\s\\S]*?Some\\(Slot::Tombstone\\) if !matches!\\(event\\.operation, StoredOperation::Delete\\) => \\{\\s*tombstones\\.insert\\(VersionId \\{[\\s\\S]*?event\\.operation = StoredOperation::Delete;[\\s\\S]*?let masked = head\\.masking\\(\\|version\\| \\{\\s*crate::index::hidden\\(erased, &key\\.table, version\\) \\|\\| local\\.is_some_and\\(\\|versions\\| versions\\.contains\\(version\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {

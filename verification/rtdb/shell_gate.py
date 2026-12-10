@@ -644,6 +644,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutations)
 
+    def test_a_frozen_flush_masks_attached_unit_rows_and_their_entries(self):
+        shell = "captured-erasure"
+        for law, original, mutation in (
+            ("a flush examines typed attachments even when its table has no coordinate mask",
+             "erased.table(table).is_none() && unit_mask_column(erased, table).is_none()", "erased.table(table).is_none()"),
+            ("a frozen row's unit match becomes a tombstone and removes that version's entries",
+             "let slot = stored_event_slot(erased, &self.table, &event);", "let slot = None;"),
+            ("a frozen row's unit match becomes a tombstone and removes that version's entries",
+             "|| local.is_some_and(|versions| versions.contains(version))", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutation,))
+
     def test_decoded_row_masks_keep_the_closed_units_temporal_overlay(self):
         shell = "captured-erasure"
         for law, original, mutation in (

@@ -1,6 +1,6 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_value::error::{BusyKind, Kind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
@@ -8,9 +8,11 @@ use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{FundedBatch, FundedBufferBuilder, FundedColumn, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_budget::credit::{Credit, FundedVec, try_funded_vec_with_capacity, try_push};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
+use rtdb_typed::index::projection::VersionId;
 use {
     rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
@@ -18,6 +20,7 @@ use {
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use crate::catalog::TableMeta;
+use crate::snapshot::{stored_event_slot, unit_mask_column};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Clone, Debug)]
@@ -247,26 +250,27 @@ impl LiveTable {
         Ok(erases)
     }
 
-    pub fn masking_erased(&self, erased: &rtdb_fold_core::erasure::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub(super) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let mut events = Vec::new();
         let mut masked = false;
+        let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
-                let slot = match event.operation {
-                    StoredOperation::Erase => None,
-                    _ => erased.slot(event.iid, event.system_from, event.header().ordinal()),
-                };
+                let slot = stored_event_slot(erased, &self.table, &event);
                 match slot {
-                    Some(rtdb_fold_core::erasure::Slot::Erased) => {
+                    Some(Slot::Erased) => {
                         event.operation = StoredOperation::Erase;
                         event.valid_time = Interval::ALL;
                         event.recency = None;
                         masked = true;
                     }
-                    // A version an erase by unit named stays a delete over its own valid-time slice.
-                    Some(rtdb_fold_core::erasure::Slot::Tombstone) if !matches!(event.operation, StoredOperation::Delete) => {
+                    Some(Slot::Tombstone) if !matches!(event.operation, StoredOperation::Delete) => {
+                        tombstones.insert(VersionId {
+                            iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
+                        });
                         event.operation = StoredOperation::Delete;
+                        event.entity_key = None;
                         masked = true;
                     }
                     _ => {}
@@ -281,7 +285,7 @@ impl LiveTable {
             let write = TableWrite::new((*self.column_types).clone(), Some(rows)).with_declarations((*self.declared_columns).clone());
             rebuilt = rebuilt.append(&write, group[0].system_from)?;
         }
-        Ok(Some(rebuilt))
+        Ok(Some((rebuilt, tombstones)))
     }
 
     fn append_with_layout(&self, write: &TableWrite, system_time: Timestamp, pack: bool) -> Result<Self> {
@@ -968,15 +972,23 @@ impl FrozenLive {
     /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
     pub fn masking_erased(&self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut tables = self.tables.clone();
+        let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
         for (table, live) in &self.tables {
-            let Some(iids) = erased.table(table) else { continue };
-            if let Some(rebuilt) = live.masking_erased(iids, memory)? {
+            if erased.table(table).is_none() && unit_mask_column(erased, table).is_none() { continue; }
+            if let Some((rebuilt, versions)) = live.masking_erased(erased, memory)? {
                 tables.insert(table.clone(), Arc::new(rebuilt));
+                tombstones.insert(table.clone(), versions);
             }
         }
         let routers = crate::index::masked_router_sections(erased);
         let sections = self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
-            .map(|(key, head)| (key.clone(), head.masking(&key.table, erased))).collect();
+            .map(|(key, head)| {
+                let local = tombstones.get(&key.table);
+                let masked = head.masking(|version| {
+                    crate::index::hidden(erased, &key.table, version) || local.is_some_and(|versions| versions.contains(version))
+                });
+                (key.clone(), masked)
+            }).collect();
         Ok(Self { tables, sections, ..self.clone() })
     }
 
@@ -1237,6 +1249,53 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crat
 mod tests {
     use super::*;
     use arrow_array::RecordBatch;
+
+    #[test]
+    fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution() {
+        use rtdb_typed::index::section::{SectionKey, Sign, SignedEntry};
+        use rtdb_value::{position::TxId, unit_digest::UnitDigest};
+
+        let memory = MemoryBudget::new(1 << 24);
+        let table = TableRef::new("app", "rows");
+        let at = Timestamp(10);
+        let put = |id, unit: &[u8]| StoredEvent {
+            position: None, origin: None, entity_key: None, commit_position: 0, iid: Iid([id; 16]), system_from: at,
+            valid_time: Interval::new(Timestamp(12), Timestamp(19)).unwrap(), recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+            ])),
+        };
+        let closed = put(1, b"closed");
+        let kept = put(2, b"kept");
+        let rows = IndexBatch::copy_events(&[closed.clone(), kept.clone()], &StructFields::new(), &memory).unwrap();
+        let live = LiveTable::new(table.clone(), TrieConfig::default())
+            .append(&TableWrite::new(StructFields::new(), Some(rows)), at).unwrap();
+        let signed = |event: &StoredEvent, sign| SignedEntry {
+            key: event.iid.0.to_vec(), version: VersionId {
+                iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
+            },
+            at: 1, time: event.system_from.0, sign, payload: vec![1], summary: Default::default(),
+        };
+        let entries = [signed(&closed, Sign::Plus), signed(&closed, Sign::Minus), signed(&kept, Sign::Plus)];
+        let section = crate::index::HeadSection::default().applied(&entries);
+        let index = SectionKey { table: table.clone(), identity: [8; 32], generation: 1 };
+        let frozen = FrozenLive {
+            flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at },
+            tables: [(table.clone(), Arc::new(live))].into_iter().collect(),
+            sections: [(index.clone(), section)].into_iter().collect(),
+            batches: BTreeMap::new(),
+        };
+        let mut masks = LineageErasures::default();
+        masks.close_units([UnitDigest::of(b"closed").0]);
+
+        assert!(masks.table(&table).is_none());
+        let masked = frozen.masking_erased(&masks, &memory).unwrap();
+        let events: BTreeMap<_, _> = masked.tables.get(&table).unwrap().ordered_events().unwrap().into_iter()
+            .map(|row| (row.header.iid, row.source.event().unwrap())).collect();
+        assert_eq!(events[&closed.iid], StoredEvent { operation: StoredOperation::Delete, ..closed });
+        assert_eq!(events[&kept.iid], kept);
+        assert_eq!(masked.sections.get(&index).unwrap().section().entries(), &[signed(&kept, Sign::Plus)]);
+    }
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
