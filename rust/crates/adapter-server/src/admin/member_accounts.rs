@@ -1,4 +1,4 @@
-//! Member account edits on the same-cell control mTLS listener.
+//! Member account reads and edits on the same-cell control mTLS listener.
 
 use std::{
     convert::Infallible,
@@ -11,7 +11,7 @@ use std::{
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths};
 use rtdb_cell::control::ControlPlane;
 use rtdb_identity::accounts::{AccountEdit, AccountId, MemberAccount, MemberState};
-use rtdb_value::error::OutcomeEffect;
+use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
     Request, Response, Status,
     body::Body,
@@ -28,11 +28,14 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 pub(super) struct MemberAccountsService(pub Option<(Arc<ControlPlane>, AccountId)>);
 
 impl MemberAccountsService {
+    fn configured(&self, method: &'static str) -> Result<&(Arc<ControlPlane>, AccountId), Status> {
+        self.0.as_ref()
+            .ok_or_else(|| unsupported_status(method, "This cell does not manage AWS member accounts"))
+    }
+
     async fn set(&self, body: proto::SetMemberAccountRequest) -> Result<proto::SetMemberAccountReply, Status> {
-        let (plane, home) = self.0.as_ref()
-            .ok_or_else(|| unsupported_status("SetMemberAccount", "This cell does not manage AWS member accounts"))?;
-        let pre = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-        let account = AccountId::parse(&body.account_id).map_err(pre)?;
+        let (plane, home) = self.configured("SetMemberAccount")?;
+        let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
         let state = match proto::MemberAccountState::try_from(body.state) {
             Ok(proto::MemberAccountState::Open) => MemberState::Open,
             Ok(proto::MemberAccountState::Closed) => MemberState::Closed,
@@ -53,14 +56,38 @@ impl MemberAccountsService {
                 status_from_anomaly(error, effect)
             })?;
         let answer = match outcome {
-            AccountEdit::Recorded(record) => Outcome::Recorded(recorded(record)),
-            AccountEdit::Conflict(current) => Outcome::Conflict(proto::MemberAccountConflict { current: current.map(recorded) }),
+            AccountEdit::Recorded(record) => Outcome::Recorded(encode_record(record)),
+            AccountEdit::Conflict(current) => Outcome::Conflict(proto::MemberAccountConflict { current: current.map(encode_record) }),
         };
         Ok(proto::SetMemberAccountReply { outcome: Some(answer) })
     }
+
+    async fn get(&self, body: proto::GetMemberAccountRequest) -> Result<proto::GetMemberAccountReply, Status> {
+        let (plane, home) = self.configured("GetMemberAccount")?;
+        let account = AccountId::parse(&body.account_id).map_err(not_applied)?;
+        let current = plane.desk().get_member_account(home, &account).await.map_err(not_applied)?;
+        Ok(proto::GetMemberAccountReply { current: current.map(encode_record) })
+    }
+
+    async fn list(&self, body: proto::ListMemberAccountsRequest) -> Result<proto::ListMemberAccountsReply, Status> {
+        let (plane, home) = self.configured("ListMemberAccounts")?;
+        let after = body.after_account_id.as_deref().map(AccountId::parse).transpose().map_err(not_applied)?;
+        let page = plane.desk().list_member_accounts(home, after.as_ref(), body.limit).await.map_err(not_applied)?;
+        Ok(proto::ListMemberAccountsReply {
+            accounts: page.accounts.into_iter().map(|(account, record)| proto::MemberAccountEntry {
+                account_id: account.as_str().to_owned(),
+                record: Some(encode_record(record)),
+            }).collect(),
+            next_after_account_id: page.next_after.map(|account| account.as_str().to_owned()),
+        })
+    }
 }
 
-fn recorded(record: MemberAccount) -> proto::MemberAccountRecord {
+fn not_applied(error: Anomaly) -> Status {
+    status_from_anomaly(error, RefusalEffect::NotApplied)
+}
+
+fn encode_record(record: MemberAccount) -> proto::MemberAccountRecord {
     let state = match record.state {
         MemberState::Open => proto::MemberAccountState::Open,
         MemberState::Closed => proto::MemberAccountState::Closed,
@@ -70,6 +97,29 @@ fn recorded(record: MemberAccount) -> proto::MemberAccountRecord {
 
 impl NamedService for MemberAccountsService {
     const NAME: &'static str = cell_paths::SERVICE;
+}
+
+macro_rules! unary {
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+        struct Method(MemberAccountsService);
+
+        impl UnaryService<$req> for Method {
+            type Response = $reply;
+            type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
+
+            fn call(&mut self, request: Request<$req>) -> Self::Future {
+                let service = self.0.clone();
+                Box::pin(async move { service.$handler(request.into_inner()).await.map(Response::new) })
+            }
+        }
+
+        let method = Method($service);
+        let request = $request;
+        Box::pin(async move {
+            let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024);
+            Ok(grpc.unary(method, request).await)
+        })
+    }};
 }
 
 impl Service<http::Request<Body>> for MemberAccountsService {
@@ -82,26 +132,14 @@ impl Service<http::Request<Body>> for MemberAccountsService {
     }
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
-        if request.uri().path() != cell_paths::SET_MEMBER_ACCOUNT {
-            return Box::pin(async { Ok(unsupported_status("cell.method", "Only SetMemberAccount is served on this listener").into_http()) });
+        match request.uri().path() {
+            cell_paths::SET_MEMBER_ACCOUNT =>
+                unary!(self.clone(), request, set, proto::SetMemberAccountRequest, proto::SetMemberAccountReply),
+            cell_paths::GET_MEMBER_ACCOUNT =>
+                unary!(self.clone(), request, get, proto::GetMemberAccountRequest, proto::GetMemberAccountReply),
+            cell_paths::LIST_MEMBER_ACCOUNTS =>
+                unary!(self.clone(), request, list, proto::ListMemberAccountsRequest, proto::ListMemberAccountsReply),
+            _ => Box::pin(async { Ok(unsupported_status("cell.method", "Unknown member account RPC method").into_http()) }),
         }
-
-        struct Method(MemberAccountsService);
-
-        impl UnaryService<proto::SetMemberAccountRequest> for Method {
-            type Response = proto::SetMemberAccountReply;
-            type Future = BoxFuture<Result<Response<Self::Response>, Status>>;
-
-            fn call(&mut self, request: Request<proto::SetMemberAccountRequest>) -> Self::Future {
-                let service = self.0.clone();
-                Box::pin(async move { service.set(request.into_inner()).await.map(Response::new) })
-            }
-        }
-
-        let method = Method(self.clone());
-        Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024);
-            Ok(grpc.unary(method, request).await)
-        })
     }
 }

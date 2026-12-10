@@ -26,7 +26,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `image` | The `rtdb` image the ingress runs, by digest.
 | `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
-| `membership` | Optional cell-specific Organizations OU path and the accounts Control opened directly in it.
+| `membership` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
@@ -93,6 +93,11 @@ The direct resource grants also bind the pool tag to `m-<account>-*` and to its 
 After provisioning a member in the OU, Control calls `rtdb.cell.v1.Cell/SetMemberAccount` with that account, state Open, and its expected revision (zero for a new account).
 Use a certificate of the same cell's control pool on the control listener's HTTP/2 ALPN.
 A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
+If the reply is lost, call `rtdb.cell.v1.Cell/GetMemberAccount` with the account id over the same operator listener and reconcile the current revision and state with the intended edit.
+Use `rtdb.cell.v1.Cell/ListMemberAccounts` on that listener to recover the inventory of Open and Closed accounts.
+The list defaults to 100 accounts per page and allows at most 256.
+Pass the returned `next_after_account_id` as `after_account_id` to continue in strictly ascending account-id order.
+Revisions belong to each account, and the list can observe edits made during pagination.
 Pass the same `pool_contract` to pools in every account.
 Member tasks follow the current record at initial certificate issuance and renewal through the same issuer URL, so an account change requires no cell or issuer redeployment.
 Before replacing a Terraform-configured issuer, publish an Open record for every existing member through the updated control process.

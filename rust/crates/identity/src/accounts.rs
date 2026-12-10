@@ -19,6 +19,9 @@ pub const MEMBER_ACCOUNTS: RegisterFamily = RegisterFamily::new(
     1,
 );
 
+const DEFAULT_PAGE_SIZE: u32 = 100;
+const MAX_PAGE_SIZE: u32 = 256;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub struct AccountId(String);
@@ -51,6 +54,13 @@ pub enum MemberState {
 pub struct MemberAccount {
     pub revision: NonZeroU64,
     pub state: MemberState,
+}
+
+/// A live page of the cell's account registers in ascending account-id order.
+#[derive(Debug)]
+pub struct MemberAccountPage {
+    pub accounts: Vec<(AccountId, MemberAccount)>,
+    pub next_after: Option<AccountId>,
 }
 
 impl MemberAccount {
@@ -108,6 +118,32 @@ impl AccountRecords {
             }
         })
     }
+
+    /// Reads the current values of at most `limit` permanent registers strictly after `after`.
+    pub async fn list(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<MemberAccountPage> {
+        if limit > MAX_PAGE_SIZE {
+            return Err(Anomaly::from_code(crate::errors::MEMBER_ACCOUNT_PAGE_SIZE,
+                format!("Member account page size exceeds {MAX_PAGE_SIZE}")));
+        }
+        let limit = (if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }) as usize;
+        let prefix = self.register.prefix(self.cell.as_str(), &[])?;
+        let after = after.map(|account| MemberAccount::key(self.cell.as_str(), account)).transpose()?;
+        let keys = self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit + 1).await?;
+        let has_more = keys.len() > limit;
+        let mut accounts = Vec::with_capacity(keys.len().min(limit));
+        for key in keys.into_iter().take(limit) {
+            let account = key.strip_prefix(prefix.as_str()).and_then(|id| AccountId::parse(id).ok())
+                .filter(|account| account != home)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::MEMBER_ACCOUNT_RECORD,
+                    "Invalid key in the cell's member account registers"))?;
+            let record = self.current(&account).await?.ok_or_else(|| {
+                Anomaly::from_code(crate::errors::MEMBER_ACCOUNT_RECORD, "Listed member account register is missing")
+            })?;
+            accounts.push((account, record));
+        }
+        let next_after = if has_more { accounts.last().map(|(account, _)| account.clone()) } else { None };
+        Ok(MemberAccountPage { accounts, next_after })
+    }
 }
 
 #[async_trait]
@@ -144,5 +180,53 @@ mod tests {
         assert_eq!(restarted.current(&other).await.unwrap(), Some(opened));
         assert_eq!(AccountRecords::new(Cell::new("cell-b"), store).current(&account).await.unwrap(), None);
         assert!(AccountId::parse("../../000000").is_err());
+    }
+
+    #[tokio::test]
+    async fn member_account_pages_are_exclusive_and_read_each_returned_revision() {
+        let store = RegisterStore::in_memory();
+        let home = AccountId::parse("111111111111").unwrap();
+        let first = AccountId::parse("012345678901").unwrap();
+        let second = AccountId::parse("234567890123").unwrap();
+        let other_cell = AccountId::parse("000000000001").unwrap();
+        let records = AccountRecords::new(Cell::new("cell-a"), store.clone());
+        let other = AccountRecords::new(Cell::new("cell-b"), store);
+        other.set(&other_cell, 0, MemberState::Open).await.unwrap();
+        records.set(&second, 0, MemberState::Open).await.unwrap();
+        records.set(&first, 0, MemberState::Closed).await.unwrap();
+
+        let first_page = records.list(&home, None, 1).await.unwrap();
+        assert_eq!(first_page.accounts, vec![(first.clone(), MemberAccount {
+            revision: NonZeroU64::MIN, state: MemberState::Closed,
+        })]);
+        assert_eq!(first_page.next_after.as_ref(), Some(&first));
+
+        records.set(&second, 1, MemberState::Closed).await.unwrap();
+        let last_page = records.list(&home, first_page.next_after.as_ref(), 1).await.unwrap();
+        assert_eq!(last_page.accounts, vec![(second.clone(), MemberAccount {
+            revision: NonZeroU64::new(2).unwrap(), state: MemberState::Closed,
+        })]);
+        assert_eq!(last_page.next_after, None);
+
+        let empty = records.list(&home, Some(&second), 0).await.unwrap();
+        assert!(empty.accounts.is_empty());
+        assert_eq!(empty.next_after, None);
+        assert_eq!(records.list(&home, None, 0).await.unwrap().accounts.len(), 2);
+        assert_eq!(records.list(&home, None, MAX_PAGE_SIZE + 1).await.unwrap_err().code,
+            crate::errors::MEMBER_ACCOUNT_PAGE_SIZE);
+    }
+
+    #[tokio::test]
+    async fn unreadable_member_account_fails_the_page() {
+        let store = RegisterStore::in_memory();
+        let cell = Cell::new("cell-a");
+        let home = AccountId::parse("111111111111").unwrap();
+        let account = AccountId::parse("012345678901").unwrap();
+        let key = MemberAccount::key(cell.as_str(), &account).unwrap();
+        store.create(key.as_str(), "invalid register bytes").await.unwrap();
+        let records = AccountRecords::new(cell, store);
+
+        assert!(records.current(&account).await.is_err());
+        assert!(records.list(&home, None, 1).await.is_err());
     }
 }

@@ -589,8 +589,8 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
 #[tokio::test]
 async fn control_operator_records_member_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
-    use rtdb_identity::accounts::{AccountId, AccountRecords, MemberAccountSource, MemberState};
-    use rtdb_store::register::RegisterStore;
+    use rtdb_identity::accounts::AccountId;
+    use proto::MemberAccountState::{Closed, Open};
 
     let media = media();
     let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
@@ -613,19 +613,52 @@ async fn control_operator_records_member_accounts_over_cell_v1() {
     let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
     let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
     let mut client = CellClient::new(channel);
+    let account_id = "000011112222".to_owned();
+    let get = proto::GetMemberAccountRequest { account_id: account_id.clone() };
+    assert_eq!(client.get_member_account(get.clone()).await.unwrap().into_inner().current, None);
     let response = client.set_member_account(proto::SetMemberAccountRequest {
-        account_id: "000011112222".into(), expected_revision: 0, state: proto::MemberAccountState::Open as i32,
+        account_id: account_id.clone(), expected_revision: 0, state: Open as i32,
     }).await.unwrap().into_inner();
     assert!(matches!(response.outcome, Some(proto::set_member_account_reply::Outcome::Recorded(record)) if record.revision == 1));
 
+    let other = "222233334444".to_owned();
+    client.set_member_account(proto::SetMemberAccountRequest {
+        account_id: other.clone(), expected_revision: 0, state: Open as i32,
+    }).await.unwrap();
+    drop(client.set_member_account(proto::SetMemberAccountRequest {
+        account_id: account_id.clone(), expected_revision: 1, state: Closed as i32,
+    }).await.unwrap());
+    drop(client);
+
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let mut client = CellClient::new(channel);
+    let closed = proto::MemberAccountRecord { revision: 2, state: Closed as i32 };
+    assert_eq!(client.get_member_account(get).await.unwrap().into_inner().current, Some(closed.clone()));
+    let first = client.list_member_accounts(proto::ListMemberAccountsRequest { after_account_id: None, limit: 1 })
+        .await.unwrap().into_inner();
+    assert_eq!(first.accounts, vec![proto::MemberAccountEntry { account_id: account_id.clone(), record: Some(closed) }]);
+    assert_eq!(first.next_after_account_id.as_ref(), Some(&account_id));
+    let last = client.list_member_accounts(proto::ListMemberAccountsRequest { after_account_id: first.next_after_account_id, limit: 1 })
+        .await.unwrap().into_inner();
+    assert_eq!(last.accounts, vec![proto::MemberAccountEntry {
+        account_id: other, record: Some(proto::MemberAccountRecord { revision: 1, state: Open as i32 }),
+    }]);
+    assert_eq!(last.next_after_account_id, None);
+
+    let home = "111122223333".to_owned();
     let refused = client.set_member_account(proto::SetMemberAccountRequest {
-        account_id: "111122223333".into(), expected_revision: 0, state: proto::MemberAccountState::Open as i32,
+        account_id: home.clone(), expected_revision: 0, state: Open as i32,
+    }).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+    for account_id in [home, "not-an-account".to_owned()] {
+        let refused = client.get_member_account(proto::GetMemberAccountRequest { account_id }).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+    }
+    let refused = client.list_member_accounts(proto::ListMemberAccountsRequest {
+        after_account_id: Some(String::new()), limit: 1,
     }).await.unwrap_err();
     assert_eq!(refused.code(), tonic::Code::InvalidArgument);
 
-    let records = AccountRecords::new(Cell::new(MEMORY_CELL), RegisterStore::new(media.registers.clone()));
-    let record = records.current(&AccountId::parse("000011112222").unwrap()).await.unwrap().unwrap();
-    assert_eq!(record.state, MemberState::Open);
     drop(client);
     handle.shutdown();
     assert_eq!(lifecycle.stopped().await, HostExit::Drained);

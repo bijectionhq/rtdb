@@ -418,6 +418,9 @@ Control records account openings and closures through `rtdb.cell.v1.Cell/SetMemb
 The lifecycle desk reserves the home account and writes one conditional register per member account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
 A revision of zero asserts absence.
 Open and Closed records carry positive revisions, and a close leaves a tombstone so any earlier open retry is fenced.
+Control recovers a lost reply through `rtdb.cell.v1.Cell/GetMemberAccount` on the same operator listener, using the current durable revision and state to reconcile the edit.
+`rtdb.cell.v1.Cell/ListMemberAccounts` pages through Open and Closed records in ascending account-id order on that listener, with an exclusive account-id continuation.
+Each returned state and revision comes from its own live register read, with no shared snapshot across entries or pages.
 The issuer's IAM-authenticated function URL delegates to the organization, and the issuer restricts signing to an Open account and that account's `m-<account>-` pool namespace.
 The issuer follows the account register on demand for each eligible member request, including renewal, by a fresh account-key read from home storage.
 Membership performs constant work for each account edit or issuance and has no whole-cell materialization or restart dependency.

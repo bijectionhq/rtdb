@@ -2413,6 +2413,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("member-account-issuer", law, original, (mutant,))
 
+    def test_member_account_readback_uses_the_operator_boundary_and_current_registers(self):
+        shell = "member-account-readback"
+        for law, original, mutants in (
+            ("operator HTTP2 admits only both control pools in the same cell",
+             "own.is_control() && peer.is_control() && own.cell == peer.cell",
+             ("own.is_control() && peer.is_control()", "own.is_control() && own.cell == peer.cell")),
+            ("the peer accepts operator HTTP2 only through the operator predicate",
+             "if admits_operator_http2(&identity.scope(), &peer.scope)\n                        && let Some(incoming) = handler.operator_http2()",
+             ("if let Some(incoming) = handler.operator_http2()",)),
+            ("the operator service consumes the admitted connection queue",
+             "let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));",
+             ("let incoming = listener.incoming();",)),
+            ("the operator server registers the member account service",
+             ".add_service(super::member_accounts::MemberAccountsService(accounts))", ("",)),
+            ("Get dispatches through the same lifecycle desk as Set",
+             "plane.desk().get_member_account(home, &account).await", ("Ok(None)",)),
+            ("List dispatches through the same lifecycle desk as Set",
+             "plane.desk().list_member_accounts(home, after.as_ref(), body.limit).await",
+             ("plane.desk().list_member_accounts(home, None, body.limit).await",)),
+            ("Get reads the current durable account register",
+             "self.member_account_records(home, account)?.current(account).await", ("self.cache.get(account)",)),
+            ("List seeks exclusively with a bounded page and one continuation witness",
+             "self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit + 1).await?",
+             ("self.register.list_page(&prefix, None, limit + 1).await?",
+              "self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit).await?")),
+            ("List reads every returned account from its current durable register",
+             "let record = self.current(&account).await?.ok_or_else(||", ("let record = cached.ok_or_else(||",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for path in ("SET_MEMBER_ACCOUNT", "GET_MEMBER_ACCOUNT", "LIST_MEMBER_ACCOUNTS"):
+            self.check_forbidden_replacements(shell, "the pool cell service never routes member account operations",
+                "cell_paths::GRANT_ROOTS => Some(Route::Public)",
+                (f"cell_paths::GRANT_ROOTS | cell_paths::{path} => Some(Route::Public)",))
+
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (
             (

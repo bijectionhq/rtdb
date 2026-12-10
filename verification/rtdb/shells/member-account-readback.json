@@ -1,0 +1,56 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "operator HTTP2 admits only both control pools in the same cell": "own\\.is_control\\(\\) && peer\\.is_control\\(\\) && own\\.cell == peer\\.cell",
+        "the peer accepts operator HTTP2 only through the operator predicate": "if admits_operator_http2\\(&identity\\.scope\\(\\), &peer\\.scope\\)\n                        && let Some\\(incoming\\) = handler\\.operator_http2\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/root_admin.rs"
+      ],
+      "require": {
+        "the operator service consumes the admitted connection queue": "let incoming = ReceiverStream::new\\(incoming\\)\\.map\\(\\|stream\\| Ok::<_, io::Error>\\(OperatorConnection\\(stream\\)\\)\\);",
+        "the operator server registers the member account service": "\\.add_service\\(super::member_accounts::MemberAccountsService\\(accounts\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/service.rs"
+      ],
+      "forbid": {
+        "the pool cell service never routes member account operations": "\\b(?:SET_MEMBER_ACCOUNT|GET_MEMBER_ACCOUNT|LIST_MEMBER_ACCOUNTS)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/member_accounts.rs"
+      ],
+      "require": {
+        "Get dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.get_member_account\\(home, &account\\)\\.await",
+        "List dispatches through the same lifecycle desk as Set": "plane\\.desk\\(\\)\\.list_member_accounts\\(home, after\\.as_ref\\(\\), body\\.limit\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "Get reads the current durable account register": "self\\.member_account_records\\(home, account\\)\\?\\.current\\(account\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/accounts.rs"
+      ],
+      "require": {
+        "List seeks exclusively with a bounded page and one continuation witness": "self\\.register\\.list_page\\(&prefix, after\\.as_ref\\(\\)\\.map\\(RegisterKey::as_str\\), limit \\+ 1\\)\\.await\\?",
+        "List reads every returned account from its current durable register": "let record = self\\.current\\(&account\\)\\.await\\?\\.ok_or_else\\(\\|\\|"
+      }
+    }
+  ]
+}

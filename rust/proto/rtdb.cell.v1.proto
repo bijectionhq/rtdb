@@ -25,8 +25,8 @@ import "rtdb.data.v1.proto";
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
 // GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
 // by the signatures in its request.
-// SetMemberAccount runs only on the control listener, under a certificate
-// of this cell's control pool.
+// SetMemberAccount, GetMemberAccount and ListMemberAccounts run only on the
+// control listener, under a certificate of this cell's control pool.
 // A directory request bound to a writer epoch names it in its writer_epoch
 // field. A watch session needs a direct TLS client certificate and binds no
 // writer epoch. The lifecycle actions require a named principal.
@@ -1872,8 +1872,40 @@ message SetMemberAccountReply {
   }
 }
 
+// GetMemberAccount reads the current durable register for one member account.
+message GetMemberAccountRequest {
+  string account_id = 1;
+}
+
+message GetMemberAccountReply {
+  // Absent if the member account has never been recorded.
+  MemberAccountRecord current = 1;
+}
+
+message ListMemberAccountsRequest {
+  // Exclusive twelve-digit account id. Omit for the first page.
+  optional string after_account_id = 1;
+  // Zero selects the default (100). The maximum is 256.
+  uint32 limit = 2;
+}
+
+message MemberAccountEntry {
+  string account_id = 1;
+  MemberAccountRecord record = 2;
+}
+
+message ListMemberAccountsReply {
+  // Includes Open and Closed accounts in ascending account-id order.
+  // Revisions are per account. Pages expose live reads, without a shared snapshot.
+  repeated MemberAccountEntry accounts = 1;
+  // The last returned account id when another page is available. Omit at the end.
+  optional string next_after_account_id = 2;
+}
+
 service Cell {
   rpc SetMemberAccount(SetMemberAccountRequest) returns (SetMemberAccountReply);
+  rpc GetMemberAccount(GetMemberAccountRequest) returns (GetMemberAccountReply);
+  rpc ListMemberAccounts(ListMemberAccountsRequest) returns (ListMemberAccountsReply);
   rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
   rpc Heads(HeadsRequest) returns (HeadsReply);
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);

@@ -19,6 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_identity::accounts::{
+    AccountEdit, AccountId, AccountRecords, MemberAccount, MemberAccountPage, MemberAccountSource, MemberState,
+};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
@@ -810,15 +813,28 @@ impl LifecycleDesk {
 
     /// Records account admission after the same-cell control listener admitted the operator.
     pub async fn set_member_account(
-        &self, home: &rtdb_identity::accounts::AccountId, account: &rtdb_identity::accounts::AccountId,
-        expected: u64, state: rtdb_identity::accounts::MemberState,
-    ) -> Result<rtdb_identity::accounts::AccountEdit> {
-        use rtdb_identity::accounts::AccountRecords;
+        &self, home: &AccountId, account: &AccountId, expected: u64, state: MemberState,
+    ) -> Result<AccountEdit> {
+        self.member_account_records(home, account)?.set(account, expected, state).await
+    }
 
+    pub async fn get_member_account(&self, home: &AccountId, account: &AccountId) -> Result<Option<MemberAccount>> {
+        self.member_account_records(home, account)?.current(account).await
+    }
+
+    pub async fn list_member_accounts(&self, home: &AccountId, after: Option<&AccountId>, limit: u32) -> Result<MemberAccountPage> {
+        self.account_records().list(home, after, limit).await
+    }
+
+    fn member_account_records(&self, home: &AccountId, account: &AccountId) -> Result<AccountRecords> {
         if account == home {
             return Err(Anomaly::from_code(rtdb_identity::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
         }
-        AccountRecords::new(self.cell.clone(), self.records.store().clone()).set(account, expected, state).await
+        Ok(self.account_records())
+    }
+
+    fn account_records(&self) -> AccountRecords {
+        AccountRecords::new(self.cell.clone(), self.records.store().clone())
     }
 
     /// The rotation's own signatures authorize this control-only register transition.

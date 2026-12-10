@@ -6,6 +6,14 @@ pub const ACCOUNT_ID: Code = Code::new(
     "rtdb.identity/account-id",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const MEMBER_ACCOUNT_PAGE_SIZE: Code = Code::new(
+    "rtdb.identity/member-account-page-size",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const MEMBER_ACCOUNT_RECORD: Code = Code::new(
+    "rtdb.identity/member-account-record",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const ACK_LOST: Code = Code::new(
     "rtdb.identity/ack-lost",
     Kind::Unavailable(UnavailableKind::Unavailable),
