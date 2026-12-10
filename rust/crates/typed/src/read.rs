@@ -411,11 +411,7 @@ pub async fn answer<S: SectionSource>(
         let plan = match &query.shape {
             Shape::Rows { order, after, .. } => {
                 if access != RowAccess::All { return None; }
-                let mut ordered = index::ordered_page(def, &query.predicate, order, after.as_ref())?;
-                if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
-                    ordered.after_candidate(suffix.clone(), place.clone());
-                }
-                OrderedQuery::Rows(ordered)
+                OrderedQuery::Rows(ordered_row_plan(def, query, order, after.as_ref())?)
             }
             Shape::Count | Shape::Aggregate { .. } => {
                 let labels = match access {
@@ -739,7 +735,17 @@ impl SectionPageCut {
     }
 }
 
-const SECTION_PAGE_WORK: usize = 1 << 12;
+pub(crate) const SECTION_PAGE_WORK: usize = 1 << 12;
+
+pub(crate) fn ordered_row_plan(
+    def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,
+) -> Option<index::OrderedPage> {
+    let mut plan = index::ordered_page(def, &query.predicate, order, after)?;
+    if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
+        plan.after_candidate(suffix.clone(), place.clone());
+    }
+    Some(plan)
+}
 
 async fn aggregate_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
@@ -944,11 +950,15 @@ impl<'a> OrderedEntry<'a> {
 
 impl Ord for OrderedEntry<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.reverse.cmp(&other.reverse).then_with(|| {
-            let order = self.suffix.cmp(other.suffix);
-            if self.reverse { order } else { order.reverse() }
-        }).then_with(|| (other.place, other.range, other.key).cmp(&(self.place, self.range, self.key)))
+        self.reverse.cmp(&other.reverse)
+            .then_with(|| ordered_position(self.reverse, other.suffix, other.place, self.suffix, self.place))
+            .then_with(|| (other.range, other.key).cmp(&(self.range, self.key)))
     }
+}
+
+pub(crate) fn ordered_position(reverse: bool, left: &[u8], left_place: &[u8], right: &[u8], right_place: &[u8]) -> Ordering {
+    let order = left.cmp(right);
+    (if reverse { order.reverse() } else { order }).then_with(|| left_place.cmp(right_place))
 }
 
 impl PartialOrd for OrderedEntry<'_> {
@@ -1011,7 +1021,8 @@ async fn ordered_answer<S: SectionSource>(
         if examined == SECTION_PAGE_WORK {
             if candidates.peek().is_none() { break; }
             let stop = last_examined.expect("each page can examine a candidate");
-            let ranges = bounds.iter().filter_map(|bound| bound.through(stop.suffix, stop.place, plan.reverse)).collect();
+            // A continuation also observes that at least one candidate remains after the work cap.
+            let ranges = bounds.iter().map(|bound| bound.range.clone()).collect();
             let footprint = range_footprint(&query.predicate, section, ranges);
             let resume = SectionCursor {
                 cut: cut.basis, context,

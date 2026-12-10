@@ -584,15 +584,19 @@ fn answer_changed(
     } else {
         None
     };
+    let mut selection = query.predicate.clone();
+    if answer.reads_ordered_candidates(&defined.def, access) {
+        selection.filter = None;
+    }
     let rows = match &members {
         Some(places) if places.is_empty() => Vec::new(),
         Some(places) => {
             let predicate = Predicate {
-                places: places.clone(), families: BTreeSet::new(), filter: query.predicate.row_filter().cloned(), ..query.predicate.clone()
+                places: places.clone(), families: BTreeSet::new(), filter: selection.row_filter().cloned(), ..selection
             };
             sought_rows(view, defined, &predicate)?
         }
-        None => sought_rows(view, defined, &query.predicate)?,
+        None => sought_rows(view, defined, &selection)?,
     };
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
         let through = view.cut.system_time;

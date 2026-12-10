@@ -653,6 +653,13 @@ impl OrderedRun<'_> {
 }
 
 impl OrderedPage {
+    /// The logical suffix an admitted row contributes to an ordered run.
+    pub(crate) fn candidate_suffix(&self, row: &super::model::Row) -> Option<Vec<u8>> {
+        let mut key = ordered_row_key(&self.columns, row)?;
+        let run = self.ranges(&row.place).find(|run| run.range.0 <= key && key < run.range.1)?;
+        Some(key.split_off(run.suffix_start))
+    }
+
     pub fn after_candidate(&mut self, suffix: Vec<u8>, place: Vec<u8>) {
         self.cursor = Some(OrderedCursor { suffix, place: Some(place), within_row: false });
     }

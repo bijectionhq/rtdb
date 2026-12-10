@@ -7286,6 +7286,7 @@
    "AnswerValue::Count",
    "AnswerValue::Groups",
    "AnswerValue::Rows",
+   "AnswerValue::SectionRows",
    "AnswerValue::Spatial",
    "AnswerValue::Total",
    "ApplyKind::Anti",

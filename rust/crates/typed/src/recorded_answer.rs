@@ -22,8 +22,9 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, OnExpire, Row, TableDef},
-    query::{AggregateFragment, Answer, Group, GroupFragment, Query, Shape, SpatialProbe},
-    read::{TypedAnswer, admitted_staged_rows, row_answer_with_staged, rows_with_staged},
+    query::{AggregateFragment, Answer, Group, GroupFragment, Query, SectionPosition, Shape, SpatialProbe, effective_limit},
+    read::{SECTION_PAGE_WORK, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
+    seek::OrderedPage,
 };
 
 /// Authenticated recipe and digest of a complete logical answer.
@@ -41,6 +42,7 @@ enum AnswerValue<'a> {
     Groups(Cow<'a, [Group]>),
     Total { count: u64, sums: &'a [i128] },
     Spatial { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])> },
+    SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
 }
 
 impl RecordedAnswer {
@@ -48,9 +50,12 @@ impl RecordedAnswer {
     const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x01";
 
     pub fn can_record(query: &Query) -> bool {
-        query.section_after.is_none() && !query.predicate.every_place()
+        !query.predicate.every_place()
             && match &query.shape {
-                Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } | Shape::Spatial { .. } => true,
+                Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
+                    query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
+                }),
+                Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
                 _ => false,
             }
     }
@@ -107,9 +112,57 @@ impl RecordedAnswer {
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
         }
+        if let Some(plan) = self.ordered_rows(def, access) {
+            return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
+        }
+        if self.query.section_after.is_some() { return Ok(false); }
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &());
         Ok(digest(&answer)? == Some(self.digest))
+    }
+
+    fn ordered_rows(&self, def: &TableDef, access: RowAccess<'_>) -> Option<OrderedPage> {
+        let Shape::Rows { order, after, .. } = &self.query.shape else { return None; };
+        if access != RowAccess::All || !self.query.staged.is_empty() { return None; }
+        ordered_row_plan(def, &self.query, order, after.as_ref())
+    }
+
+    /// Ordered section pages count candidates before the residual predicate.
+    pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>) -> bool {
+        self.ordered_rows(def, access).is_some()
+    }
+
+    fn replay_ordered_rows<'a>(
+        &self, def: &TableDef, plan: &OrderedPage, rows: impl Iterator<Item = &'a Row>,
+    ) -> Result<Digest> {
+        let Shape::Rows { project, order, limit, after } = &self.query.shape else { unreachable!() };
+        let mut candidates: Vec<_> = rows.filter(|row| self.query.predicate.valid.admits(&row.valid))
+            .filter_map(|row| plan.candidate_suffix(row).map(|suffix| (suffix, row))).collect();
+        candidates.sort_unstable_by(|(left, a), (right, b)| {
+            ordered_position(plan.reverse, left, &a.place, right, &b.place).then_with(|| a.valid.from.cmp(&b.valid.from))
+        });
+        let mut page = Vec::new();
+        let limit = effective_limit(*limit);
+        let mut resume = None;
+        let mut previous = None;
+        for (examined, group) in candidates.chunk_by(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
+            if examined == SECTION_PAGE_WORK {
+                let (suffix, place) = previous.expect("a section page examines at least one candidate");
+                let position = SectionPosition::Rows { suffix, place };
+                return value_digest(&AnswerValue::SectionRows { rows: page, position: &position });
+            }
+            for (_, row) in group {
+                if self.query.predicate.matches(row) && after.as_ref().is_none_or(|after| after.precedes_row(order, row)) {
+                    if page.len() == limit {
+                        return value_digest(&AnswerValue::Rows { rows: page, resume: &resume });
+                    }
+                    resume = Some(Keyset::of_page(order, row, self.query.predicate.spans_places(), def.valid_time));
+                    page.push(projected(&project.apply(Row::clone(row))));
+                }
+            }
+            previous = Some((group[0].0.clone(), group[0].1.place.clone()));
+        }
+        value_digest(&AnswerValue::Rows { rows: page, resume: &None })
     }
 
     fn agrees_spatial<'a>(
@@ -219,15 +272,14 @@ impl RecordedAnswer {
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
-    let projected = |row: &Row| {
-        let mut row = row.clone();
-        row.columns.retain(|_, value| !value.is_null());
-        row
-    };
     let value = match answer {
         Answer::Rows { rows, resume } => AnswerValue::Rows {
             rows: rows.iter().map(|(row, _)| projected(row)).collect(),
             resume,
+        },
+        Answer::SectionRows { rows, resume } => AnswerValue::SectionRows {
+            rows: rows.iter().map(|(row, _)| projected(row)).collect(),
+            position: &resume.position,
         },
         Answer::Count(count) | Answer::SectionAggregate {
             fragment: AggregateFragment::Count(count), resume: None,
@@ -245,6 +297,16 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         },
         _ => return Ok(None),
     };
-    let bytes = witness_encoding().serialize(&value).map_err(|_| AnswerReadToken::invalid())?;
-    Ok(Some(Sha256::new_with_prefix(b"rtdb.typed.answer/v1\0").chain_update(bytes).finalize().into()))
+    value_digest(&value).map(Some)
+}
+
+fn projected(row: &Row) -> Row {
+    let mut row = row.clone();
+    row.columns.retain(|_, value| !value.is_null());
+    row
+}
+
+fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
+    let bytes = witness_encoding().serialize(value).map_err(|_| AnswerReadToken::invalid())?;
+    Ok(Sha256::new_with_prefix(b"rtdb.typed.answer/v1\0").chain_update(bytes).finalize().into())
 }

@@ -1076,6 +1076,7 @@ impl Predecessor for PredecessorView<'_> {
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
         let is_total = matches!(query.shape, Shape::Total { .. });
+        let ordered = answer.reads_ordered_candidates(&table.def.def, access);
         let membership_erased = !self.erased.is_empty() && query.predicate.membership().is_some_and(|membership| {
             before.tables.get(&membership.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
                 event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
@@ -1089,7 +1090,11 @@ impl Predecessor for PredecessorView<'_> {
                     if is_total {
                         event.erased(self.erased) && query.predicate.admits_place(&row.place)
                     } else {
-                        query.predicate.matches(row) && row.live_at(at.system_time.0)
+                        (if ordered {
+                            query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid)
+                        } else {
+                            query.predicate.matches(row)
+                        }) && row.live_at(at.system_time.0)
                             && (event.erased(self.erased) || !row.live_at(time.0))
                     }
                 }))
@@ -1396,6 +1401,64 @@ mod tests {
         assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));
         apply(&mut db, 5, vec![point(2, 1.5)]);
         assert_eq!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
+    #[test]
+    fn an_ordered_section_guard_observes_the_tail_and_reopens_its_continuation() {
+        use crate::filter::{Column, Compare, Filter, OrderKey};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef { name: "by_ordinal".into(), kind: IndexKind::Ordered { columns: vec!["ordinal".into()] } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let indexed = |number: usize, body| {
+            let Mutation::Put { table, mut row } = put(1, body, b"subject") else { unreachable!() };
+            row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
+            row.columns.insert("ordinal".into(), Term::Value(Value::Int64(i64::try_from(number).unwrap())));
+            Mutation::Put { table, row }
+        };
+        let stop = read::SECTION_PAGE_WORK;
+        for (batch, start) in (0..stop).step_by(64).enumerate() {
+            let rows = (start..(start + 64).min(stop)).map(|n| indexed(n, "skip")).collect();
+            apply(&mut db, u8::try_from(batch + 2).unwrap(), rows);
+        }
+        apply(&mut db, 80, vec![indexed(stop, "keep")]);
+        let mut query = Query {
+            shape: Shape::Rows {
+                project: Projection::All, order: vec![OrderKey { column: Column::Field("ordinal".into()), descending: false }],
+                limit: 1, after: None,
+            },
+            ..text()
+        };
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("keep".into()),
+        });
+        let at = db.cut().basis.position();
+        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &ReaderScope::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
+        let first = read(&db, query.clone());
+        let Answer::SectionRows { rows, resume } = &first.result.answers[0].answer else { panic!("expected a section page") };
+        assert!(rows.is_empty());
+        query.section_after = Some(resume.clone());
+        let first_seal = first.recorded_answers.into_iter().next().flatten().unwrap();
+        let second = read(&db, query);
+        let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else { panic!("expected a complete continuation") };
+        let key = u32::try_from(stop).unwrap().to_be_bytes().to_vec();
+        assert_eq!(rows[0].0.id, key);
+        let second_seal = second.recorded_answers.into_iter().next().flatten().unwrap();
+        let judge = |db: &mut MemoryDatabase, time, sealed| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 91, vec![indexed(stop, "keep")]);
+        assert!(matches!(judge(&mut db, 92, first_seal.clone()), Ok(Evidence::Validated { .. })));
+        assert!(matches!(judge(&mut db, 93, second_seal.clone()), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 94, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: key }]);
+        assert_eq!(judge(&mut db, 95, first_seal), Err(Refusal::AssertFailed { guard: 0 }));
+        assert_eq!(judge(&mut db, 96, second_seal), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     #[test]
