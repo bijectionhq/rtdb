@@ -84,11 +84,18 @@ A subsequent file repair uses the same retained history and derives the same con
   A scoped named total applies the same admission directly when its group tuple includes the stored label.
   Floating groups and extrema can use covered prefixes, with floating comparison predicates evaluated on the decoded values in typed order.
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
-  The R28 carry constructor admits a kept total only when its group, partition, filter and measure fields lie outside erasable unit coverage.
+  `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
+  The ordered definition judge admits it only when its group, partition, filter and measure fields lie outside erasable unit coverage.
+  It refuses covered fields as `ErasedAggregateField` before staging or declaring the projection.
   Whole-row unit coverage permits an ungrouped count per logical place.
   A carry contains its admitted group key and additive summary, with no row id or payload.
-  Applying and persisting these carries at the erase cut remains separate from the constructor.
-  The purge receipt includes the kept total identities confirmed in sealed erase progress by each owning database and shard.
+  An exact typed erase that removes a current, unexpired contribution carries the admitted projection identities in its signed record.
+  Apply folds one count per admitted projection and logical place at the same cut as the erase.
+  The erased version and its payload are masked and purged as usual.
+  The signed head's erasure section checkpoints the residue independently of row and index files, so file repair cannot reintroduce a source value or remove the count.
+  A named total includes the payload-free counts whose place and carry interval it selects.
+  A governed table admits a residue to label-scoped readers only when the label is the structural place.
+  The purge receipt includes the owning database's projection identities from its sealed erase record and collects each settled owner's confirmations.
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
   A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output.

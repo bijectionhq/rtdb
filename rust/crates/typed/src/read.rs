@@ -21,6 +21,7 @@
 //! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
 //! valid time, not its retained history.
 
+use rtdb_value::timestamp::Timestamp;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
@@ -91,6 +92,9 @@ pub trait SectionSource: Sync {
 
     fn generation(&self, table: &TableRef) -> u64;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
+    fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64>;
+    fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
+
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
     fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Seek<Vec<u8>>>> + Send;
@@ -1089,7 +1093,7 @@ async fn total_answer<S: SectionSource>(
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
     access: RowAccess<'_>, label_column: Option<&str>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let Some(IndexKind::Total { group_by, sums }) = defined.def.index(name).map(|index| &index.kind) else {
+    let Some(IndexKind::Total { group_by, sums, keeps_erased }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
     let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
@@ -1098,17 +1102,34 @@ async fn total_answer<S: SectionSource>(
             TypedValue::Binary(bytes) | TypedValue::Id(bytes) => Some(bytes.as_slice()),
             _ => None,
         });
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
+    let mut places = section_places(predicate, members);
+    let mut kept = 0u64;
+    let admits_carry = |place: &[u8]| access == RowAccess::All
+        || label_column == Some(crate::model::PLACE) && access.admits(Some(place));
+    if *keeps_erased {
+        for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
+            if !places.contains(place) {
+                budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
+                places.insert(place.to_vec());
+            }
+        }
+        let valid_until = Timestamp(predicate.valid.section_window().to);
+        for place in places.iter().filter(|place| admits_carry(place)) {
+            let rows = captured.kept_erased_count(&key, place, valid_until)?;
+            kept = kept.checked_add(rows).ok_or_else(|| invalid_predicate("A kept total exceeds the count domain"))?;
+        }
+    }
     let mut ranges = Vec::new();
     if grouped_label.is_none_or(|label| access.admits(label)) {
-        for place in section_places(predicate, members) {
+        for place in places {
             let range = index::ordered_prefix(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
             budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
             ranges.push(range);
         }
         ranges.sort_unstable();
     }
-    let table = defined.def.table.table_ref();
-    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, range_footprint(predicate, key, ranges)));
     };
@@ -1120,9 +1141,11 @@ async fn total_answer<S: SectionSource>(
     } else {
         None
     };
-    let answer = crate::total::answer(
+    let mut answer = crate::total::answer(
         &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(),
     )?;
+    let Answer::Total { count, .. } = &mut answer else { unreachable!("the signed total answers a total") };
+    *count = count.checked_add(kept).ok_or_else(|| invalid_predicate("A kept total exceeds the count domain"))?;
     Ok((answer, range_footprint(predicate, key, ranges)))
 }
 

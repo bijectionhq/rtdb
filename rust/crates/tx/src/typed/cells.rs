@@ -58,6 +58,10 @@ fn micros(stored: &Stored) -> Option<i64> {
     }
 }
 
+pub(crate) fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
+    cells.get(EXPIRES).map(|cell| micros(cell).ok_or_else(|| invalid("A stored expiry is not a timestamp"))).transpose()
+}
+
 /// The stored cell of a non-null value.
 pub fn stored(value: &Value) -> Result<Stored> {
     Ok(match value {
@@ -156,7 +160,7 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
         None => BTreeSet::new(),
         Some(_) => return Err(invalid(format!("A row of {} holds units that are not a list", def.table))),
     };
-    let expires = cells.get(EXPIRES).map(|cell| micros(cell).ok_or_else(|| invalid("A stored expiry is not a timestamp"))).transpose()?;
+    let expires = expiry(cells)?;
     let valid = if def.valid_time {
         ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
     } else {

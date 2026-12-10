@@ -240,12 +240,17 @@ message Effect {
     optional EntityId id = 3;
   }
   message EraseVersions {
+    message KeptCount {
+      optional string index = 1;
+      optional bytes projection = 2;
+    }
     optional TableRef table = 1;
     optional EntityId id = 2;
     optional bytes iid = 3;
     repeated EraseMark versions = 4;
     // Whether one of the versions is the row's visible one, so the erase removes the row.
     optional bool ends_visible = 5;
+    repeated KeptCount kept_counts = 6;
   }
   message Place {
     optional TableRef table = 1;
@@ -562,6 +567,7 @@ message TypedIndexDef {
   message Total {
     repeated string group_by = 1;
     repeated string sums = 2;
+    bool keeps_erased = 3;
   }
   optional string name = 1;
   oneof kind {

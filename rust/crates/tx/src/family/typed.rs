@@ -155,7 +155,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
         name: Some(index.name.clone()),
         kind: Some(match &index.kind {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-            IndexKind::Total { group_by, sums } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone() }),
+            IndexKind::Total { group_by, sums, keeps_erased } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
             IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
             IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
@@ -198,7 +198,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
         name: required(index.name, "an index's name")?,
         kind: match kind {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
-            Kind::Total(total) => IndexKind::Total { group_by: total.group_by, sums: total.sums },
+            Kind::Total(total) => IndexKind::Total { group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased },
             Kind::Text(column) => IndexKind::Text {
                 column,
                 analyzer: index.text_analyzer.map(TryInto::try_into).transpose()
@@ -1108,7 +1108,7 @@ mod definition_round_trip {
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
             name: "by_note_total".to_owned(),
-            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()] },
+            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()], keeps_erased: true },
         });
         let bytes = table_def(&def, None).encode_to_vec();
         let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();

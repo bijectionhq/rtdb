@@ -114,9 +114,19 @@ message EraseDeadlineEntry {
 }
 
 message ErasureSnapshot {
+  message KeptCount {
+    optional string schema = 1;
+    optional string table = 2;
+    optional uint64 generation = 3;
+    optional bytes projection = 4;
+    optional bytes place = 5;
+    optional sint64 time = 6;
+    optional uint64 rows = 7;
+  }
   repeated EraseDeadlineEntry deadlines = 1;
   optional uint64 closed_through = 2;
   repeated LineageMaskEntry applied_lineage_erases = 3;
+  repeated KeptCount kept_counts = 4;
 }
 
 // The catalog register's pending flush and last root, and the erase punctures it has folded.

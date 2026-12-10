@@ -168,7 +168,7 @@ fn carries_valid_slices(projection: &Projection) -> bool {
 }
 
 fn whole_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::SlicedRows { .. }))
+    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::SlicedRows { .. }))
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.
@@ -634,7 +634,7 @@ mod tests {
         defined.def.valid_time = true;
         defined.def.expires = true;
         defined.def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
-        defined.def.indexes[0].kind = IndexKind::Total { group_by: vec!["part".into()], sums: vec!["amount".into()] };
+        defined.def.indexes[0].kind = IndexKind::Total { group_by: vec!["part".into()], sums: vec!["amount".into()], keeps_erased: false };
         let mut original = row(b"a", b"one");
         original.columns.insert("amount".into(), Value::Int64(7));
         let mut overwrite = original.clone();

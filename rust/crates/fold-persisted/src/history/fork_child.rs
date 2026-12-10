@@ -82,7 +82,7 @@ impl DbHead {
                 raised: _, // (2): the child's birth catalog carries the parent's floor, and its own raises are its own
             },
             admitted, // (1)
-            erasure: _, // (2): the parent's erases before the fork are absent from the copy
+            erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             catalog: _, // (2): the child's catalog folds its own records
             live, // (1)
             limits: _, // (2)
@@ -129,11 +129,17 @@ impl DbHead {
         let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
         let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
+        let mut erasure_at_birth = super::Erasure::default();
+        let through = cut.map_or(head.system_time, |cut| cut.system_time);
+        erasure_at_birth.kept_counts = erasure.kept_counts.iter()
+            .filter(|((_, _, at), _)| *at <= through)
+            .map(|(key, rows)| (key.clone(), *rows)).collect();
         let index = IndexHead {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
+            erasure: erasure_at_birth,
             live,
             ..fresh
         };

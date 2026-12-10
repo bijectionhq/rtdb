@@ -518,6 +518,19 @@ fn taints(
         _ => None,
     }).collect();
     let owed = OwedNotice::with_resolution(owed, at, t_e, resolved);
+    let owed = owed.map(|notice| notice.with_kept_totals(effects.iter().flat_map(|effect| {
+        let (table, counts) = match effect {
+            Effect::EraseVersions { table, kept_counts, .. } => (Some(table), Some(kept_counts)),
+            _ => (None, None),
+        };
+        table.into_iter().zip(counts).flat_map(|(table, counts)| {
+            let generation = after.table(table).map_or(0, |definition| definition.generation);
+            counts.iter().map(move |count| rtdb_typed::index::kept_total::KeptTotalIdentity {
+                database: after.head().basis.database_id(), table: table.clone(),
+                index: count.index.clone(), generation, projection: count.projection,
+            })
+        })
+    }).collect()));
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 

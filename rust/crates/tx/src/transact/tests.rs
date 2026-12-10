@@ -245,6 +245,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     };
     let erased = Effect::EraseVersions {
         table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: true,
+        kept_counts: Default::default(),
     };
     let copies = || vec![
         erased.clone(), put(Index::Changes.of(&notes)), put(held.table.table_ref()), put(Index::Units.of(&held.table)),
@@ -279,6 +280,7 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
         iid: rtdb_value::id::Iid([1; 16]),
         versions: Vec::new(),
         ends_visible: false,
+        kept_counts: Default::default(),
     }));
     assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::Delete {
         table: table(),
@@ -467,7 +469,7 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
     assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, super::db_writer::whole_table(&crate::typed::cells::definitions())]));
-    let erased = Effect::EraseVersions { table: typed, id, iid, versions: Vec::new(), ends_visible: true };
+    let erased = Effect::EraseVersions { table: typed, id, iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default() };
     assert!(state.index_reads(&tx(vec![erased])).is_empty(), "an erase by unit stages no event");
     let plain = Effect::Erase { table: TableRef::new("public", "docs"), id: EntityId::String("a".into()) };
     assert!(state.index_reads(&tx(vec![plain])).is_empty(), "a table that is not typed derives no entry");
@@ -527,8 +529,8 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
         Effect::DeletePlaced { table: typed.clone(), id: id(b"placed"), iid: rtdb_value::id::Iid::default(), valid: Interval::new(Timestamp(50), Timestamp::MAX)? },
         Effect::Erase { table: typed.clone(), id: id(b"erased") },
         Effect::EraseIid { table: typed.clone(), id: id(b"erased-placed"), iid: rtdb_value::id::Iid::default() },
-        Effect::EraseVersions { table: typed.clone(), id: id(b"visible"), iid: rtdb_value::id::Iid::default(), versions: Vec::<EraseMark>::new(), ends_visible: true },
-        Effect::EraseVersions { table: typed.clone(), id: id(b"history"), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: false },
+        Effect::EraseVersions { table: typed.clone(), id: id(b"visible"), iid: rtdb_value::id::Iid::default(), versions: Vec::<EraseMark>::new(), ends_visible: true, kept_counts: Default::default() },
+        Effect::EraseVersions { table: typed.clone(), id: id(b"history"), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: false, kept_counts: Default::default() },
         Effect::Delete { table: typed.clone(), id: id(b"bounded"), valid: Interval::new(now, Timestamp(200))? },
         Effect::Delete { table: typed.clone(), id: id(b"future"), valid: Interval::new(Timestamp(150), Timestamp::MAX)? },
         Effect::Delete { table: plain.clone(), id: id(b"sql"), valid: open },

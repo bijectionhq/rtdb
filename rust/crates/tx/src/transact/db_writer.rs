@@ -341,6 +341,12 @@ impl<'a> Reads<'a> {
 /// One effect of a resolved transaction on its rows, as the record carries it. Replaying the list onto a
 /// [`TransactionBuffer`] and [`DbHead`], after the record's [`super::Metadata`], reproduces the leader's staged write
 /// exactly.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct KeptCount {
+    pub index: String,
+    pub projection: [u8; 32],
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Put { table: TableRef, valid: Interval, cells: StructFields<Value> },
@@ -352,7 +358,10 @@ pub enum Effect {
     /// An erase by unit of exactly `versions` of `id`'s row, keyed at `iid`, each by its system time and event ordinal.
     /// It stages no event: the ledger entry it owes masks each version as a tombstone over its own valid-time slice.
     /// `ends_visible` when one of them is the row's visible version, so the erase removes the row ([`row_removals`]).
-    EraseVersions { table: TableRef, id: EntityId, iid: Iid, versions: Vec<rtdb_fold_core::erasure::EraseMark>, ends_visible: bool },
+    EraseVersions {
+        table: TableRef, id: EntityId, iid: Iid, versions: Vec<rtdb_fold_core::erasure::EraseMark>,
+        ends_visible: bool, kept_counts: BTreeSet<KeptCount>,
+    },
     /// Fixes `table`'s placement class, which the record's later puts key their rows by (SHARD-v1 §7).
     Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
     /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
@@ -526,7 +535,18 @@ fn stage_over(
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
-            Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => meta = meta.record_erase()?,
+            Effect::EraseVersions { table, id, ends_visible, kept_counts, .. } => {
+                meta = meta.record_erase()?;
+                if !kept_counts.is_empty() {
+                    let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
+                    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
+                    if !ends_visible { return Err(super::invalid_record()); }
+                    for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
+                        meta = meta.keep_erased_count(table, place, projection)?;
+                    }
+                }
+            }
+            Effect::FamilyErase { .. } => meta = meta.record_erase()?,
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }

@@ -15,6 +15,30 @@
       "require": {
         "the purge seal binds every kept total identity": "(?s)for total in &receipt\\.kept_totals \\{\\s*put_bytes\\(&mut hash, &total\\.database_id\\);\\s*match &total\\.table.*?put_bytes\\(&mut hash, table\\.schema\\.as_bytes\\(\\)\\);\\s*put_bytes\\(&mut hash, table\\.name\\.as_bytes\\(\\)\\);.*?put_bytes\\(&mut hash, total\\.index\\.as_bytes\\(\\)\\);\\s*hash\\.update\\(total\\.generation\\.to_be_bytes\\(\\)\\);\\s*put_bytes\\(&mut hash, &total\\.projection\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "definition admission checks the kept projection before staging or declaring it": "(?s)rtdb_typed::derive::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?return stage\\(view, &def\\.table, &needed, mutation\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/derive.rs"
+      ],
+      "require": {
+        "typed kept-total admission checks whole-row erasable coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef\\) -> rtdb_value::error::Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::WholeRow\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, ends_visible, kept_counts, \\.\\. \\} => \\{\\s*meta = meta\\.record_erase\\(\\)\\?;.*?let \\(place, _\\) = rtdb_value::place::split_key\\(key\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(super::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_erased_count\\(table, place, projection\\)\\?;"
+      }
     }
   ]
 }

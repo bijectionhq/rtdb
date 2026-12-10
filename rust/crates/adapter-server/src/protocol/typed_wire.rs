@@ -108,7 +108,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             }
             let kind = match kind {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
-                Kind::Total(total) => IndexKind::Total { group_by: total.group_by.clone(), sums: total.sums.clone() },
+                Kind::Total(total) => IndexKind::Total { group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased },
                 Kind::Text(column) => IndexKind::Text {
                     column: column.clone(),
                     analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
@@ -144,7 +144,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
             name: index.name.clone(),
             kind: Some(match &index.kind {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-                IndexKind::Total { group_by, sums } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone() }),
+                IndexKind::Total { group_by, sums, keeps_erased } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased }),
                 IndexKind::Text { column, .. } => Kind::Text(column.clone()),
                 IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
                 IndexKind::Spatial { column } => Kind::Spatial(column.clone()),

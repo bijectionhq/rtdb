@@ -77,6 +77,15 @@ impl<'a> OrderedRanges<'a> {
         self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)
     }
 
+    /// The residue is part of the authenticated head at the same cut as the row sections.
+    pub fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64> {
+        self.head.meta.kept_erased_count(key, place, self.cut.system_time, valid_until)
+    }
+
+    pub fn kept_erased_places<'b>(&'b self, key: &'b SectionKey) -> impl Iterator<Item = &'b [u8]> {
+        self.head.meta.kept_erased_places(key, self.cut.system_time)
+    }
+
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
     pub async fn index_sections(
         &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,

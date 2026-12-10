@@ -270,12 +270,14 @@ impl<'a> Candidate<'a> {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
                     let iid = self.view.reads.entity_iid(table, id)?;
+                    let kept_counts = if *ends_visible { self.kept_counts(table, id)? } else { BTreeSet::new() };
                     self.effects.push(Effect::EraseVersions {
                         table: table.clone(),
                         id: id.clone(),
                         iid,
                         versions: versions.clone(),
                         ends_visible: *ends_visible,
+                        kept_counts,
                     });
                     self.touched.insert(table.clone());
                 }
@@ -287,6 +289,31 @@ impl<'a> Candidate<'a> {
             }
         }
         self.fold_tallies()
+    }
+
+    fn kept_counts(&self, table: &TableRef, row_id: &EntityId) -> Result<BTreeSet<super::db_writer::KeptCount>> {
+        use crate::typed::cells;
+        use rtdb_typed::{derive, model::TableName};
+        use rtdb_typed::index::{kept_total::{ErasedColumns, KeptTotal}, projection::{Kind, Ordered}};
+
+        let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(BTreeSet::new()); };
+        let id = EntityId::Binary(cells::definition_id(&name));
+        let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells)
+            else { return Ok(BTreeSet::new()); };
+        let defined = cells::decode_definition(&stored)?;
+        if defined.def.expires {
+            let Some(stored) = self.row(table, row_id, self.cut.system_time)?.and_then(|row| row.cells)
+                else { return Ok(BTreeSet::new()); };
+            if cells::expiry(&stored)?.is_some_and(|expiry| expiry <= self.cut.system_time.0) {
+                return Ok(BTreeSet::new());
+            }
+        }
+        derive::section_keys(&defined.def, 0).filter_map(|(name, projection, key)| {
+            matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. })).then(|| {
+                KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;
+                Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: key.identity })
+            })
+        }).collect()
     }
 
     /// Records that this decision is a fork family member's resolution of `erase`: the record owes the member's own

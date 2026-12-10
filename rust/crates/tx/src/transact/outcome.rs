@@ -231,7 +231,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
-        Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness => {
+        Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
     };
@@ -302,10 +302,13 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::EraseIid { table, id, iid: erased } => Kind::EraseIid(message::EraseIid {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
         }),
-        Effect::EraseVersions { table, id, iid: erased, versions, ends_visible } => Kind::EraseVersions(message::EraseVersions {
+        Effect::EraseVersions { table, id, iid: erased, versions, ends_visible, kept_counts } => Kind::EraseVersions(message::EraseVersions {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
             versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
             ends_visible: Some(*ends_visible),
+            kept_counts: kept_counts.iter().map(|count| message::erase_versions::KeptCount {
+                index: Some(count.index.clone()), projection: Some(count.projection.to_vec()),
+            }).collect(),
         }),
         Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
         Effect::DeletePlaced { table, id, iid: placed, valid } => Kind::DeletePlaced(message::DeletePlaced {
@@ -354,6 +357,10 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
                 time: timestamp_of(mark.time, "an erased version's time")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
             })).collect::<Result<_>>()?,
             ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
+            kept_counts: erase.kept_counts.into_iter().map(|count| Ok(super::db_writer::KeptCount {
+                index: required(count.index, "a kept count's index name")?,
+                projection: array(required(count.projection, "a kept count's projection")?, "kept count projection")?,
+            })).collect::<Result<_>>()?,
         },
         Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
         Kind::FamilyErase(family) => Effect::FamilyErase {
@@ -417,6 +424,7 @@ mod tests {
                 table: table.clone(), id: EntityId::Integer(-3), iid: Iid([7; 16]),
                 versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(4), ordinal: 1 }],
                 ends_visible: true,
+                kept_counts: Default::default(),
             },
             Effect::Place { table: table.clone(), placement: PlacementClass::Group { name: "g".into(), column: "tenant".into() } },
             Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },

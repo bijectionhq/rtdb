@@ -289,7 +289,12 @@ pub enum IndexKind {
     /// Distance and containment over one `Point` column.
     Spatial { column: String },
     /// An ordered projection over group fields with a count and integer sums.
-    Total { group_by: Vec<String>, sums: Vec<String> },
+    Total {
+        group_by: Vec<String>,
+        sums: Vec<String>,
+        #[serde(default)]
+        keeps_erased: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -302,7 +307,7 @@ impl IndexDef {
     pub fn fields(&self) -> impl Iterator<Item = &str> {
         let (first, rest) = match &self.kind {
             IndexKind::Ordered { columns } => (columns.as_slice(), &[][..]),
-            IndexKind::Total { group_by, sums } => (group_by.as_slice(), sums.as_slice()),
+            IndexKind::Total { group_by, sums, .. } => (group_by.as_slice(), sums.as_slice()),
             IndexKind::Text { column, filter_fields, .. } | IndexKind::Vector { column, filter_fields, .. } =>
                 (std::slice::from_ref(column), filter_fields.as_slice()),
             IndexKind::Spatial { column } => (std::slice::from_ref(column), &[][..]),
@@ -430,7 +435,7 @@ impl TableDef {
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
                         && columns.iter().all(|column| fits(column, &ColumnType::ordered))
                 }
-                IndexKind::Total { group_by, sums } => {
+                IndexKind::Total { group_by, sums, .. } => {
                     group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
                         && group_by.iter().all(|column| fits(column, &ColumnType::ordered))
                         && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()

@@ -337,6 +337,10 @@ rule PurgeLeavesTombstones {
     -- over its own valid-time slice, at the same row, keeping the page's addresses; a version its entity's erase covers
     -- becomes a payload-free erase over all valid time.
     -- A page holds an erased version until that version is such a slot.
+    -- A total declared with keeps_erased can retain only measures and group inputs outside the coverage of every erased unit.
+    -- Definition admission refuses ErasedAggregateField when a kept measure or key reads a covered field.
+    -- With whole-row units, only an ungrouped count per logical place passes that admission.
+    -- The signed transaction publishes the admitted carry at the erase cut, and a sealed ledger entry attests the published total identities independently of the erased versions.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true

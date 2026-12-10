@@ -1192,7 +1192,7 @@ mod tests {
                 columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
                 indexes: vec![IndexDef {
                     name: "by_group".into(),
-                    kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new() },
+                    kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false },
                 }],
                 valid_time: false, expires: false,
             })), None::<typed::Guard>).await;

@@ -1690,7 +1690,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.indexes.push(IndexDef {
         name: "by_text".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new() },
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.fetch_add(10, Ordering::SeqCst);
@@ -1740,7 +1740,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.valid_time = true;
     definition.indexes.push(IndexDef {
-        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new() },
+        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false },
     });
     let put = |text, until| {
         let mut mutation = note_write(b"a", Some(text));
@@ -2313,6 +2313,56 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
 }
 
 #[tokio::test]
+async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::adapter_request::{EraseUnits, Evidence, Mutation};
+    use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Shape}};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let mut definition = notes_definition();
+    let Mutation::Define(def) = &mut definition else { unreachable!() };
+    for (name, keeps_erased) in [("kept", true), ("ordinary", false)] {
+        def.indexes.push(IndexDef {
+            name: name.into(),
+            kind: IndexKind::Total { group_by: Vec::new(), sums: Vec::new(), keeps_erased },
+        });
+    }
+    let mut row = note_write(b"erased", Some("sensitive"));
+    let Mutation::Put { row: erased, .. } = &mut row else { unreachable!() };
+    let units = BTreeSet::from([b"unit".to_vec()]);
+    erased.units.clone_from(&units);
+    let before = submit_typed!(&writer, epoch, 1, vec![definition, row]).basis;
+    let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseUnits {
+        units, permit: [7; 32], hold: None,
+    })]);
+    assert!(matches!(erase.adapter, Some(Evidence::Applied { .. })));
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+
+    let driver = Attachment::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let query = |index: &str| notes_query(Shape::Total { index: index.into(), group: Vec::new() });
+    let cancel = CancellationToken::new();
+    let (page, _) = driver.adapter_read(
+        vec![query("kept"), query("ordinary")], Some(erase.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+    ).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+    assert_eq!(page.answers[1].answer, Answer::Total { count: 0, sums: Vec::new() });
+    let (page, _) = driver.adapter_read(
+        vec![query("kept")], Some(before.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+    ).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
+}
+
+#[tokio::test]
 async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     use {rtdb_typed::read::AdapterOrigin, rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence};
     use {
@@ -2336,11 +2386,11 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
     def.indexes.push(IndexDef {
         name: "total_by_text".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()] },
+        kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()], keeps_erased: false },
     });
     def.indexes.push(IndexDef {
         name: "total_by_text_label".into(),
-        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()] },
+        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()], keeps_erased: false },
     });
     def.indexes.push(IndexDef {
         name: "search".into(),

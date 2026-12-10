@@ -168,7 +168,7 @@ pub(in crate::transact) fn erase_models(
                 .ok_or_else(invalid_router_record)?;
             let tainted = decode_generation(lifecycle)?.taint(at)?;
             effects.push(Effect::Put { table: generations.clone(), valid: Interval::ALL, cells: generation_cells(&tainted)? });
-            effects.push(Effect::EraseVersions { table: table.clone(), id, iid: event.iid, versions: vec![mark], ends_visible: true });
+            effects.push(Effect::EraseVersions { table: table.clone(), id, iid: event.iid, versions: vec![mark], ends_visible: true, kept_counts: Default::default() });
         }
     }
     if missing { return Err(db_writer::need_reads()); }

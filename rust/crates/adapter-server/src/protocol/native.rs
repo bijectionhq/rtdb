@@ -177,6 +177,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
         tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
         tx::Refusal::InvalidReadWitness => Reason::InvalidReadWitness(proto::Empty {}),
+        tx::Refusal::ErasedAggregateField => Reason::ErasedAggregateField(proto::Empty {}),
         tx::Refusal::UnknownTable => Reason::UnknownTable(Empty {}),
         tx::Refusal::InvalidMutation { mutation } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {

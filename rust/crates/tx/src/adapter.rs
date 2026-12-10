@@ -695,6 +695,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
                 if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
+                rtdb_typed::derive::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
                 match overlay.lineage(&def.table)? {
                     Some((current, lineage)) => {

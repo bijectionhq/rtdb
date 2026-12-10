@@ -142,9 +142,15 @@ rule ReadTotal {
 -- A pinned epoch keeps the statistics it published for every term.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
+-- A total opts in with keeps_erased; the option is part of the projection identity.
+-- Definition admission refuses ErasedAggregateField before staging a kept total that reads any field covered by a unit.
 -- Group and partition fields are inputs to the retained key and must also lie outside erasable unit coverage.
 -- Whole-row unit coverage therefore permits only an ungrouped count per logical place.
 -- The admitted carry has no row identifier, source version, filter payload or unit.
+-- An exact unit erase moves the current unexpired count to the signed erasure summary of the projection and logical place at the erase cut.
+-- The carry contributes for valid selectors intersecting its interval from the erase time onward.
+-- The residue has no stored application label, so a label-scoped read admits it only under a matching structural place label.
+-- A head checkpoint retains the residue across an index file rewrite or repair.
 
 rule RebuildSectionsAtPruning {
     -- A horizon merge derives each output's sections from its retained events and the retained histories across all outputs of the row.

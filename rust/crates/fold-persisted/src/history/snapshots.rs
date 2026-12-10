@@ -338,6 +338,11 @@ impl Schema for Erasure {
                 database_id: Some(ancestor.to_vec()),
                 position: Some(*position),
             }).collect(),
+            kept_counts: self.kept_counts.iter().map(|((key, place, time), rows)| proto::erasure_snapshot::KeptCount {
+                schema: Some(key.table.schema.clone()), table: Some(key.table.table.clone()),
+                generation: Some(key.generation), projection: Some(key.identity.to_vec()),
+                place: Some(place.clone()), time: Some(time.0), rows: Some(*rows),
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -357,7 +362,21 @@ impl Schema for Erasure {
                 return Err(invalid("An erasure snapshot names an ancestor twice"));
             }
         }
-        Ok(Self { deadlines, closed_through: snapshot.closed_through, applied_lineage_erases })
+        let mut kept_counts = Map::new();
+        for count in snapshot.kept_counts {
+            let key = rtdb_typed::index::section::SectionKey {
+                table: TableRef::new(&required(count.schema, "a kept count's schema")?, &required(count.table, "a kept count's table")?),
+                generation: required(count.generation, "a kept count's generation")?,
+                identity: id32(count.projection, "a kept count's projection")?,
+            };
+            let place = required(count.place, "a kept count's place")?;
+            let time = Timestamp(required(count.time, "a kept count's time")?);
+            let rows = required(count.rows, "a kept count's rows")?;
+            if rows == 0 || kept_counts.insert((key, place, time), rows).is_some() {
+                return Err(invalid("An erasure snapshot has an empty or repeated kept count"));
+            }
+        }
+        Ok(Self { deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts })
     }
 }
 

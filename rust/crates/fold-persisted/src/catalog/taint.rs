@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_core::erasure::EraseMark;
+use rtdb_typed::index::kept_total::KeptTotalIdentity;
 use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;
@@ -32,6 +33,7 @@ pub struct OwedNotice {
     units: Vec<[u8; 32]>,
     /// The family erases a fork family member's resolution resolves, each by its issuer and position.
     resolves: Vec<([u8; 16], u64)>,
+    kept_totals: BTreeSet<KeptTotalIdentity>,
 }
 
 impl OwedNotice {
@@ -41,6 +43,12 @@ impl OwedNotice {
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.versions }
     pub fn units(&self) -> &[[u8; 32]] { &self.units }
     pub fn resolves(&self) -> &[([u8; 16], u64)] { &self.resolves }
+    pub fn kept_totals(&self) -> &BTreeSet<KeptTotalIdentity> { &self.kept_totals }
+
+    pub fn with_kept_totals(mut self, totals: BTreeSet<KeptTotalIdentity>) -> Self {
+        self.kept_totals = totals;
+        self
+    }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for a fork family member's resolution of
     /// each family erase of `resolved` too, by issuer and position, with the units each closed: a member whose own
@@ -56,7 +64,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new() }
+        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

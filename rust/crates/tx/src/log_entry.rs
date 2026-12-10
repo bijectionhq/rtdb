@@ -557,6 +557,7 @@ mod tests {
         };
         let erase = |id| Effect::EraseVersions {
             table: router_models_table(), id, iid: Iid([3; 16]), versions: Vec::new(), ends_visible: true,
+            kept_counts: Default::default(),
         };
         let tainted = staged.clone().taint(Version(10)).unwrap();
         assert!(!effects_commit_beyond_erasure(None, &[row(&tainted), erase(id.clone())]));

@@ -128,6 +128,14 @@ impl SectionSource for DurableSections<'_> {
     type Budget = ReadBudget;
     type Sections = IndexSections;
 
+    fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: rtdb_value::timestamp::Timestamp) -> Result<u64> {
+        self.range.kept_erased_count(key, place, valid_until)
+    }
+
+    fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
+        self.range.kept_erased_places(key)
+    }
+
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
 
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {

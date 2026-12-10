@@ -19,7 +19,11 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
             let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
             (Kind::Ordered(ordered), Vec::new(), Vec::new())
         }
-        IndexKind::Total { group_by, sums } => (Kind::Ordered(Ordered::Total { group_by: group_by.clone() }), Vec::new(), sums.clone()),
+        IndexKind::Total { group_by, sums, keeps_erased } => {
+            let group_by = group_by.clone();
+            let ordered = if *keeps_erased { Ordered::KeptTotal { group_by } } else { Ordered::Total { group_by } };
+            (Kind::Ordered(ordered), Vec::new(), sums.clone())
+        }
         IndexKind::Text { column, analyzer, filter_fields } =>
             (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new()),
         IndexKind::Vector { column, filter_fields, model, .. } => {
@@ -41,6 +45,18 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
 }
 
 pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
+
+/// Typed units cover every application column. Admission uses the same
+/// projection shape that the erase path uses to construct a carry.
+pub fn admit_kept_totals(def: &TableDef) -> rtdb_value::error::Result<()> {
+    use crate::index::kept_total::{ErasedColumns, KeptTotal};
+    for (_, projection, _) in section_keys(def, 0) {
+        if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. })) {
+            KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;
+        }
+    }
+    Ok(())
+}
 
 /// Every maintained index of `def`, by name, with its section key under the table's `generation`.
 pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {

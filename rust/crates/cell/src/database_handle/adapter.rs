@@ -160,6 +160,7 @@ impl DatabaseHandle {
         // The erase is purged only once every member's resolution is purged in turn, its log puncture logged, and every
         // such member is a database the receipt names.
         let mut kept_totals = evidence.kept_totals.clone();
+        kept_totals.extend(entry.kept_totals);
         let Some(members) = family_purged(&site, &family, &mut routers, &mut kept_totals).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
@@ -199,6 +200,7 @@ async fn family_purged(
         let Some(retired) = retired_routers(site, *member, at, &entry, &evidence).await? else { return Ok(None) };
         routers.extend(retired);
         kept_totals.extend(evidence.kept_totals);
+        kept_totals.extend(entry.kept_totals.iter().cloned());
         let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(at);
         members.push((*member, logged));
         for shard in shards {

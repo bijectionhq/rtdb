@@ -510,6 +510,26 @@ class ShellTests(unittest.TestCase):
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
+            "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
+            "rtdb_typed::derive::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;",
+            ("", "rtdb_typed::derive::admit_kept_totals(def).ok();"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "typed kept-total admission checks whole-row erasable coverage",
+            "KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;",
+            ("", "KeptTotal::admit(&projection, ErasedColumns::Columns(&Default::default()))?;"),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
+            "let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;",
+            ("let place = key.as_slice();",),
+        )
+        self.check_rejected_replacements(
+            "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
+            "meta = meta.keep_erased_count(table, place, projection)?;",
+            ("", "meta = meta.keep_erased_count(table, key, projection)?;"),
+        )
+        self.check_rejected_replacements(
             "kept-total-erasure", "kept totals exclude every field covered by erasable units, including keys",
             "let reads = projection.partitions.iter().chain(group_by).chain(&projection.sums).chain(&projection.filters);",
             (
@@ -2321,7 +2341,7 @@ class ShellTests(unittest.TestCase):
             ("a unit is closed once its marker holds a version at the decision's head or in its own writes",
              "if self.view.head.snapshot().lineage_erasures().closes(&digest) {", "if false {"),
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
-             "inflight_micros, units, resolves, shards }", "inflight_micros, units: Vec::new(), resolves, shards }"),
+             "inflight_micros, units, resolves, shards, kept_totals }", "inflight_micros, units: Vec::new(), resolves, shards, kept_totals }"),
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
              "entry.read_into(&mut erased, *db, position, &subjects);", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",

@@ -585,6 +585,8 @@ pub enum Refusal {
     ProtectedRowUnreadable,
     #[serde(skip)]
     InvalidReadWitness,
+    #[serde(skip)]
+    ErasedAggregateField,
 }
 
 /// The effect of one bounded add of the selected arm.

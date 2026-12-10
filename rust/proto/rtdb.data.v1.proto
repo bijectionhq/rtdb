@@ -182,6 +182,8 @@ message IndexDef {
     repeated string group_by = 1;
     // Int64 columns, in answer order. A null contributes zero.
     repeated string sums = 2;
+    // Keep only aggregate contributions outside erasable unit coverage.
+    bool keeps_erased = 3;
   }
   string name = 1;
   oneof kind {

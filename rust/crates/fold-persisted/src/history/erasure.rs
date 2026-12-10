@@ -2,6 +2,8 @@
 
 use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::kernel::EraseBy};
+use rtdb_typed::index::section::SectionKey;
+use rtdb_value::{error::Anomaly, id::TableRef};
 
 use rtdb_value::coord::TimedCut as Cut;
 
@@ -20,9 +22,42 @@ pub(crate) struct Erasure {
     pub(crate) closed_through: Option<u64>,
     /// Highest ancestor erase ledger position acknowledged on this database's fold, by ancestor database id.
     pub(crate) applied_lineage_erases: Map<[u8; 16], u64>,
+    /// The signed summary residue, indexed by projection, logical place and admission time.
+    pub(crate) kept_counts: Map<(SectionKey, Vec<u8>, Timestamp), u64>,
 }
 
 impl DbHead {
+    /// The record's erase mask and its payload-free summary take effect at one cut.
+    pub fn keep_erased_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32]) -> Result<Self> {
+        let definition = self.table(table).ok_or_else(|| Anomaly::from_code(
+            rtdb_fold_core::errors::CORRUPT_SECTION, "A kept count names no table generation",
+        ))?;
+        let section = SectionKey { table: table.clone(), identity: projection, generation: definition.generation };
+        let key = (section, place.to_vec(), self.head().system_time);
+        let mut next = self.clone();
+        let kept = &mut next.index_mut().erasure.kept_counts;
+        let rows = kept.get(&key).copied().unwrap_or_default().checked_add(1).ok_or_else(kept_count_overflow)?;
+        kept.insert(key, rows);
+        Ok(next)
+    }
+
+    pub fn kept_erased_count(
+        &self, section: &SectionKey, place: &[u8], through: Timestamp, valid_until: Timestamp,
+    ) -> Result<u64> {
+        let lo = (section.clone(), place.to_vec(), Timestamp::MIN);
+        let hi = (section.clone(), place.to_vec(), through);
+        self.index.erasure.kept_counts.range(lo..=hi)
+            .filter(|((_, _, at), _)| *at < valid_until)
+            .try_fold(0u64, |rows, (_, count)| rows.checked_add(*count).ok_or_else(kept_count_overflow))
+    }
+
+    pub fn kept_erased_places<'a>(&'a self, section: &'a SectionKey, through: Timestamp) -> impl Iterator<Item = &'a [u8]> {
+        let lo = (section.clone(), Vec::new(), Timestamp::MIN);
+        self.index.erasure.kept_counts.range(lo..)
+            .take_while(move |((key, _, _), _)| key == section)
+            .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()))
+    }
+
     /// Records an erase committed at the head: its deadline is the head's system time plus [`LEGAL_ERASURE_BOUND`].
     /// Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self) -> Result<Self> {
@@ -38,6 +73,10 @@ impl DbHead {
         next.index_mut().erasure.record_lineage_masks(erases);
         next
     }
+}
+
+fn kept_count_overflow() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A kept count exceeds its section's count domain")
 }
 
 impl Erasure {
@@ -104,6 +143,25 @@ mod tests {
 
     fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead {
         meta.advance(Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) }).unwrap().record_erase().unwrap()
+    }
+
+    #[test]
+    fn a_kept_count_snapshot_holds_the_admission_time_and_only_its_place_and_projection() {
+        use rtdb_format::schema::Schema;
+        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
+        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
+        meta.index_mut().erasure.kept_counts.insert((key.clone(), b"home".to_vec(), Timestamp(100)), 2);
+        let snapshot = meta.erasure().encode().unwrap();
+        let restored = Erasure::try_decode(&snapshot).unwrap();
+        meta.index_mut().erasure = restored;
+        for (place, through, until, count) in [
+            (b"home".as_slice(), 100, i64::MAX, 2),
+            (b"home".as_slice(), 99, i64::MAX, 0),
+            (b"home".as_slice(), 100, 100, 0),
+            (b"away".as_slice(), 100, i64::MAX, 0),
+        ] {
+            assert_eq!(meta.kept_erased_count(&key, place, Timestamp(through), Timestamp(until)).unwrap(), count);
+        }
     }
 
     #[test]

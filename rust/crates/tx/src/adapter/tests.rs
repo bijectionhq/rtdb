@@ -552,6 +552,25 @@ fn identity(index: &rtdb_typed::model::IndexDef) -> [u8; 32] {
 }
 
 #[test]
+fn a_kept_total_define_admits_a_count_and_refuses_erasable_inputs() {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+    let total = |group_by: Vec<String>, sums: Vec<String>, keeps_erased| IndexDef {
+        name: "total".into(),
+        kind: IndexKind::Total { group_by, sums, keeps_erased },
+    };
+    for (group, sums) in [(vec!["owner".into()], Vec::new()), (Vec::new(), vec!["balance".into()])] {
+        let mut table = def();
+        table.indexes = vec![total(group, sums, true)];
+        assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(table)])).unwrap_err(), Refusal::ErasedAggregateField);
+    }
+    let mut table = def();
+    let kept = total(Vec::new(), Vec::new(), true);
+    assert_ne!(identity(&kept), identity(&total(Vec::new(), Vec::new(), false)));
+    table.indexes = vec![kept];
+    assert!(matches!(outcome(&View::default(), &submit(vec![Mutation::Define(table)])), BatchOutcome::Writes { .. }));
+}
+
+#[test]
 fn a_define_adding_an_index_commits_only_its_stage_and_is_refused_index_building() {
     let plain = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
     let mut added = def();

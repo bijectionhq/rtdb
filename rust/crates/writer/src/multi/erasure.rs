@@ -285,11 +285,11 @@ impl ErasureView<'_> {
             .map(|(_, stream)| stream.database()).collect();
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications()?.publication();
-        ledger.write(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
+        ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),
             resolves: owed.resolves(), scope, shards,
             source_cursor, inflight: self.database.options.erase_inflight,
-        }).await
+        }, owed.kept_totals().clone()).await
     }
 }
 

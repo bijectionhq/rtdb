@@ -87,13 +87,15 @@ pub enum Ordered {
     SlicedRows { columns: Vec<String> },
     /// Signed valid slices, keyed by the group fields.
     Total { group_by: Vec<String> },
+    /// A total that retains the admitted summary of an erased contribution.
+    KeptTotal { group_by: Vec<String> },
 }
 
 impl Ordered {
     fn columns(&self) -> &[String] {
         match self {
             Self::Rows { columns } | Self::SlicedRows { columns } => columns,
-            Self::Total { group_by } => group_by,
+            Self::Total { group_by } | Self::KeptTotal { group_by } => group_by,
         }
     }
 }
@@ -158,6 +160,7 @@ impl Projection {
                     Ordered::Rows { .. } => 1,
                     Ordered::Total { .. } => 5,
                     Ordered::SlicedRows { .. } => 6,
+                    Ordered::KeptTotal { .. } => 7,
                 }]);
                 let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
@@ -304,7 +307,7 @@ impl Projection {
         let empty = match &self.kind {
             Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns }) =>
                 columns.is_empty() || columns.iter().any(String::is_empty),
-            Kind::Ordered(Ordered::Total { group_by }) => group_by.iter().any(String::is_empty),
+            Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
             Kind::Vector { column, dimensions, model } => column.is_empty() || *dimensions == 0
                 || model.as_ref().is_some_and(String::is_empty),

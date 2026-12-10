@@ -84,6 +84,9 @@ pub struct Entry {
     /// every one of them is. Empty at N = 1, and absent from the bytes of every entry written there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shards: Vec<[u8; 16]>,
+    /// Identities of payload-free carries applied with this erase by its owner.
+    #[serde(default)]
+    pub kept_totals: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
 }
 
 impl Entry {
@@ -449,7 +452,10 @@ async fn write(
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
-    write_entry(sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope, &[], source_cursor, inflight).await
+    write_entry(
+        sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope, &[],
+        source_cursor, inflight, BTreeSet::new(),
+    ).await
 }
 
 /// [`write`] with the databases of the shard streams its database owns (SHARD-v2 §2).
@@ -458,6 +464,7 @@ async fn write_entry(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
+    kept_totals: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -489,7 +496,7 @@ async fn write_entry(
     let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
-    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards }, &mut bytes).map_err(corrupt)?;
+    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards, kept_totals }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
         Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
@@ -547,9 +554,17 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
+        self.write_with_kept_totals(sealing, owed, BTreeSet::new()).await
+    }
+
+    /// Seals the applied carry confirmations in the same entry as the erase.
+    pub async fn write_with_kept_totals(
+        &self, sealing: &UnitStore, owed: OwedEntry<'_>,
+        kept_totals: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    ) -> Result<()> {
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
-            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight,
+            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals,
         ).await
     }
 
@@ -797,6 +812,7 @@ mod tests {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
             source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
             shards: Vec::new(),
+            kept_totals: BTreeSet::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
