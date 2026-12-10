@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_core::index::{
     projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document},
     section::{IndexRead, SignedEntry, Summary, ValidSlice},
+    witness::{TextStatistics, bm25},
 };
 use rtdb_format::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place},
@@ -149,10 +150,9 @@ impl<'a> TextRead<'a> {
             }
         }
         if documents == 0 || length == 0 { return Ok(Vec::new()); }
-        let average = length as f64 / documents as f64;
-        let idfs: Vec<_> = frequencies.into_iter().map(|df| {
-            (df > 0).then(|| (1.0 + ((documents - df) as f64 + 0.5) / (df as f64 + 0.5)).ln())
-        }).collect();
+        let statistics = TextStatistics { documents, length, frequencies };
+        let average = statistics.average();
+        let idfs: Vec<_> = (0..self.terms.len()).map(|term| statistics.idf(term)).collect();
 
         let mut scores: BTreeMap<(Vec<u8>, Vec<u8>, VersionId, usize), f64> = BTreeMap::new();
         for (partition, (ranges, read)) in partitions.iter().enumerate() {
@@ -193,14 +193,6 @@ impl TextRanges<'_> {
         let hi = self.postings.iter().filter_map(|ranges| ranges.last().map(|(_, hi)| hi)).max()?.clone();
         Some((lo, hi))
     }
-}
-
-const BM25_K1: f64 = 1.2;
-const BM25_B: f64 = 0.75;
-
-fn bm25(idf: f64, average: f64, frequency: f64, length: f64) -> f64 {
-    let norm = 1.0 - BM25_B + BM25_B * length / average;
-    idf * frequency * (BM25_K1 + 1.0) / (frequency + BM25_K1 * norm)
 }
 
 fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {

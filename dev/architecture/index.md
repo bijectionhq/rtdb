@@ -89,6 +89,14 @@ Point-in-valid-time statistics sum signed contributions directly, while an inter
 The text ranker takes one repaired section view per partition of the selected places at the admitted cut.
 It sums document counts, lengths and per-term document frequencies across those views before scoring any matching posting.
 The same views supply the postings, and the ranker orders the results across partitions using the combined corpus.
+
+The passive `index::witness` matcher consumes a complete authorized commit of signed entries.
+A candidate change must meet its key range and residual.
+Text corpus changes fold independently of the hit predicate, with assertions and retractions summed across the commit before the verdict.
+For a live witness, the BM25 corner bounds certify the current prefix order and its separation from outsiders.
+Successive commits update the witness's corpus totals, and an evaluation after a wake centers a new witness at the new cut.
+For `unchanged`, the verdict uses exact corpus totals so that code observing numeric scores has the same dependency.
+Both uses take erase, generation and placement invalidations from the commit source without exposing erased keys.
 The ranker subtracts the indexed contributions at edited keys and uses the projection's document analysis for the admitted staged replacements.
 The reader point-reads each candidate on the partition that supplied it, checks the row filter, and returns the projected rows in score order.
 Text pages stop after at most 128 hits and resume strictly after the last delivered hit, breaking score ties by id, place, version and valid-time start.

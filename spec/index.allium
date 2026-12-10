@@ -119,6 +119,20 @@ rule RankTextAtCut {
             not state.erased.contains(v)
 }
 
+rule MatchDerivedCommit {
+    -- I7 and round 27 item 12: a projection witness names derived-key ranges and a candidate residual.
+    -- The matcher tests assertions and retractions, and its verdict uses all the selected partitions of one commit.
+    -- Scope and temporal admission apply to the writes before matching.
+    -- Erase, generation and placement invalidations enter separately from key bytes.
+    -- E5: a text live witness compares accumulated signed corpus changes to its centered bounds on document count, average length and each query term's frequency.
+    -- The scorer and the bounds use the same BM25 factors.
+    -- A mutation may use the numeric score, so unchanged guards the exact corpus statistics.
+    when: DerivedCommitMatched(invalidated, candidate_change, live, outside_box, statistics_changed, recheck)
+
+    ensures:
+        recheck = (invalidated or candidate_change or (live and outside_box) or (not live and statistics_changed))
+}
+
 rule RankFlatVectorsAtCut {
     -- I3 and OWNER-27-1: the mode defaults to approximate at the declaration's target, or 0.95 when omitted.
     -- An existing vector declaration without options opens with empty covered filter fields and the standard recall target.
