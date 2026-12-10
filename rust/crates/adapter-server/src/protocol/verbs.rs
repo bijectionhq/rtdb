@@ -18,12 +18,12 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::cell::decode::{
-    BindSourceDecodeError, CreateDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
+    BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
-    DecodedReadSuspension, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource,
+    DecodedReadSuspension, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource, PlacementDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
-use crate::cell::lifecycle::BoundLifecycle;
+use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues};
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
@@ -1348,8 +1348,8 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
             }
             (database, result)
         }
-        Err(CreateDecodeError::Malformed(status)) => return Err(status),
-        Err(CreateDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_create(&error))),
+        Err(PlacementDecodeError::Malformed(status)) => return Err(status),
+        Err(PlacementDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Create, &error))),
     };
     let outcome = match result {
         Ok(created) => Outcome::Created(created),
@@ -1410,16 +1410,23 @@ pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> 
     use proto::attach_reply::Outcome;
     let verb = Verb::Attach;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::attach(&request)?;
-    let child = request.child_database_id.clone();
-    let outcome = match backend.attach(request.clone()).await {
-        Ok(attached) => {
-            lifecycle::attached(&attached, &request).map_err(post)?;
-            Outcome::Attached(attached)
+    let (child, result) = match DecodedAttach::try_from(request) {
+        Ok(decoded) => {
+            let child = decoded.child.0;
+            let result = backend.attach(decoded).await;
+            if let Ok(attached) = &result {
+                lifecycle::attached(attached, child.as_bytes()).map_err(post)?;
+            }
+            (child, result)
         }
+        Err(PlacementDecodeError::Malformed(status)) => return Err(status),
+        Err(PlacementDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Attach, &error))),
+    };
+    let outcome = match result {
+        Ok(attached) => Outcome::Attached(attached),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
-    Ok(proto::AttachReply { database_id: child, outcome: Some(outcome) })
+    Ok(proto::AttachReply { database_id: Bytes::copy_from_slice(child.as_bytes()), outcome: Some(outcome) })
 }
 
 pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {

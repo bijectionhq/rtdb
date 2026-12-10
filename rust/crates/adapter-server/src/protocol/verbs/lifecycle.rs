@@ -174,24 +174,18 @@ pub(crate) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     Ok(())
 }
 
-pub(crate) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
-    reserved_uuid(&request.child_database_id)?;
-    retry_key(&request.fork_retry_key)?;
-    require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
-}
-
-pub(crate) fn attached(attached: &proto::Created, request: &proto::AttachRequest) -> Result<(), Status> {
-    if attached.database_id != request.child_database_id {
+pub(crate) fn attached(attached: &proto::Created, child_id: &[u8]) -> Result<(), Status> {
+    if attached.database_id.as_ref() != child_id {
         return Err(internal("adapter attach answered another child"));
     }
-    serving_scope_reply(attached.scope.as_ref(), &request.child_database_id)?;
+    serving_scope_reply(attached.scope.as_ref(), child_id)?;
     let scope = attached.scope.as_ref().expect("validated scope");
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(evidence)) }) = &attached.birth else {
         return Err(internal("adapter attach omitted the sealed child birth"));
     };
     let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(evidence)
         .map_err(|_| internal("adapter attach has invalid birth evidence"))?;
-    if birth.child().0.as_slice() != request.child_database_id.as_ref() || birth.branch().is_none()
+    if birth.child().0.as_slice() != child_id || birth.branch().is_none()
         || genesis.db.cell.as_str() != scope.cell.as_str()
     {
         return Err(internal("adapter attach birth evidence names another decision"));

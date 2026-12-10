@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedBindSource, DecodedCreate, DecodedDrop, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -69,7 +69,7 @@ pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Resul
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Verb {
+pub(crate) enum Verb {
     Create,
     Drop,
     Fork,
@@ -91,7 +91,7 @@ enum Request {
     Drop(DecodedDrop),
     Fork(proto::ForkRequest),
     DiscardFork(proto::ForkRequest),
-    Attach(proto::AttachRequest),
+    Attach(DecodedAttach),
     Restore(proto::RestoreRequest),
     BindSource(DecodedBindSource),
     UnbindSource(DecodedUnbindSource),
@@ -198,8 +198,8 @@ impl BoundLifecycle {
         }
     }
 
-    pub(crate) fn refuse_create(&self, error: &Anomaly) -> Reason {
-        match self.authority.admit(Verb::Create) {
+    pub(crate) fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Reason {
+        match self.authority.admit(verb) {
             Ok(()) => refusal(error),
             Err(reason) => reason,
         }
@@ -226,7 +226,7 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn attach(&self, request: proto::AttachRequest) -> Reply<proto::Created> {
+    pub(crate) async fn attach(&self, request: DecodedAttach) -> Reply<proto::Created> {
         match self.run(Request::Attach(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),

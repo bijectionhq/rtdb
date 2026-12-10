@@ -293,14 +293,12 @@ impl LifecycleApi {
                 }
             }
             Request::Attach(req) => {
-                let child = chosen_id(&req.child_database_id).map_err(|e| refusal(&e))?;
-                let name = req.name.as_deref().map(DatabaseName::parse).transpose().map_err(|e| refusal(&e))?;
                 let (_, reservation) = self.receipt_key(caller, &req.fork_retry_key);
                 let request = rtdb_cell::control::PlacedAttach {
-                    child,
-                    name,
+                    child: req.child,
+                    name: req.name,
                     reservation,
-                    principals: req.grants.iter().cloned().collect(),
+                    principals: req.principals,
                 };
                 match self.placement.attach(request).await {
                     Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),

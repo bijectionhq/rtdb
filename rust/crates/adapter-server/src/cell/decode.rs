@@ -155,16 +155,16 @@ pub(crate) struct DecodedCreate {
 }
 
 #[derive(Debug)]
-pub(crate) enum CreateDecodeError {
+pub(crate) enum PlacementDecodeError {
     Malformed(Status),
     Invalid { database: Db, error: Anomaly },
 }
 
 impl TryFrom<proto::CreateRequest> for DecodedCreate {
-    type Error = CreateDecodeError;
+    type Error = PlacementDecodeError;
 
     fn try_from(request: proto::CreateRequest) -> Result<Self, Self::Error> {
-        use CreateDecodeError::{Invalid, Malformed};
+        use PlacementDecodeError::{Invalid, Malformed};
         let database = crate::protocol::verbs::lifecycle::reserved_uuid(&request.database_id).map_err(Malformed)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
@@ -237,6 +237,34 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
             CensusRegister::with_counters(declaration.version, groups, counters)
         }
         None => Ok(CensusRegister::ungrouped()),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedAttach {
+    pub(crate) child: Db,
+    pub(super) fork_retry_key: Bytes,
+    pub(super) name: Option<DatabaseName>,
+    pub(super) principals: BTreeSet<String>,
+}
+
+impl TryFrom<proto::AttachRequest> for DecodedAttach {
+    type Error = PlacementDecodeError;
+
+    fn try_from(request: proto::AttachRequest) -> Result<Self, Self::Error> {
+        use PlacementDecodeError::{Invalid, Malformed};
+        let child = crate::protocol::verbs::lifecycle::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
+        retry_key(&request.fork_retry_key).map_err(Malformed)?;
+        require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
+            .map_err(Malformed)?;
+        let name = request.name.as_deref().map(DatabaseName::parse).transpose()
+            .map_err(|error| Invalid { database: child, error })?;
+        Ok(Self {
+            child,
+            fork_retry_key: request.fork_retry_key,
+            name,
+            principals: request.grants.into_iter().collect(),
+        })
     }
 }
 
@@ -461,10 +489,37 @@ mod tests {
 
         request.source.as_mut().unwrap().mapper = Bytes::from_static(b"{");
         assert!(matches!(DecodedCreate::try_from(request.clone()),
-            Err(CreateDecodeError::Invalid { database: id, error })
+            Err(PlacementDecodeError::Invalid { database: id, error })
                 if id == database && error.code == crate::errors::SOURCE_SPEC));
         request.class = -1;
-        assert!(matches!(DecodedCreate::try_from(request), Err(CreateDecodeError::Malformed(status))
+        assert!(matches!(DecodedCreate::try_from(request), Err(PlacementDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn attach_decodes_the_reservation_and_distinguishes_unnamed_from_invalid() {
+        let fork_retry_key = Bytes::copy_from_slice(&[0x91; 24]);
+        let database = Db(uuid::Uuid::from_bytes([7; 16]));
+        let mut request = proto::AttachRequest {
+            child_database_id: Bytes::copy_from_slice(database.0.as_bytes()),
+            fork_retry_key: fork_retry_key.clone(),
+            name: None,
+            grants: vec!["alice".to_owned(), "alice".to_owned()],
+        };
+        let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
+        assert_eq!(unnamed.child, database);
+        assert_eq!(unnamed.fork_retry_key, fork_retry_key);
+        assert!(unnamed.name.is_none());
+        assert_eq!(unnamed.principals, BTreeSet::from(["alice".to_owned()]));
+
+        request.name = Some("orders".into());
+        let named = DecodedAttach::try_from(request.clone()).unwrap();
+        assert_eq!(named.name.unwrap().as_str(), "orders");
+        request.name = Some("wrong/name".into());
+        assert!(matches!(DecodedAttach::try_from(request.clone()),
+            Err(PlacementDecodeError::Invalid { database: id, .. }) if id == database));
+        request.name = Some(String::new());
+        assert!(matches!(DecodedAttach::try_from(request), Err(PlacementDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
     }
 

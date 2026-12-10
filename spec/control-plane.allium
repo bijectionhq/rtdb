@@ -665,6 +665,8 @@ rule RouteIsTheAuthorityForAPool {
 }
 
 rule AttachPublishesAReservedFork {
+    -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
+    -- A successful reply must prove the fork birth of that child.
     -- Attach claims the fork's original principal and retry key against discard.
     -- A prepared fork holds its birth key and stays hidden until publication completes.
     -- RTDB selects an Open publication pool in the preparation pool's class and storage domain.
