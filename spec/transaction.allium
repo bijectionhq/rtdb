@@ -128,6 +128,9 @@ rule CommitTransaction {
 -- Without a signed section, use the admitted change and expiry evidence for the selected places and families.
 -- Capturing and opening an answer observation require a selection the ordered evaluator can replay, including its membership where present.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
+-- A staged row, count or group answer replays its sealed query overlay at the assigned time.
+-- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.
+-- Expiry of an admitted staged addition can require re-evaluation without an intervening committed write.
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
 -- Response seals and the physical origin of a row are delivery metadata.
 

@@ -509,7 +509,7 @@ impl MemoryDatabase {
             let access = scope.for_table(label.is_some());
             let place_changed = witness.footprint().is_place_selection() && changed.is_some_and(|change| {
                 change.images.iter().any(|(_, row)| predicate.matches(row)
-                    && access.admits(label.and_then(|label| typed_label(row, &label.column))))
+                    && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             });
             let membership_replaced = membership_table.as_ref().and_then(|table| entry.changes.get(table))
                 .is_some_and(|change| change.wholesale.is_some());
@@ -526,7 +526,7 @@ impl MemoryDatabase {
                     .find(|version| version.version == signed.version)
                     .and_then(|event| event.row.as_ref())
                     .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
-                        && access.admits(label.and_then(|label| typed_label(row, &label.column))))
+                        && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             };
             let writes = if use_as == Use::Live {
                 witness.footprint().with_kept_counts(&entry.delta, selection.valid, |section, place, time| {
@@ -547,14 +547,6 @@ impl MemoryDatabase {
 fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     let encoded = bincode::serialize(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
     Ok(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v1\0").chain_update(encoded).finalize().into())
-}
-
-fn typed_label<'a>(row: &'a Row, column: &str) -> Option<&'a [u8]> {
-    if column == crate::model::PLACE { return (!row.place.is_empty()).then_some(row.place.as_slice()); }
-    match row.columns.get(column) {
-        Some(Value::Binary(label)) if !label.is_empty() => Some(label),
-        _ => None,
-    }
 }
 
 fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
@@ -586,7 +578,7 @@ impl StoredChange {
     fn select(&self, selection: &Selection, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>, time: Timestamp) -> Option<RowChange> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
-        let admitted = |row: &Row| access.admits(visibility.and_then(|label| typed_label(row, &label.column)));
+        let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
         let mut change = self.change.clone();
         let visible = match &change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => return None,
@@ -909,16 +901,16 @@ impl Predecessor for PredecessorView<'_> {
         let Some(table) = table else { return Ok(conflict()); };
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
-        let possible = self.db.match_witness(witness, Use::Unchanged, self.scope, time).map_err(invalid)?.is_some()
+        let possible = answer.staged_expired_at(time, access, label)
+            || self.db.match_witness(witness, Use::Unchanged, self.scope, time).map_err(invalid)?.is_some()
             || (table.def.def.expires || !self.erased.is_empty()) && before.tables.get(name).is_some_and(|table| table.rows.values().flatten().any(|event| {
                 event.row.as_ref().is_some_and(|row| query.predicate.matches(row) && row.live_at(at.system_time.0)
                     && (event.erased(self.erased) || !row.live_at(time.0)))
             }));
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
-        let rows: Vec<_> = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
-            .map(|(row, _)| row).filter(|row| row.live_at(time.0) && access.admits(label.and_then(|column| typed_label(row, column)))).collect();
-        Ok(if answer.agrees(&table.def.def, rows.iter()).map_err(invalid)? { None } else { conflict() })
+        let rows = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased))).map(|(row, _)| row);
+        Ok(if answer.agrees(&table.def.def, rows, time, access, label).map_err(invalid)? { None } else { conflict() })
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
@@ -1064,6 +1056,44 @@ mod tests {
             residual: None,
         });
         assert!(!RecordedAnswer::can_record(&query));
+    }
+
+    #[test]
+    fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
+        use crate::query::Staged;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![put(1, "base", b"base"), put(2, "hidden", b"base")]);
+        let staged = Staged::new(vec![Row {
+            id: vec![1], place: b"one".to_vec(), units: BTreeSet::from([b"draft".to_vec()]),
+            valid: ValidTime::ALWAYS, expires: Some(6),
+            columns: BTreeMap::from([("body".into(), Value::Utf8("draft".into()))]),
+        }], vec![(b"one".to_vec(), vec![2])]).unwrap();
+        let query = [Query {
+            shape: Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None },
+            staged,
+            ..text()
+        }];
+        let read = |db: &MemoryDatabase, time| complete(db.read(&query, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(time))).unwrap();
+        let initial = read(&db, 2);
+        let Answer::Rows { rows, resume: None } = &initial.result.answers[0].answer else { panic!("a complete row page"); };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0.columns["body"], Value::Utf8("draft".into()));
+        let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
+        let check = |db: &mut MemoryDatabase, time, sealed| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 3, vec![put(1, "replacement", b"base"), put(2, "still hidden", b"base")]);
+        assert!(matches!(check(&mut db, 4, sealed), Ok(Evidence::Validated { .. })));
+        let sealed = read(&db, 4).recorded_answers.into_iter().next().flatten().unwrap();
+        assert_eq!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     #[test]

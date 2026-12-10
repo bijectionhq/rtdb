@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use bincode::Options;
 use rtdb_value::{
-    coord::TimedCut, error::Result, hash::Digest, labels::ReaderScope,
+    coord::TimedCut, error::Result, hash::Digest, labels::{ReaderScope, RowAccess},
     read_token::{AnswerReadToken, TokenPayload}, timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use crate::{
     filter::Keyset,
     model::{Row, TableDef},
     query::{AggregateFragment, Answer, Group, GroupFragment, Query, Shape},
-    read::{TypedAnswer, row_answer},
+    read::{TypedAnswer, admitted_staged_rows, row_answer_with_staged},
 };
 
 /// Authenticated recipe and digest of a complete logical answer.
@@ -35,7 +35,7 @@ impl RecordedAnswer {
     const ENCODING: &'static [u8] = b"rtdb.answer\x01";
 
     pub fn can_record(query: &Query) -> bool {
-        query.staged.is_empty() && query.section_after.is_none() && !query.predicate.every_place()
+        query.section_after.is_none() && !query.predicate.every_place()
             && query.predicate.membership().is_none()
             && matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
     }
@@ -53,8 +53,18 @@ impl RecordedAnswer {
 
     pub fn query(&self) -> &Query { &self.query }
 
-    pub fn agrees<'a>(&self, def: &TableDef, rows: impl Iterator<Item = &'a Row>) -> Result<bool> {
-        let answer = row_answer(&self.query, def, rows.map(|row| (row, &())));
+    pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)
+            .any(|row| self.query.predicate.matches(row) && !row.live_at(time.0))
+    }
+
+    pub fn agrees<'a>(
+        &'a self, def: &TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        access: RowAccess<'a>, visibility: Option<&'a str>,
+    ) -> Result<bool> {
+        let rows = rows.filter(|row| row.live_at(time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column))));
+        let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &());
         Ok(digest(&answer)? == Some(self.digest))
     }
 

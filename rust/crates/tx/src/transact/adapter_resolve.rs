@@ -474,26 +474,18 @@ fn answer_changed(
 ) -> Result<WitnessCheck> {
     let check = witnessed_changes(view, definitions, answer.witness(), scope, Use::Unchanged)?;
     let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
-    if first.is_none() && expiry.is_none_or(|expiry| time < expiry) {
+    let query = answer.query();
+    let table = &query.predicate.table;
+    let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
+    let access = scope.for_table(label.is_some());
+    if first.is_none() && expiry.is_none_or(|expiry| time < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
-    let query = answer.query();
-    let table = &query.predicate.table;
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
-    let access = scope.for_table(label.is_some());
     let rows = sought_rows(view, defined, &query.predicate)?;
-    let admitted = rows.iter().filter(|row| row.live_at(time.0) && access.admits(match label {
-        Some(typed::PLACE) => Some(row.place.as_slice()),
-        Some(column) => match row.columns.get(column) {
-            Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
-            _ => None,
-        },
-        None => None,
-    }));
-    Ok(conflict(!answer.agrees(&defined.def, admitted)?))
+    Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
 }
 
 /// The commits, router change and expiry the places `owns` admits saw since the witness's cut, at `view`'s head; `None`
@@ -650,10 +642,7 @@ fn witness_part_at(
     } else if !data_empty && defined.def.expires {
         expiring_rows(view, defined, admitted_places, at.system_time)?.into_iter().filter_map(|row| {
             if !owned(&row.place) { return None; }
-            let label = label.and_then(|column| match row.columns.get(column) {
-                Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
-                _ => None,
-            });
+            let label = label.and_then(|column| row.visibility_label(column));
             let expiry = row.expires?;
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
             if place_selection { return Some(Timestamp(expiry)); }

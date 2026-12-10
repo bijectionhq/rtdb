@@ -21,7 +21,7 @@ use crate::{
     seek::{places_key, units_key},
 };
 
-use super::{State, typed_label};
+use super::State;
 
 pub(super) struct MemorySections<'a> {
     pub database: [u8; 16],
@@ -132,7 +132,7 @@ impl SectionSource for MemorySections<'_> {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
                 for (row, event) in table.visible(history, |event| self.mask.contains(&event.version)) {
-                    if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| typed_label(&row, &label.column))) {
+                    if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         rows.push((event.version, (row, event.origin(self.database))));
                         versions += 1;

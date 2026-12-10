@@ -635,6 +635,15 @@ impl Row {
     /// The row's storage key, from its place and id.
     pub fn key(&self) -> Vec<u8> { row_key(&self.place, &self.id) }
 
+    /// The logical label of this row under a checked visibility declaration.
+    pub fn visibility_label(&self, column: &str) -> Option<&[u8]> {
+        if column == PLACE { return Some(&self.place); }
+        match self.columns.get(column) {
+            Some(Value::Binary(label)) => Some(label),
+            _ => None,
+        }
+    }
+
     pub fn in_units(&self, units: &BTreeSet<Vec<u8>>) -> bool { !self.units.is_disjoint(units) }
 
     /// Whether the row is live at `at`: it has no expiry, or its expiry lies after `at`.

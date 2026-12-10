@@ -290,29 +290,7 @@ pub async fn answer<S: SectionSource>(
         }
         let visibility = captured.visibility_column(&defined.def.table.table_ref());
         let access = scope.for_table(visibility.is_some());
-        let additions = query.staged.additions(cut.system_time.0);
-        let additions = match access {
-            RowAccess::All => additions.collect(),
-            RowAccess::Hidden => Vec::new(),
-            RowAccess::Labels(_) => {
-                let mut visible = Vec::new();
-                for row in additions {
-                    let label = match visibility {
-                        Some(crate::model::PLACE) => Some(row.place.as_slice()),
-                        Some(column) => match row.columns.get(column) {
-                            Some(TypedValue::Binary(bytes)) => Some(bytes.as_slice()),
-                            _ => None,
-                        },
-                        None => None,
-                    };
-                    if access.admits(label) {
-                        visible.push(row);
-                    }
-                }
-                visible
-            }
-        };
-        Ok(additions)
+        Ok(admitted_staged_rows(query, cut.system_time, access, visibility).collect::<Vec<_>>())
     }).collect::<Result<Vec<_>>>()?;
     let mut indexed = Vec::with_capacity(queries.len());
     for query in queries {
@@ -578,11 +556,8 @@ pub async fn answer<S: SectionSource>(
                 let count = committed.len().saturating_add(additions.len());
                 admission.charge(count.saturating_mul(std::mem::size_of::<(&Row, &AdapterOrigin)>()) as u64)?;
             }
-            let committed = committed.iter()
-                .filter(|(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()))
-                .map(|(row, origin)| (row, origin));
-            let staged = additions.iter().map(|&row| (row, &AdapterOrigin::Staged));
-            let answer = row_answer(query, def, committed.chain(staged));
+            let committed = committed.iter().map(|(row, origin)| (row, origin));
+            let answer = row_answer_with_staged(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged);
             (answer, None)
         };
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
@@ -1445,6 +1420,20 @@ fn ordered_seeks<'q, S: SectionSource>(
         seeks.entry(name.clone()).or_default().push(seek);
     }
     seeks
+}
+
+pub(crate) fn admitted_staged_rows<'a>(
+    query: &'a Query, time: Timestamp, access: RowAccess<'a>, visibility: Option<&'a str>,
+) -> impl Iterator<Item = &'a Row> {
+    query.staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.visibility_label(column))))
+}
+
+pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
+    query: &Query, def: &TableDef, committed: impl Iterator<Item = (&'r Row, &'r R)>,
+    additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R,
+) -> Answer<(Row, R)> {
+    let committed = committed.filter(|(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()));
+    row_answer(query, def, committed.chain(additions.map(|row| (row, staged_origin))))
 }
 
 /// Answers rows, counts and aggregates over visible row versions at one cut.

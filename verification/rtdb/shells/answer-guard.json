@@ -15,10 +15,24 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "a stable signed dependency skips re-evaluation": "(?s)let check = witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope, Use::Unchanged\\)\\?;.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| time < expiry\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &query\\.predicate\\)\\?",
-        "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, admitted\\)\\?\\)\\)",
+        "a stable signed dependency skips re-evaluation": "(?s)let check = witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope, Use::Unchanged\\)\\?;.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| time < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &query\\.predicate\\)\\?",
+        "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, rows\\.iter\\(\\), time, access, label\\)\\?\\)\\)",
         "an answer without sections rechecks writes only in admitted places and visibility": "(?s)if place_selection && histories\\.iter\\(\\)\\.any\\(\\|\\(key, events\\)\\| \\{\\s*rtdb_value::place::split_key\\(key\\)\\.is_some_and\\(\\|\\(place, _\\)\\| owned\\(place\\)\\).*?if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\)\\).*?return stale\\(conflict\\);",
         "an answer without sections rechecks an admitted row that expires": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*if place_selection \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/witness/answer.rs"],
+      "require": {
+        "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\);",
+        "only staged additions observed at the cut can expire out of the answer": "(?s)admitted_staged_rows\\(&self\\.query, self\\.witness\\.cut\\(\\)\\.system_time, access, visibility\\)\\s*\\.any\\(\\|row\\| self\\.query\\.predicate\\.matches\\(row\\) && !row\\.live_at\\(time\\.0\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(\\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
+        "staged additions obey the time and the reader's visibility": "query\\.staged\\.additions\\(time\\.0\\)\\.filter\\(move \\|row\\| access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\)\\)"
       }
     }
   ]
