@@ -13,6 +13,7 @@ multi = ["tonic/tls-aws-lc", "tonic/tls-native-roots"]
 http.workspace = true
 rtdb-lang.workspace = true
 rtdb-net.workspace = true
+rtdb-database.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true

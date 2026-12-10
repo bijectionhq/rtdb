@@ -3,7 +3,7 @@ mod fixtures;
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_cell::LocalAttachment;
+use rtdb_database::attached::LocalAttachment;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions};
 use rtdb_session::serving::{HeldQueryDelivery, Attachment};
 use fixtures::placed_cell::PlacedCell;
@@ -23,9 +23,9 @@ impl rtdb_observe::CatalogMetrics for Placed {
 
 /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
 async fn attach(node: &Node, cell: &PlacedCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
-    let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(cell.reader(db_id).await)), Arc::clone(&cell.memory)));
+    let serving = Arc::new(Attachment::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.reader(db_id).await)), Arc::clone(&cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
-    let placement = rtdb_cell::PlacementAt { database: db_id, version, segment };
+    let placement = rtdb_database::attached::PlacementAt { database: db_id, version, segment };
     node.attach_multi(name.into(), serving, placement, permit).await.unwrap()
 }
 
@@ -82,7 +82,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admit(&caller, &database, Right::Read, &node, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
-    let query = admitted.query(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), "SELECT 1", true, node.now()).await.unwrap();
+    let query = admitted.query(rtdb_database::read_selector::ReadSelector::latest(), "SELECT 1", true, node.now()).await.unwrap();
     assert!(query.claim.is_none());
 
     let _reopen = node.reopen("tenant");

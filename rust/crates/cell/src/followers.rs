@@ -14,7 +14,7 @@ use rtdb_budget::lru::Lru;
 use rtdb_value::{coord::DatabaseId, error::Result};
 use tokio::sync::OnceCell;
 
-use crate::database_handle::DatabaseHandle;
+use rtdb_database::DatabaseHandle;
 
 type Slot = Arc<OnceCell<Arc<DatabaseHandle>>>;
 

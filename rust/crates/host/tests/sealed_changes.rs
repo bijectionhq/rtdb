@@ -393,7 +393,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 
 #[tokio::test]
 async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
-    use rtdb_cell::database_handle::{DatabaseHandle, ReadConsistency};
+    use rtdb_database::{DatabaseHandle, ReadConsistency};
     use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
     use tokio_util::sync::CancellationToken;
 
@@ -451,7 +451,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 
 #[tokio::test]
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
-    use rtdb_cell::database_handle::{DatabaseHandle, ReadConsistency, read_progress::InflightBasis};
+    use rtdb_database::{DatabaseHandle, ReadConsistency, read_progress::InflightBasis};
     use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
     use rtdb_typed::query::Answer;
     use tokio_util::sync::CancellationToken;
@@ -857,14 +857,14 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let second = writer.adapter_submit(epoch, [4; 32], submit(3, vec![put(b"c", b"3", b"unit-c")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
     let cancel = tokio_util::sync::CancellationToken::new();
-    use rtdb_cell::database_handle::ReadConsistency;
+    use rtdb_database::ReadConsistency;
     let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, Some(second), None) else { unreachable!() };
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let query = rtdb_adapter_server::protocol::typed_wire::queries(&count_at(db, second).queries).unwrap().remove(0);
-    let follower = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap();
+    let follower = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap();
     let follower = rtdb_session::serving::Attachment::new(follower, Arc::clone(&cell.memory));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
-        let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
+        let head = rtdb_database::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
         let live = rtdb_session::feeds::read_typed(&head, follower.files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
         let (followed, _) = follower.adapter_read_replica(
             vec![query.clone()], bound, until, rtdb_session::feeds::AdapterReadEvidence::None, &scope, &cancel,

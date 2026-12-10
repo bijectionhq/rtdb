@@ -6,6 +6,7 @@
 //! sole key builders, emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no
 //! format-version segment (each record's format lives only in its register envelope).
 
+use rtdb_database::attached::TenantAccess;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -584,19 +585,6 @@ pub struct SurvivingCut {
     pub position: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_micros: Option<i64>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TenantAccess {
-    Hidden,
-    Granted { principals: BTreeSet<String> },
-}
-
-impl TenantAccess {
-    pub fn admits(&self, principal: Option<&str>) -> bool {
-        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
-    }
 }
 
 /// Maximum byte length of the opaque caller label on a database drop.

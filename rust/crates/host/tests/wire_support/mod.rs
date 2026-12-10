@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_cell::PlacementAt;
+use rtdb_database::attached::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use crate::fixtures::placed_cell::PlacedCell;

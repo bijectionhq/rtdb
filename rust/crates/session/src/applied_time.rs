@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use rtdb_cell::database_handle::read_progress::AppliedProgress;
+use rtdb_database::read_progress::AppliedProgress;
 use rtdb_effects::Monotonic;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::time::Instant;

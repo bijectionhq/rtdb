@@ -1,5 +1,9 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
 
+
+/// Default limit for the execution memory available to a serving process.
+pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
+
 use rtdb_value::error::{Anomaly, Result};
 
 /// Finite byte admission shared across retained allocation leases.

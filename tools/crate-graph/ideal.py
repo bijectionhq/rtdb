@@ -23,6 +23,7 @@ BANDS = {
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'source source-kafka source-postgres',
+    'Database serving': 'database',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
@@ -47,6 +48,7 @@ LOWER_LAYERS = {
     'Write path': {'Foundation', 'Storage and log', 'Index'},
     'Query engine': {'Foundation', 'Index'},
     'Ingestion': {'Foundation'},
+    'Database serving': {'Foundation', 'Storage and log', 'Index', 'Write path'},
     'Control plane': {'Foundation', 'Storage and log', 'Index', 'Write path'},
     'Data plane': {'Foundation'},
     'Protocols': {'Foundation'},
@@ -81,8 +83,9 @@ USES = {
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
+    'cell': 'database',
     'auth': 'trust',
-    'session': 'auth cell keys log tx',
+    'session': 'auth cell database keys log tx',
     'adapter-api': 'trust',
     'adapter-server': 'grpc native-api trust log net tx',  # Peer relays carry NetStream.
     'shard-api': 'tx writer',
@@ -152,7 +155,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'session':
         return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS | {'resolve'}
     if src in PROTOCOL_SERVERS:
-        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'session'} or target == 'Foundation'
+        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'session'} or target == 'Foundation'
     return target in LOWER_LAYERS[source]
 
 

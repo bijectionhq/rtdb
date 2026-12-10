@@ -1,3 +1,5 @@
+//! The node-local attached database set and its placement identities.
+
 mod driver;
 pub use driver::{LocalCatalogDriver, LocalPlacement, PlacedOpenPermit};
 
@@ -7,6 +9,9 @@ use imbl::OrdMap;
 use parking_lot::RwLock;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
+use serde::{Deserialize, Serialize};
+
+use crate::DatabaseHandle;
 
 /// The open databases of a set, by name.
 pub type OpenDatabases<A> = OrdMap<String, Arc<A>>;
@@ -229,5 +234,58 @@ mod placement_tests {
                 }
             }
         }
+    }
+}
+
+/// Conservative memory allowance for an open database's retained metadata and live state.
+/// A read-only attachment allocates its queue and writer task only on its first ordered write.
+pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
+
+// Replay also needs space for decoding and applying a log record.
+const PLACED_OPEN_FOOTPRINT: u64 = 8 * AWAKE_IDLE_FOOTPRINT;
+
+pub fn placed_opens_for(memory_bytes: u64) -> usize {
+    usize::try_from(memory_bytes / PLACED_OPEN_FOOTPRINT).unwrap_or(usize::MAX).max(1)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TenantAccess {
+    Hidden,
+    Granted { principals: BTreeSet<String> },
+}
+
+impl TenantAccess {
+    pub fn admits(&self, principal: Option<&str>) -> bool {
+        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
+    }
+}
+
+/// Publishes writer attachments in the local serving catalog and owns its open reservations.
+#[async_trait::async_trait]
+pub trait LocalAttachments: Send + Sync {
+    fn memory(&self) -> &rtdb_budget::memory::MemoryBudget;
+    fn open_utilization(&self) -> f64;
+    fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>>;
+    fn reopen(&self, name: &str) -> Box<dyn Send>;
+    fn attached(&self, name: &str) -> bool;
+
+    async fn attach(
+        &self, name: String, handle: Arc<DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
+        access: Option<TenantAccess>, pool: String, feed_key: Vec<u8>,
+    ) -> Result<()>;
+
+    async fn detach(&self, name: String) -> Result<()>;
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::placed_opens_for;
+
+    #[test]
+    fn placed_open_limit_scales_with_execution_memory() {
+        let memory = 512 << 20;
+        assert_eq!(placed_opens_for(4 * memory), 4 * placed_opens_for(memory));
+        assert_eq!(placed_opens_for(1), 1);
     }
 }

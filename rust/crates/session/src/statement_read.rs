@@ -8,9 +8,9 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_cell::database_handle::held_read::HeldRead;
-use rtdb_cell::database_handle::delivery::DeliveryGrant;
+use rtdb_database::read_files::DatabaseFiles;
+use rtdb_database::held_read::HeldRead;
+use rtdb_database::delivery::DeliveryGrant;
 use rtdb_columnar::{
     ArrowCell, FundedBatch,
     arguments::{

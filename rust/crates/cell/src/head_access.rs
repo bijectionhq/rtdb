@@ -5,7 +5,8 @@ use rtdb_effects::Monotonic;
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
-use crate::records::{NameRecord, TenantAccess, suspension::{Resume, Suspension}};
+use rtdb_database::attached::TenantAccess;
+use crate::records::{NameRecord, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::terminal::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
@@ -14,7 +15,7 @@ use rtdb_writer::DatabaseOpener;
 use uuid::Uuid;
 
 use crate::PoolLogs;
-use crate::database_handle::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_feed::{PoolFeed, PoolFeedVerifier};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
@@ -107,13 +108,13 @@ impl SealedDatabase {
 
     /// An encoded page may have taken long enough for a new closure to overtake its read.
     pub async fn check_family_closure(&self) -> Result<()> {
-        let basis = crate::database_handle::read_progress::InflightBasis::of(&self.head);
+        let basis = rtdb_database::read_progress::InflightBasis::of(&self.head);
         self.handle.require_current_family(&basis).await
     }
 
     pub fn files(&self) -> DatabaseFiles { self.handle.files() }
 
-    pub fn read_tokens(&self) -> crate::database_handle::read_tokens::ReadTokens { self.handle.read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.handle.read_tokens() }
 
     pub fn terminal(&self) -> u64 { self.terminal }
 

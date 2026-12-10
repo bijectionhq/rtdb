@@ -75,7 +75,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        read: rtdb_cell::database_handle::ReplicaRead,
+        read: rtdb_database::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;

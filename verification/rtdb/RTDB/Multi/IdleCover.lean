@@ -31,7 +31,7 @@ Production correspondence (`shells/idle-cover.json`; the marker section's writer
 - `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::{mark_idle, append_control_frame}`.
 - `rust/crates/writer/src/multi/shard/lane.rs`: `drive`, `cover`, `IDLE_MARK`.
 - `rust/crates/writer/src/multi.rs`: `MultiDatabase::follower_shard_heads`.
-- `rust/crates/cell/src/database_handle/sharded_read.rs`: `FollowerPart::complete_through`, `complete_cuts`.
+- `rust/crates/database/src/sharded_read.rs`: `FollowerPart::complete_through`, `complete_cuts`.
 -/
 
 namespace RTDB.Multi.IdleCover

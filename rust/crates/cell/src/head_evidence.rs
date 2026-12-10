@@ -4,7 +4,8 @@ use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, Ro
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
 use crate::registers::Registers;
-use crate::records::{LossStage, NamedRecord, ParkedSeal, TenantAccess};
+use rtdb_database::attached::TenantAccess;
+use crate::records::{LossStage, NamedRecord, ParkedSeal};
 use crate::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},

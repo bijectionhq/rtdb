@@ -5,7 +5,7 @@
         "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
-        "the child’s manifest precedes its entry in the parent’s child index": "let born = Parent \\{ database: parent, birth \\};\\s*edit\\(store, child, \\|lineage\\| \\{\\s*if lineage\\.unlinked \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*match lineage\\.born_of \\{\\s*Some\\(recorded\\) if recorded == born => Ok\\(false\\),\\s*Some\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::FORK_PARENT_CONFLICT,[^\\n]*\\)\\),\\s*None => \\{ lineage\\.born_of = Some\\(born\\); Ok\\(true\\) \\}\\s*\\}\\s*\\}\\)\\.await\\?;\\s*change_child\\(store, parent, child, ChildChange::Link\\(birth\\)\\)\\.await[\\s\\S]*?ChildChange::Link\\(birth\\) => \\{\\s*let expected = Some\\(Parent \\{ database: parent, birth \\}\\);\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*if recorded\\.unlinked \\|\\| recorded\\.born_of != expected \\{[^}]*\\}[^}]*\\}\\s*if birth == Birth::DeclaredLoss \\{ loss\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?; \\}\\s*entry\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?;",
+        "the child\u2019s manifest precedes its entry in the parent\u2019s child index": "let born = Parent \\{ database: parent, birth \\};\\s*edit\\(store, child, \\|lineage\\| \\{\\s*if lineage\\.unlinked \\{ return Err\\(unlinked\\(\\)\\); \\}\\s*match lineage\\.born_of \\{\\s*Some\\(recorded\\) if recorded == born => Ok\\(false\\),\\s*Some\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::FORK_PARENT_CONFLICT,[^\\n]*\\)\\),\\s*None => \\{ lineage\\.born_of = Some\\(born\\); Ok\\(true\\) \\}\\s*\\}\\s*\\}\\)\\.await\\?;\\s*change_child\\(store, parent, child, ChildChange::Link\\(birth\\)\\)\\.await[\\s\\S]*?ChildChange::Link\\(birth\\) => \\{\\s*let expected = Some\\(Parent \\{ database: parent, birth \\}\\);\\s*let recorded = lineage\\(store, child\\)\\.await\\?;\\s*if recorded\\.unlinked \\|\\| recorded\\.born_of != expected \\{[^}]*\\}[^}]*\\}\\s*if birth == Birth::DeclaredLoss \\{ loss\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?; \\}\\s*entry\\.write\\(store, framed\\(FORMAT, b\"\"\\)\\)\\.await\\?;",
         "the successor lookup distinguishes a fork a different birth and a missing manifest": "if !contains\\(store, &child_entry\\(parent, CHILDREN, child\\)\\?\\)\\.await\\? \\{ return Ok\\(ChildBirth::NotForked\\); \\}\\s*let child = lineage\\(store, child\\)\\.await\\?;\\s*if child\\.unlinked \\{ return Ok\\(ChildBirth::NotForked\\); \\}\\s*Ok\\(match child\\.born_of\\s+\\{\\s+Some\\(Parent\\s+\\{\\s+database,\\s+birth:\\s+Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\}\\s+\\}\\)\\s+if\\s+database\\s+==\\s+parent\\s+=>\\s+ChildBirth::Forked\\s+\\{\\s+at,\\s+as_of\\s+\\},\\s+Some\\(_\\)\\s+=>\\s+ChildBirth::NotForked,\\s+None\\s+=>\\s+ChildBirth::Unrecorded,\\s+\\}\\)"
       }
     },
@@ -48,7 +48,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::DATABASE_NOT_HELD,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version,\\s+decision\\s+\\}\\s+=>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.parked_version\\(db,\\s+expected_version\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.end_parked\\(db,\\s+version,\\s+&decision\\)\\.await"
+        "a local writer is parked before routing and an ended local head uses recovery": "async\\s+fn\\s+parked_version\\(&self,\\s+db:\\s+Db,\\s+expected_version:\\s+u64\\)\\s+->\\s+Result<u64>\\s+\\{\\s*match\\s+self\\.seats\\.locate\\(db\\)\\.await\\?\\s+\\{\\s*Some\\(\\(version,\\s+Place::Here\\)\\)\\s+if\\s+version\\s+==\\s+expected_version\\s+=>\\s+Ok\\(self\\.seats\\.park\\(db\\)\\.await\\?\\.version\\.0\\),\\s*Some\\(\\(_,_?\\s*Place::Writer\\(_\\)\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_database::errors::DATABASE_NOT_HELD,[\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version,\\s+decision\\s+\\}\\s+=>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.parked_version\\(db,\\s+expected_version\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.end_parked\\(db,\\s+version,\\s+&decision\\)\\.await"
       }
     },
     {
@@ -207,10 +207,17 @@
     },
     {
       "paths": [
+        "rust/crates/database/src/errors.rs"
+      ],
+      "require": {
+        "DATABASE_NOT_HELD is declared rtdb.node/database-not-held with kind Kind::Route(RouteRefusal::NotHere { redirect: None })": "pub\\s+const\\s+DATABASE_NOT_HELD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.node/database\\-not\\-held\",\\s*Kind::Route\\(RouteRefusal::NotHere\\s*\\{\\s*redirect:\\s*None\\s*\\}\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/errors.rs"
       ],
       "require": {
-        "DATABASE_NOT_HELD is declared rtdb.node/database-not-held with kind Kind::Route(RouteRefusal::NotHere { redirect: None })": "pub\\s+const\\s+DATABASE_NOT_HELD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.node/database\\-not\\-held\",\\s*Kind::Route\\(RouteRefusal::NotHere\\s*\\{\\s*redirect:\\s*None\\s*\\}\\),?\\s*\\);",
         "TERMINAL_SUCCESSOR_UNRECORDED is declared rtdb.multi/terminal-successor-unrecorded with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+TERMINAL_SUCCESSOR_UNRECORDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/terminal\\-successor\\-unrecorded\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);"
       }
     }

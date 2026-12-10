@@ -9,7 +9,7 @@ const ORDERED_KIND: &str = "ordered-index";
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_session::node_runtime::NodeServices;
-use rtdb_cell::PlacementAt;
+use rtdb_database::attached::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_session::session::Session;
 use rtdb_session::session::AutonomousTxOptions;

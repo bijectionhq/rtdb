@@ -8,8 +8,8 @@
   ],
   "min_verified_functions": 4,
   "required_functions": {
-    "proof::egress_gate::admits_egress": "rust/crates/cell/src/database_handle/delivery/egress/gate.rs",
-    "proof::egress_gate::admits_restrict": "rust/crates/cell/src/database_handle/delivery/egress/gate.rs",
+    "proof::egress_gate::admits_egress": "rust/crates/database/src/delivery/egress/gate.rs",
+    "proof::egress_gate::admits_restrict": "rust/crates/database/src/delivery/egress/gate.rs",
     "proof::egress_requires_open_socket_live_cutoff_and_grants": "verification/verus/retained_store_delivery/proof.rs",
     "proof::restrict_requires_open_socket_and_live_deadlines": "verification/verus/retained_store_delivery/proof.rs"
   },
@@ -17,14 +17,14 @@
     "egress_ignores_closed_socket": {
       "mutate": [
         {
-          "file": "rust/crates/cell/src/database_handle/delivery/egress/gate.rs",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
           "find": "    !closed && cutoff_live && grants_live",
           "replace": "    cutoff_live && grants_live"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/database_handle/delivery/egress/gate.rs",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
           "function": "admits_egress",
           "category": "postcondition not satisfied"
         }
@@ -34,14 +34,14 @@
     "restrict_ignores_expired_prior_cutoff": {
       "mutate": [
         {
-          "file": "rust/crates/cell/src/database_handle/delivery/egress/gate.rs",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
           "find": "    !closed && new_live && prior_live",
           "replace": "    !closed && new_live"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/database_handle/delivery/egress/gate.rs",
+          "file": "rust/crates/database/src/delivery/egress/gate.rs",
           "function": "admits_restrict",
           "category": "postcondition not satisfied"
         }

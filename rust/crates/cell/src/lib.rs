@@ -30,19 +30,15 @@
 
 #![recursion_limit = "256"]
 
-pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
-
 pub(crate) fn wall_millis(wall: &dyn rtdb_effects::WallClock) -> i64 {
     wall.now().as_millis().max(0)
 }
 
 pub mod errors;
-pub mod adapter_lifecycle;
 pub(crate) mod admin;
 pub mod agent;
 pub mod control;
 pub mod grant_roots;
-pub mod database_handle;
 pub mod databases;
 pub mod decide;
 pub mod due;
@@ -63,10 +59,7 @@ pub mod seat;
 pub mod standing;
 pub mod lifecycle;
 pub mod log_registers;
-pub use adapter_lifecycle::{ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
 pub use rtdb_writer::{FloorClamp, FloorHolder, FloorRaise};
-mod local_catalog;
-pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod followers;
 pub mod pool_reads;
 pub mod peer;
@@ -74,7 +67,6 @@ pub mod peer_protocol;
 pub(crate) mod rank;
 pub mod records;
 pub mod registers;
-pub mod replica;
 pub mod residency;
 pub mod routing;
 pub mod membership;
@@ -101,3 +93,5 @@ pub mod name;
 pub use name::DatabaseName;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+mod serving_tests;

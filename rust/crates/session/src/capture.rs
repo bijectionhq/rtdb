@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
-use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_cell::database_handle::held_read::HeldRead;
+use rtdb_database::read_files::DatabaseFiles;
+use rtdb_database::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, OverlaidCapture};
 use rtdb_value::labels::ReaderScope;
@@ -52,7 +52,7 @@ pub struct TransactionCapture<A> {
     pub attachment: Weak<A>,
     pub capture: OverlaidCapture,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
-    pub inflight: rtdb_cell::database_handle::read_progress::InflightBasis,
+    pub inflight: rtdb_database::read_progress::InflightBasis,
     pub claim_reads: Arc<rtdb_keys::claim_reads::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
     pub current_time: Timestamp,

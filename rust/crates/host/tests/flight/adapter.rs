@@ -281,12 +281,12 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        _: rtdb_cell::database_handle::ReplicaRead,
+        _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(
-            rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(reader)), Arc::clone(&self.readers.memory),
+            rtdb_database::DatabaseHandle::open(std::sync::Arc::new(reader)), Arc::clone(&self.readers.memory),
         ))))
     }
 
@@ -374,11 +374,11 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        _: rtdb_cell::database_handle::ReplicaRead,
+        _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
-        let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await)).await?;
+        let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await)).await?;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
@@ -404,7 +404,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for RelayToFollower {
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        _: rtdb_cell::database_handle::ReplicaRead,
+        _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.follower.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
@@ -478,7 +478,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for CountingNode {
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
-        _: rtdb_cell::database_handle::ReplicaRead,
+        _: rtdb_database::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         self.replica_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(rtdb_value::error::Anomaly::gone("This test's replica serves no read"))
@@ -1140,7 +1140,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
 mod writer_scope {
     use super::*;
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
-    use rtdb_cell::PlacementAt;
+    use rtdb_database::attached::PlacementAt;
     use rtdb_session::serving::Attachment;
     use rtdb_cell::registers::{Registers};
     use crate::fixtures::placed_cell::PlacedCell;
@@ -1284,7 +1284,7 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, _, seat) = start(&cell, &registers).await;
         let successor = Arc::new(Attachment::new(
-            rtdb_cell::database_handle::DatabaseHandle::open(
+            rtdb_database::DatabaseHandle::open(
                 std::sync::Arc::new(suspension::successor(&cell, DATABASE, 2, epoch).await),
             ),
             Arc::clone(&cell.memory),
@@ -1345,7 +1345,7 @@ mod erase {
     use rtdb_adapter_server::protocol::typed_rows;
     use rtdb_adapter_server::data::service::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
-    use rtdb_cell::PlacementAt;
+    use rtdb_database::attached::PlacementAt;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::placed_cell::PlacedCell;
     use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
@@ -1530,7 +1530,7 @@ mod erase {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
-            let initial = Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory));
+            let initial = Attachment::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.adapter_writer(&cancellation).await.unwrap();
             let binding = rtdb_adapter_server::protocol::WriterBinding {
@@ -1546,7 +1546,7 @@ mod erase {
             receipt.basis.position()
         };
         let suspended_writer = crate::fixtures::suspension::suspended(&cell, DATABASE, 1, fence).await;
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory)));
+        let serving = Arc::new(Attachment::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory)));
         let epoch = serving.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(

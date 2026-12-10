@@ -23,7 +23,7 @@ use crate::protocol::{
     interests::{Admission, InterestId, InterestIndex},
     verbs::WitnessAdvances,
 };
-use rtdb_cell::database_handle::{MinCut, ReplicaRead};
+use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
@@ -367,7 +367,7 @@ impl ReadCall {
     /// table's definition there, each interest's as its own scope reads them, matched through the feed's interest
     /// index and paged by batch, or the marker of the restore the position sits in.
     async fn poll_changes(
-        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_cell::database_handle::read_capture::CapturedHead>,
+        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_database::read_capture::CapturedHead>,
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
         let polled = if request.interests.tables().next().is_none() {
@@ -517,7 +517,7 @@ impl FeedPort {
 
     async fn witness_advances(
         &self, interests: &InterestIndex<ReadCall>,
-        head: Option<&rtdb_cell::database_handle::read_capture::CapturedHead>,
+        head: Option<&rtdb_database::read_capture::CapturedHead>,
     ) -> (WitnessAdvances, Vec<(InterestId, Reason)>) {
         let mut advances = WitnessAdvances::default();
         let mut invalid = Vec::new();
@@ -788,10 +788,10 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         Ok(match state {
-            rtdb_cell::ErasureState::Pending { erased, target, erase_by, family_masked } => {
+            rtdb_database::erase_status::ErasureState::Pending { erased, target, erase_by, family_masked } => {
                 EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked }
             }
-            rtdb_cell::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
+            rtdb_database::erase_status::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
                 let mut receipt = purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence);
                 self.seal_receipt(&mut receipt)?;
                 EraseStatus::Purged(receipt)
@@ -971,24 +971,24 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
 pub(crate) fn purge_receipt(
     erasure: bytes::Bytes, erased: proto::Cut, observed: rtdb_value::timestamp::Timestamp, target: rtdb_value::timestamp::Timestamp,
     erase_by: rtdb_value::timestamp::Timestamp,
-    evidence: rtdb_cell::PurgeEvidence,
+    evidence: rtdb_database::erase_status::PurgeEvidence,
 ) -> proto::PurgeReceipt {
     use proto::surface_purge::Status;
     let surfaces = evidence.surfaces.into_iter().map(|line| proto::SurfacePurge {
         surface: match line.surface {
-            rtdb_cell::StoreSurface::Pages => proto::PurgeSurface::Pages,
-            rtdb_cell::StoreSurface::Log => proto::PurgeSurface::Log,
-            rtdb_cell::StoreSurface::Objects => proto::PurgeSurface::Objects,
-            rtdb_cell::StoreSurface::Backups => proto::PurgeSurface::Backups,
-            rtdb_cell::StoreSurface::Derived => proto::PurgeSurface::Derived,
-            rtdb_cell::StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
-            rtdb_cell::StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
-            rtdb_cell::StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
+            rtdb_database::erase_status::StoreSurface::Pages => proto::PurgeSurface::Pages,
+            rtdb_database::erase_status::StoreSurface::Log => proto::PurgeSurface::Log,
+            rtdb_database::erase_status::StoreSurface::Objects => proto::PurgeSurface::Objects,
+            rtdb_database::erase_status::StoreSurface::Backups => proto::PurgeSurface::Backups,
+            rtdb_database::erase_status::StoreSurface::Derived => proto::PurgeSurface::Derived,
+            rtdb_database::erase_status::StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
+            rtdb_database::erase_status::StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
+            rtdb_database::erase_status::StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
         } as i32,
         status: Some(match line.state {
-            rtdb_cell::SurfaceState::Pending => Status::Pending(proto::Empty {}),
-            rtdb_cell::SurfaceState::Deleted => Status::Deleted(proto::Empty {}),
-            rtdb_cell::SurfaceState::Punctured => Status::Punctured(proto::Empty {}),
+            rtdb_database::erase_status::SurfaceState::Pending => Status::Pending(proto::Empty {}),
+            rtdb_database::erase_status::SurfaceState::Deleted => Status::Deleted(proto::Empty {}),
+            rtdb_database::erase_status::SurfaceState::Punctured => Status::Punctured(proto::Empty {}),
         }),
         deleted_count: line.deleted,
         punctured_count: line.punctured,
@@ -1100,9 +1100,9 @@ mod tests {
 
         /// The bounded read a request names: a replica is bound only to one.
         fn bounded(request: &ReadRequest) -> ReplicaRead {
-            match rtdb_cell::database_handle::ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) {
-                rtdb_cell::database_handle::ReadConsistency::Bounded(read) => read,
-                rtdb_cell::database_handle::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),
+            match rtdb_database::ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) {
+                rtdb_database::ReadConsistency::Bounded(read) => read,
+                rtdb_database::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),
             }
         }
 
@@ -1524,7 +1524,7 @@ mod tests {
                 ReaderScope::PublicOnly.for_decision(), &cancellation,
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
@@ -1581,7 +1581,7 @@ mod tests {
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
@@ -1610,7 +1610,7 @@ mod tests {
             define(&writer).await;
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
@@ -1636,7 +1636,7 @@ mod tests {
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
+            let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Attachment::new(followed, Arc::clone(&cell.memory));
             for evidence in [
                 rtdb_session::feeds::AdapterReadEvidence::None,
@@ -1645,7 +1645,7 @@ mod tests {
             ] {
                 let refused = follower.adapter_read(Vec::new(), None, evidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.err()
                     .expect("a replica refuses a head read");
-                assert_eq!(refused.code, rtdb_cell::errors::DATABASE_NOT_HELD);
+                assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
             }
             writer.adapter_read(Vec::new(), None, rtdb_session::feeds::AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new())
                 .await.expect("the writer answers a head read at its confirmed head");
@@ -1668,7 +1668,7 @@ mod tests {
 
     #[test]
     fn a_purge_receipt_carries_every_surface_its_bounds_and_the_family_root_first() {
-        use rtdb_cell::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+        use rtdb_database::erase_status::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
         use rtdb_value::timestamp::Timestamp;
         let (root, child) = (uuid::Uuid::from_bytes([1; 16]), uuid::Uuid::from_bytes([2; 16]));
         let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64| {

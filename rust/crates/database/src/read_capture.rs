@@ -323,7 +323,7 @@ fn all_tables(head: &HeadState) -> Result<Vec<TableRef>> {
 
 fn within_residency(loading: usize, budget: usize) -> Result<()> {
     if loading <= budget { return Ok(()); }
-    Err(crate::residency::ResidencyOverload::AwakeState.into_anomaly_with(
+    Err(rtdb_value::error::Anomaly::overloaded(rtdb_value::error::Overload::AwakeState,
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 

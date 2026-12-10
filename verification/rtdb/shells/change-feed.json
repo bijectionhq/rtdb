@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/retained_batches.rs"
+        "rust/crates/database/src/retained_batches.rs"
       ],
       "require": {
         "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read_applied_batches\\b(?:(?!\\n\\}).)*?let current = head\\.cut\\(\\);(?:(?!\\n\\}).)*?upper\\.min\\(current\\.basis\\.position\\(\\)\\)(?:(?!\\n\\}).)*?rtdb_fold_persisted::read::check_erasure_pending\\(head\\.fold\\(\\), from, &tables\\)\\.await\\?;\\s*let snapshot = read_capture::read\\(head\\.fold\\(\\), current, &tables\\)\\.await\\?",
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/ordered_reads.rs"
+        "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
         "the change-feed snapshot applies erase masking before range filtering": "(?s)pub async fn open\\(.*?rtdb_fold_persisted::read::check_erasure_pending\\(head, cut, &table_list\\)\\.await\\?;.*?let erasures = rtdb_fold_persisted::read::masks\\(&head\\);.*?pub async fn seek\\(.*?let counts = \\|events: &\\[StoredEvent\\]\\| self\\.visible\\(table, events\\)\\.is_some\\(\\);\\s*let seek = self\\.storage\\.seek_ranges\\(&self\\.head, table, self\\.cut, &seeks, &counts, &mut budget\\.0\\)\\.await\\?;.*?pub fn visible<'e>\\(.*?visible\\(events, self\\.cut\\.system_time, \\|event\\| rtdb_fold_persisted::snapshot::hides_stored_event\\(&self\\.erasures, table, event\\)\\).*?fn visible\\(.*?if let StoredOperation::Erase = event\\.operation \\{\\s*erased_from\\.observe\\(event\\);\\s*\\}.*?\\.filter\\(\\|event\\| !erased\\(event\\) && !erased_from\\.covers\\(event\\)\\)\\s*\\.filter\\(\\|event\\| event\\.system_from <= at\\)"

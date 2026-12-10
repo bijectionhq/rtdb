@@ -142,7 +142,7 @@ fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
 }
 
 fn not_held(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
+    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: this node does not write it"))
 }
 
 fn ended(db: Db) -> Anomaly {
@@ -626,7 +626,7 @@ impl Seats {
             return Err(head_moved(db, format!("expected version {version}, found {}", observed.head.version.0)));
         }
         if !matches!(observed.head.value, Head::Cold(..)) {
-            return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
+            return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
         }
         let time_micros = self.cut_time(db, target_position).await?;
         let to = TerminalCut { position: target_position, time_micros };
@@ -1044,7 +1044,7 @@ impl Seats {
                 None => {
                     let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                     let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                        .witness(crate::due_runner::fresh_nonce()).await?.upper();
+                        .witness(rtdb_log::time::fresh_nonce()).await?.upper();
                     let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
                     match &selection {
                         Some((filter, cut)) => database.filtered_birth(child.0, &origin, window, filter, *cut, Some(staging)).await,
@@ -1121,7 +1121,7 @@ impl Seats {
     async fn loss_successor_root(&self, lost: Db, successor: Db) -> Result<(Bytes, RootBasis)> {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
-        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(crate::due_runner::fresh_nonce()).await?.upper();
+        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(lost.0)).witness(rtdb_log::time::fresh_nonce()).await?.upper();
         let (cold, basis) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(checkpoint, successor.0, birth_time).await?
@@ -1232,7 +1232,7 @@ impl Seats {
 
     /// The keepers' witnessed time, checked against this cell: a fork's evidence expires by it.
     pub async fn fork_time(&self) -> Result<(i64, i64)> {
-        let nonce = crate::due_runner::fresh_nonce();
+        let nonce = rtdb_log::time::fresh_nonce();
         let witness = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
         let time = witness.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
             Anomaly::from_code(crate::errors::WITNESS_UNCHECKED, format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
@@ -1257,7 +1257,7 @@ impl Seats {
         match decide::place(&head, self.me) {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
-                return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
+                return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
             }
             Place::Here | Place::Parked { .. } => {}
         }

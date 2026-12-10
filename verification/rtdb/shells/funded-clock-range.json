@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/transaction.rs"
+        "rust/crates/database/src/transaction.rs"
       ],
       "require": {
         "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, not_after: Timestamp, claim: Claim,[\\s\\S]*?let\\s+then\\s*=\\s*Effects\\s*\\{\\s*catalog:\\s*self\\.0,\\s*rows:\\s*self\\.1\\s*\\};[\\s\\S]*?window:\\s*Window\\s*\\{\\s*not_after:\\s*Some\\(not_after\\),\\s*\\.\\.Window::default\\(\\)\\s*\\},\\s*guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+then,"
@@ -153,7 +153,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/placement.rs"
+        "rust/crates/database/src/placement.rs"
       ],
       "require": {
         "a write is anchored at its first place, at home when home owns it": "pub\\s+fn\\s+anchor_write\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*Option<WriteRoute>\\s*\\{\\s*let\\s+place\\s*=\\s*match\\s+places\\s*\\{\\s*Some\\(places\\)\\s*=>\\s*\\*places\\.first\\(\\)\\?,\\s*None\\s*=>\\s*Place::Home,\\s*\\};\\s*let\\s+shard\\s*=\\s*self\\.ranges\\.owner\\(place\\)\\.shard;\\s*let\\s+anchor\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*Place::Home\\s*\\}\\s*else\\s*\\{\\s*place\\s*\\};\\s*Some\\(WriteRoute\\s*\\{\\s*shard,\\s*anchor\\s*\\}\\)\\s*\\}"

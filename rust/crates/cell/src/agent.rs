@@ -49,7 +49,8 @@ use admission::AdmissionOptions;
 use disposal::DisposalRunner;
 use mover::Mover;
 use pool_acts::PoolActs;
-use residency::{JOB_BACKSTOP, LocalAttachments, Residency, ServingEnd};
+use rtdb_database::attached::LocalAttachments;
+use residency::{JOB_BACKSTOP, Residency, ServingEnd};
 
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 /// How long a node waits to reach one control replica before it tries the next.

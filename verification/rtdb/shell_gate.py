@@ -6607,7 +6607,7 @@ class ShellTests(unittest.TestCase):
              "Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_FILTER,",
              "Anomaly::from_code(crate::errors::SPLIT_CHILD_NOT_RESERVED,"),
             ("terminal-successor", "a local writer is parked before routing and an ended local head uses recovery",
-             "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD,",
+             "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD,",
              "Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::WRITER_MOVING,"),
             ("terminal-successor", "an unrecorded fork refuses retryably",
              "Anomaly::from_code(crate::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(",

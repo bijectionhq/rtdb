@@ -4,7 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use crate::SharedPlans;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_cell::LocalCatalog;
+use rtdb_database::attached::LocalCatalog;
 use super::{Database, database::DatabaseFactory};
 
 /// Transactions refused `rtdb/serialization-failure` at commit after their client read inside them; Prometheus shows it

@@ -193,6 +193,17 @@ The source contract tests may assemble a `rtdb-net` memory transport.
 Neither source adapter uses `rtdb-query`, even as a dev-dependency (see [Forbidden edges](#forbidden-edges)).
 Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `IncidentSink`, `SecretVault`, `OutboundConnector`).
 
+## Database serving
+
+**Crate.** `rtdb-database`.
+
+The database layer owns the serving handle, followed replicas, the node-local attachment catalog and its placement identities, and recorded erase status.
+The cell supplies scope admission for pool readers and controls the lifetime of the writer seats.
+The serving handle keeps its writer private and cancels bound work when its last owner drops.
+
+The database layer uses Foundation, non-leaf Storage and log, Index, and the Write path.
+The cell, session and protocols use its serving and placement contracts.
+
 ## 7. Control plane
 
 **Crates.** `rtdb-cell`, `rtdb-edge`.

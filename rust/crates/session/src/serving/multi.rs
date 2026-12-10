@@ -10,25 +10,25 @@ use crate::feeds::{
     ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
     StreamFeed, change_page, merged_change_page,
 };
-use rtdb_cell::database_handle::transaction::OrderedReceipt;
-use rtdb_cell::database_handle::read_tokens::ReadTokens;
-use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, read_progress::InflightBasis};
-use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
+use rtdb_database::transaction::OrderedReceipt;
+use rtdb_database::read_tokens::ReadTokens;
+use rtdb_database::read_files::DatabaseFiles;
+use rtdb_database::{AttachmentHealth, DatabaseHandle, read_progress::InflightBasis};
+use rtdb_database::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::TimedCut as Cut;
 use {
     rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector},
+    rtdb_database::read_selector::{ReadPoint, ReadSelector},
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 
-use rtdb_cell::database_handle::read_progress::AppliedProgress;
+use rtdb_database::read_progress::AppliedProgress;
 use crate::{AdmittedQuery, ServingScope, cut};
-use rtdb_cell::database_handle::{MinCut, ReplicaCut, ReplicaRead, held_read::HeldRead, read_capture::DatabaseRead};
+use rtdb_database::{MinCut, ReplicaCut, ReplicaRead, held_read::HeldRead, read_capture::DatabaseRead};
 
 
 /// Where a typed read is answered: the head, an exact retained position, or the admitted cut at or above a min cut.
@@ -49,11 +49,11 @@ enum TypedCut {
 #[derive(Clone, Debug)]
 pub enum AttachmentAccess {
     Open,
-    Granted(rtdb_cell::records::TenantAccess),
+    Granted(rtdb_database::attached::TenantAccess),
 }
 
 impl AttachmentAccess {
-    pub fn from_option(access: Option<rtdb_cell::records::TenantAccess>) -> Self {
+    pub fn from_option(access: Option<rtdb_database::attached::TenantAccess>) -> Self {
         match access {
             None => Self::Open,
             Some(access) => Self::Granted(access),
@@ -206,7 +206,7 @@ impl MultiFollower {
             admission.require_cut(cuts.cut.basis.position())?;
             return cuts.admitted().map(HeldRead::from);
         }
-        let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
+        let selected = rtdb_database::read_capture::resolve(&head, &self.serving.storage, at).await?;
         admission.require_cut(selected.basis.position())?;
         HeldRead::at(&head, selected)
     }
@@ -227,7 +227,7 @@ impl MultiFollower {
                     }
                     return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis), &admission).await.map(drop);
                 }
-                rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
+                rtdb_database::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -283,7 +283,7 @@ impl Attachment {
         self
     }
 
-    pub fn with_tenant_access(mut self, access: Option<rtdb_cell::records::TenantAccess>) -> Self {
+    pub fn with_tenant_access(mut self, access: Option<rtdb_database::attached::TenantAccess>) -> Self {
         self.access = AccessRegister::new(AttachmentAccess::from_option(access));
         self
     }
@@ -478,7 +478,7 @@ impl AdapterLifecyclePort<'_> {
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
     /// The held-copy count is read from the erase's own batch.
-    pub async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {
+    pub async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<rtdb_database::erase_status::ErasureState> {
         self.0.erase_status(position, cancellation).await
     }
 }
@@ -524,12 +524,12 @@ impl QueryPort<'_> {
 
     pub async fn release_read(
         &self, _generation: Option<u64>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_cell::database_handle::delivery::ReleasePermit>> {
+    ) -> Result<Option<rtdb_database::delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
             let monotonic = self.0.handle.monotonic();
             let started = monotonic.now();
-            Ok(admitted.map(|permit| rtdb_cell::database_handle::delivery::release_permit(started, permit.into_guard(), monotonic)))
+            Ok(admitted.map(|permit| rtdb_database::delivery::release_permit(started, permit.into_guard(), monotonic)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -765,7 +765,7 @@ impl Attachment {
                             None
                         }
                     };
-                    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
+                    let cut = rtdb_database::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
                     let register = match exact {
                         Some(position) => head.census_register_at(position).clone(),
                         None => head.census_register().clone(),
@@ -927,7 +927,7 @@ impl Attachment {
         self.serve(async { self.handle.raise_floor(requested).await }).await
     }
 
-    pub(crate) async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {
+    pub(crate) async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_database::erase_status::ErasureState> {
         self.serve(async {
             let head = self.current_head().await?;
             let current = head.cut();

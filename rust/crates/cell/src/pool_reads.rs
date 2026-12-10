@@ -4,19 +4,21 @@
 //! tenant's provisioned access admits the caller, and the read is served from a followed handle ([`Followers`]) whose
 //! replica folds the database's log. Only a read bounded by its own cut ([`ReplicaRead`]) reaches a followed handle: a
 //! linearizable read goes to the database's writer. Nothing here reads a seat: the reader's scope check reads the database's own log
-//! ([`crate::database_handle::open_adapter_reader`]), so a process that seats no writer serves the same reads under
+//! ([`open_adapter_reader`]), so a process that seats no writer serves the same reads under
 //! the same checks.
 
-use rtdb_log::PoolLog;
+use rtdb_log::{PoolLog, log_error};
+use crate::standing::{Standing, StandingScope};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;
 
-use crate::database_handle::{DatabaseHandle, ReplicaRead};
+use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::Followers;
-use crate::records::{NameRecord, TenantAccess};
+use rtdb_database::attached::TenantAccess;
+use crate::records::{NameRecord};
 use crate::registers::Registers;
 
 /// What a pool member's reads are built over.
@@ -73,7 +75,7 @@ impl PoolReads {
     /// followed databases. A linearizable read has no [`ReplicaRead`], so it never reaches a replica.
     pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {
         self.followers.follow(db_id, || {
-            crate::database_handle::open_adapter_reader(&self.pool, &self.log, &self.opener, db_id)
+            open_adapter_reader(&self.pool, &self.log, &self.opener, db_id)
         }).await
     }
 
@@ -86,6 +88,22 @@ impl PoolReads {
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
         Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
     }
+}
+
+/// Follows `db_id` of `pool` for adapter reads from its current head in `log`, opened through `opener`, with the scope
+/// check its reads run.
+pub(crate) async fn open_adapter_reader(
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: rtdb_value::coord::DatabaseId,
+) -> Result<DatabaseHandle> {
+    let db = Db(db_id.uuid());
+    let read = log.database(db.0);
+    let head = read.head().await.map_err(log_error)?;
+    rtdb_log::checked_head(&read, &head.value)?;
+    let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
+    Standing::decode(&control)?.require_unquarantined(db)?;
+    let buffers = opener.buffers();
+    let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
+    DatabaseHandle::follow_pool(Arc::new(database), Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) })).await
 }
 
 #[cfg(test)]
@@ -103,7 +121,7 @@ mod tests {
         cell.create(id).await;
         let pool = Pool::new(CellLogs::scope().pool.to_string());
         let log = cell.logs().observer_pool();
-        let reader = crate::database_handle::open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id)).await.unwrap();
+        let reader = open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id)).await.unwrap();
         assert!(reader.follows());
         assert_eq!(
             reader.adapter_scope(1, Some("another-pool")).await.unwrap_err().code,

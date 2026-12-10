@@ -13,7 +13,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
@@ -65,7 +65,7 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     _reservation: Arc<MemoryReservation>,
-    egress: Arc<rtdb_cell::database_handle::delivery::egress::ConnectionEgress>,
+    egress: Arc<rtdb_database::delivery::egress::ConnectionEgress>,
     routed_delivery: bool,
 }
 
@@ -97,7 +97,7 @@ impl Call {
     ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
         let mut headers = self.response(())?.metadata().clone();
         let cutoff = if self.routed_delivery {
-            rtdb_cell::database_handle::delivery::egress::routed_answer_cutoff(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
+            rtdb_database::delivery::egress::routed_answer_cutoff(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
         } else { None };
         if let Some(cutoff) = &cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
@@ -370,7 +370,7 @@ pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T,
 
 pub(crate) async fn action_result_stream(
     call: Call, values: Vec<Result<flight::Result, Status>>,
-    plaintext: rtdb_cell::database_handle::delivery::AnswerRead,
+    plaintext: rtdb_database::delivery::AnswerRead,
 ) -> Result<Response<Output<flight::Result>>, Status> {
     if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
     let first = call.cancellation.run_until_cancelled(plaintext.grant()).await.ok_or_else(cancelled)?.map_err(status)?;

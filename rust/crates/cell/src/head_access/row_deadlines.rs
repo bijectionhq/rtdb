@@ -565,11 +565,11 @@ fn changed() -> Anomaly {
 const ROW_DEADLINE_VISIBILITY_READ_BYTES: u64 = 64 << 20;
 
 async fn row_is_visible(
-    head: &crate::database_handle::read_capture::CapturedHead,
-    storage: &crate::database_handle::read_files::DatabaseFiles,
+    head: &rtdb_database::read_capture::CapturedHead,
+    storage: &rtdb_database::read_files::DatabaseFiles,
     row: &RowAddress,
 ) -> Result<bool> {
-    use crate::database_handle::{ordered_reads::SeenRangeErase, read_capture};
+    use rtdb_database::{ordered_reads::SeenRangeErase, read_capture};
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
     use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
@@ -579,7 +579,7 @@ async fn row_is_visible(
     let mut through = row.row_key.clone();
     through.push(0);
     let bounds = [(row.row_key.clone(), Some(through.clone()))];
-    let mut budget = crate::database_handle::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
+    let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
     let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
     let masks = rtdb_fold_persisted::read::masks(head.fold());
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {

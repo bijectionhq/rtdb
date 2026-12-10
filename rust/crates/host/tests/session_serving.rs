@@ -8,11 +8,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell::database_handle::held_read::HeldRead;
-use rtdb_cell::database_handle::read_capture::CapturedHead;
-use rtdb_cell::database_handle::read_progress::InflightBasis;
-use rtdb_cell::database_handle::read_selector::ReadSelector;
-use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle};
+use rtdb_database::held_read::HeldRead;
+use rtdb_database::read_capture::CapturedHead;
+use rtdb_database::read_progress::InflightBasis;
+use rtdb_database::read_selector::ReadSelector;
+use rtdb_database::{AttachmentHealth, DatabaseHandle};
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
 use rtdb_session::ServingScope;
@@ -408,7 +408,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
 
 #[tokio::test]
 async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
-    use rtdb_cell::database_handle::transaction::OrderedTransaction;
+    use rtdb_database::transaction::OrderedTransaction;
     use rtdb_keys::claims::{ClaimEvidence, ClaimFootprint, ClaimRegion};
     use rtdb_tx::transact::{Guard, Version};
     use rtdb_value::{error::ForbiddenKind, labels::ReaderScope};
@@ -587,7 +587,7 @@ fn single(key: u8, op: impl Into<Effects>) -> GuardedWrite {
 
 /// The read `reply` admits at `at`, whose statements each open the tables they scan.
 async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelector) -> Result<HeldRead> {
-    rtdb_cell::database_handle::read_capture::admit(&reply, writer.files(), at).await.map(HeldRead::from)
+    rtdb_database::read_capture::admit(&reply, writer.files(), at).await.map(HeldRead::from)
 }
 
 /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
@@ -729,7 +729,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
     let (_cell, _, writer, written, _, seat) = erased_in_a_flushed_file().await;
     let head = writer.handle().coalesced_head().await.unwrap();
     let notes = [TableRef::new("public", "notes")];
-    let below = rtdb_cell::database_handle::read_capture::exact(&head, writer.files(), written).await.unwrap();
+    let below = rtdb_database::read_capture::exact(&head, writer.files(), written).await.unwrap();
     head.read(below, &notes).await.unwrap();
     let unread = fixtures::lineage::without_lineage_erasures(seat.maintenance().applied_head().await.unwrap());
     assert_eq!(unread.read(below, &notes).await.unwrap_err().code.name, "rtdb/erased-since-basis");
@@ -3003,10 +3003,10 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     let handle1 = DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await));
     let head1 = handle1.coalesced_head().await.unwrap();
     let files1 = handle1.files();
-    let exact_refused = rtdb_cell::database_handle::read_capture::exact(&head1, &files1, third.basis).await.unwrap_err();
+    let exact_refused = rtdb_database::read_capture::exact(&head1, &files1, third.basis).await.unwrap_err();
     assert_eq!(exact_refused.code.name, rtdb_value::error::CUT_UNDONE);
-    assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
-    assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
+    assert_eq!(rtdb_database::read_capture::resolve(&head1, &files1, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
+    assert_eq!(rtdb_database::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
 
     let reader_after_first = Attachment::new(handle1, Arc::clone(&cell.memory));
     let refused = value_at(&reader_after_first, Some(third.basis.position()), &cancel).await.unwrap_err();
@@ -3031,12 +3031,12 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     let head2 = handle2.coalesced_head().await.unwrap();
     let files2 = handle2.files();
     for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
-        let exact_err = rtdb_cell::database_handle::read_capture::exact(
+        let exact_err = rtdb_database::read_capture::exact(
             &head2, &files2, Basis::new(first.basis.database_id(), undone_pos),
         ).await.unwrap_err();
         assert_eq!(exact_err.code.name, rtdb_value::error::CUT_UNDONE);
     }
-    assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head2, &files2, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
+    assert_eq!(rtdb_database::read_capture::resolve(&head2, &files2, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
 
     let reader_after_second = Attachment::new(handle2, Arc::clone(&cell.memory));
     for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {

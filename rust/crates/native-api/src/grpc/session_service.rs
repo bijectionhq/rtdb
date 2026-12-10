@@ -25,7 +25,7 @@ use futures::Stream;
 use prost::Message;
 use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;

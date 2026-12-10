@@ -2,7 +2,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
-use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
+use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallClock;
 use rtdb_grpc::{

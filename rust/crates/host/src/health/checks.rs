@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_value::error::Result;
 
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_cell::database_handle::AttachmentHealth;
+use rtdb_database::AttachmentHealth;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HealthResponse { pub status: u16, pub headers: BTreeMap<String, String>, pub body: String }

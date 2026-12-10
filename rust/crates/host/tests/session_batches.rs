@@ -3,7 +3,7 @@ mod fixtures;
 use std::collections::BTreeSet;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::database_handle::retained_batches::read_applied_batches;
+use rtdb_database::retained_batches::read_applied_batches;
 use fixtures::fold::FlushedDocs;
 use rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, id::{EntityId, TableRef}, timestamp::Timestamp};
 

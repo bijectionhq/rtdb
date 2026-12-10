@@ -13,10 +13,10 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::database_handle::placement::Placement;
-use rtdb_cell::database_handle::read_capture::DatabaseRead;
-use rtdb_cell::database_handle::read_progress::InflightBasis;
-use rtdb_cell::database_handle::transaction::ResolvedEffects;
+use rtdb_database::placement::Placement;
+use rtdb_database::read_capture::DatabaseRead;
+use rtdb_database::read_progress::InflightBasis;
+use rtdb_database::transaction::ResolvedEffects;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_query::OverlaidCapture;
 use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};

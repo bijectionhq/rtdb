@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::transaction_result::{RetainedAnomaly, TransactionResult};
-use rtdb_cell::database_handle::transaction::OrderedReceipt;
-use rtdb_cell::database_handle::transaction::{OrderedTransaction, ResolvedEffects};
+use rtdb_database::transaction::OrderedReceipt;
+use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_effects::{Monotonic, WallClock};
 use {

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/view_cache.rs"
+        "rust/crates/database/src/view_cache.rs"
       ],
       "require": {
         "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/held_read.rs"
+        "rust/crates/database/src/held_read.rs"
       ],
       "require": {
         "the mirror applies read admission to the same head that it returns": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?let head = if let Some\\(mirrored\\) = self\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*Arc::new\\(mirrored\\)\\s*\\}.*?read_capture::admit\\(&admission\\.mask\\(&head\\), storage, at\\)\\.await\\?;",
@@ -36,10 +36,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle.rs"
+        "rust/crates/database/src/lib.rs"
       ],
       "require": {
-        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn assembled\\(writes: Arc<WriterHandle>, reader: Option<adapter::ReaderScope>, follower: Option<Followed>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = writes\\.buffers\\(\\);(?:(?!\\n    \\}).)*?(?:(?!\\n    \\}).)*?Self \\{\\s*writes, database_id, tokens, features, buffers,",
+        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn assembled\\(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = writes\\.buffers\\(\\);\\s*let exact_mirror = writes\\.exact_mirror\\(\\);\\s*Self \\{\\s*writes, database_id, tokens, features, buffers,",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\.into\\(\\)\\)\\)",
         "the placed handle uses the holder-confirmed head": "pub async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\.map\\(CapturedHead::from\\)\\.map_err\\(not_held\\)\\s*\\}",
         "the placed handle watches the database applied head": "(?s)pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*match &self\\.follower \\{\\s*Some\\(followed\\) => AppliedProgress::watch\\(followed\\.replica\\.watch_applied\\(\\)\\),\\s*None => AppliedProgress::watch\\(self\\.writes\\.watch_applied\\(\\)\\),"
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/writes.rs"
+        "rust/crates/database/src/writes.rs"
       ],
       "require": {
         "the cell refreshes a receipt through the writer at its database": "pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<OrderedReceipt> \\{\\s*self\\.writes\\.tx_status\\(key\\)\\.await"
@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/read_capture.rs"
+        "rust/crates/database/src/read_capture.rs"
       ],
       "require": {
         "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_fold_persisted::read::open\\(head, cut, tables\\)\\.await\\.map\\(DatabaseRead::from\\)",
@@ -166,7 +166,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "read delivery enters the writer gate before releasing guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.0\\.writer_gate\\.enter\\(\\)\\?;.*?Ok\\(admitted\\.map\\(\\|permit\\| rtdb_cell::database_handle::delivery::release_permit"
+        "read delivery enters the writer gate before releasing guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.0\\.writer_gate\\.enter\\(\\)\\?;.*?Ok\\(admitted\\.map\\(\\|permit\\| rtdb_database::delivery::release_permit"
       }
     },
     {
@@ -246,7 +246,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/writes.rs"
+        "rust/crates/database/src/writes.rs"
       ],
       "require": {
         "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor\\)\\s*\\->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at\\(key,\\s*place\\)\\.await\\s*\\}"

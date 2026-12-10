@@ -50,7 +50,7 @@ impl NodeHeads {
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
         match self.seats.locate(db).await? {
             Some((version, Place::Here)) if version == expected_version => Ok(self.seats.park(db).await?.version.0),
-            Some((_, Place::Writer(_))) => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))),
+            Some((_, Place::Writer(_))) => Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it"))),
             _ => Ok(expected_version),
         }
     }

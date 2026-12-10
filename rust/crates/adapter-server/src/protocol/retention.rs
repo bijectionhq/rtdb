@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_cell::database_handle::history::{ReadFloorRefusal, check_read_floor};
+use rtdb_database::history::{ReadFloorRefusal, check_read_floor};
 use rtdb_value::{coord::{HistoryFloor, Version}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 

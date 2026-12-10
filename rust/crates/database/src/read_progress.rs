@@ -130,7 +130,7 @@ pub(crate) async fn check_erased_since(
     let Some(missed) = basis.missed(head, current) else { return Ok(()) };
     let deadline = missed.deadline(|position| Ok(bounds[&position]))?;
     let witnessed = match keeper_time {
-        Some(time) => time.witness(crate::due_runner::fresh_nonce()).await,
+        Some(time) => time.witness(rtdb_log::time::fresh_nonce()).await,
         None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
     };
     match witnessed {

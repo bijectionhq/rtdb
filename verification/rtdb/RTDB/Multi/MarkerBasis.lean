@@ -47,7 +47,7 @@ Production correspondence (`shells/idle-marker.json`):
   the version every touched shard was checked complete through`, whose "post-wait maximum" mutant is
   `Controls.freshAcrossUnclamped`).
 - `tx/src/replay.rs`: `StreamIndexes::{mark, marker_map}`, `StreamIndex::real_below`, `MarkerMap::real`.
-- `cell/src/database_handle/sharded_read.rs`: `select`, `complete_cuts`, `real_selector`, `cuts_at`.
+- `database/src/sharded_read.rs`: `select`, `complete_cuts`, `real_selector`, `cuts_at`.
 
 Premises: version 0 is no marker's (a marker is a fresh grant above genesis); the durable cut a writer folds is a frame
 that folds a record, never a marker's (`stream_record` folds nothing for a marker); `real_applied ≤ applied` as

@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/sharded_read.rs"
+        "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
         "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",

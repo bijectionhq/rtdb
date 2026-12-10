@@ -31,7 +31,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rtdb_cell::database_handle::read_capture::{CapturedHead, DatabaseRead};
+use rtdb_database::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::lineage::RowIids;
 use rtdb_plan::{Dml, Expr, Relation, RelationNode, Statement};
@@ -206,7 +206,7 @@ fn constant(expr: &Expr, parameters: &dyn IdentityParameters) -> Option<EntityId
 #[cfg(test)]
 mod tests {
     use rtdb_format::log_record::shard::PlaceRange;
-    use rtdb_cell::database_handle::placement::Placement;
+    use rtdb_database::placement::Placement;
 
     use super::*;
 
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not() {
         // Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
-        let placement = rtdb_cell::database_handle::read_capture::single_shard_placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
+        let placement = rtdb_database::read_capture::single_shard_placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
         let rows = by_customer();
         let owner = |name: &str| placement.owner(rows.place(&customer(name))).shard;
         let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();

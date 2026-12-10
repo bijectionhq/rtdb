@@ -244,7 +244,7 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
 /// and the sealed read build their page here, so the two answer alike.
 pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, tables: &[TableRef], evidence: Option<proto::ReadCutEvidence>, estimate: bool,
-    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_cell::database_handle::read_tokens::ReadTokens,
+    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
     let mut answers = Vec::with_capacity(read.answers.len());
@@ -486,7 +486,7 @@ mod tests {
             self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
             Ok(AdapterChanges::Touches {
                 seen: 0, through: 0, touches: Vec::new(), times: BTreeMap::from([(0, Timestamp(0))]),
-                memory: Arc::new(rtdb_cell::database_handle::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
     }
@@ -558,7 +558,7 @@ mod tests {
             };
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, touches: vec![touch], times: BTreeMap::from([(1, Timestamp(7))]),
-                memory: Arc::new(rtdb_cell::database_handle::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
     }

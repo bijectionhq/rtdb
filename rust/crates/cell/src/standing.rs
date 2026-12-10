@@ -19,6 +19,37 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// The scope check of a followed reader of a database the reading process does not write: the pool the caller's
+/// capability names, the head the database's own log reads now, the `Standing` its annex commits, and the writer epoch
+/// it names. It reads only the database's log, never a seat, so a node and a follower check alike.
+pub(crate) struct StandingScope {
+    pub(crate) pool: rtdb_store::register::Pool,
+    pub(crate) log: rtdb_log::DatabaseLog,
+}
+
+#[async_trait::async_trait]
+impl rtdb_database::ReaderScope for StandingScope {
+    async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        if pool.is_some_and(|pool| pool != self.pool.as_str()) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
+        }
+        let observed = match self.log.observe_head().await {
+            Ok(observed) => observed,
+            Err(logkeeper_contract::Refusal::NotFound) => return Err(Anomaly::gone("The database does not exist")),
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        };
+        rtdb_log::checked_head(&self.log, &observed.head.value)?;
+        if matches!(observed.head.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
+            return Err(Anomaly::ended());
+        }
+        if matches!(observed.head.value, logkeeper_contract::Head::End { .. }) {
+            return Err(Anomaly::gone("The database has ended"));
+        }
+        let control = rtdb_log::DatabaseLog::control_annex(&observed.head).map_err(rtdb_log::log_error)?;
+        Standing::decode(&control)?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)
+    }
+}
+
 const STANDING_TAG: &[u8] = b"rtdb/standing/v1\0";
 
 /// Identity of a held suspension, preserved across pool moves and returned on CAS mismatches

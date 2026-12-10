@@ -26,8 +26,8 @@ use crate::standing::Standing;
 /// Why an act on the writer did not run here: the wake answered something other than this node's writer.
 fn not_writing_here(db: Db, outcome: Outcome) -> Anomaly {
     match outcome {
-        Outcome::Redirect { .. } => Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it")),
-        Outcome::Elsewhere { pool } => Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db} lives in pool {pool}; a node of that pool acts on it")),
+        Outcome::Redirect { .. } => Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer acts on it")),
+        Outcome::Elsewhere { pool } => Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} lives in pool {pool}; a node of that pool acts on it")),
         Outcome::Gone => {
             Anomaly::from_code(crate::errors::STANDING_STATE, format!("{db} has ended"))
         }

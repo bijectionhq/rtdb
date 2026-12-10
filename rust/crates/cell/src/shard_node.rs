@@ -25,7 +25,7 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::database_handle::open_adapter_reader;
+use crate::pool_reads::open_adapter_reader;
 use crate::followers::Followers;
 use crate::head_access::{SeatSnapshot, SeatView};
 use crate::records::{Routes, SeatHint};
@@ -139,7 +139,7 @@ pub trait HomeDial: Send + Sync {
 
 /// Home's followed head and its log, as a node that runs a shard of it reads them.
 struct FollowedHome {
-    handle: Arc<crate::database_handle::DatabaseHandle>,
+    handle: Arc<rtdb_database::DatabaseHandle>,
     tail: Arc<dyn StreamTail>,
 }
 
@@ -166,7 +166,7 @@ impl SeatedFollowers {
         Arc::new(Self { pool, logs, opener, routes, seats, followers: Followers::new(64) })
     }
 
-    async fn followed(&self, database: Uuid) -> Result<Arc<crate::database_handle::DatabaseHandle>> {
+    async fn followed(&self, database: Uuid) -> Result<Arc<rtdb_database::DatabaseHandle>> {
         let db_id = DatabaseId::from_uuid(database);
         self.followers.follow(db_id, || open_adapter_reader(&self.pool, &self.logs, &self.opener, db_id)).await
     }

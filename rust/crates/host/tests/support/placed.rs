@@ -22,7 +22,7 @@ use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_host::node_assembly::default_side_indexes;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
-use rtdb_cell::PlacementAt;
+use rtdb_database::attached::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 #[path = "../fixtures/mod.rs"]

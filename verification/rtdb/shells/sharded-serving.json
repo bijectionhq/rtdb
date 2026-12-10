@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/sharded_read.rs"
+        "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
         "a writer's read across shards answers at the version fresh answered, every part at its own cut at or below it": "let\\s+fresh\\s*=\\s*reads\\.fresh\\(shards,\\s*basis\\)\\.await\\?;[\\s\\S]*?ReadPoint::Head\\s*\\|\\s*ReadPoint::Linearizable\\s*=>\\s*fresh\\.version\\.0,\\s*\\};\\s*(?://[^\\n]*\\s*)*reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s*cuts_at\\(heads,\\s*storage,\\s*version,\\s*version,\\s*selector\\)\\.await",
@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/placement.rs"
+        "rust/crates/database/src/placement.rs"
       ],
       "require": {
         "an unbounded read touches home and every shard holding a range, a bounded read each place's owner": "pub\\s+fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.ranges\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.ranges\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.map\\(\\|&place\\|\\s*self\\.ranges\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\),\\s*\\}"

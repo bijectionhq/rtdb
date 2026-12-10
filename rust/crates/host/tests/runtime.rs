@@ -14,7 +14,7 @@ async fn open_with_allocation(config: NodeConfiguration, limit: usize) -> Result
 
 #[tokio::test]
 async fn placed_replay_slots_follow_the_runtime_execution_budget() {
-    use rtdb_cell::agent::{admission::placed_opens_for, residency::LocalAttachments};
+    use rtdb_database::attached::{LocalAttachments, placed_opens_for};
 
     let mut previous = 0;
     for allocation in [128 << 20, 2 << 30] {

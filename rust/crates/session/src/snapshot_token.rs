@@ -10,7 +10,7 @@
 
 use base64::Engine as _;
 use rtdb_effects::Entropy;
-use rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector};
+use rtdb_database::read_selector::{ReadPoint, ReadSelector};
 use rtdb_query::CommittedCapture;
 use rtdb_value::{
     coord::Cut as Basis,
@@ -216,7 +216,7 @@ mod tests {
     fn committed_capture(db_id: [u8; 16], cap: Option<Timestamp>) -> CommittedCapture {
         CommittedCapture::single(
             "xtdb",
-            rtdb_cell::database_handle::read_capture::CapturedHead::empty_capture(db_id, rtdb_effects::system::monotonic())
+            rtdb_database::read_capture::CapturedHead::empty_capture(db_id, rtdb_effects::system::monotonic())
                 .with_system_time_cap(cap)
                 .unwrap(),
         )

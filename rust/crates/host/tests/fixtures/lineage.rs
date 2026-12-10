@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rtdb_cell::database_handle::read_capture::CapturedHead;
+use rtdb_database::read_capture::CapturedHead;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight, LineageErasures};
 use rtdb_fold_persisted::{
     head::HeadState,

@@ -550,7 +550,7 @@ impl WriterCore {
     }
 
     /// Assigns `owner` on this read-only seat and returns the initial [`FollowerSeed`] for
-    /// `rtdb_cell::replica::Replica` to own follower reads and progress catch-up (Pass E §3.4).
+    /// `rtdb_database::replica::Replica` to own follower reads and progress catch-up (Pass E §3.4).
     pub async fn open_replica_follower(&mut self, owner: &Arc<()>) -> Result<FollowerSeed> {
         self.assign_follower(owner).await?;
         let target_head = self.follower_state(owner)?.head;
@@ -728,7 +728,7 @@ impl WriterCore {
     /// `upper() < T`.
     async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {
         let keepers = self.keeper_time_source().ok_or_else(no_writer)?;
-        keepers.witness(fresh_nonce()).await
+        keepers.witness(rtdb_log::time::fresh_nonce()).await
     }
 
     /// The database followed by its lineage chain through `ancestors`, nearest first, declared losses included, read
@@ -772,18 +772,11 @@ impl WriterCore {
     }
 }
 
-pub(super) fn fresh_nonce() -> [u8; 32] {
-    let mut nonce = [0u8; 32];
-    nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-    nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    nonce
-}
-
 fn follower_unavailable() -> Anomaly {
     Anomaly::from_code(crate::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
 }
 
-/// Passive follower fold and erasure-mask reader handed from a read-only seat to `rtdb_cell::replica::Replica`.
+/// Passive follower fold and erasure-mask reader handed from a read-only seat to `rtdb_database::replica::Replica`.
 pub struct FollowerSeed {
     pub follower: rtdb_tx::follower::Follower,
     pub erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,

@@ -298,7 +298,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     /// never comes here: the data service sends it to the writer ([`rtdb_adapter_server::data::adapter::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        read: rtdb_cell::database_handle::ReplicaRead,
+        read: rtdb_database::ReplicaRead,
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
@@ -338,7 +338,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
 /// `pool` that cover its birth feed key.
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
-    read: &rtdb_cell::database_handle::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
+    read: &rtdb_database::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<Arc<rtdb_session::serving::Attachment>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(

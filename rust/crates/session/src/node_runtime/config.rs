@@ -22,7 +22,7 @@ impl NodeOptions {
 
 impl Default for NodeOptions {
     fn default() -> Self {
-        Self { default_timezone: Self::DEFAULT_TIMEZONE.into(), execution_memory_bytes: rtdb_cell::DEFAULT_EXECUTION_MEMORY_BYTES,
+        Self { default_timezone: Self::DEFAULT_TIMEZONE.into(), execution_memory_bytes: rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES,
             command_capacity: 64, query: QueryOptions::default(),
             scan_acceleration: true, statement_timeout: None }
     }

@@ -90,7 +90,7 @@ use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Rec
 use rtdb_session::feeds::AdapterReadEvidence;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_cell::database_handle::read_selector::ReadSelector,
+    rtdb_database::read_selector::ReadSelector,
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS,
 };
 use logkeeper::PortError;
@@ -1135,7 +1135,7 @@ impl Node {
             then: op.into(), otherwise: Effects::default(),
             requires: vec![],
         };
-        writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_cell::database_handle::transaction::OrderedReceipt::into_kernel_receipt)
+        writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_database::transaction::OrderedReceipt::into_kernel_receipt)
     }
 
     /// Declares the search index `name` over `docs.v`.

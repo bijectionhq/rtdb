@@ -29,7 +29,7 @@ use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
 use crate::residency::TenancyState;
 use crate::standing::{Service, Standing, TerminalDecision};
-use super::fresh_nonce;
+use rtdb_log::time::fresh_nonce;
 
 /// Passive source-kind probe and lease-release port injected by the process root (`rtdb-source`'s
 /// `SourceKinds` / `LeaseRelease`), keeping `rtdb-cell` decoupled from `rtdb-source` (Pass C §3.3,

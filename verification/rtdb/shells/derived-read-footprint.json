@@ -7,7 +7,7 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/database_handle/read_tokens.rs"],
+      "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
         "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let payload = tokens::open_derived_read\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let witness = WitnessEvidence::decode\\(&payload\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope, now\\)\\?;"
       }

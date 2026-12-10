@@ -2,14 +2,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
-use rtdb_cell::agent::admission::placed_opens_for;
+use rtdb_database::attached::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
+use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_cell::database_handle::read_selector::ReadSelector;
+use rtdb_database::read_selector::ReadSelector;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -361,7 +361,7 @@ mod query_owner_tests {
 }
 
 #[async_trait::async_trait]
-impl rtdb_cell::agent::residency::LocalAttachments for Node {
+impl rtdb_database::attached::LocalAttachments for Node {
     fn memory(&self) -> &MemoryBudget { Node::memory(self) }
     fn open_utilization(&self) -> f64 { self.placement.open_utilization() }
     fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>> { self.try_reserve_placed_open() }
@@ -369,8 +369,8 @@ impl rtdb_cell::agent::residency::LocalAttachments for Node {
     fn reopen(&self, name: &str) -> Box<dyn Send> { Box::new(Node::reopen(self, name)) }
 
     async fn attach(
-        &self, name: String, handle: Arc<rtdb_cell::database_handle::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
-        access: Option<rtdb_cell::records::TenantAccess>, pool: String, feed_key: Vec<u8>,
+        &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
+        access: Option<rtdb_database::attached::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)

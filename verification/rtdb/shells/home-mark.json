@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/sharded_read.rs"
+        "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
         "a follower's read across shards is complete through the frontier home's Mark proves, never through the lowest stream": "let\\s+complete\\s*=\\s*marks\\.frontier\\(&reached,\\s*rtdb_value::coord::Version\\(0\\)\\)\\.0;"

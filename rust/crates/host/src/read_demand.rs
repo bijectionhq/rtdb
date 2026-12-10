@@ -1,7 +1,7 @@
 //! A pool's read demand (Bijection R13b): the bounded reads its nodes route, which its read followers scale on.
 //!
 //! Every client read a pool node routes reaches [`PoolAdapter::reader`](crate::process) once, after
-//! [`ReadConsistency::of`](rtdb_cell::database_handle::ReadConsistency::of) has decided it is bounded and minted its
+//! [`ReadConsistency::of`](rtdb_database::ReadConsistency::of) has decided it is bounded and minted its
 //! [`ReplicaRead`]. There, before the node chooses between its pool's follower and its own followed replica, it counts
 //! the read ([`PoolReadDemand::place`]), so a read relayed to a follower and one served here count alike. A linearizable
 //! read has no [`ReplicaRead`], goes to the writer, and never counts. A read a pool member relayed here was counted by
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rtdb_cell::database_handle::ReplicaRead;
+use rtdb_database::ReplicaRead;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::Result;
@@ -70,7 +70,7 @@ pub(crate) fn register_pool_read_demand(
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_cell::database_handle::ReadConsistency;
+    use rtdb_database::ReadConsistency;
     use rtdb_observe::{CatalogMetric, CatalogMetrics};
 
     fn origin(relayed: bool) -> RequestOrigin {

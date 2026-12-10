@@ -1635,7 +1635,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
     assert_ne!(segment, s1, "the fork rolled the parent off S1");
     let after = node.seats().held(parent).expect("the parent is still written here");
     assert!(Arc::ptr_eq(&before, &after), "the same writer before and after the fork");
-    assert!(matches!(after.handle().status(), rtdb_cell::database_handle::AttachmentHealth::Writing { .. }));
+    assert!(matches!(after.handle().status(), rtdb_database::AttachmentHealth::Writing { .. }));
     assert_eq!(node.serving_scope(parent).await.unwrap().r#ref.writer_epoch, opened, "no wake installed another writer");
     node.put(parent, &[(2, "after the fork")]).await.unwrap();
     assert_eq!(written(&node, parent).await, BTreeMap::from([(1, "one".to_owned()), (2, "after the fork".to_owned())]));
@@ -2333,7 +2333,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
-    use rtdb_cell::{adapter_lifecycle::ErasureState, database_handle::DatabaseHandle};
+    use rtdb_database::{DatabaseHandle, erase_status::ErasureState};
     use rtdb_fold_persisted::ledger::erase_ledger;
     use {
         rtdb_tx::adapter_request::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term},

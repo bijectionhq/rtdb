@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
-use rtdb_cell::database_handle::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::{
     HeadState, PartitionState,

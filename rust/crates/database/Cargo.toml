@@ -1,0 +1,43 @@
+[package]
+name = "rtdb-database"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "RTDB serving handles, followed replicas and local database placements"
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures.workspace = true
+imbl.workspace = true
+logkeeper-contract.workspace = true
+parking_lot.workspace = true
+rtdb-budget.workspace = true
+rtdb-columnar.workspace = true
+rtdb-effects.workspace = true
+rtdb-erasure.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-history.workspace = true
+rtdb-keys.workspace = true
+rtdb-log.workspace = true
+rtdb-observe.workspace = true
+rtdb-reclaim.workspace = true
+rtdb-store.workspace = true
+rtdb-tx.workspace = true
+rtdb-typed.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-writer.workspace = true
+serde.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

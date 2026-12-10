@@ -1966,9 +1966,9 @@ mod tests {
         let writer_handle = storage.writer_database(database).await.unwrap();
         writer_handle.open_writer(won).await.unwrap();
 
-        let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(writer_handle)), cell_memory));
+        let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(writer_handle)), cell_memory));
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = rtdb_cell::PlacementAt { database, version: 1, segment: 0 };
+        let placement = rtdb_database::attached::PlacementAt { database, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("xtdb", identity).unwrap();
         let keyring = Arc::new(rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x47; 32])));

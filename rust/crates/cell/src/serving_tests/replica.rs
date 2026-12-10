@@ -7,7 +7,10 @@ use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;
 
-use super::*;
+use std::sync::Arc;
+
+use rtdb_database::replica::ReplicaHandle;
+use rtdb_effects::Tick;
 use crate::test_support::placed_cell::PlacedCell;
 
 const DATABASE: Uuid = Uuid::from_u128(7);

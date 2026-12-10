@@ -16,7 +16,7 @@ use rtdb_writer::{BindSourceRequest, Role, WriterHandle, start_source_ingest};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::database_handle::DatabaseHandle;
+use rtdb_database::DatabaseHandle;
 use self::maintenance::DatabaseMaintenance;
 
 /// A placed writer's supervision and administrative operations.

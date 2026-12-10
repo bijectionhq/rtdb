@@ -7,6 +7,7 @@
 //! next node of the ring. A wake refuses past its share of the activations. A recovery storm after a zone loss queues on
 //! activations and paces rather than refusing, up to a bounded queue and wait.
 
+use rtdb_database::attached::AWAKE_IDLE_FOOTPRINT;
 use std::{collections::{HashMap, VecDeque}, sync::Arc};
 use std::time::Duration;
 
@@ -130,10 +131,6 @@ pub struct AdmissionOptions {
     pub queue_within: Duration,
 }
 
-/// Conservative memory allowance for an open database's retained metadata and live state.
-/// A read-only attachment allocates its queue and writer task only on its first ordered write.
-pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
-
 /// The fewest databases a node admits by default, however small its memory.
 pub const MIN_OPEN: usize = 8;
 
@@ -144,15 +141,9 @@ pub fn max_open_for(memory_bytes: u64, per_open: u64) -> usize {
 
 // Activating holds both current metadata and a candidate view.
 const ACTIVATION_FOOTPRINT: u64 = 2 * AWAKE_IDLE_FOOTPRINT;
-// Replay also needs space for decoding and applying a log record.
-const PLACED_OPEN_FOOTPRINT: u64 = 8 * AWAKE_IDLE_FOOTPRINT;
 
 fn slots_for(memory_bytes: u64, footprint: u64) -> usize {
     usize::try_from(memory_bytes / footprint).unwrap_or(usize::MAX).max(1)
-}
-
-pub fn placed_opens_for(memory_bytes: u64) -> usize {
-    slots_for(memory_bytes, PLACED_OPEN_FOOTPRINT)
 }
 
 impl AdmissionOptions {
@@ -183,7 +174,7 @@ impl AdmissionOptions {
 
 impl Default for AdmissionOptions {
     /// The limits for the default node's execution memory.
-    fn default() -> Self { Self::for_memory(crate::DEFAULT_EXECUTION_MEMORY_BYTES as u64) }
+    fn default() -> Self { Self::for_memory(rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES as u64) }
 }
 
 /// The node's own load, which the agent reads at each decision.
@@ -463,8 +454,6 @@ mod tests {
         assert_eq!(large.geneses_per_second, 4.0 * small.geneses_per_second);
         assert_eq!(large.prefix_reads_per_second, 4.0 * small.prefix_reads_per_second);
         assert_eq!(large.max_queued, 4 * small.max_queued);
-        assert_eq!(placed_opens_for(4 * memory), 4 * placed_opens_for(memory));
-        assert_eq!(placed_opens_for(1), 1);
     }
 
     #[tokio::test]

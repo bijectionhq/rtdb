@@ -1,8 +1,4 @@
-use logkeeper_contract::{Head, Refusal};
-use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_typed::index::generation::RouterRetirement;
-use rtdb_store::register::{Db, Pool};
-use rtdb_writer::DatabaseOpener;
 
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
@@ -11,52 +7,6 @@ use {
 }};
 
 use super::DatabaseHandle;
-
-/// The scope check of a followed reader of a database the reading process does not write: the pool the caller's
-/// capability names, the head the database's own log reads now, the `Standing` its annex commits, and the writer epoch
-/// it names. It reads only the database's log, never a seat, so a node and a follower check alike.
-pub(super) struct ReaderScope {
-    pool: Pool,
-    log: DatabaseLog,
-}
-
-impl ReaderScope {
-    async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        if pool.is_some_and(|pool| pool != self.pool.as_str()) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
-        }
-        let observed = match self.log.observe_head().await {
-            Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Err(Anomaly::gone("The database does not exist")),
-            Err(error) => return Err(log_error(error)),
-        };
-        rtdb_log::checked_head(&self.log, &observed.head.value)?;
-        if matches!(observed.head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
-            return Err(Anomaly::ended());
-        }
-        if matches!(observed.head.value, Head::End { .. }) {
-            return Err(Anomaly::gone("The database has ended"));
-        }
-        let control = rtdb_log::DatabaseLog::control_annex(&observed.head).map_err(log_error)?;
-        crate::standing::Standing::decode(&control)?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)
-    }
-}
-
-/// Follows `db_id` of `pool` for adapter reads from its current head in `log`, opened through `opener`, with the scope
-/// check its reads run.
-pub async fn open_adapter_reader(
-    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: rtdb_value::coord::DatabaseId,
-) -> Result<DatabaseHandle> {
-    let db = Db(db_id.uuid());
-    let read = log.database(db.0);
-    let head = read.head().await.map_err(log_error)?;
-    rtdb_log::checked_head(&read, &head.value)?;
-    let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
-    crate::standing::Standing::decode(&control)?.require_unquarantined(db)?;
-    let buffers = opener.buffers();
-    let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
-    DatabaseHandle::followed(std::sync::Arc::new(database), Some(ReaderScope { pool: pool.clone(), log: log.database(db.0) })).await
-}
 
 impl DatabaseHandle {
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {
@@ -120,8 +70,8 @@ impl DatabaseHandle {
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
     pub async fn erase_status(
         &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
-    ) -> Result<crate::adapter_lifecycle::ErasureState> {
-        use crate::adapter_lifecycle::ErasureState;
+    ) -> Result<crate::erase_status::ErasureState> {
+        use crate::erase_status::ErasureState;
         let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
         let position = erased.position();
@@ -243,8 +193,8 @@ struct PurgeReach<'a> {
 
 /// The receipt evidence of a covered erase, from the job's records and the read. Every digest is domain-separated
 /// and binds the issuer, the position and the sorted facts it counts.
-fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: PurgeReach<'_>) -> crate::adapter_lifecycle::PurgeEvidence {
-    use crate::adapter_lifecycle::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: PurgeReach<'_>) -> crate::erase_status::PurgeEvidence {
+    use crate::erase_status::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
     use sha2::{Digest, Sha256};
     let (issuer, position, logged) = (reach.issuer, reach.position, reach.logged);
     let digest = |tag: &str, parts: &mut dyn Iterator<Item = Vec<u8>>| -> [u8; 32] {

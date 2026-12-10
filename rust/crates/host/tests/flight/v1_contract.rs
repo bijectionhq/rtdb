@@ -377,19 +377,19 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     #[async_trait]
     impl rtdb_native_api::grpc::ExactReplicaRead for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
-        fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens {
-            rtdb_cell::database_handle::read_tokens::ReadTokens::new(self.database, Arc::clone(&self.tokens))
+        fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens {
+            rtdb_database::read_tokens::ReadTokens::new(self.database, Arc::clone(&self.tokens))
         }
 
         async fn check_erased_since(
-            &self, basis: &rtdb_cell::database_handle::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
+            &self, basis: &rtdb_database::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<()> {
             self.inner.query().check_erased_since(basis, cancellation).await
         }
 
         async fn admit_sql(
             &self,
-            at: rtdb_cell::database_handle::read_selector::ReadSelector,
+            at: rtdb_database::read_selector::ReadSelector,
             database: &str,
             sql: &str,
             now: Timestamp,
@@ -2013,7 +2013,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     let head = database
         .serving()
         .query()
-        .admit(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
+        .admit(rtdb_database::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
         .cut()
@@ -2155,7 +2155,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let head = database
         .serving()
         .query()
-        .admit(rtdb_cell::database_handle::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
+        .admit(rtdb_database::read_selector::ReadSelector::latest(), running.node.now(), &cancellation)
         .await
         .unwrap()
         .cut()
@@ -2275,7 +2275,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         };
         let admitted = rtdb_session::admit(&caller, &database, Right::Read, node, &cancel).unwrap();
         let view = admitted.query(
-            rtdb_cell::database_handle::read_selector::ReadSelector::linearizable(),
+            rtdb_database::read_selector::ReadSelector::linearizable(),
             "SELECT n FROM protected_rows", false, node.now(),
         ).await.unwrap();
         let context = rtdb_session::StatementRead::admitted(

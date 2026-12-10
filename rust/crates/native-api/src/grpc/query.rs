@@ -8,9 +8,9 @@ use arrow_buffer::Buffer;
 use prost::Message;
 use rtdb_auth::{LabelCoverage, Right};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::database_handle::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
+use rtdb_database::{read_progress::InflightBasis, read_tokens::ReadTokenIssuer};
 use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
-use rtdb_cell::database_handle::read_selector::ReadSelector;
+use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, ROW_VISIBILITY, ResultCursor, StatementRead,

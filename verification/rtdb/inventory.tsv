@@ -58,7 +58,7 @@ rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	ver
 rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	retire	eg-multi-holder	whole-database change history retired at 5b64e62db1	design	retired
 rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	old replay effect prefix removed at 5b64e62db1, retained interval in RTDB.Read.Changes	design	retired
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
-rust/crates/cell/src/database_handle/delivery/egress/gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	client store adapter	design	active
+rust/crates/database/src/delivery/egress/gate.rs	retained_store_delivery	verus	done	r-w9-retire-docs	client store adapter	design	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	retire	r-w9-retire-docs	area hosted_held_event_page deleted at cfe4648e61; was: active hosted production proof in hosted_held_event_page	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_visible_rows	verus	retire	r-w9-retire-docs	input deleted at f8392ecb2a; was: active hosted production proof in hosted_held_visible_rows	inferred	retired
@@ -1690,10 +1690,10 @@ verification/verus/retained_control_position/laws.rs	-	verus	retire	r-w9-retire-
 verification/verus/retained_control_position/laws.rs	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
 verification/verus/retained_control_position/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: hosted platform	design	retired
 verification/verus/retained_control_position/proof.rs	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
-verification/verus/retained_store_delivery/area.json	-	verus	move	r-w9-retire-docs	client store adapter	design	active
-verification/verus/retained_store_delivery/area.json	retained_store_delivery	verus	move	r-w9-retire-docs	client store adapter	design	active
-verification/verus/retained_store_delivery/proof.rs	-	verus	move	r-w9-retire-docs	client store adapter	design	active
-verification/verus/retained_store_delivery/proof.rs	retained_store_delivery	verus	move	r-w9-retire-docs	client store adapter	design	active
+verification/verus/retained_store_delivery/area.json	-	verus	done	r-w9-retire-docs	client store adapter	design	active
+verification/verus/retained_store_delivery/area.json	retained_store_delivery	verus	done	r-w9-retire-docs	client store adapter	design	active
+verification/verus/retained_store_delivery/proof.rs	-	verus	done	r-w9-retire-docs	client store adapter	design	active
+verification/verus/retained_store_delivery/proof.rs	retained_store_delivery	verus	done	r-w9-retire-docs	client store adapter	design	active
 verification/verus/retained_store_watch/area.json	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: client store adapter	design	retired
 verification/verus/retained_store_watch/area.json	retained_store_watch	verus	retire	r-w9-retire-docs	area retained_store_watch deleted at cfe4648e61; was: client store adapter	design	retired
 verification/verus/retained_store_watch/proof.rs	-	verus	retire	r-w9-retire-docs	input deleted at cfe4648e61; was: client store adapter	design	retired

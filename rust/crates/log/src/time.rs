@@ -173,6 +173,14 @@ pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
     Anomaly::from_code(crate::errors::UNWITNESSED, format!("The keepers' time witness does not check ({error:?})"))
 }
 
+/// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
+pub fn fresh_nonce() -> [u8; 32] {
+    let mut nonce = [0u8; 32];
+    nonce[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    nonce[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    nonce
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

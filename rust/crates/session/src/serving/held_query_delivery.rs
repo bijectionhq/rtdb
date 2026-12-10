@@ -1,8 +1,8 @@
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_cell::{LocalCatalog, PlacementToken};
-use rtdb_cell::database_handle::read_progress::InflightBasis;
+use rtdb_database::attached::{LocalCatalog, PlacementToken};
+use rtdb_database::read_progress::InflightBasis;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -66,7 +66,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_cell::database_handle::delivery::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_database::delivery::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let query = attachment.serving().query();
@@ -76,7 +76,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     }
 }
 
-impl<A: ServingAttachment> rtdb_cell::database_handle::delivery::PlaintextReleaseCheck for HeldQueryDelivery<A> {
+impl<A: ServingAttachment> rtdb_database::delivery::PlaintextReleaseCheck for HeldQueryDelivery<A> {
     fn require_current(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await })
     }

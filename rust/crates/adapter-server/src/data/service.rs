@@ -22,8 +22,8 @@ use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_cell::database_handle::ReadConsistency;
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
+use rtdb_database::ReadConsistency;
+use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{ConnectionEgress, routed_answer_cutoff}};
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::protocol::{
     ReadStream, RefusalEffect, lower_submit_branches,

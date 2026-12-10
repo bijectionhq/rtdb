@@ -291,6 +291,3 @@ fn behind(min_cut: u64, applied: u64) -> Anomaly {
         .with_context("min-cut", min_cut.into())
         .with_context("applied", applied.into())
 }
-
-#[cfg(test)]
-mod tests;

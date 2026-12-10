@@ -5,7 +5,7 @@ use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use rtdb_cell::database_handle::delivery::{DeliveryGrant, DeliveryHandoff};
+use rtdb_database::delivery::{DeliveryGrant, DeliveryHandoff};
 use crate::error::{Failure, Step, cancelled, delivery, network, protocol};
 
 /// Runs `send` until `token` is cancelled; a cancelled send is a delivery failure, since it can leave a partial frame

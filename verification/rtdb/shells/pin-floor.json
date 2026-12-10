@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/sharded_read.rs"
+        "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
         "pin_cut exists for every N: across shards it delegates to ShardReads::pin_cut_for": "return reads\\.pin_cut_for\\(places,\\s*at\\)\\.await;",

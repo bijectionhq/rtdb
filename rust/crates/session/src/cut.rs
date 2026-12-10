@@ -4,10 +4,10 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::database_handle::read_capture::CapturedHead;
+use rtdb_database::read_capture::CapturedHead;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_cell::database_handle::placement::Placement;
+use rtdb_database::placement::Placement;
 use rtdb_plan::access::{IdentityParameters, ScanKeys};
 use rtdb_value::error::Result;
 
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn a_statement_that_does_not_bind_returns_its_bind_error() {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let head = rtdb_cell::database_handle::read_capture::CapturedHead::empty_in_memory([7; 16]);
+        let head = rtdb_database::read_capture::CapturedHead::empty_in_memory([7; 16]);
         let every = BTreeSet::from([ShardId::HOME]);
         assert!(statement_shards(&head, "xtdb", "SELECT * FROM missing", &every, &memory).is_err());
     }

@@ -138,7 +138,7 @@ fn fork_conflict() -> Anomaly {
 }
 
 fn not_parked(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
+    Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
 
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,

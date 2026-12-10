@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/adapter.rs"
+        "rust/crates/database/src/adapter.rs"
       ],
       "require": {
         "an erase is pending until every shard's database of the issuer is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*entry\\.shards\\(\\);(?:\\s*//[^\\n]*)*\\s*if\\s+!evidence\\.covered\\.contains_key\\(&site\\.database\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)",
@@ -96,7 +96,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/read.rs"
+        "rust/crates/database/src/read.rs"
       ],
       "require": {
         "a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&rtdb_fold_persisted::history::ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*rtdb_writer::shard::require_resolved_in\\(&self\\.masks,\\s*placement\\)\\s*\\}"
@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/sharded_read.rs"
+        "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
         "a follower's read across shards is admitted per shard through the replica-read admission's family closure, not only through its own folded state (SHARD-v2 R5c)": "for\\s+\\(_,\\s+head\\)\\s+in\\s+&heads\\s+\\{\\s+admission\\.require_resolved_at\\(head\\.shard_placement\\(\\)\\)\\?;\\s+\\}"

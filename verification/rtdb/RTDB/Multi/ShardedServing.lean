@@ -60,10 +60,10 @@ predicates) are taken as sound, as point access is proved here.
 Production correspondence (`shells/sharded-serving.json`):
 - `rust/crates/session/src/serving/multi.rs`: `Attachment::{admit_query, admit_sharded}`, `FeedPort::{changes,
   merged_changes}`.
-- `rust/crates/cell/src/database_handle/sharded_read.rs`: `select`, `cuts_at`, `ShardCuts::admitted`.
+- `rust/crates/database/src/sharded_read.rs`: `select`, `cuts_at`, `ShardCuts::admitted`.
 - `rust/crates/fold-persisted/src/read/capture.rs`: `AdmittedRead::open`; `rust/crates/fold-persisted/src/read.rs`:
   `open`.
-- `rust/crates/session/src/cut.rs`: `statement_shards`; `rust/crates/cell/src/database_handle/placement.rs`:
+- `rust/crates/session/src/cut.rs`: `statement_shards`; `rust/crates/database/src/placement.rs`:
   `Placement::read_shards`; `rust/crates/plan/src/access.rs`: `TableKeys::for_scan` (point access), `ScanKeys::places`.
 - `rust/crates/session/src/feeds/merged.rs`: `owned_window`, `merged_change_page`.
 - `rust/crates/writer/src/multi/shard/read.rs`: `ShardReads::{every_shard, fresh, provable_through}`, `not_running`

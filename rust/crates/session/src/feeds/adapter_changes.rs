@@ -15,10 +15,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_cell::database_handle::read_capture::CapturedHead;
-use rtdb_cell::database_handle::retained_batches::FeedHistory;
-use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
-use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
+use rtdb_database::read_capture::CapturedHead;
+use rtdb_database::retained_batches::FeedHistory;
+use rtdb_database::ordered_reads::{RangeErasures, SeenRangeErase};
+use rtdb_database::read_files::{DatabaseFiles, ReadBudget};
 use {
     rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
@@ -274,11 +274,11 @@ pub(crate) async fn progress(head: &CapturedHead, storage: &DatabaseFiles, after
 }
 
 fn access_at<'a>(head: &CapturedHead, table: &TableRef, at: Timestamp, scope: &'a ReaderScope) -> RowAccess<'a> {
-    scope.for_table(rtdb_cell::database_handle::visibility::visibility_at(head, table, at).is_some())
+    scope.for_table(rtdb_database::visibility::visibility_at(head, table, at).is_some())
 }
 
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
-    use rtdb_cell::database_handle::visibility::visibility_at;
+    use rtdb_database::visibility::visibility_at;
     let StoredOperation::Put(cells) = &event.operation else { return false };
     let visibility = visibility_at(head, table, event.system_from);
     if visibility.is_none() && matches!(scope, ReaderScope::Scoped { .. }) {

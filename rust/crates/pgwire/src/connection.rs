@@ -33,7 +33,7 @@ pub(crate) struct Startup {
 pub(crate) struct ConnectionDriver {
     process: i32,
     stream: Stream,
-    handoff: rtdb_cell::database_handle::delivery::DeliveryHandoff,
+    handoff: rtdb_database::delivery::DeliveryHandoff,
     address: SocketAddr,
     encrypted: bool,
     proof: ConnectionProof,
@@ -61,10 +61,10 @@ impl ConnectionDriver {
         cancellation: CancellationToken,
         draining: CancellationToken,
     ) -> Self {
-        let handoff = rtdb_cell::database_handle::delivery::DeliveryHandoff::new();
+        let handoff = rtdb_database::delivery::DeliveryHandoff::new();
         Self {
             process,
-            stream: Box::new(rtdb_cell::database_handle::delivery::protect_socket(stream, handoff.clone())),
+            stream: Box::new(rtdb_database::delivery::protect_socket(stream, handoff.clone())),
             handoff,
             address,
             encrypted,
@@ -137,7 +137,7 @@ impl ConnectionDriver {
             Arc::clone(&registration.slot),
         );
         let (read, write) = tokio::io::split(
-            rtdb_cell::database_handle::delivery::protect_socket(stream, self.handoff.clone()),
+            rtdb_database::delivery::protect_socket(stream, self.handoff.clone()),
         );
         let mut reader = Reader::new(read, Arc::clone(&memory));
         let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory)

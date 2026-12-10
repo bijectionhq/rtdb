@@ -99,7 +99,7 @@ impl Seats {
                 }
             }
             Place::Writer(_) => {
-                return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork")));
+                return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{parent}: another node writes it; its writer prepares its fork")));
             }
             Place::Here | Place::Parked { .. } => {}
         }
@@ -170,7 +170,7 @@ impl Seats {
                     None => {
                         let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                         let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                            .witness(crate::due_runner::fresh_nonce())
+                            .witness(rtdb_log::time::fresh_nonce())
                             .await?
                             .upper();
                         let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);

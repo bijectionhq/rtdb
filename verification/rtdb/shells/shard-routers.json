@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/database_handle/adapter.rs"
+        "rust/crates/database/src/adapter.rs"
       ],
       "require": {
         "the purge status waits for the retirement of every shard database the erase reached (SHARD-v2 ix-routers I3)": "std::iter::once\\(\\*issuer\\.as_bytes\\(\\)\\)\\.chain\\(entry\\.shards\\.iter\\(\\)\\.copied\\(\\)\\)"

@@ -8,6 +8,7 @@ use rtdb_store::register::Db;
 use rtdb_tx::ingest::SourceRuntime;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
+use rtdb_database::attached::{LocalAttachments, PlacedOpenPermit, PlacementAt};
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
@@ -15,7 +16,7 @@ use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 use rtdb_value::timestamp::Timestamp;
 
 use crate::{
-    PlacementAt, PlacedOpenPermit, database_handle::DatabaseHandle, databases::WriterDatabases,
+    databases::WriterDatabases,
     decide::{self, Outcome, Place}, due_runner::{Deadlines, Left, MIN_TICK, next_visit},
     lifecycle::{
         acts::{Handed, LifecycleActs},
@@ -255,23 +256,6 @@ impl WakeKind {
     }
 }
 
-/// Publishes writer attachments in the local serving catalog and owns its open reservations.
-#[async_trait::async_trait]
-pub trait LocalAttachments: Send + Sync {
-    fn memory(&self) -> &rtdb_budget::memory::MemoryBudget;
-    fn open_utilization(&self) -> f64;
-    fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>>;
-    fn reopen(&self, name: &str) -> Box<dyn Send>;
-    fn attached(&self, name: &str) -> bool;
-
-    async fn attach(
-        &self, name: String, handle: Arc<DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
-        access: Option<crate::records::TenantAccess>, pool: String, feed_key: Vec<u8>,
-    ) -> Result<()>;
-
-    async fn detach(&self, name: String) -> Result<()>;
-}
-
 pub struct Residency {
     me: Weak<Residency>,
     monotonic: Arc<dyn Monotonic>,
@@ -375,7 +359,7 @@ impl Residency {
     /// This node's pool reads of databases it may not write.
     pub fn reads(&self) -> &crate::pool_reads::PoolReads { &self.reads }
 
-    async fn tenant_access(&self, db: Db) -> Result<Option<crate::records::TenantAccess>> {
+    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_database::attached::TenantAccess>> {
         self.reads.tenant_access(db).await
     }
 
@@ -386,7 +370,7 @@ impl Residency {
     pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Verdict> {
         let db = Db(db_id.uuid());
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
-            && matches!(self.tenant_access(db).await?, Some(crate::records::TenantAccess::Hidden))
+            && matches!(self.tenant_access(db).await?, Some(rtdb_database::attached::TenantAccess::Hidden))
         {
             return Ok(Verdict::Gone);
         }

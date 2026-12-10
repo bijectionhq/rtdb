@@ -424,7 +424,7 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
 }
 
 pub async fn open_section_cursors(
-    requested: &[proto::Query], queries: &mut [Query], tokens: &rtdb_cell::database_handle::read_tokens::ReadTokens,
+    requested: &[proto::Query], queries: &mut [Query], tokens: &rtdb_database::read_tokens::ReadTokens,
 ) -> crate::protocol::Outcome<()> {
     for (wire, query) in requested.iter().zip(queries) {
         if let Some(after) = &wire.section_after {

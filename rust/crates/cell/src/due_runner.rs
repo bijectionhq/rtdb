@@ -61,14 +61,6 @@ pub use node_executor::{
 };
 pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
 
-/// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
-pub(crate) fn fresh_nonce() -> [u8; 32] {
-    let mut nonce = [0u8; 32];
-    nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-    nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    nonce
-}
-
 pub(crate) fn drop_deadline_retained_through(record: &crate::records::DropRecord) -> i64 {
     let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
     record.unreadable_by_micros.saturating_add(retry_micros)

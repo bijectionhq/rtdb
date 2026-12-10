@@ -1,5 +1,12 @@
 //! Serving ports for a placed database and its captured reads.
 
+#![recursion_limit = "256"]
+
+pub mod attached;
+pub mod erase_status;
+pub mod errors;
+pub mod replica;
+
 pub mod delivery;
 pub mod held_read;
 pub mod history;
@@ -16,7 +23,6 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
-pub use adapter::open_adapter_reader;
 mod read;
 pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
 #[cfg(test)]
@@ -43,7 +49,25 @@ use self::{
     view_cache::FreshViewCoalescer,
 };
 
+/// Rechecks the current scope of a pool reader against its placement authority.
+#[async_trait::async_trait]
+pub trait ReaderScope: Send + Sync {
+    async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()>;
+}
+
 /// A local database's monitor. The log-confirmed head and write pipeline refer to the same placement.
+///
+/// A serving client can use the database ports without acquiring its writer:
+///
+/// ```compile_fail,E0599
+/// fn writer(database: &rtdb_database::DatabaseHandle) -> &rtdb_writer::WriterHandle {
+///     database.writer()
+/// }
+/// ```
+///
+/// ```compile_fail,E0603
+/// use rtdb_database::WriterHandle;
+/// ```
 pub struct DatabaseHandle {
     database_id: [u8; 16],
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
@@ -56,7 +80,7 @@ pub struct DatabaseHandle {
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
-    reader: Option<adapter::ReaderScope>,
+    reader: Option<Arc<dyn ReaderScope>>,
     /// The replica this handle reads from when it follows the database rather than writing it.
     follower: Option<Followed>,
 }
@@ -96,14 +120,19 @@ impl DatabaseHandle {
         Self::followed(writes, None).await
     }
 
-    async fn followed(writes: Arc<WriterHandle>, reader: Option<adapter::ReaderScope>) -> Result<Self> {
+    /// Follows a pool database under the scope authority that must check every scoped read.
+    pub async fn follow_pool(writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>) -> Result<Self> {
+        Self::followed(writes, Some(scope)).await
+    }
+
+    async fn followed(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
         let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
         Ok(Self::assembled(writes, reader, Some(Followed { owner, replica })))
     }
 
-    fn assembled(writes: Arc<WriterHandle>, reader: Option<adapter::ReaderScope>, follower: Option<Followed>) -> Self {
+    fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {
         let database_id = writes.database_id();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
@@ -276,28 +305,4 @@ fn not_held(error: Anomaly) -> Anomaly {
     } else {
         error
     }
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
-    let cell = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
-    let id = uuid::Uuid::from_u128(1);
-    cell.create(id).await;
-    let writer = cell.writer(id, 1).await;
-    let expected_stream = u128::from_be_bytes(writer.database_id());
-    let expected_epoch = match writer.status().role {
-        Role::Writer(epoch) => epoch.0,
-        Role::Follower => panic!("test writer was opened as a follower"),
-    };
-    let buffers = writer.buffers();
-    let handle = DatabaseHandle::open(std::sync::Arc::new(writer));
-    let files = handle.files();
-    assert!(Arc::ptr_eq(files.engine_files(), &buffers));
-    assert_eq!(handle.local_writer_epoch().await, Some(expected_epoch));
-    assert_eq!(handle.written_stream().await, Some(expected_stream));
-    assert!(matches!(handle.status(), AttachmentHealth::Writing { writer_epoch, .. } if writer_epoch == expected_epoch));
-    let confirmed = handle.linearizable_head().await.unwrap();
-    assert_eq!(confirmed.cut().basis.database_id(), *id.as_bytes());
-    assert_eq!(read_capture::resolve(&confirmed, &files, ReadSelector::latest()).await.unwrap(), confirmed.cut());
 }

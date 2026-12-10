@@ -3,10 +3,10 @@ use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
-use rtdb_cell::database_handle::read_progress::AppliedProgress;
-use rtdb_cell::database_handle::read_capture::CapturedHead;
-use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
+use rtdb_database::read_progress::AppliedProgress;
+use rtdb_database::read_capture::CapturedHead;
+use rtdb_database::read_files::DatabaseFiles;
+use rtdb_database::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
@@ -98,7 +98,7 @@ pub struct ChangePage {
     /// The placement changes of a database of shards in the page's window, each once at the version of its `Place`
     /// (SHARD-v2 ix-interface 3): the query layer re-routes the live queries on the moved places and wakes them. Empty at
     /// N = 1 and for a page that crosses no `Place`.
-    pub placements: Vec<rtdb_cell::database_handle::sharded_read::PlacementChange>,
+    pub placements: Vec<rtdb_database::sharded_read::PlacementChange>,
     pub through: Basis,
     pub complete: bool,
     pub key_generation: Option<u64>,
@@ -212,7 +212,7 @@ pub struct ChangeSource<'a> {
 
 impl ChangeSource<'_> {
     pub(super) fn exposes_table(&self, scope: &ReaderScope, table: &TableRef, at: Timestamp) -> bool {
-        let governed = rtdb_cell::database_handle::visibility::visibility_at(self.head, table, at).is_some();
+        let governed = rtdb_database::visibility::visibility_at(self.head, table, at).is_some();
         scope.for_table(governed) == RowAccess::All
     }
 
