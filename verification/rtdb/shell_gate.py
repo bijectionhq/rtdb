@@ -1183,12 +1183,20 @@ class ShellTests(unittest.TestCase):
             ("an empty scan authorizes retirement only against that pools observed tip",
              "if self.route_pool_has_entries(cell, pool).await? {", ("if false {",)),
             ("an empty scan authorizes retirement only against that pools observed tip",
-             "if self.append_route_page(cell, pool, observed, page, tenure).await? {",
-             ("if self.append_route_page(cell, pool, None, page, tenure).await? {",)),
+             "if self.append_route_page(cell, pool, observed, page, tenure).await? {\n            return Ok(Some(position));",
+             ("if self.append_route_page(cell, pool, None, page, tenure).await? {\n            return Ok(Some(position));",)),
             ("destination admission selects the destination partition",
              "Ok(()) => (to.clone(), RouteWrite::Admit),", ("Ok(()) => (source.route.pool.clone(), RouteWrite::Admit),",)),
             ("destination admission refuses a closure seen after settlement",
              "match self.require_open_route_pool(cell, pool).await {", ("match Ok(()) {",)),
+            ("destination admission refuses a closure seen after settlement",
+             "Self::Claim { .. } | Self::Replace { .. } | Self::Admit", ("Self::Claim { .. } | Self::Replace { .. }",)),
+            ("starting a drain fences incoming admission in the same bounds",
+             "if self.append_route_page(cell, pool, observed, page, tenure).await? {\n            return Ok(Some(appender::JournalReply::Draining(position)));",
+             ("if self.append_route_page(cell, pool, None, page, tenure).await? {\n            return Ok(Some(appender::JournalReply::Draining(position)));",)),
+            ("a source marker matches the moved database's id",
+             "&& observed.value.serving() == Some(db)\n        {\n            self.put_name(pool, name, Some(&observed), &NameRecord::Moved",
+             ("&& observed.value.serving().is_some()\n        {\n            self.put_name(pool, name, Some(&observed), &NameRecord::Moved",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 

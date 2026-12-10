@@ -884,7 +884,7 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
             if pool.as_str() == OTHER_POOL && route_generation == route.generation),
         "the old pool answers Moved with the route's pool and generation",
     );
-    second.acts().adopt(db, &DatabaseName::parse("orders").unwrap(), first.pool()).await.unwrap();
+    second.acts().adopt(db, Some(&DatabaseName::parse("orders").unwrap()), first.pool()).await.unwrap();
     assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(6), "a second adoption changes nothing");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
     first.kill().await;

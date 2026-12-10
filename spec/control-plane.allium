@@ -681,6 +681,18 @@ rule CreateChoosesOnePoolInTheRequestedClass {
         db.pool = chosen_pool
 }
 
+rule PoolAdmissionClosesBeforeDrain {
+    -- BeginDrain and incoming admission compare the same settled pool journal bounds.
+    -- The initial closure stops new claims and destination admissions.
+    -- Already admitted moves may publish, source routes may leave and disposal may release obsolete references.
+    -- Retirement becomes final only after a scan of the selected pool under the same journal tag finds no references.
+    when: PoolDrainBegins(journal, position)
+    requires: position == journal.tip + 1 and journal.settled == journal.tip
+
+    ensures:
+        journal.tip = position
+}
+
 entity RouteJournal {
     -- Wave 46 R21: each pool's journal has consecutive positions from 1.
     -- One control-owned partition CAS commits a page of at most 32 entries.

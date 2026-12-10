@@ -22,7 +22,7 @@ use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
-    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest,
+    LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
 };
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
@@ -30,7 +30,7 @@ use crate::pool_envelope::{PoolClass, placement_pool};
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
-    ReceiptKey, RetryId, RouteAppender, RouteAppends, RoutePosition,
+    ReceiptKey, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
@@ -173,11 +173,19 @@ impl ControlLifecycleClient {
     }
 
     pub async fn retire(
-        &self, pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
-    ) -> Result<RoutePosition> {
-        let request = peer::Request::RetirePool { pool: pool.clone(), retry_key, chain, proved_key };
+        &self, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
+    ) -> Result<LifecycleOutcome> {
+        let request = peer::Request::RetirePool { pool: pool.clone(), mode, retry_key, chain, proved_key };
         match self.ask(pool.as_str(), request).await? {
-            Answer::Acted(LifecycleOutcome::PoolRetired { pool: retired, position }) if retired == pool => Ok(position),
+            Answer::Acted(outcome @ (LifecycleOutcome::PoolRetired { .. } | LifecycleOutcome::PoolDraining { .. })) => {
+                match &outcome {
+                    LifecycleOutcome::PoolRetired { pool: returned, .. } if *returned == pool => Ok(outcome),
+                    LifecycleOutcome::PoolDraining { pool: returned, .. } if *returned == pool && mode == PoolRetirement::BeginDrain => {
+                        Ok(outcome)
+                    }
+                    _ => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Control returned another pool retirement")),
+                }
+            }
             other => Err(unexpected_control_answer(&other)),
         }
     }
@@ -424,7 +432,7 @@ impl ControlPlane {
     }
 
     async fn retire_pool(
-        &self, peer: Certified, pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
+        &self, peer: Certified, pool: Pool, mode: PoolRetirement, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<LifecycleOutcome> {
         use rtdb_trust::capability::{Chain, PoolRoots};
         use rtdb_value::{names::PoolName, timestamp::Timestamp};
@@ -447,7 +455,7 @@ impl ControlPlane {
             .ok_or_else(|| Anomaly::from_code(crate::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
         let principal = format!("retire-pool:{}", rtdb_value::ordered_hex::hex_bytes(&proved_key));
         let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(&retry_key) };
-        self.desk.retire_pool(pool, &key, now.as_millis()).await
+        self.desk.retire_pool(pool, mode, &key, now.as_millis()).await
     }
 
     /// Answers one admin request through [`LifecycleDesk`].
@@ -658,7 +666,7 @@ impl ControlPlane {
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(&caller, &key, now, LifecycleRequest::MovePool { name: db_name, from_pool, to_pool, db })
+                    .admit(&caller, &key, now, LifecycleRequest::MovePool { name: Some(db_name), from_pool, to_pool, db })
                     .await?
                 {
                     LifecycleOutcome::PoolMoved { to_pool, route_generation, .. } => {
@@ -1050,8 +1058,8 @@ impl Handler for ControlHandler {
                 Ok(()) => Answer::Done,
                 Err(error) => Answer::refused(&error),
             },
-            peer::Request::RetirePool { pool, retry_key, chain, proved_key } => {
-                match boxed_send(self.plane.retire_pool(peer, pool, retry_key, chain, proved_key)).await {
+            peer::Request::RetirePool { pool, mode, retry_key, chain, proved_key } => {
+                match boxed_send(self.plane.retire_pool(peer, pool, mode, retry_key, chain, proved_key)).await {
                     Ok(outcome) => Answer::Acted(outcome),
                     Err(error) => Answer::refused(&error),
                 }

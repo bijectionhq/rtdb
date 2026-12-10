@@ -387,6 +387,29 @@ async fn pool_retirement_refuses_a_nonempty_pool_without_appending_a_closure() {
 }
 
 #[tokio::test]
+async fn closing_a_pool_blocks_new_admission_and_keeps_source_moves_and_disposal_available() {
+    let (records, cell) = records();
+    let (source, destination) = (Pool::new("source"), Pool::new("destination"));
+    let database = db(1);
+    records.publish_unnamed_route(&cell, &source, database).await.unwrap();
+    let draining = records.drain_route_pool(&cell, &source).await.unwrap();
+    assert_eq!(draining, appender::JournalReply::Draining(RoutePosition(2)));
+    assert_eq!(records.drain_route_pool(&cell, &source).await.unwrap(), draining);
+    assert_eq!(records.route_snapshot(&cell, &source, None, 16).await.unwrap().draining_pools,
+        [ClosedRoutePool { pool: source.clone(), position: RoutePosition(2) }]);
+    assert_eq!(records.publish_unnamed_route(&cell, &source, db(2)).await.unwrap_err().code, crate::errors::POOL_CLOSED);
+    assert_eq!(records.retire_route_pool(&cell, &source).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+
+    let retry = retry();
+    assert_eq!(records.reserve_route_move(&cell, &source, &destination, database, &retry).await.unwrap(), RouteGeneration(2));
+    assert!(records.publish_route_move(&cell, &source, database, &retry).await.unwrap());
+    records.release_route_move(&cell, &source, database, &retry).await.unwrap();
+    assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, destination);
+    assert_eq!(records.retire_route_pool(&cell, &source).await.unwrap(), RoutePosition(4));
+    assert_eq!(records.drain_route_pool(&cell, &source).await.unwrap(), appender::JournalReply::Retired(RoutePosition(4)));
+}
+
+#[tokio::test]
 async fn pool_retirement_loses_the_cas_to_a_concurrent_destination_admission() {
     let (records, cell) = records();
     let (from, to) = (Pool::new("p1"), Pool::new("p2"));

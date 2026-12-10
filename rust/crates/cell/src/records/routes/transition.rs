@@ -13,6 +13,12 @@ pub(super) enum RouteWrite {
     Vacate,
 }
 
+impl RouteWrite {
+    fn requires_open_pool(&self) -> bool {
+        matches!(self, Self::Claim { .. } | Self::Replace { .. } | Self::Admit)
+    }
+}
+
 impl ControlRecords {
     pub(in crate::records) async fn transit_route<T>(
         &self, cell: &Cell, database: Db, local_pool: Option<&Pool>,
@@ -110,7 +116,7 @@ impl ControlRecords {
             if intent.nonce != nonce || intent.pool != *pool || !confirmed.insert(nonce) {
                 continue;
             }
-            if closed {
+            if closed && intent.write.requires_open_pool() {
                 self.clear_route_intent(&key, &slot, slot.value.state.clone()).await?;
                 continue;
             }

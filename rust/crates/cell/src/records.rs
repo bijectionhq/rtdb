@@ -75,6 +75,8 @@ pub enum ControlFamily {
     RouteSeatHint,
     /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
+    /// The permanent admission fence set before draining a pool.
+    RoutePoolDrain,
     /// Pool-local index of routes and admitted relocations for retirement and snapshots.
     RoutePoolReference,
     /// The control-owned commissioning record of one named genesis database.
@@ -136,7 +138,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -144,6 +146,7 @@ impl ControlFamily {
         Self::RouteJournalBounds,
         Self::RouteSeatHint,
         Self::RoutePoolClosure,
+        Self::RoutePoolDrain,
         Self::RoutePoolReference,
         Self::GenesisDatabase,
         Self::Name,
@@ -200,6 +203,7 @@ impl ControlFamily {
             Self::PoolClass => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-class", 1),
             Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
+            Self::RoutePoolDrain => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
             Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
@@ -1153,6 +1157,7 @@ pub enum DueItemState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleOutcome {
     PoolRetired { pool: Pool, position: RoutePosition },
+    PoolDraining { pool: Pool, position: RoutePosition },
     Created {
         database: Db,
         writer_epoch: u64,

@@ -1458,35 +1458,35 @@ mod tests {
         let (source_trace, source, source_records, _) = harness((4, 10, Standing::default()));
         let db = Db(id.database_id);
         source_records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
-        let early = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap_err();
+        let early = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p2") }).await.unwrap_err();
         assert_eq!(early.code, crate::errors::MOVE_CONFLICT, "a name says Moved only once its database moved");
         source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
         let suspended = source_trace.standing.lock().2.clone();
         source_trace.events.lock().clear();
 
-        let moved = source.act(LifecycleAct::MovePool { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap();
+        let moved = source.act(LifecycleAct::MovePool { db, to_pool: Pool::new("p2") }).await.unwrap();
         assert_eq!(moved, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
         assert_eq!(*source_trace.events.lock(), vec!["end:v6", "exact:v6", "hygiene"], "move-out has no cover");
         source_trace.events.lock().clear();
-        assert_eq!(source.act(LifecycleAct::MovePool { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap(), moved);
+        assert_eq!(source.act(LifecycleAct::MovePool { db, to_pool: Pool::new("p2") }).await.unwrap(), moved);
         assert_eq!(*source_trace.events.lock(), vec!["exact:v6", "hygiene"]);
         assert_eq!(
             source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
             Some(db),
             "the source's name binds the database until the route moves"
         );
-        let marked = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap();
+        let marked = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p2") }).await.unwrap();
         assert_eq!(marked, moved);
         assert_eq!(
             source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
             crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
         );
-        let elsewhere = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p3") }).await.unwrap_err();
+        let elsewhere = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p3") }).await.unwrap_err();
         assert_eq!(elsewhere.code.name, "rtdb.multi/standing-state");
 
         let (destination_trace, destination, destination_records, _) = harness((0, 10, Standing::default()));
         *destination_trace.carried.lock() = suspended;
-        destination.act(LifecycleAct::Adopt { name: name("orders"), db, from_pool: Pool::new("p1") }).await.unwrap();
+        destination.act(LifecycleAct::Adopt { name: Some(name("orders")), db, from_pool: Pool::new("p1") }).await.unwrap();
         assert_eq!(destination_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
         assert!(
             destination_records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().is_none(),

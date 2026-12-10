@@ -78,10 +78,10 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         LifecycleOutcome::Moved { database, to_pool, .. } if database == db && to_pool == b
     ));
     assert!(matches!(
-        y.acts.adopt(db, &name, a.clone()).await.expect("adopt"),
+        y.acts.adopt(db, Some(&name), a.clone()).await.expect("adopt"),
         LifecycleOutcome::Moved { database, to_pool, .. } if database == db && to_pool == b
     ));
-    x.acts.mark_moved(db, &name, b.clone()).await.expect("mark moved");
+    x.acts.mark_moved(db, Some(&name), b.clone()).await.expect("mark moved");
 
     let ended = head(&x.log, db).await;
     let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to }, last_masking } = ended.value else {
@@ -135,7 +135,7 @@ async fn a_moved_end_with_a_forged_certificate_is_refused_before_adoption() {
 
     forged_a.forge(forged_signature);
     let name = DatabaseName::parse("n").unwrap();
-    let refused = y.acts.adopt(db, &name, a.clone()).await.unwrap_err();
+    let refused = y.acts.adopt(db, Some(&name), a.clone()).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb/fence-certificate");
     assert!(matches!(y.db(db).head().await, Err(Refusal::NotFound)), "B adopted nothing");
     assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());

@@ -130,7 +130,10 @@ pub enum Request {
     /// A data node forwards a root rotation whose own signatures authorize it.
     RotateGrantRoot(rtdb_trust::rotation::Rotation),
     /// The client front forwards the chain and the key proved on its TLS connection.
-    RetirePool { pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest },
+    RetirePool {
+        pool: Pool, mode: crate::lifecycle::desk::PoolRetirement, retry_key: Vec<u8>,
+        chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
+    },
     /// A node requests a route claim for its certified pool.
     ClaimRoute { name: Option<String>, db: Db, vacant: bool },
     /// A node completes a declared loss's route succession in its certified pool.

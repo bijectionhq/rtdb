@@ -550,7 +550,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT, "the route does not name the destination yet");
 
-    assert!(matches!(destination.adopt(db, &DatabaseName::parse("orders").unwrap(), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
     let route = records.move_route(&Cell::new("cell"), "orders", &from, &to, db).await.unwrap();
     let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::MOVED);
@@ -591,7 +591,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         }).unwrap();
     registers.control_records().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
     assert!(matches!(source.move_out(empty_db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-    assert!(matches!(destination.adopt(empty_db, &DatabaseName::parse("empty").unwrap(), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    assert!(matches!(destination.adopt(empty_db, Some(&DatabaseName::parse("empty").unwrap()), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
     let empty_adopted = empty_to_db.head().await.unwrap();
     assert!(matches!(
         ColdImage::of_cold_head(&empty_adopted.value).unwrap().decode().unwrap(),

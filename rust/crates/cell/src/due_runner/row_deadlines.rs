@@ -852,7 +852,7 @@ mod tests {
 
         let orders = DatabaseName::parse("orders").unwrap();
         assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-        assert!(destination.adopt(db, &orders, from.clone()).await.is_err());
+        assert!(destination.adopt(db, Some(&orders), from.clone()).await.is_err());
         assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
         assert_eq!(
             registers.fired_dues().of_database(&to, db, 8).await.unwrap().iter().map(|due| due.timer.event_id).collect::<Vec<_>>(),
@@ -870,7 +870,7 @@ mod tests {
         assert!(timers.armed(&staged).await.unwrap());
 
         fail_adoption.store(false, Ordering::SeqCst);
-        assert!(matches!(destination.adopt(db, &orders, from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+        assert!(matches!(destination.adopt(db, Some(&orders), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
@@ -891,7 +891,7 @@ mod tests {
         assert!(!timers.armed(&original).await.unwrap());
         assert!(!timers.armed(&staged).await.unwrap());
         let fired_head = to_db.head().await.unwrap();
-        destination.adopt(db, &orders, from.clone()).await.unwrap();
+        destination.adopt(db, Some(&orders), from.clone()).await.unwrap();
         assert!(fire(&registers, &to_log, &staged).await.unwrap());
         assert_eq!(to_db.head().await.unwrap(), fired_head);
         let after = pending().await.ok().expect("expected both pending dues");

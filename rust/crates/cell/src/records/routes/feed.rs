@@ -86,11 +86,13 @@ impl ControlRecords {
             }
             None => (self.snapshot_route_tip(cell, pool).await?, None),
         };
-        let closed_pools = if after.is_none() {
-            self.route_pool_closures().read(&self.route_pool_closure_key(cell, pool)?).await?
-                .into_iter().map(|closed| closed.value).collect()
+        let (closed_pools, draining_pools) = if after.is_none() {
+            match self.route_pool_retired(cell, pool).await? {
+                Some(retired) => (vec![retired], Vec::new()),
+                None => (Vec::new(), self.route_pool_draining(cell, pool).await?.into_iter().collect()),
+            }
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         let keys = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
         let routes = stream::iter(&keys)
@@ -102,6 +104,6 @@ impl ControlRecords {
             .try_collect()
             .await?;
         let after = if keys.len() == limit { keys.into_iter().last() } else { None };
-        Ok(RouteSnapshot { position, routes, closed_pools, after })
+        Ok(RouteSnapshot { position, routes, closed_pools, draining_pools, after })
     }
 }

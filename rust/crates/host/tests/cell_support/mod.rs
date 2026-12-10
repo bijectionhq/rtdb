@@ -810,12 +810,12 @@ impl Node {
             LifecycleOutcome::Moved { to_pool, .. } if to_pool == to.pool() => {}
             other => return Err(Anomaly::from_code(MOVE, format!("move_out answered {other:?}"))),
         }
-        match to.acts().adopt(db, &db_name, self.pool()).await? {
+        match to.acts().adopt(db, Some(&db_name), self.pool()).await? {
             LifecycleOutcome::Moved { .. } => {}
             other => return Err(Anomaly::from_code(MOVE, format!("adopt answered {other:?}"))),
         }
         let route = self.acts().records().move_route(self.acts().cell(), name, &self.pool(), &to.pool(), db).await?;
-        self.acts().mark_moved(db, &db_name, to.pool()).await?;
+        self.acts().mark_moved(db, Some(&db_name), to.pool()).await?;
         Ok(route)
     }
 

@@ -1368,6 +1368,12 @@ message RetirePoolRequest {
   bytes retry_key = 2;
   // Any presence is refused. Pool retirement has no writer epoch.
   optional uint64 writer_epoch = 3;
+  PoolRetirementMode mode = 4;
+}
+
+enum PoolRetirementMode {
+  POOL_RETIREMENT_MODE_RETIRE_IF_EMPTY = 0;
+  POOL_RETIREMENT_MODE_BEGIN_DRAIN = 1;
 }
 
 message PoolRetired {
@@ -1376,10 +1382,16 @@ message PoolRetired {
   uint64 position = 2;
 }
 
+message PoolDraining {
+  string pool = 1;
+  uint64 position = 2;
+}
+
 message RetirePoolReply {
   oneof outcome {
     PoolRetired retired = 1;
     rtdb.data.v1.Refusal refusal = 2;
+    PoolDraining draining = 3;
   }
 }
 
@@ -1441,6 +1453,8 @@ message RouteChange {
     RouteMoveAdmitted move_admitted = 9;
     // The destination had closed. The source released the reservation.
     RouteMoveCancelled move_cancelled = 10;
+    // Admission closed while existing databases can still leave.
+    RoutePoolDraining pool_draining = 11;
   }
 }
 
@@ -1458,6 +1472,10 @@ message RouteGone {
 }
 
 message RoutePoolClosed {
+  string pool = 1;
+}
+
+message RoutePoolDraining {
   string pool = 1;
 }
 
@@ -1508,6 +1526,7 @@ message RouteSnapshotPage {
   // Permanent closures, including those older than the journal retention window.
   repeated ClosedRoutePool closed_pools = 5;
   string pool = 6;
+  repeated ClosedRoutePool draining_pools = 7;
   oneof remainder {
     bytes continuation = 3;
     rtdb.data.v1.Empty complete = 4;

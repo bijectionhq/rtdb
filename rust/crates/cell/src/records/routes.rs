@@ -151,6 +151,7 @@ pub enum RouteChange {
 pub enum RouteEvent {
     Route { database: Db, generation: RouteGeneration, change: RouteChange },
     PoolClosed { pool: Pool },
+    PoolDraining { pool: Pool },
 }
 
 /// Settlement data is kept with the committed entry so a successor can finish either projection.
@@ -222,6 +223,7 @@ pub struct RouteSnapshot {
     pub position: RoutePosition,
     pub routes: Vec<RouteRecord>,
     pub closed_pools: Vec<ClosedRoutePool>,
+    pub draining_pools: Vec<ClosedRoutePool>,
     pub after: Option<String>,
 }
 
@@ -309,6 +311,10 @@ impl ControlRecords {
                 let closed = ClosedRoutePool { pool: pool.clone(), position: entry.position };
                 let _ = self.route_pool_closures().create(&self.route_pool_closure_key(cell, pool)?, &closed).await?;
             }
+            RouteEvent::PoolDraining { pool } => {
+                let closed = ClosedRoutePool { pool: pool.clone(), position: entry.position };
+                let _ = self.route_pool_drains().create(&self.route_pool_drain_key(cell, pool)?, &closed).await?;
+            }
             RouteEvent::Route { .. } => {
                 let projection = entry.projection.as_ref().ok_or_else(|| unavailable("Route entry has no projection"))?;
                 let key = self.route_key(cell, projection.database)?;
@@ -372,6 +378,22 @@ impl ControlRecords {
         ControlFamily::RoutePoolClosure.key(cell.as_str(), &[pool.as_str()])
     }
 
+    fn route_pool_drain_key(&self, cell: &Cell, pool: &Pool) -> Result<RegisterKey> {
+        ControlFamily::RoutePoolDrain.key(cell.as_str(), &[pool.as_str()])
+    }
+
+    fn route_pool_drains(&self) -> rtdb_store::register::Register<ClosedRoutePool> {
+        self.store.family(ControlFamily::RoutePoolDrain.declaration())
+    }
+
+    pub(crate) async fn route_pool_retired(&self, cell: &Cell, pool: &Pool) -> Result<Option<ClosedRoutePool>> {
+        Ok(self.route_pool_closures().read(&self.route_pool_closure_key(cell, pool)?).await?.map(|record| record.value))
+    }
+
+    pub(crate) async fn route_pool_draining(&self, cell: &Cell, pool: &Pool) -> Result<Option<ClosedRoutePool>> {
+        Ok(self.route_pool_drains().read(&self.route_pool_drain_key(cell, pool)?).await?.map(|record| record.value))
+    }
+
     fn pool_reference_prefix(&self, cell: &Cell, pool: &Pool) -> Result<RegisterPrefix> {
         ControlFamily::RoutePoolReference.prefix(cell.as_str(), &[pool.as_str()])
     }
@@ -385,10 +407,41 @@ impl ControlRecords {
     }
 
     pub(crate) async fn require_open_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<()> {
-        if self.route_pool_closures().read(&self.route_pool_closure_key(cell, pool)?).await?.is_some() {
+        if self.route_pool_draining(cell, pool).await?.is_some() || self.route_pool_retired(cell, pool).await?.is_some() {
             return Err(Anomaly::from_code(crate::errors::POOL_CLOSED, format!("Pool {pool} is closed")));
         }
         Ok(())
+    }
+
+    pub(crate) async fn drain_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<appender::JournalReply> {
+        if let Some(appender) = &self.route_appender {
+            return appender.drain(pool).await;
+        }
+        for _ in 0..APPEND_BUDGET {
+            let observed = self.settled_route_tip(cell, pool).await?;
+            if let Some(reply) = self.drain_route_pool_at(cell, pool, observed.as_ref(), None).await? {
+                return Ok(reply);
+            }
+        }
+        Err(conflict(pool))
+    }
+
+    async fn drain_route_pool_at(
+        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
+    ) -> Result<Option<appender::JournalReply>> {
+        if let Some(retired) = self.route_pool_retired(cell, pool).await? {
+            return Ok(Some(appender::JournalReply::Retired(retired.position)));
+        }
+        if let Some(draining) = self.route_pool_draining(cell, pool).await? {
+            return Ok(Some(appender::JournalReply::Draining(draining.position)));
+        }
+        let position = next_position(observed)?;
+        let entry = RouteEntry { position, event: RouteEvent::PoolDraining { pool: pool.clone() }, projection: None };
+        let page = RouteJournalPage::new(entry, Vec::new());
+        if self.append_route_page(cell, pool, observed, page, tenure).await? {
+            return Ok(Some(appender::JournalReply::Draining(position)));
+        }
+        Ok(None)
     }
 
     pub(crate) async fn retire_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {

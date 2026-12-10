@@ -79,6 +79,9 @@ impl BoundHeads {
             closed_pools: page.closed_pools.into_iter().map(|closed| proto::ClosedRoutePool {
                 pool: closed.pool.to_string(), position: closed.position.0,
             }).collect(),
+            draining_pools: page.draining_pools.into_iter().map(|closed| proto::ClosedRoutePool {
+                pool: closed.pool.to_string(), position: closed.position.0,
+            }).collect(),
             remainder: Some(remainder),
         })
     }
@@ -115,6 +118,9 @@ fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
         }
         RouteEvent::PoolClosed { pool } => {
             (Bytes::new(), 0, Change::PoolClosed(proto::RoutePoolClosed { pool: pool.to_string() }))
+        }
+        RouteEvent::PoolDraining { pool } => {
+            (Bytes::new(), 0, Change::PoolDraining(proto::RoutePoolDraining { pool: pool.to_string() }))
         }
     };
     proto::RouteChange { position: entry.position.0, database_id, route_generation, change: Some(change) }

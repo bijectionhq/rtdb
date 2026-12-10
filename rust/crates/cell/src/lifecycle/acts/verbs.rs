@@ -96,8 +96,8 @@ impl LifecycleActs {
                 self.resume(db, expected_head, serving).await
             }
             LifecycleAct::MovePool { db, to_pool, .. } => self.move_out(db, to_pool).await,
-            LifecycleAct::Adopt { name, db, from_pool } => self.adopt(db, &name, from_pool).await,
-            LifecycleAct::MarkMoved { name, db, to_pool } => self.mark_moved(db, &name, to_pool).await,
+            LifecycleAct::Adopt { name, db, from_pool } => self.adopt(db, name.as_ref(), from_pool).await,
+            LifecycleAct::MarkMoved { name, db, to_pool } => self.mark_moved(db, name.as_ref(), to_pool).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::BindSource { db, retry_key, source, cursor, .. } => {
@@ -831,7 +831,7 @@ impl LifecycleActs {
     /// `Live` standing stepped through `PoolMove` (a suspension keeps its identity), bracketed by
     /// both reports of the destination's derivation, and binds `name` here after the seal. The
     /// route still names `from_pool`: the desk moves it once this name binds.
-    pub async fn adopt(&self, db: Db, name: &DatabaseName, from_pool: Pool) -> Result<LifecycleOutcome> {
+    pub async fn adopt(&self, db: Db, name: Option<&DatabaseName>, from_pool: Pool) -> Result<LifecycleOutcome> {
         let (version, lsn, _) = self.heads.read_standing(db).await?;
         let carried = self.heads.moved_standing(db, &from_pool).await?;
         let next_standing = carried
@@ -845,7 +845,8 @@ impl LifecycleActs {
             version + 1,
             lsn,
         );
-        let records = vec![PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep })];
+        let records = name.map(|name| PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep }))
+            .into_iter().collect();
         match self.execute_seal_plan(db, plan, records).await? {
             SealOutcome::Sealed { lsn, .. } => {
                 Ok(LifecycleOutcome::Moved { database: db, to_pool: self.pool.clone(), end_position: lsn })
@@ -857,7 +858,7 @@ impl LifecycleActs {
     /// Pool move, source side, last step: once the route names `to_pool`, `name`'s
     /// `Bound{db} → Moved{db, to_pool}` here. Only a database this pool ended by moving it to
     /// `to_pool` is marked; a retry finds the name moved.
-    pub async fn mark_moved(&self, db: Db, name: &DatabaseName, to_pool: Pool) -> Result<LifecycleOutcome> {
+    pub async fn mark_moved(&self, db: Db, name: Option<&DatabaseName>, to_pool: Pool) -> Result<LifecycleOutcome> {
         let (_, _, current) = self.heads.read_standing(db).await?;
         let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = current else {
             return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{db} has not been moved out of {}", self.pool)));
@@ -865,7 +866,9 @@ impl LifecycleActs {
         if moved != to_pool.as_str() {
             return Err(ended(db));
         }
-        self.records.mark_name_moved(&self.pool, name.as_str(), &to_pool).await?;
+        if let Some(name) = name {
+            self.records.mark_name_moved(&self.pool, name.as_str(), db, &to_pool).await?;
+        }
         Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position })
     }
 

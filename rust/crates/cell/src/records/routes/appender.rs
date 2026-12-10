@@ -20,12 +20,14 @@ const ACTIVE_POOLS: usize = 32;
 pub enum JournalRequest {
     Intent { database: Db, nonce: Uuid },
     Retire,
+    BeginDrain,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JournalReply {
     Settled,
     Retired(RoutePosition),
+    Draining(RoutePosition),
 }
 
 struct Command {
@@ -72,15 +74,19 @@ impl RouteAppends {
     pub(super) async fn commit(&self, pool: &Pool, database: Db, nonce: Uuid) -> Result<()> {
         match self.submit(pool, JournalRequest::Intent { database, nonce }).await? {
             JournalReply::Settled => Ok(()),
-            JournalReply::Retired(_) => Err(unavailable("The route appender returned a retirement for a route intent")),
+            JournalReply::Retired(_) | JournalReply::Draining(_) => Err(unavailable("The route appender returned a pool state for a route intent")),
         }
     }
 
     pub(super) async fn retire(&self, pool: &Pool) -> Result<RoutePosition> {
         match self.submit(pool, JournalRequest::Retire).await? {
-            JournalReply::Settled => Err(unavailable("The route appender did not return a retirement position")),
+            JournalReply::Settled | JournalReply::Draining(_) => Err(unavailable("The route appender did not return a retirement position")),
             JournalReply::Retired(position) => Ok(position),
         }
+    }
+
+    pub(super) async fn drain(&self, pool: &Pool) -> Result<JournalReply> {
+        self.submit(pool, JournalRequest::BeginDrain).await
     }
 
     async fn submit(&self, pool: &Pool, request: JournalRequest) -> Result<JournalReply> {
@@ -197,6 +203,9 @@ impl AppendTenures {
                 JournalRequest::Retire => {
                     let _ = answer.send(self.retire(pool).await.map(JournalReply::Retired));
                 }
+                JournalRequest::BeginDrain => {
+                    let _ = answer.send(self.drain(pool).await);
+                }
                 JournalRequest::Intent { database, nonce } => {
                     let mut intents = vec![(database, nonce)];
                     let mut answers = vec![answer];
@@ -228,6 +237,16 @@ impl AppendTenures {
             }
         }
         Err(conflict(pool.as_str()))
+    }
+
+    async fn drain(&self, pool: &Pool) -> Result<JournalReply> {
+        for _ in 0..APPEND_BUDGET {
+            let observed = self.acquire(pool).await?;
+            if let Some(reply) = self.records.drain_route_pool_at(&self.cell, pool, observed.as_ref(), Some(self.instance)).await? {
+                return Ok(reply);
+            }
+        }
+        Err(conflict(pool))
     }
 }
 

@@ -306,6 +306,7 @@ impl CellService {
     /// Admit the pool lifecycle grant and forward the act to the control process.
     async fn retire_pool(&self, request: Request<proto::RetirePoolRequest>) -> Result<Response<proto::RetirePoolReply>, Status> {
         use proto::{Empty, refusal::Reason, retire_pool_reply::Outcome};
+        use rtdb_cell::{lifecycle::desk::PoolRetirement, records::LifecycleOutcome};
 
         let admitted = Admitted::of(&request)?;
         let chain = request.metadata().get(rtdb_auth::CAPABILITY_CHAIN_HEADER).map(|value| value.as_encoded_bytes().to_vec());
@@ -316,6 +317,11 @@ impl CellService {
             if body.writer_epoch.is_some() {
                 return Err(Reason::InvalidRequest(Empty {}));
             }
+            let mode = match proto::PoolRetirementMode::try_from(body.mode) {
+                Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
+                Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
+                Err(_) => return Err(Reason::InvalidRequest(Empty {})),
+            };
             let capability = admitted.principal().capability()
                 .filter(|capability| capability.leaf().admits_pool_retirement())
                 .ok_or(Reason::Unauthorized(Default::default()))?;
@@ -330,12 +336,20 @@ impl CellService {
                 feature: "RetirePool".into(),
             }))?;
             handed_off = true;
-            let position = backend.retire(pool, body.retry_key.to_vec(), chain, capability.subject_key()).await
+            let state = backend.retire(pool, mode, body.retry_key.to_vec(), chain, capability.subject_key()).await
                 .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
-            Ok(proto::PoolRetired { pool: body.pool, position: position.0 })
+            match state {
+                LifecycleOutcome::PoolRetired { pool, position } => {
+                    Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 }))
+                }
+                LifecycleOutcome::PoolDraining { pool, position } => {
+                    Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 }))
+                }
+                _ => Err(Reason::Unavailable(Empty {})),
+            }
         };
         let outcome = match run(&admitted, result, lifecycle_effect(Verb::RetirePool)).await? {
-            Ok(retired) => Outcome::Retired(retired),
+            Ok(state) => state,
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetirePool, reason, handed_off)),
         };
         Ok(Response::new(proto::RetirePoolReply { outcome: Some(outcome) }))

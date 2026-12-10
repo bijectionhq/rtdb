@@ -98,6 +98,12 @@ pub enum LifecycleTarget<'a> {
     Database(Db),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PoolRetirement {
+    RetireIfEmpty,
+    BeginDrain,
+}
+
 /// Passive authorization port answered by Pass M (no control-plane copy of tenant access, T7).
 #[async_trait]
 pub trait AccessAuthorizer: Send + Sync {
@@ -206,7 +212,7 @@ pub enum LifecycleRequest {
         expected_head: ExpectedHead,
     },
     MovePool {
-        name: DatabaseName,
+        name: Option<DatabaseName>,
         from_pool: Pool,
         to_pool: Pool,
         db: Db,
@@ -283,7 +289,6 @@ impl LifecycleRequest {
             | Self::Restore { name, .. }
             | Self::Suspend { name, .. }
             | Self::Resume { name, .. }
-            | Self::MovePool { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
             | Self::SealTerminal { name, .. }
@@ -298,6 +303,10 @@ impl LifecycleRequest {
             Self::Attach { name, child, .. } => match name {
                 Some(name) => LifecycleTarget::Name(name),
                 None => LifecycleTarget::Database(*child),
+            },
+            Self::MovePool { name, db, .. } => match name {
+                Some(name) => LifecycleTarget::Name(name),
+                None => LifecycleTarget::Database(*db),
             },
         }
     }
@@ -557,7 +566,7 @@ pub enum IdClaim {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleAct {
     /// A cell register act executed locally by the control process's desk.
-    RetirePool { pool: Pool },
+    RetirePool { pool: Pool, mode: PoolRetirement },
     Create {
         name: DatabaseName,
         db: Db,
@@ -592,11 +601,11 @@ pub enum LifecycleAct {
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
     Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
-    MovePool { name: DatabaseName, db: Db, to_pool: Pool },
+    MovePool { db: Db, to_pool: Pool },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
-    Adopt { name: DatabaseName, db: Db, from_pool: Pool },
+    Adopt { name: Option<DatabaseName>, db: Db, from_pool: Pool },
     /// The source pool's last step of a pool move, once the route names `to_pool`: its name says `Moved{to_pool}`.
-    MarkMoved { name: DatabaseName, db: Db, to_pool: Pool },
+    MarkMoved { name: Option<DatabaseName>, db: Db, to_pool: Pool },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },
@@ -901,8 +910,8 @@ impl LifecycleDesk {
             LifecycleRequest::Resume { name, db, expected_head, .. } => {
                 LifecycleAct::Resume { name: name.clone(), db: *db, expected_head: *expected_head }
             }
-            LifecycleRequest::MovePool { name, to_pool, db, .. } => {
-                LifecycleAct::MovePool { name: name.clone(), db: *db, to_pool: to_pool.clone() }
+            LifecycleRequest::MovePool { to_pool, db, .. } => {
+                LifecycleAct::MovePool { db: *db, to_pool: to_pool.clone() }
             }
             LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
                 LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, seal: seal.clone() }
@@ -968,11 +977,10 @@ impl LifecycleDesk {
             if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, principals, watermark).await?;
             }
-            match act {
-                LifecycleAct::MovePool { name, db, to_pool } => {
-                    self.prepare_pool_move(pool_ref, name, db, to_pool, receipt_key).await
-                }
-                other => self.dispatch(pool_ref, other).await,
+            if let LifecycleRequest::MovePool { name, db, to_pool, .. } = request_ref {
+                self.prepare_pool_move(pool_ref, name.clone(), *db, to_pool.clone(), receipt_key).await
+            } else {
+                self.dispatch(pool_ref, act).await
             }
         }).await?;
 
@@ -989,15 +997,18 @@ impl LifecycleDesk {
 
     /// The caller presented a pool-lifecycle grant at the control process.
     pub(crate) async fn retire_pool(
-        &self, pool: Pool, receipt_key: &ReceiptKey, now_millis: i64,
+        &self, pool: Pool, mode: PoolRetirement, receipt_key: &ReceiptKey, now_millis: i64,
     ) -> Result<LifecycleOutcome> {
         let mut hash = Sha256::new();
-        hash.update(b"rtdb/retire-pool/v1\0");
+        hash.update(match mode {
+            PoolRetirement::RetireIfEmpty => b"rtdb/retire-pool/v1\0".as_slice(),
+            PoolRetirement::BeginDrain => b"rtdb/begin-pool-drain/v1\0".as_slice(),
+        });
         hash.update(pool.as_str().as_bytes());
         let fingerprint = hash.finalize().into();
         let pool_ref = &pool;
         self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, None, move |_, _| async move {
-            self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone() }).await
+            self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone(), mode }).await
         }).await
     }
 
@@ -1131,9 +1142,17 @@ impl LifecycleDesk {
 
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
-            LifecycleAct::RetirePool { pool } => {
+            LifecycleAct::RetirePool { pool, mode: PoolRetirement::RetireIfEmpty } => {
                 let position = self.records.retire_route_pool(&self.cell, &pool).await?;
                 Ok(LifecycleOutcome::PoolRetired { pool, position })
+            }
+            LifecycleAct::RetirePool { pool, mode: PoolRetirement::BeginDrain } => {
+                use crate::records::JournalReply;
+                match self.records.drain_route_pool(&self.cell, &pool).await? {
+                    JournalReply::Draining(position) => Ok(LifecycleOutcome::PoolDraining { pool, position }),
+                    JournalReply::Retired(position) => Ok(LifecycleOutcome::PoolRetired { pool, position }),
+                    JournalReply::Settled => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The appender did not answer the drain request")),
+                }
             }
             LifecycleAct::Attach { name, db } => self.complete_attach(pool, name, db).await,
             other => self.dispatcher.dispatch(pool, other).await,
@@ -1141,7 +1160,7 @@ impl LifecycleDesk {
     }
 
     async fn prepare_pool_move(
-        &self, pool: &Pool, name: DatabaseName, db: Db, to_pool: Pool, retry: &ReceiptKey,
+        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, retry: &ReceiptKey,
     ) -> Result<LifecycleOutcome> {
         let reservation = self.records.reserve_route_move(&self.cell, pool, &to_pool, db, retry).await;
         // Another caller can complete the receipt while this one is preparing the same retry.
@@ -1151,7 +1170,7 @@ impl LifecycleDesk {
         }
         let route_generation = reservation?;
         let moved = self.dispatcher.dispatch(
-            pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() },
+            pool, LifecycleAct::MovePool { db, to_pool: to_pool.clone() },
         ).await?;
         if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
             return Ok(moved);
@@ -1352,7 +1371,10 @@ mod tests {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "retire-pool:caller".into(), key: "one".into() };
 
         let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: crate::records::RoutePosition(1) };
-        let (first, retry) = tokio::join!(desk.retire_pool(pool.clone(), &key, 1_000), desk.retire_pool(pool.clone(), &key, 1_001));
+        let (first, retry) = tokio::join!(
+            desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_000),
+            desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_001),
+        );
         assert_eq!(first.unwrap(), expected);
         assert_eq!(retry.unwrap(), expected);
         assert_eq!(records.route_tip(&cell, &pool).await.unwrap(), crate::records::RoutePosition(1));
@@ -1688,18 +1710,22 @@ mod tests {
                         Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                     }
                     LifecycleAct::Adopt { name, db, .. } => {
-                        self.1.bind_name(&Cell::new("c1"), pool, name.as_str(), db, crate::records::RouteClaim::Keep).await?;
+                        if let Some(name) = name {
+                            self.1.bind_name(&Cell::new("c1"), pool, name.as_str(), db, crate::records::RouteClaim::Keep).await?;
+                        }
                         Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
                     }
                     LifecycleAct::MarkMoved { name, db, to_pool } => {
-                        let route = self.1.read_named_route(&Cell::new("c1"), name.as_str()).await?.unwrap();
+                        let route = self.1.read_route(&Cell::new("c1"), db).await?.unwrap();
                         assert_eq!(route.value.pool, to_pool, "the source's name says Moved only once the route moved");
                         let mark_attempts = self.0.lock().iter()
                             .filter(|(_, act)| matches!(act, LifecycleAct::MarkMoved { .. })).count();
                         if mark_attempts == 1 {
                             return Err(Anomaly::from_code(UNAVAILABLE, "Control stopped before marking the source"));
                         }
-                        self.1.mark_name_moved(pool, name.as_str(), &to_pool).await?;
+                        if let Some(name) = name {
+                            self.1.mark_name_moved(pool, name.as_str(), db, &to_pool).await?;
+                        }
                         Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                     }
                     other => panic!("unexpected act {other:?}"),
@@ -1714,7 +1740,7 @@ mod tests {
         let db = Db(Uuid::from_u128(5));
         records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
         let request = LifecycleRequest::MovePool {
-            name: DatabaseName::parse("orders").unwrap(),
+            name: Some(DatabaseName::parse("orders").unwrap()),
             from_pool: Pool::new("p1"),
             to_pool: Pool::new("p2"),
             db,

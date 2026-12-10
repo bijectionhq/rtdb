@@ -324,9 +324,9 @@ impl ControlRecords {
     }
 
     /// `Bound{db} → Moved{db, to}` in `pool`, the pool a move left, once the route names `to`.
-    pub async fn mark_name_moved(&self, pool: &Pool, name: &str, to: &Pool) -> Result<()> {
+    pub async fn mark_name_moved(&self, pool: &Pool, name: &str, db: Db, to: &Pool) -> Result<()> {
         if let Some(observed) = self.name(pool, name).await?
-            && let Some(db) = observed.value.serving()
+            && observed.value.serving() == Some(db)
         {
             self.put_name(pool, name, Some(&observed), &NameRecord::Moved { db, pool: to.clone() }).await?;
         }
@@ -550,8 +550,8 @@ mod tests {
         assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value, moved);
         assert_eq!((moved.pool.clone(), moved.generation), (to.clone(), super::super::RouteGeneration(2)));
 
-        records.mark_name_moved(&from, "orders", &to).await.unwrap();
-        records.mark_name_moved(&from, "orders", &to).await.unwrap();
+        records.mark_name_moved(&from, "orders", db, &to).await.unwrap();
+        records.mark_name_moved(&from, "orders", db, &to).await.unwrap();
         assert_eq!(records.name(&from, "orders").await.unwrap().unwrap().value, NameRecord::Moved { db, pool: to });
     }
 

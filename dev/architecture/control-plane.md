@@ -142,6 +142,9 @@ Control chooses among Open pools of the class using weighted rendezvous on the I
 Placement admits fresh pool views with at least fifteen percent of their eligible node capacity free and uses the free capacity as the weight.
 Control pins the selected pool in the database's birth reservation before dispatch, so a replay uses the same pool.
 The cell-wide name reservation precedes the birth and keeps concurrent Creates from starting conflicting named databases.
+A pool can close incoming admission with BeginDrain while retaining the ability to move databases out and dispose of old routes.
+The initial closure and empty-pool retirement each compare against the same journal bounds as incoming admissions.
+The feed reports PoolDraining for the initial closure and PoolClosed once the last reference has drained.
 The feed can read the last committed page from the bounds and resume at any entry within a page.
 The snapshot uses the position before that page until it is archived.
 Retention drops a page after its last position falls below the committed floor.
