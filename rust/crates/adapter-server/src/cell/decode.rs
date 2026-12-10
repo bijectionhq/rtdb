@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_cell::records::{Db, ScopeRef};
-use rtdb_value::coord::{DatabaseId, TerminalCut};
+use rtdb_cell::{lifecycle::source_declaration::SourceDeclaration, records::{Db, ScopeRef}};
+use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
 use rtdb_adapter_api::cell::v1 as proto;
 use tonic::Status;
 
-use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit}};
+use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, retry_key}};
 
 fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
@@ -109,6 +109,110 @@ impl TryFrom<&proto::ResumeRequest> for DecodedResume {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedBindSource {
+    pub(crate) database: Db,
+    pub(super) retry_key: Bytes,
+    pub(super) source: SourceDeclaration,
+    pub(super) cursor: Option<rtdb_source_state::Cursor>,
+}
+
+/// The wire shape is refused by the transport, while an invalid source descriptor is a verb refusal.
+#[derive(Debug)]
+pub(crate) enum BindSourceDecodeError {
+    Malformed(Status),
+    InvalidSource(Anomaly),
+}
+
+impl TryFrom<proto::BindSourceRequest> for DecodedBindSource {
+    type Error = BindSourceDecodeError;
+
+    fn try_from(request: proto::BindSourceRequest) -> Result<Self, Self::Error> {
+        use BindSourceDecodeError::{InvalidSource, Malformed};
+        let database = decode_database_id(&request.database_id).map_err(Malformed)?;
+        retry_key(&request.retry_key).map_err(Malformed)?;
+        let spec = request.source.as_ref().filter(|source| !source.kind.is_empty() && !source.credential.is_empty())
+            .ok_or_else(|| Malformed(invalid_request_status("adapter bind_source names a source kind and its credential")))?;
+        require(request.cursor.as_ref().is_none_or(|cursor| cursor.upstream.is_some()),
+            "adapter bind_source cursor names a position").map_err(Malformed)?;
+        let source = decode_source_declaration(spec).map_err(InvalidSource)?;
+        let cursor = request.cursor.as_ref().map(source_cursor).transpose().map_err(InvalidSource)?;
+        Ok(Self { database: Db(uuid::Uuid::from_bytes(database.0)), retry_key: request.retry_key, source, cursor })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedUnbindSource {
+    pub(crate) database: Db,
+    pub(super) retry_key: Bytes,
+}
+
+impl TryFrom<proto::UnbindSourceRequest> for DecodedUnbindSource {
+    type Error = Status;
+
+    fn try_from(request: proto::UnbindSourceRequest) -> Result<Self, Status> {
+        let database = decode_database_id(&request.database_id)?;
+        retry_key(&request.retry_key)?;
+        Ok(Self { database: Db(uuid::Uuid::from_bytes(database.0)), retry_key: request.retry_key })
+    }
+}
+
+pub(super) fn decode_source_declaration(spec: &proto::SourceSpec) -> rtdb_value::error::Result<SourceDeclaration> {
+    let kind = rtdb_source_state::SourceKindId::parse(&spec.kind)?;
+    let credential = rtdb_source_state::CredentialRef::new(spec.credential.clone())?;
+    let decode_env = if spec.decode_env.is_empty() {
+        rtdb_source_state::DecodeEnvironment::default()
+    } else {
+        let env: rtdb_source_state::DecodeEnvironment = serde_json::from_slice(&spec.decode_env)
+            .map_err(|error| Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Invalid decode_env: {error}")))?;
+        env.validate()?;
+        env
+    };
+    let mapper = if spec.mapper.is_empty() {
+        rtdb_source_state::MapperSpec::mirror(Vec::new())
+    } else {
+        serde_json::from_slice(&spec.mapper)
+            .map_err(|error| Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Invalid mapper: {error}")))?
+    };
+    let refusal_policy = match spec.refusal_policy.as_str() {
+        "" | "halt" => rtdb_source_state::RefusalPolicy::Halt,
+        "quarantine" => rtdb_source_state::RefusalPolicy::Quarantine,
+        other => {
+            return Err(Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Unknown refusal_policy '{other}' (expected 'halt' or 'quarantine')")));
+        }
+    };
+    Ok(SourceDeclaration { kind, settings: spec.settings.to_vec(), credential, decode_env, mapper, refusal_policy })
+}
+
+fn source_cursor(cursor: &proto::SourceCursor) -> rtdb_value::error::Result<rtdb_source_state::Cursor> {
+    use proto::source_cursor::Upstream;
+    use rtdb_source_state::{Cursor, Lane, LaneCursor, Mark, UpstreamId};
+    let upstream = match cursor.upstream.as_ref().ok_or_else(|| {
+        Anomaly::from_code(crate::errors::SOURCE_CURSOR, "An explicit cursor names its upstream")
+    })? {
+        Upstream::Pg(pg) => UpstreamId::postgres(pg.system_id.clone(), pg.database.clone())?,
+        Upstream::Kafka(kafka) => UpstreamId::kafka(kafka.cluster_id.clone(), kafka.topic.clone())?,
+    };
+    let mut lanes = std::collections::BTreeMap::new();
+    for entry in &cursor.lanes {
+        let lane = match entry.partition {
+            Some(partition) => Lane::Partition(partition),
+            None => Lane::Single,
+        };
+        let lane_cursor = match &entry.through {
+            None => LaneCursor::Unread,
+            Some(mark) => LaneCursor::Through(match mark.snapshot_batch_seq {
+                Some(seq) => Mark::snapshot(mark.at, seq),
+                None => Mark::stream(mark.at),
+            }),
+        };
+        if lanes.insert(lane, lane_cursor).is_some() {
+            return Err(Anomaly::from_code(crate::errors::SOURCE_CURSOR, format!("Duplicate lane {lane} in source cursor")));
+        }
+    }
+    Ok(Cursor::new(upstream, lanes))
+}
+
 fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef, Status> {
     let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
     let database = decode_database_id(&scope.database_id)?;
@@ -143,5 +247,46 @@ mod tests {
         let decoded = DecodedForkFilterOpeningRequest::try_from(request(16)).unwrap();
         assert_eq!(decoded.child_database_id, DatabaseId([7; 16]));
         assert!(DecodedForkFilterOpeningRequest::try_from(request(15)).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn a_source_bind_decodes_cursor_lanes_and_distinguishes_wire_shape_from_source_errors() {
+        use proto::source_cursor::{LaneEntry, Mark, PgUpstream, Upstream};
+        use rtdb_source_state::{Lane, LaneCursor};
+
+        let lane = LaneEntry { partition: None, through: Some(Mark { at: 9, snapshot_batch_seq: Some(3) }) };
+        let mut request = proto::BindSourceRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            retry_key: Bytes::from_static(&[2; 16]),
+            source: Some(proto::SourceSpec { kind: "postgres".into(), credential: "inventory".into(), ..Default::default() }),
+            cursor: Some(proto::SourceCursor {
+                upstream: Some(Upstream::Pg(PgUpstream { system_id: "system".into(), database: "inventory".into() })),
+                lanes: vec![lane.clone()],
+            }),
+        };
+        let decoded = DecodedBindSource::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.database, Db(uuid::Uuid::from_bytes([1; 16])));
+        assert_eq!(decoded.source.credential.key_home_name(), "inventory");
+        assert_eq!(decoded.cursor.unwrap().lanes[&Lane::Single], LaneCursor::Through(rtdb_source_state::Mark::snapshot(9, 3)));
+
+        request.cursor.as_mut().unwrap().lanes.push(lane);
+        assert!(matches!(DecodedBindSource::try_from(request.clone()), Err(BindSourceDecodeError::InvalidSource(error))
+            if error.code == crate::errors::SOURCE_CURSOR));
+        request.cursor.as_mut().unwrap().upstream = None;
+        assert!(matches!(DecodedBindSource::try_from(request), Err(BindSourceDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn a_source_unbind_retains_the_database_identity_and_retry_key() {
+        let mut request = proto::UnbindSourceRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            retry_key: Bytes::from_static(&[2; 16]),
+        };
+        let decoded = DecodedUnbindSource::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.database, Db(uuid::Uuid::from_bytes([1; 16])));
+        assert_eq!(decoded.retry_key, request.retry_key);
+        request.retry_key = Bytes::from_static(&[2; 15]);
+        assert_eq!(DecodedUnbindSource::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 }

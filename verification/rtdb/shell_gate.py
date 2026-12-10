@@ -2519,6 +2519,19 @@ class ShellTests(unittest.TestCase):
             ("let _ = reads;",),
         )
 
+    def test_source_lifecycle_accepts_decoded_commands(self):
+        shell = "source-requests"
+        self.check_rejected_replacements(
+            shell, "source bind and unbind decode their wire requests before typed dispatch",
+            "let outcome = match backend.bind_source(decoded).await {",
+            ("let outcome = match backend.bind_source(request).await {",),
+        )
+        self.check_rejected_replacements(
+            shell, "source lifecycle uses the decoded identity, declaration and optional cursor",
+            "source: req.source, cursor: req.cursor,",
+            ("source: req.source, cursor: None,",),
+        )
+
     def test_sql_preparations_are_carried_by_the_idle_session_image(self):
         shell = "sql-preparation-handoff"
         for law, original, replacement in (

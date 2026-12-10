@@ -3,6 +3,9 @@
 -- Covers bindings, inclusive per-lane cursors, bind-time frontiers, single-position upstream acknowledgement,
 -- supervision and fault classification, payload-free quarantine, replay over erases, upstream lease release,
 -- and stateless wake probing.
+-- An admitted cell BindSource decodes the database identity, source declaration, retry key and optional cursor before handing the typed request to lifecycle.
+-- UnbindSource decodes its database identity and retry key before lifecycle dispatch.
+-- Malformed request fields raise a transport refusal, and an invalid declaration or cursor raises a source-verb refusal before lifecycle dispatch.
 -- External grants admit source destinations (Postgres hosts, brokers, schema registries and token endpoints) against the configured egress policy.
 -- External grants always refuse instance metadata.
 -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.

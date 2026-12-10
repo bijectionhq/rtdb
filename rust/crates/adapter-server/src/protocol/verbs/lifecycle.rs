@@ -306,24 +306,6 @@ pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> 
     custody_seal(sealed, at)
 }
 
-pub(crate) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
-    require(
-        request.source.as_ref().is_some_and(|source| !source.kind.is_empty() && !source.credential.is_empty()),
-        "adapter bind_source names a source kind and its credential",
-    )?;
-    require(
-        request.cursor.as_ref().is_none_or(|cursor| cursor.upstream.is_some()),
-        "adapter bind_source cursor names a position",
-    )
-}
-
-pub(crate) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    retry_key(&request.retry_key)
-}
-
 pub(crate) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, to: &proto::Cut, keeps: bool) -> Result<(), Status> {
     let database_id = scope.database_id.as_ref();
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;

@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
+use super::decode::{DecodedBindSource, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -130,8 +130,8 @@ enum Request {
     DiscardFork(proto::ForkRequest),
     Attach(proto::AttachRequest),
     Restore(proto::RestoreRequest),
-    BindSource(proto::BindSourceRequest),
-    UnbindSource(proto::UnbindSourceRequest),
+    BindSource(DecodedBindSource),
+    UnbindSource(DecodedUnbindSource),
     SealTerminal(proto::SealTerminalRequest),
     Suspend(DecodedSuspend),
     ReadSuspension(DecodedReadSuspension),
@@ -270,14 +270,14 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
+    pub(crate) async fn bind_source(&self, request: DecodedBindSource) -> Reply<proto::SourceBound> {
         match self.run(Request::BindSource(request)).await? {
             Done::SourceBound(bound) => Ok(bound),
             _ => Err(unavailable()),
         }
     }
 
-    pub async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
+    pub(crate) async fn unbind_source(&self, request: DecodedUnbindSource) -> Reply<proto::SourceUnbound> {
         match self.run(Request::UnbindSource(request)).await? {
             Done::SourceUnbound(unbound) => Ok(unbound),
             _ => Err(unavailable()),

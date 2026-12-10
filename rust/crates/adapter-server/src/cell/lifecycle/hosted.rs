@@ -11,7 +11,6 @@ use rtdb_cell::lifecycle::desk::{
     CallerScope, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, TerminalReplay,
 };
-use rtdb_cell::lifecycle::source_declaration::SourceDeclaration;
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
     Cell, ControlFamily, DatabaseClass, Db, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
@@ -28,6 +27,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{Done, Request, custody_seal, fork_evidence, refusal, unavailable};
+use crate::cell::decode::decode_source_declaration;
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
@@ -180,7 +180,7 @@ impl LifecycleApi {
                 let census = super::census_register(req.census_register.as_ref()).map_err(|e| refusal(&e))?;
                 let class = database_class(req.class).map_err(|e| refusal(&e))?;
                 let pool_class = rtdb_cell::pool_envelope::PoolClass::parse(&req.pool_class).map_err(|e| refusal(&e))?;
-                let source = req.source.as_ref().map(declaration).transpose().map_err(|e| refusal(&e))?;
+                let source = req.source.as_ref().map(decode_source_declaration).transpose().map_err(|e| refusal(&e))?;
                 let history_window = req.window_micros.map(Duration::from_micros);
                 let (_, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = rtdb_cell::control::PlacedCreate {
@@ -351,23 +351,19 @@ impl LifecycleApi {
                 }
             }
             Request::BindSource(req) => {
-                let db = database_id(&req.database_id).map_err(|e| refusal(&e))?;
+                let db = req.database;
                 let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
-                let spec = req
-                    .source
-                    .as_ref()
-                    .ok_or_else(|| refusal(&Anomaly::from_code(crate::errors::SOURCE_SPEC, "A bind_source names its source")))?;
-                let source = declaration(spec).map_err(|e| refusal(&e))?;
-                let cursor = req.cursor.as_ref().map(source_cursor).transpose().map_err(|e| refusal(&e))?;
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
-                let cell_req = LifecycleRequest::BindSource { name, pool: self.pool.clone(), db, source, cursor };
+                let cell_req = LifecycleRequest::BindSource {
+                    name, pool: self.pool.clone(), db, source: req.source, cursor: req.cursor,
+                };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
             Request::UnbindSource(req) => {
-                let db = database_id(&req.database_id).map_err(|e| refusal(&e))?;
+                let db = req.database;
                 let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::UnbindSource { name, pool: self.pool.clone(), db };
@@ -945,62 +941,6 @@ fn placed_scope(reference: ScopeRef, pool: &Pool, cell: &Cell) -> proto::Serving
 
 fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
     placed_scope(scope.r#ref, &scope.pool, &scope.cell)
-}
-
-fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
-    let kind = rtdb_source_state::SourceKindId::parse(&spec.kind)?;
-    let credential = rtdb_source_state::CredentialRef::new(spec.credential.clone())?;
-    let decode_env = if spec.decode_env.is_empty() {
-        rtdb_source_state::DecodeEnvironment::default()
-    } else {
-        let env: rtdb_source_state::DecodeEnvironment = serde_json::from_slice(&spec.decode_env)
-            .map_err(|error| Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Invalid decode_env: {error}")))?;
-        env.validate()?;
-        env
-    };
-    let mapper = if spec.mapper.is_empty() {
-        rtdb_source_state::MapperSpec::mirror(Vec::new())
-    } else {
-        serde_json::from_slice(&spec.mapper)
-            .map_err(|error| Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Invalid mapper: {error}")))?
-    };
-    let refusal_policy = match spec.refusal_policy.as_str() {
-        "" | "halt" => rtdb_source_state::RefusalPolicy::Halt,
-        "quarantine" => rtdb_source_state::RefusalPolicy::Quarantine,
-        other => {
-            return Err(Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Unknown refusal_policy '{other}' (expected 'halt' or 'quarantine')")));
-        }
-    };
-    Ok(SourceDeclaration { kind, settings: spec.settings.to_vec(), credential, decode_env, mapper, refusal_policy })
-}
-
-fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_source_state::Cursor> {
-    use proto::source_cursor::Upstream;
-    use rtdb_source_state::{Cursor, Lane, LaneCursor, Mark, UpstreamId};
-    let upstream = match cursor.upstream.as_ref().ok_or_else(|| {
-        Anomaly::from_code(crate::errors::SOURCE_CURSOR, "An explicit cursor names its upstream")
-    })? {
-        Upstream::Pg(pg) => UpstreamId::postgres(pg.system_id.clone(), pg.database.clone())?,
-        Upstream::Kafka(kafka) => UpstreamId::kafka(kafka.cluster_id.clone(), kafka.topic.clone())?,
-    };
-    let mut lanes = std::collections::BTreeMap::new();
-    for entry in &cursor.lanes {
-        let lane = match entry.partition {
-            Some(partition) => Lane::Partition(partition),
-            None => Lane::Single,
-        };
-        let lane_cursor = match &entry.through {
-            None => LaneCursor::Unread,
-            Some(mark) => LaneCursor::Through(match mark.snapshot_batch_seq {
-                Some(seq) => Mark::snapshot(mark.at, seq),
-                None => Mark::stream(mark.at),
-            }),
-        };
-        if lanes.insert(lane, lane_cursor).is_some() {
-            return Err(Anomaly::from_code(crate::errors::SOURCE_CURSOR, format!("Duplicate lane {lane} in source cursor")));
-        }
-    }
-    Ok(Cursor::new(upstream, lanes))
 }
 
 fn restore_cut_proof(proof: &rtdb_history::lineage::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {

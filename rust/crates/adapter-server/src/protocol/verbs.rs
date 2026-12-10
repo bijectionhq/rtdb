@@ -17,7 +17,10 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
-use crate::cell::decode::{DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedReadSuspension, DecodedResume, DecodedSuspend};
+use crate::cell::decode::{
+    BindSourceDecodeError, DecodedBindSource, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
+    DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource,
+};
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
@@ -1352,9 +1355,17 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
 pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {
     use proto::bind_source_reply::Outcome;
     let verb = Verb::BindSource;
-    lifecycle::bind_source(&request)?;
     let database = request.database_id.clone();
-    let outcome = match backend.bind_source(request).await {
+    let decoded = match DecodedBindSource::try_from(request) {
+        Ok(decoded) => decoded,
+        Err(BindSourceDecodeError::Malformed(status)) => return Err(status),
+        Err(BindSourceDecodeError::InvalidSource(error)) => {
+            let reason = crate::cell::lifecycle::refusal(&error);
+            let refused = Outcome::Refusal(proto::Refusal::for_verb(verb, reason, false));
+            return Ok(proto::BindSourceReply { database_id: database, outcome: Some(refused) });
+        }
+    };
+    let outcome = match backend.bind_source(decoded).await {
         Ok(bound) => {
             if bound.database_id != database {
                 return Err(internal_status("adapter bind_source bound another database", post_effect(verb)));
@@ -1369,9 +1380,9 @@ pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceReq
 pub async fn unbind_source(backend: &BoundLifecycle, request: proto::UnbindSourceRequest) -> Result<proto::UnbindSourceReply, Status> {
     use proto::unbind_source_reply::Outcome;
     let verb = Verb::UnbindSource;
-    lifecycle::unbind_source(&request)?;
-    let database = request.database_id.clone();
-    let outcome = match backend.unbind_source(request).await {
+    let decoded = DecodedUnbindSource::try_from(request)?;
+    let database = Bytes::copy_from_slice(decoded.database.0.as_bytes());
+    let outcome = match backend.unbind_source(decoded).await {
         Ok(unbound) => {
             if unbound.database_id != database {
                 return Err(internal_status("adapter unbind_source unbound another database", post_effect(verb)));
