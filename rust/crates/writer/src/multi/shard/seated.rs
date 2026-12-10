@@ -25,7 +25,7 @@ use rtdb_fold_persisted::{
     head::HeadState,
     history::ShardPlacement,
 };
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -35,10 +35,12 @@ use uuid::Uuid;
 
 use super::home_side::HomeSide;
 use super::own_log::{OwnLogPort, ShardDatabases, own_tail};
-use super::remote_peers::HomeView;
+use super::port::CommittedFrame;
+use super::remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads};
+use super::remote_topology::{adopt_over, received_handoff};
 use super::sharded::starts_on;
-use super::topology::global_records;
-use super::{ClaimOpener, FamilyClosure, ShardPort, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
+use super::topology::{StreamTail, global_records, invalid};
+use super::{Bound, ClaimOpener, FamilyClosure, ShardFlush, ShardPort, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
 use crate::multi::WriterCore;
 
 /// How long a seated writer waits before it asks home again after a refused or lost call.
@@ -203,6 +205,17 @@ pub struct SeatedFactory {
     catalogs: Catalogs,
     memory: Arc<MemoryBudget>,
     limits: Limits,
+    /// What publishes a receiver's root before its `Adopted` (SHARD-v2 ix-guard, R28): none until the node holds one, and a
+    /// handoff that carries something then refuses [`SHARD_ADOPTION_UNPUBLISHABLE`](super::errors::SHARD_ADOPTION_UNPUBLISHABLE).
+    flush: Option<Arc<dyn ShardFlush>>,
+}
+
+impl SeatedFactory {
+    /// This factory with `flush`, the one a seated receiver publishes its carries and epoch sets through before its `Adopted`.
+    pub fn with_flush(mut self, flush: Arc<dyn ShardFlush>) -> Self {
+        self.flush = Some(flush);
+        self
+    }
 }
 
 impl WriterCore {
@@ -218,6 +231,7 @@ impl WriterCore {
             catalogs: self.catalogs.clone(),
             memory: Arc::clone(&self.options.memory),
             limits: self.options.limits,
+            flush: None,
         }
     }
 }
@@ -266,6 +280,8 @@ impl SeatedFactory {
 /// - The shard replays from the root home's followed head lists for it, or from an empty catalog under its own id, plus its
 ///   stream's frames above that root's frontier, read from its own database by version, interleaved with home's global
 ///   records over the same versions.
+/// - A shard whose `Place` it has not adopted adopts it before anything is served ([`adopt_received`]): the giver's tail, moved
+///   slots, carries and epoch sets, then `Adopted`, run again from the same durable inputs by a start that crashed in between.
 /// - The port registers the shard with home before it asks a grant (SHARD-v2 §7), and the writer takes what home forwards.
 ///
 /// Refused `stale` where placement no longer names `seat`'s epoch: the next pass reads the new placement.
@@ -282,6 +298,7 @@ pub async fn start_seated(
     let log = databases.take_over(seat.database).await?;
     let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
     let globals = global_records(home_tail.as_ref(), frontier, globals_through).await?;
+    let readers = Arc::clone(&databases);
     let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?);
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
@@ -295,9 +312,118 @@ pub async fn start_seated(
             gate.rooted(root);
         }
     }
+    // The `Place` that gave the shard its places is adopted before the shard serves anything (SHARD-v2 §2, SHARD-v1 §9): the
+    // writer is not yet handed to a task, so no request reaches a moved place until its `Adopted` is durable, and a start
+    // that fails here leaves the node answering `Moved` for the shard, which the next pass starts again.
+    let giver_heads = GiverHeads {
+        home: home_head.clone(),
+        inner: DatabaseHeads::new(
+            Arc::clone(&readers), Arc::new(Followed { head: home_head.clone(), tail: Arc::clone(&home_tail) }),
+            Arc::clone(&factory.memory), Arc::clone(&factory.buffers),
+        ),
+    };
+    let received = Received {
+        home: home.as_ref(), home_tail: home_tail.as_ref(), placement: home_head.meta.shard_placement(), databases: readers.as_ref(),
+        home_database: factory.database, heads: &giver_heads, unpublished: factory.limits.unpublished_bytes, flush: factory.flush.as_deref(),
+    };
+    adopt_received(&received, &mut writer, &frames, listed.as_ref(), frontier).await?;
     writer.replay_stream(&frames, globals, globals_through).await?;
     writer.catch_up().await?;
     Ok(RunningShard::spawn(writer, home, seat.database))
+}
+
+/// Home's followed head and log as one read, which [`DatabaseHeads`] reads the giver's root and tail through.
+struct Followed {
+    head: HeadState,
+    tail: Arc<dyn StreamTail>,
+}
+
+#[async_trait::async_trait]
+impl HomeView for Followed {
+    async fn view(&self) -> Result<(HeadState, Arc<dyn StreamTail>)> { Ok((self.head.clone(), Arc::clone(&self.tail))) }
+}
+
+/// The giver's state as a follower reads it: a shard with a database of its own through [`DatabaseHeads`] (its listed root and
+/// the frames of its stream above it), and home through its followed head, which holds everything home applied through the
+/// `Place` that the shard's start already saw folded.
+struct GiverHeads {
+    home: HeadState,
+    inner: DatabaseHeads,
+}
+
+#[async_trait::async_trait]
+impl ParticipantHeads for GiverHeads {
+    async fn durable_head(&self, shard: ShardId) -> Result<ParticipantHead> {
+        if shard != ShardId::HOME {
+            return self.inner.durable_head(shard).await;
+        }
+        Ok(ParticipantHead { head: self.home.clone(), applied: Version(self.home.cut().basis.position()), epoch: 0 })
+    }
+}
+
+/// What a seated node reads to adopt the `Place` that gave its shard its places (SHARD-v2 §2, R4).
+pub(super) struct Received<'a> {
+    pub home: &'a dyn HomeSide,
+    pub home_tail: &'a dyn StreamTail,
+    /// Home's followed placement map, which the shard's `Place` is in.
+    pub placement: &'a ShardPlacement,
+    pub databases: &'a dyn ShardDatabases,
+    /// Home's own database, where a giver that is home keeps its stream.
+    pub home_database: Uuid,
+    /// The giver's head, read as remote peer reads do.
+    pub heads: &'a dyn ParticipantHeads,
+    /// `U`: the most a copied tail carries.
+    pub unpublished: u64,
+    pub flush: Option<&'a dyn ShardFlush>,
+}
+
+/// The flush of a node that holds none: it publishes nothing, so a handoff that carried a kept count or an epoch set
+/// (the only handoffs that flush) is refused before its `Adopted`, never adopted with carries that no root holds.
+struct NoFlush;
+
+#[async_trait::async_trait]
+impl ShardFlush for NoFlush {
+    async fn flush(&self, _writer: &mut ShardWriter, _through: Version) -> Result<rtdb_fold_persisted::catalog::ShardRoot> {
+        Err(Anomaly::from_code(
+            super::errors::SHARD_ADOPTION_UNPUBLISHABLE,
+            "The receiver's carries are published before its Adopted, and this node holds no flush to publish them with",
+        ))
+    }
+}
+
+/// Adopts, for `writer`, the `Place` that gave its shard its places, unless it did already (SHARD-v2 §2, SHARD-v1 §9 steps 2
+/// and 5): [`adopt_over`] over the giver's database and head, with the node's flush, so the giver's tail (at most `U`), its
+/// moved deadline slots, its kept-total carries and its text epochs reach the shard, carries published, before its
+/// `Adopted`. `writer` is built over its root (or an empty catalog) and has applied none of the globals above `frontier`.
+///
+/// Idempotent, keyed by the `Place`'s version: an `Adopted` among `frames`, the shard's own stream, or a root listed above
+/// the `Place`, is an adoption done, and one that crashed before its `Adopted` is run again from the same durable inputs.
+/// Answers the `Adopted`'s bound, `None` where there was nothing to do.
+pub(super) async fn adopt_received(
+    received: &Received<'_>, writer: &mut ShardWriter, frames: &[CommittedFrame], listed: Option<&rtdb_fold_persisted::catalog::ShardRoot>,
+    frontier: Version,
+) -> Result<Option<Bound>> {
+    if frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Adopted { .. }))) {
+        return Ok(None);
+    }
+    let Some(handoff) = received_handoff(received.placement, received.home_tail, writer.shard()).await? else {
+        return Ok(None);
+    };
+    if writer.adopted(handoff.place) || listed.is_some_and(|root| root.frontier > handoff.place) {
+        return Ok(None);
+    }
+    let database = if handoff.giver == ShardId::HOME {
+        received.home_database
+    } else {
+        received.placement.stream_of(handoff.giver).map(|own| own.database())
+            .ok_or_else(|| invalid("The giver's stream lives in a database of its own"))?
+    };
+    let giver_log = received.databases.reader(database).await?;
+    let giver_head = received.heads.durable_head(handoff.giver).await?.head;
+    let flush: &dyn ShardFlush = received.flush.unwrap_or(&NoFlush);
+    adopt_over(
+        received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished, Some(flush),
+    ).await
 }
 
 /// How a node starts the writer of a seated shard and what it does for one that runs: the node's host implements it over

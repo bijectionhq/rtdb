@@ -354,6 +354,35 @@ pub async fn adopt_over(
     adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush).await
 }
 
+/// The `Place` that gave `receiver` its places, as a seated node reads it from durable records when it starts the shard
+/// (SHARD-v2 §2, R4): the handoff [`adopt_over`] runs for, `None` where no `Place` of the shard's first epoch is found. A
+/// split gives places to a new shard only, at epoch 1, so there is one. The giver is named by the placement trail where this
+/// process folded the `Place`; where a root restored the map and the trail is empty, it is the only other shard there can
+/// have been, and a database of more than two shards is refused [`PLACEMENT_TRIMMED`](rtdb_fold_persisted::errors::PLACEMENT_TRIMMED).
+pub(super) async fn received_handoff(placement: &ShardPlacement, home_log: &dyn StreamTail, receiver: ShardId) -> Result<Option<Handoff>> {
+    if receiver == ShardId::HOME {
+        return Ok(None);
+    }
+    let epoch = 1;
+    let Some(placed) = places_to(placement, home_log, receiver, epoch, Version(0)).await?.into_iter().next() else {
+        return Ok(None);
+    };
+    let named: Option<Vec<ShardId>> = placed.from.as_ref().map(|from| from.iter().copied().collect());
+    let giver = match named.as_deref() {
+        Some([giver]) => *giver,
+        Some(_) => return Err(invalid("A Place that split a shard off has one giver")),
+        None => {
+            let others: BTreeSet<ShardId> = std::iter::once(ShardId::HOME).chain(placement.shards()).filter(|shard| *shard != receiver).collect();
+            let mut others = others.into_iter();
+            match (others.next(), others.next()) {
+                (Some(only), None) => only,
+                _ => return Err(place_trimmed("No record names the giver of the Place that placed the receiver")),
+            }
+        }
+    };
+    Ok(Some(Handoff { giver, receiver, places: placed.places.iter().map(place_range).collect(), epoch, place: placed.version }))
+}
+
 /// Fails over `shard`, whose writer on `failed` died at epoch `failed_epoch` (SHARD-v1 §9, SHARD-v2 §7): the head CAS
 /// that seats a new writer on its database fences the dead seat, home's fence bumps the epoch, and home counts the
 /// shard registered (the CAS completed). The successor runs on the node the ring ranks first (`FailedOver::node`); it

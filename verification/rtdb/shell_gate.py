@@ -4412,6 +4412,36 @@ class ShellTests(unittest.TestCase):
             "self.dialer.forward_seat(&member, database, seat, place, request,",
             ("self.dialer.forward_without_authentication(&member, database, seat, place, request,",))
 
+    def test_a_seated_start_adopts_its_place_before_it_serves_and_adopt_over_has_a_production_caller(self):
+        shell = "seated-adopt"
+        adopt = "adopt_received(&received, &mut writer, &frames, listed.as_ref(), frontier).await?;"
+        self.check_rejected_replacements(
+            shell, "a seated start adopts the Place its shard was seated by before it replays the rest and before it hands the writer to its task, so no moved place is served before its Adopted (SHARD-v2 §2, R4)",
+            adopt, ("", "let _ = frames.len();"))
+        self.check_forbidden_replacements(
+            shell, "a seated writer is handed to its task only after its adoption: no spawn precedes adopt_received in start_seated (SHARD-v2 §2, R4)",
+            "    " + adopt + "\n",
+            ("    let early = RunningShard::spawn(writer, home, seat.database);\n    " + adopt + "\n",))
+        self.check_rejected_replacements(
+            shell, "adopt_over has a production caller: the receiving node runs it over the giver's database and head with the node's flush (SHARD-v2 §2, R4)",
+            "received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished, Some(flush),",
+            ("received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished, None,",
+             "received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, &mut other, frontier, received.unpublished, Some(flush),"))
+        self.check_rejected_replacements(
+            shell, "an adoption done is recognised from the shard's own stream, never from what one process folded, so a restart adopts once (SHARD-v2 §2)",
+            "if frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Adopted { .. }))) {",
+            ("if false {", "if frames.is_empty() {"))
+        self.check_rejected_replacements(
+            shell, "a node that holds no flush refuses a handoff that carried something instead of adopting it without its carries (SHARD-v2 ix-guard, R28)",
+            "received.flush.unwrap_or(&NoFlush)", ("received.flush.unwrap_or(&Silent)",))
+        self.check_rejected_replacements(
+            shell, "the giver's head is read as remote peer reads do, through DatabaseHeads over home's followed head (SHARD-v2 §4 X2, R4)",
+            "inner: DatabaseHeads::new(", ("inner: Bespoke::new(",))
+        self.check_rejected_replacements(
+            shell, "the Place a shard was seated by is read from durable records, the shard's first epoch, never from a process's fold alone (SHARD-v2 §2, R4)",
+            "let epoch = 1;\n    let Some(placed) = places_to(placement, home_log, receiver, epoch, Version(0))",
+            ("let epoch = 1;\n    let Some(placed) = places_to(placement, home_log, receiver, 2, Version(0))",))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"

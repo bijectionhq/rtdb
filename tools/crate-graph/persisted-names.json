@@ -1429,6 +1429,7 @@
    "rtdb.shard-api/forbidden",
    "rtdb.shard-api/malformed",
    "rtdb.shard-api/unknown-call",
+   "rtdb.shard/adoption-unpublishable",
    "rtdb.shard/copied-frame-ambiguous",
    "rtdb.shard/cross-shard",
    "rtdb.shard/database-disposed",
