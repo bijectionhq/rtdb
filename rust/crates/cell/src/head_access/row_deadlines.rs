@@ -317,7 +317,7 @@ impl HeadAccess {
             let buffers = reader.opener.buffers();
             reader.opener.reader_at_head(log.clone(), observed.head.clone(), buffers.object_store().as_ref(), None).await?
         };
-        Ok(Some(RowDeadlineRead { log, observed, handle: DatabaseHandle::open(opened), terminal, roots }))
+        Ok(Some(RowDeadlineRead { log, observed, handle: DatabaseHandle::open(std::sync::Arc::new(opened)), terminal, roots }))
     }
 
     pub async fn snapshot_row_dues(

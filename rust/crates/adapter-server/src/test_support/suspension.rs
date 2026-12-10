@@ -2,7 +2,7 @@
 //! without naming the store's registers or the writer's seat grants.
 
 use rtdb_cell::{
-    database_handle::maintenance::DatabaseMaintenance,
+    seat::maintenance::DatabaseMaintenance,
     records::{Resume, ScopeRef, Suspension, SuspensionRecord},
     registers::Registers,
 };

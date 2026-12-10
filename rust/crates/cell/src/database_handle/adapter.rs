@@ -55,7 +55,7 @@ pub async fn open_adapter_reader(
     crate::standing::Standing::decode(&control)?.require_unquarantined(db)?;
     let buffers = opener.buffers();
     let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
-    DatabaseHandle::followed(database, Some(ReaderScope { pool: pool.clone(), log: log.database(db.0) })).await
+    DatabaseHandle::followed(std::sync::Arc::new(database), Some(ReaderScope { pool: pool.clone(), log: log.database(db.0) })).await
 }
 
 impl DatabaseHandle {

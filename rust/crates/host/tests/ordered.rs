@@ -1,4 +1,6 @@
 #![recursion_limit = "256"]
+
+use rtdb_cell::seat::Seat;
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
@@ -142,25 +144,26 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 
     let (parent_id, child_id) = (placed.database_id("xtdb"), Uuid::new_v4());
     let (at, root) = {
-        let parent = placed.serving("xtdb");
+        let parent = placed.seat("xtdb");
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         (at, root)
     };
     placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.writer(child_id, 1).await), Arc::clone(&placed.cell.memory)));
+    let seat = Seat::new(placed.cell.writer(child_id, 1).await);
+    let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&placed.cell.memory)));
     let permit = placed.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
     let placement = PlacementAt { database: child_id, version: 1_000, segment: 0 };
     placed.node.attach_multi("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
-    let child_catalog = Arc::clone(serving.maintenance().applied_head().await.unwrap().snapshot().trie_catalog_ref());
+    let child_catalog = Arc::clone(seat.maintenance().applied_head().await.unwrap().snapshot().trie_catalog_ref());
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
         .any(|(record, _)| record.kind() == ORDERED_KIND);
     assert!(inherited, "the child's root records its parent's packs");
     let mut child = placed.node.session("child", placed::principal()).unwrap();
     assert_eq!(ids(child.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
     drop((session, child));
-    serving.handle().shutdown_writer().await.unwrap();
+    seat.shutdown().await.unwrap();
     placed.stop().await;
 }
 

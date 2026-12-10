@@ -1,3 +1,4 @@
+use rtdb_cell::seat::Seat;
 use rtdb_value::labels::DecisionVisibility;
 use std::sync::Arc;
 
@@ -285,7 +286,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(
-            rtdb_cell::database_handle::DatabaseHandle::open(reader), Arc::clone(&self.readers.memory),
+            rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(reader)), Arc::clone(&self.readers.memory),
         ))))
     }
 
@@ -377,7 +378,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
     ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
-        let followed = rtdb_cell::database_handle::DatabaseHandle::follow(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await).await?;
+        let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await)).await?;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
@@ -521,7 +522,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
     let (writer, node, ingress) = writer_and_counting_node().await;
     let mut sql = Client::connect_with_database(&writer.server, Some("xtdb:secret"), Some("tenant")).await;
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
-    let committed = writer.serving("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    let committed = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     assert!(committed > 0);
     let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
 
@@ -537,7 +538,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
         assert_eq!(page.cut.unwrap().position, committed, "a sealed head read sees the writer's latest commit");
     }
     sql.update("INSERT INTO docs (_id) VALUES (2)", None).await;
-    let next = writer.serving("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    let next = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(tenant_read()).await else {
         panic!("the writer answers a head read")
     };
@@ -553,7 +554,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
 async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_names() {
     let (writer, node, ingress) = writer_and_counting_node().await;
     let epoch = writer.serving("tenant").local_writer_epoch().await.unwrap();
-    let head = writer.serving("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    let head = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
     for request in [
         proto::ReadRequest { writer_epoch: Some(epoch), ..tenant_read() },
@@ -584,8 +585,8 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
     let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
     let mut client = Data::connect(&running.server, Some("xtdb:")).await;
-    let serving = running.serving("tenant");
-    let maintenance = serving.maintenance();
+    let seat = running.seat("tenant");
+    let maintenance = seat.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
@@ -616,8 +617,8 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
     let mut owner = Data::connect(&running.server, Some("xtdb:")).await;
     let mut other = Data::connect(&running.server, Some("other:")).await;
-    let serving = running.serving("tenant");
-    let maintenance = serving.maintenance();
+    let seat = running.seat("tenant");
+    let maintenance = seat.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
@@ -1147,7 +1148,7 @@ mod writer_scope {
 
     const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
 
-    async fn start(cell: &PlacedCell, registers: &Registers) -> (Running, u64, Arc<Attachment>) {
+    async fn start(cell: &PlacedCell, registers: &Registers) -> (Running, u64, Arc<Attachment>, Seat) {
         let running = Running::start_with_data(
             Some("secret"),
             FlightTransport::default(),
@@ -1162,7 +1163,8 @@ mod writer_scope {
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }),
         );
-        let writer = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap()), Arc::clone(&cell.memory)));
+        let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
+        let writer = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
         let epoch = writer.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
@@ -1171,7 +1173,7 @@ mod writer_scope {
             PlacementAt { database: DATABASE, version: epoch, segment: 1 },
             permit,
         ).await.unwrap();
-        (running, epoch, writer)
+        (running, epoch, writer, seat)
     }
 
     fn table() -> proto::Table {
@@ -1253,7 +1255,7 @@ mod writer_scope {
     async fn writer_epoch_mismatch_refuses_typed_reads_retained_reads_and_typed_changes() {
         let registers = crate::fixtures::cell::registers();
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-        let (running, epoch, writer) = start(&cell, &registers).await;
+        let (running, epoch, writer, _) = start(&cell, &registers).await;
         define(&writer).await;
         let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let stale = Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(epoch) });
@@ -1278,10 +1280,10 @@ mod writer_scope {
     async fn a_read_bound_to_a_retired_epoch_returns_gone_without_a_page() {
         let registers = crate::fixtures::cell::registers();
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-        let (running, epoch, writer) = start(&cell, &registers).await;
+        let (running, epoch, _, seat) = start(&cell, &registers).await;
         let successor = Arc::new(Attachment::new(
             rtdb_cell::database_handle::DatabaseHandle::open(
-                suspension::successor(&cell, DATABASE, 2, epoch).await,
+                std::sync::Arc::new(suspension::successor(&cell, DATABASE, 2, epoch).await),
             ),
             Arc::clone(&cell.memory),
         ));
@@ -1294,7 +1296,7 @@ mod writer_scope {
             PlacementAt { database: DATABASE, version: successor_epoch, segment: 2 },
             permit,
         ).await.unwrap();
-        suspension::resume(&registers, writer.maintenance(), DATABASE, epoch, successor_epoch).await;
+        suspension::resume(&registers, seat.maintenance(), DATABASE, epoch, successor_epoch).await;
         let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         let retired_reply = scoped_read(&mut client, "tenant-resumed", epoch, read()).await;
         let read_reply::Outcome::Refusal(refused) = retired_reply else { panic!("a retired epoch must never serve a page: {retired_reply:?}") };
@@ -1307,11 +1309,11 @@ mod writer_scope {
     async fn a_suspended_scope_refuses_a_scoped_read_and_a_scoped_typed_change_poll() {
         let registers = crate::fixtures::cell::registers();
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-        let (running, epoch, writer) = start(&cell, &registers).await;
+        let (running, epoch, writer, seat) = start(&cell, &registers).await;
         define(&writer).await;
         let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
-        writer.maintenance().set_history_window(std::time::Duration::from_secs(60)).await.unwrap();
-        suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
+        seat.maintenance().set_history_window(std::time::Duration::from_secs(60)).await.unwrap();
+        suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         let reply = scoped_changes(&mut client, epoch, typed_changes()).await;
@@ -1324,7 +1326,7 @@ mod writer_scope {
     async fn a_scoped_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
         let registers = crate::fixtures::cell::registers();
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-        let (running, epoch, writer) = start(&cell, &registers).await;
+        let (running, epoch, writer, _) = start(&cell, &registers).await;
         define(&writer).await;
         let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
         assert!(matches!(scoped_changes(&mut client, epoch, typed_changes()).await, changes_reply::Outcome::Page(_)));
@@ -1456,7 +1458,8 @@ mod erase {
         let running = start().await;
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
@@ -1498,7 +1501,7 @@ mod erase {
             other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
         }
 
-        serving.maintenance().retained_root(None).await.unwrap();
+        seat.maintenance().retained_root(None).await.unwrap();
         let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
         assert_eq!(outcomes.len(), 1, "{outcomes:?}");
         for outcome in outcomes.values() {
@@ -1525,7 +1528,7 @@ mod erase {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
-            let initial = Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory));
+            let initial = Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.adapter_writer(&cancellation).await.unwrap();
             let binding = rtdb_adapter_server::protocol::WriterBinding {
@@ -1541,7 +1544,7 @@ mod erase {
             receipt.basis.position()
         };
         let suspended_writer = crate::fixtures::suspension::suspended(&cell, DATABASE, 1, fence).await;
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(suspended_writer), Arc::clone(&cell.memory)));
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory)));
         let epoch = serving.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(

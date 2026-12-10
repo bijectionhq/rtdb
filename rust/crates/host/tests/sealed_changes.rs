@@ -422,7 +422,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     writer.park().await.unwrap();
     drop(writer);
 
-    let follower = Arc::new(DatabaseHandle::follow(cell.reader(db.0).await).await.unwrap());
+    let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap().cut();
     let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
@@ -518,7 +518,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     child.park().await.unwrap();
     drop(child);
 
-    let follower = Arc::new(DatabaseHandle::follow(cell.reader(child_db.0).await).await.unwrap());
+    let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap();
     let held = InflightBasis::of(&stale);
     let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
@@ -861,7 +861,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, Some(second), None) else { unreachable!() };
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let query = rtdb_adapter_server::protocol::typed_wire::queries(&count_at(db, second).queries).unwrap().remove(0);
-    let follower = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(db.0).await).await.unwrap();
+    let follower = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap();
     let follower = rtdb_session::serving::Attachment::new(follower, Arc::clone(&cell.memory));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());

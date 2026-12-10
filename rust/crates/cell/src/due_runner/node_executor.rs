@@ -151,7 +151,7 @@ pub struct NodePoolDueWork {
 impl crate::head_access::DeadlineOwners for NodePoolDueWork {
     async fn deadline_database(&self, home: Db, row_key: &[u8]) -> Result<Option<Db>> {
         let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) else { return Ok(None) };
-        let Some(reads) = seated.writer.writer().shard_reads().await? else { return Ok(Some(home)) };
+        let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(Some(home)) };
         Ok(Some(Db(reads.deadline_owner(home.0, row_key)?.database)))
     }
 }
@@ -311,7 +311,7 @@ impl NodePoolDueWork {
             }
             let seated = seated.ok_or_else(router_retirement_pending)?;
             let result = async {
-                let writer = seated.writer.writer();
+                let writer = seated.seat.writer();
                 let head = writer.confirmed_head().await?;
                 let retired = writer.retire_erased_routers(at, members, models.into_keys().collect()).await?;
                 let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
@@ -473,7 +473,7 @@ impl PoolDueWork for NodePoolDueWork {
         let Some(seated) = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()) else {
             return Err(Anomaly::from_code(crate::errors::SWEEP_UNWRITTEN, format!("This node no longer writes {db}; the sweep fires again")));
         };
-        seated.writer.writer().reclaim_keys().await
+        seated.seat.writer().reclaim_keys().await
     }
 
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder> {
@@ -486,7 +486,7 @@ impl PoolDueWork for NodePoolDueWork {
             ));
         };
         // A database that runs one shard again holds every slot at its own head.
-        let Some(reads) = seated.writer.writer().shard_reads().await? else { return Ok(DeadlineHolder::at(home)) };
+        let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(DeadlineHolder::at(home)) };
         let owner = reads.deadline_owner(home.0, &row.row_key)?;
         // A due a shard armed whose row's place lies at another shard now moved since: its slot moved with the place.
         let moved = matches!(row.target, DueTarget::Shard(armed_by) if armed_by != owner.shard);

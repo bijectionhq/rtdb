@@ -18,7 +18,7 @@ use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;
 
-use crate::database_handle::DatabaseHandle;
+use crate::seat::Seat;
 use crate::lifecycle::seats::SeatKind;
 
 /// Admission dimensions owned by [`Residency`] (replacing `OverloadCause` for node residency).
@@ -70,7 +70,7 @@ pub struct Opened {
 pub struct Seated {
     pub seat_version: u64,
     pub grant: SeatGrant,
-    pub writer: Arc<DatabaseHandle>,
+    pub seat: Arc<Seat>,
     pub opened: Opened,
     /// [`SeatKind::Erasure`] only for a transient erase-only seat while `Suspended` (Amendment 8).
     pub kind: SeatKind,

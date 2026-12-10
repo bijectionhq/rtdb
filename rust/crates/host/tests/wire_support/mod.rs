@@ -1,5 +1,6 @@
 //! A PostgreSQL wire server over a placed node serving one Multi database, `xtdb`, and a raw protocol client for it.
 
+use rtdb_cell::seat::Seat;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use std::time::Duration;
 use async_trait::async_trait;
@@ -43,6 +44,7 @@ pub struct Running {
     pub server: ServerHandle,
     server_task: JoinHandle<Result<()>>,
     pub(super) multi: Arc<Attachment>,
+    seat: Seat,
     clock: TickClock,
     _cell: PlacedCell,
 }
@@ -66,7 +68,8 @@ impl Running {
             Arc::new(move || clock.tick())
         });
         cell.create(DATABASE).await;
-        let multi = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let multi = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate());
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
@@ -80,13 +83,13 @@ impl Running {
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
         let (server, driver) = ServerDriver::bind(config, sessions, auth, roots).await.unwrap(); let server_task = tokio::spawn(driver.run());
-        Self { node, node_task, server, server_task, multi, clock, _cell: cell }
+        Self { node, node_task, server, server_task, multi, seat, clock, _cell: cell }
     }
 
     /// Moves the clock past the cell's flush age and cuts a flush of everything written so far.
     pub async fn flush(&self) {
         self.clock.0.fetch_add(FLUSH_AGE_MICROS, Ordering::Relaxed);
-        let flushed = self.multi.maintenance().flush().await.unwrap();
+        let flushed = self.seat.maintenance().flush().await.unwrap();
         assert!(flushed.is_some(), "a write past the flush age is flushed");
     }
 

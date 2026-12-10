@@ -169,7 +169,7 @@ impl Mover {
         }
         let _hold = self.residency.use_holding_for(database, kind)?.ok_or_else(not_held)?;
         let writer = self.residency.seats().held(member).ok_or_else(not_held)?;
-        writer.confirm_head_read().await
+        writer.handle().confirm_head_read().await
     }
 
     pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {

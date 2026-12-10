@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use logkeeper_contract::{Head, Lsn, Versioned};
-use rtdb_fold_persisted::{HeadState, history::HeldPin, catalog::Decision};
+use rtdb_fold_persisted::{HeadState, catalog::Decision};
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, JobRoot};
 use rtdb_writer::due::{Disposition, DueSet, ReportPosition};
 use rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp};
@@ -9,9 +9,9 @@ use rtdb_writer::{Drained, Narrowing, Restored};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::DatabaseHandle;
+use super::Seat;
 
-pub struct DatabaseMaintenance<'a>(pub(super) &'a DatabaseHandle);
+pub struct DatabaseMaintenance<'a>(pub(super) &'a Seat);
 
 impl DatabaseMaintenance<'_> {
     pub async fn applied_head(&self) -> Result<HeadState> {
@@ -39,22 +39,12 @@ impl DatabaseMaintenance<'_> {
     }
 
     pub async fn park_cold(&self) -> Result<Versioned<Head>> {
-        self.0.stop_source();
-        self.0.stop_jobs();
-        let parked = self.0.writes.park_cold().await?;
+        let parked = self.0.park_cold().await?;
         self.0.writes.seal_parked(parked).await
     }
 
     pub async fn restore_to(&self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
         self.0.writes.restore_to(time, keep_undone).await
-    }
-
-    pub async fn pin_time(&self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
-        self.0.writes.pin_time(name, time, expires).await
-    }
-
-    pub async fn release_pin(&self, name: &str) -> Result<()> {
-        self.0.writes.release_pin(name).await
     }
 
     pub async fn due_report(&self, disposition: Disposition) -> Result<(ReportPosition, DueSet)> {
@@ -72,7 +62,7 @@ impl DatabaseMaintenance<'_> {
     pub async fn compact_once(&self, worker: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
         let Some(root) = self.job_root().await else { return Ok(()) };
         let cancellation = CancellationToken::new();
-        let db_id = Uuid::from_bytes(self.0.database_id());
+        let db_id = Uuid::from_bytes(self.0.handle.database_id());
         let mut requests = worker.compaction_requests(db_id, root).await?;
         requests.extend(worker.section_requests(db_id, root).await?);
         for request in requests {

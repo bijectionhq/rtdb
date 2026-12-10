@@ -40,7 +40,7 @@
       ],
       "require": {
         "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+grant\\)\\.await\\?;",
-        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(Seated\\s+\\{\\s+grant,\\s+writer:\\s+serving,\\s+kind,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+tenancy\\.held\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Rolled::Kept\\)\\s+\\};[\\s\\S]*?let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(Rolled::Released\\)\\s+\\};[\\s\\S]*?let\\s+\\(serving,\\s+opened\\)\\s+=\\s+self\\.open_won\\(db,\\s+won,\\s+grant\\)\\.await\\?;"
+        "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(Seated\\s+\\{\\s+grant,\\s+seat:\\s+serving,\\s+kind,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+tenancy\\.held\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Rolled::Kept\\)\\s+\\};[\\s\\S]*?let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(Rolled::Released\\)\\s+\\};[\\s\\S]*?let\\s+\\(serving,\\s+opened\\)\\s+=\\s+self\\.open_won\\(db,\\s+won,\\s+grant\\)\\.await\\?;"
       }
     },
     {

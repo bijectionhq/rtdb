@@ -75,7 +75,7 @@ mod tests {
         let (opens, cell) = (&opens, &cell);
         let open = move || async move {
             opens.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            DatabaseHandle::follow(cell.reader(id).await).await
+            DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await
         };
         let first = followers.follow(DatabaseId::from(id), open).await.unwrap();
         let second = followers.follow(DatabaseId::from(id), open).await.unwrap();
@@ -92,7 +92,7 @@ mod tests {
         cell.create(two).await;
         let followers = Followers::new(1);
         let cell = &cell;
-        let open = |id: Uuid| move || async move { DatabaseHandle::follow(cell.reader(id).await).await };
+        let open = |id: Uuid| move || async move { DatabaseHandle::follow(std::sync::Arc::new(cell.reader(id).await)).await };
         let first = followers.follow(DatabaseId::from(one), open(one)).await.unwrap();
         followers.follow(DatabaseId::from(two), open(two)).await.unwrap();
         let reopened = followers.follow(DatabaseId::from(one), open(one)).await.unwrap();

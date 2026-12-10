@@ -1050,7 +1050,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     let node = &placed.node;
     let db_id = uuid::Uuid::new_v4();
     placed.cell.create(db_id).await;
-    let reader = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.reader(db_id).await), Arc::clone(&placed.cell.memory)));
+    let reader = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(std::sync::Arc::new(placed.cell.reader(db_id).await)), Arc::clone(&placed.cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
     let placement = PlacementAt { database: db_id, version: 1, segment: 0 };
     node.attach_multi("ro_db".into(), reader, placement, permit).await.unwrap();
@@ -1279,7 +1279,7 @@ async fn a_placed_catalog_starts_empty_and_holds_exactly_what_is_attached_and_de
     node.detach_local("shop".into()).await.unwrap();
     assert!(node.catalog().database("shop").is_err());
     assert!(node.catalog().database_names().is_empty());
-    placed.serving("shop").handle().shutdown_writer().await.unwrap();
+    placed.seat("shop").shutdown().await.unwrap();
     placed.attach("shop").await;
     assert_eq!(node.catalog().database_names(), BTreeSet::from(["shop".to_owned()]));
     placed.stop().await;

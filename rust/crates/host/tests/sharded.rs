@@ -135,7 +135,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(
-                rtdb_cell::database_handle::DatabaseHandle::follow(placed.cell.reader(placed.database_id("xtdb")).await).await.unwrap(),
+                rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap(),
                 Arc::clone(&placed.cell.memory),
             ));
             let assigned = follower.follower().unwrap();
@@ -201,7 +201,7 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         reads.mark(rtdb_value::coord::Version(head.position())).await.unwrap();
 
         let follower = Arc::new(Attachment::new(
-            rtdb_cell::database_handle::DatabaseHandle::follow(placed.cell.reader(placed.database_id("xtdb")).await).await.unwrap(),
+            rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap(),
             Arc::clone(&placed.cell.memory),
         ));
         let assigned = follower.follower().unwrap();

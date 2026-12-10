@@ -48,7 +48,7 @@ use super::acts::{BindSource, SealOutcome, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use super::shard_topology::ShardSplit;
 use super::source_declaration::SourceDeclaration;
-use crate::database_handle::DatabaseHandle;
+use crate::seat::Seat;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
 use crate::due::{Disposition, DueSet, EndDisposition};
@@ -241,8 +241,8 @@ impl Seats {
     }
 
     /// The writer this node holds for `db`, if it is seated here.
-    pub fn held(&self, db: Db) -> Option<Arc<DatabaseHandle>> {
-        self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|seated| seated.writer)
+    pub fn held(&self, db: Db) -> Option<Arc<Seat>> {
+        self.residency.get(db).and_then(|tenancy| tenancy.held()).map(|seated| seated.seat)
     }
 
     /// Ends this node's writing of `db`: the tenancy is `Released`, the serving region ends (the node stops
@@ -252,9 +252,9 @@ impl Seats {
         let Some(tenancy) = self.residency.get(db) else { return };
         let prior = tenancy.swap_state(TenancyState::Released);
         self.residency.prune_if_released(db);
-        if let TenancyState::Held(Seated { writer, .. }) = prior {
+        if let TenancyState::Held(Seated { seat, .. }) = prior {
             self.ends.end(db).await;
-            if let Err(error) = writer.shutdown_writer().await {
+            if let Err(error) = seat.shutdown().await {
                 tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
             }
         }
@@ -304,11 +304,11 @@ impl Seats {
         let seat_version = won.version.0;
         let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
         if let Some(report) = serving.writer().take_equivocation().await? {
-            let _ = serving.shutdown_writer().await;
+            let _ = serving.shutdown().await;
             return Ok(SealOutcome::Equivocated(report));
         }
         let tenancy = self.residency.tenancy(db);
-        tenancy.swap_state(TenancyState::Held(Seated { seat_version, grant, writer: Arc::clone(&serving), opened, kind }));
+        tenancy.swap_state(TenancyState::Held(Seated { seat_version, grant, seat: Arc::clone(&serving), opened, kind }));
         let committed = match self.commit_seated_standing(db, next_standing).await {
             Ok(committed) => committed,
             Err(error) => {
@@ -390,7 +390,7 @@ impl Seats {
     /// here drops it, which zeroizes its keys.
     async fn open(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
-    ) -> Result<(Arc<DatabaseHandle>, Opened)> {
+    ) -> Result<(Arc<Seat>, Opened)> {
         let Some(segment) = won.value.segment() else {
             return Err(Anomaly::from_code(crate::errors::OPEN, "A writer opens only on a Hot head"));
         };
@@ -427,7 +427,7 @@ impl Seats {
     /// Opens a fresh writer of `db` on `won` under `grant`, answering what it opened on. A roll, a failover or a
     /// move leaves fenced segments below the new one (`won`'s tail): a pending flush cut of another writer's carries
     /// its committed seal, so the new writer covers and drops them as it would its own.
-    async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<(Arc<DatabaseHandle>, Opened)> {
+    async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
         let opened = Opened {
             segment: won.segment().id.0,
             feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
@@ -436,7 +436,7 @@ impl Seats {
         let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
         database.read_fresh(self.fresh.of(db)).await?;
         database.open_writer_with_grant(won, grant).await?;
-        Ok((Arc::new(DatabaseHandle::open(database)), opened))
+        Ok((Arc::new(Seat::new(database)), opened))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -450,7 +450,7 @@ impl Seats {
     /// called once the roll will tear the writer down, and what it returns is held until the fresh writer is seated.
     pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
         let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
-        let Some(Seated { grant, writer: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let Some(Seated { grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
         let status = serving.writer().status();
         match decide::reseal(status.needs_reseal, status.handed_off) {
             Reseal::Keep => return Ok(Rolled::Kept),
@@ -489,7 +489,7 @@ impl Seats {
         };
         let seat_version = won.version.0;
         let (serving, opened) = self.open_won(db, won, grant).await?;
-        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, writer: serving, opened, kind }));
+        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, seat: serving, opened, kind }));
         Ok(Rolled::Reseated)
     }
 
@@ -538,7 +538,7 @@ impl Seats {
         let serving = self.held(db).ok_or_else(|| not_held(db))?;
         let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         let segment = decide::parked_segment(&before.head.value, self.me);
-        let parked = match serving.writer().park_cold().await {
+        let parked = match serving.park_cold().await {
             Ok(parked) => parked,
             Err(error) => match decide::park_refused(&error.kind) {
                 decide::ParkRefused::Again => {
@@ -547,7 +547,7 @@ impl Seats {
                         return Err(error);
                     }
                     let serving = self.held(db).ok_or_else(|| not_held(db))?;
-                    return self.seal_park(db, &serving, serving.writer().park_cold().await?, segment).await;
+                    return self.seal_park(db, &serving, serving.park_cold().await?, segment).await;
                 }
                 decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
                     self.release(db).await;
@@ -559,7 +559,7 @@ impl Seats {
     }
 
     async fn seal_park(
-        &self, db: Db, serving: &DatabaseHandle, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
+        &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
     ) -> Result<Versioned<Head>> {
         // The cover can predate an admitted write. Arm from the fenced root before making it Cold.
         if let Err(error) = self.arm_row_expiry(db, &parked.due).await {
@@ -1161,7 +1161,7 @@ impl Seats {
     }
 
     /// The writer this node serves `db` with, for an act on it under the turn.
-    fn writer_for(&self, db: Db) -> Result<Arc<DatabaseHandle>> {
+    fn writer_for(&self, db: Db) -> Result<Arc<Seat>> {
         self.held(db).ok_or_else(|| not_held(db))
     }
 

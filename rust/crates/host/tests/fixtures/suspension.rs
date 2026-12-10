@@ -5,7 +5,7 @@
 use rtdb_value::coord::TerminalCut;
 
 use rtdb_cell::{
-    database_handle::maintenance::DatabaseMaintenance,
+    seat::maintenance::DatabaseMaintenance,
     records::{Resume, ScopeRef, Suspension, SuspensionRecord},
     registers::Registers,
 };

@@ -97,7 +97,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
     let cell = crate::test_support::placed_cell::PlacedCell::new(std::sync::Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
-    let handle = DatabaseHandle::open(cell.writer(id, 1).await);
+    let handle = DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await));
     let key = vec![1; 16];
     let not_after = Timestamp(10 + 60_000_000);
     let settled = handle.transact(rtdb_tx::transact::GuardedWrite {

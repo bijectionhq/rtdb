@@ -1635,7 +1635,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
     assert_ne!(segment, s1, "the fork rolled the parent off S1");
     let after = node.seats().held(parent).expect("the parent is still written here");
     assert!(Arc::ptr_eq(&before, &after), "the same writer before and after the fork");
-    assert!(matches!(after.status(), rtdb_cell::database_handle::AttachmentHealth::Writing { .. }));
+    assert!(matches!(after.handle().status(), rtdb_cell::database_handle::AttachmentHealth::Writing { .. }));
     assert_eq!(node.serving_scope(parent).await.unwrap().r#ref.writer_epoch, opened, "no wake installed another writer");
     node.put(parent, &[(2, "after the fork")]).await.unwrap();
     assert_eq!(written(&node, parent).await, BTreeMap::from([(1, "one".to_owned()), (2, "after the fork".to_owned())]));
@@ -2362,7 +2362,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
         }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis
     }
 
-    submit(&writer, 1, vec![Mutation::Define(TableDef {
+    submit(writer.handle(), 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![], valid_time: false, expires: false,
@@ -2372,7 +2372,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
     for (member, row) in [(parked, 2), (suspended, 3)] {
         node.wake(member).await.unwrap();
         let member_writer = node.agent().seats().held(member).unwrap();
-        submit(&member_writer, 1, vec![put(row)]).await;
+        submit(member_writer.handle(), 1, vec![put(row)]).await;
     }
     node.park(parked).await.unwrap();
     let epoch = node.serving_scope(suspended).await.unwrap().r#ref.writer_epoch;
@@ -2381,7 +2381,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
     assert!(matches!(head(&node, parked).await, Head::Cold(..)));
     assert!(matches!(head(&node, suspended).await, Head::Cold(..)));
 
-    let erased = submit(&writer, 2, vec![Mutation::Erase(EraseUnits {
+    let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseUnits {
         units: [b"private".to_vec()].into(), permit: [8; 32], hold: None,
     })]).await;
     let store = node.storage().store().as_ref();
@@ -2405,7 +2405,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
     node.checkpoint(parent).await.unwrap();
     let log = node.log().database(parent.0);
     let reader = node.storage().recorded_reader_at_head(log.clone(), log.head().await.unwrap()).await.unwrap();
-    let reader = DatabaseHandle::open(reader);
+    let reader = DatabaseHandle::open(std::sync::Arc::new(reader));
     let current = reader.current_head().await.unwrap();
     assert!(matches!(reader.erase_status(erased, &current, None).await.unwrap(), ErasureState::Pending { family_masked: true, .. }));
     for db in [parent, parked] {

@@ -1,6 +1,7 @@
 //! The placed-Multi node the Flight suites run against: every database it serves, `xtdb` among them, is a Multi
 //! writer in one test cell, attached under its name.
 
+use rtdb_cell::seat::Seat;
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -84,7 +85,7 @@ pub struct Native {
     pub exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
 }
 
-struct Placed { id: Uuid, serving: Arc<Attachment> }
+struct Placed { id: Uuid, serving: Arc<Attachment>, seat: Arc<Seat> }
 
 /// Every name the fixture has attached: how many databases it has created under it, and the one attached now.
 #[derive(Default)]
@@ -222,11 +223,12 @@ impl Running {
     async fn place(&self, name: &str, id: Uuid) {
         let version = self.attachments.fetch_add(1, Ordering::Relaxed);
         let node = u8::try_from(version).expect("fewer than 256 attachments");
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(id, node).await), Arc::clone(&self.cell.memory)).with_writer_gate());
+        let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
+        let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_writer_gate());
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot");
         let placement = PlacementAt { database: id, version, segment: u128::from(version) };
         self.node.attach_multi(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
-        self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving });
+        self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving, seat });
     }
 
     /// Detaches `name` and closes its writer.
@@ -244,23 +246,25 @@ impl Running {
 
     pub fn database_id(&self, name: &str) -> [u8; 16] { *self.uuid(name).as_bytes() }
 
+    pub fn seat(&self, name: &str) -> Arc<Seat> { self.placed(name, |placed| Arc::clone(&placed.seat)) }
+
     pub fn serving(&self, name: &str) -> Arc<Attachment> { self.placed(name, |placed| Arc::clone(&placed.serving)) }
 
     pub fn token_authority(&self, name: &str) -> ReadTokens { self.serving(name).read_tokens() }
 
     /// The identity keys of `table` in `name` at its writer's head.
     pub async fn iids(&self, name: &str, table: &TableRef) -> TableIids {
-        self.serving(name).maintenance().applied_head().await.unwrap().snapshot().iids(table)
+        self.seat(name).maintenance().applied_head().await.unwrap().snapshot().iids(table)
     }
 
     /// Flushes `name`'s head into a published root, so later reads find its rows in published files.
     pub async fn flush(&self, name: &str) {
-        self.serving(name).maintenance().retained_root(None).await.unwrap();
+        self.seat(name).maintenance().retained_root(None).await.unwrap();
     }
 
     /// Runs every compaction `name`'s root offers, as its job loop would.
     pub async fn compact(&self, name: &str) {
-        self.serving(name).maintenance().compact_once(self.cell.jobs()).await.unwrap();
+        self.seat(name).maintenance().compact_once(self.cell.jobs()).await.unwrap();
     }
 
     /// Stops the listener and the node and opens both again over the same cell, each database reopened by a writer on

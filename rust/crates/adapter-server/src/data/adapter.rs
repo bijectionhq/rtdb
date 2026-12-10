@@ -1075,7 +1075,7 @@ mod tests {
 
         use prost::Message as _;
         use crate::protocol::proto::refusal::WriterEpochStale;
-        use rtdb_cell::registers::Registers;
+        use rtdb_cell::{registers::Registers, seat::Seat};
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
 
@@ -1086,16 +1086,16 @@ mod tests {
         const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
 
         /// The cell's writer of `DATABASE` at node 1, reading its suspension records from `registers`, and its epoch.
-        async fn writer(cell: &PlacedCell, registers: &Registers) -> (Arc<Attachment>, u64) {
+        async fn writer(cell: &PlacedCell, registers: &Registers) -> (Arc<Attachment>, u64, Seat) {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.row_deadline_store = Some(registers.shared().objects().clone());
                 ports.census_fence_reader = Some(Arc::new(registers.control_records()));
             }));
-            let handle = rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap());
-            let writer = Arc::new(Attachment::new(handle, Arc::clone(&cell.memory)));
+            let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
+            let writer = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)));
             let epoch = writer.local_writer_epoch().await.unwrap();
-            (writer, epoch)
+            (writer, epoch, seat)
         }
 
         /// The bounded read a request names: a replica is bound only to one.
@@ -1171,7 +1171,7 @@ mod tests {
                 rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
             };
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch) = writer(&cell, &Registers::in_memory()).await;
+            let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
             let decide = |retry, op: Option<typed::Mutation>, guard: Option<typed::Guard>| {
                 let writer = Arc::clone(&writer);
@@ -1309,9 +1309,9 @@ mod tests {
             det.block_on(async move {
                 let registers = Registers::in_memory();
                 let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-                let (writer, epoch) = writer(&cell, &registers).await;
+                let (writer, epoch, seat) = writer(&cell, &registers).await;
                 define(&writer).await;
-                writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+                seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
                 let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
                 monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
@@ -1331,9 +1331,9 @@ mod tests {
             det.block_on(async move {
                 let registers = Registers::in_memory();
                 let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-                let (writer, epoch) = writer(&cell, &registers).await;
+                let (writer, epoch, seat) = writer(&cell, &registers).await;
                 define(&writer).await;
-                writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+                seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
                 let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
                 let mut chunks = read.chunks;
@@ -1353,12 +1353,12 @@ mod tests {
         async fn a_read_captured_before_its_writer_retires_is_refused_without_a_page() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch) = writer(&cell, &registers).await;
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
             let read = reading(&writer, epoch).await.checked_read(read()).await.unwrap();
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
             assert!(successor_epoch > epoch);
-            suspension::resume(&registers, writer.maintenance(), DATABASE, epoch, successor_epoch).await;
+            suspension::resume(&registers, seat.maintenance(), DATABASE, epoch, successor_epoch).await;
             let mut chunks = read.chunks;
             let delivered = chunks.next().await.expect("the captured page is answered");
             assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
@@ -1369,11 +1369,11 @@ mod tests {
         async fn a_suspend_after_a_scoped_read_captures_its_page_refuses_delivery() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch) = writer(&cell, &registers).await;
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
-            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
             let mut chunks = read.chunks;
             let delivered = chunks.next().await.expect("the captured page is answered");
             assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
@@ -1399,7 +1399,7 @@ mod tests {
         async fn an_every_place_interest_is_admitted_under_its_own_writer_epoch_on_a_feed_opened_without_one() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch) = writer(&cell, &registers).await;
+            let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let port = feed(&writer).await;
             let unbound = proto::InterestAuthority::default();
@@ -1417,7 +1417,7 @@ mod tests {
         async fn a_chain_an_interest_presents_on_a_listener_admitting_no_chain_is_unauthorized() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, _) = writer(&cell, &registers).await;
+            let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
             let place = typed_wire::Selection { places: [b"home".to_vec()].into(), ..every_row() };
@@ -1428,13 +1428,13 @@ mod tests {
         async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch) = writer(&cell, &registers).await;
+            let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;
             pause.ready.notified().await;
-            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-            suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
             pause.release.notify_one();
             let (id, reason) = lapsed(pending.await.unwrap());
             assert_eq!(id, 1);
@@ -1448,9 +1448,9 @@ mod tests {
             det.block_on(async move {
                 let registers = Registers::in_memory();
                 let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-                let (writer, epoch) = writer(&cell, &registers).await;
+                let (writer, epoch, seat) = writer(&cell, &registers).await;
                 define(&writer).await;
-                writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+                seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
                 let pause = Arc::new(Pause::default());
                 let pending = paused_poll(&writer, epoch, &pause).await;
@@ -1475,7 +1475,7 @@ mod tests {
 
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let registers = Registers::in_memory();
-            let (writer, epoch) = writer(&cell, &registers).await;
+            let (writer, epoch, _) = writer(&cell, &registers).await;
             let cancellation = CancellationToken::new();
             let table = TableName::new("app", "governed").unwrap();
             let submit = |retry: u8, op| typed::Submit {
@@ -1524,7 +1524,7 @@ mod tests {
                 ReaderScope::PublicOnly.for_decision(), &cancellation,
             ).await.err().expect("unreadable winner refuses the guard");
             assert!(matches!(refusal_of(&refused), Reason::ProtectedRowUnreadable(_)));
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let wire_table = proto::Table { schema: "app".into(), name: "governed".into() };
             let place = bytes::Bytes::from_static(b"home");
@@ -1578,10 +1578,10 @@ mod tests {
         async fn a_followed_read_answers_at_its_min_cut_and_refuses_a_cut_its_follower_has_not_applied() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, _) = writer(&cell, &registers).await;
+            let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
@@ -1606,11 +1606,11 @@ mod tests {
         async fn a_replica_answers_an_exact_read_once_it_has_applied_the_position_and_refuses_one_it_has_not() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, _) = writer(&cell, &registers).await;
+            let (writer, _, seat) = writer(&cell, &registers).await;
             define(&writer).await;
-            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
@@ -1634,9 +1634,9 @@ mod tests {
         async fn a_followed_replica_refuses_a_head_read() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, _) = writer(&cell, &registers).await;
+            let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
-            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Attachment::new(followed, Arc::clone(&cell.memory));
             for evidence in [
                 rtdb_session::feeds::AdapterReadEvidence::None,
@@ -1655,7 +1655,7 @@ mod tests {
         async fn a_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
-            let (writer, epoch) = writer(&cell, &registers).await;
+            let (writer, epoch, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let pause = Arc::new(Pause::default());
             let pending = paused_poll(&writer, epoch, &pause).await;

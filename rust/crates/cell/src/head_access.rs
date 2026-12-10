@@ -353,7 +353,7 @@ impl HeadAccess {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
         let log = self.logs.of(&reader.pool)?.database(database);
         let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
-        let handle = DatabaseHandle::open(opened);
+        let handle = DatabaseHandle::open(std::sync::Arc::new(opened));
         let head = handle.current_head().await?;
         let head = handle.admit_replica_read(None).await?.mask(&head);
         Ok(SealedDatabase {

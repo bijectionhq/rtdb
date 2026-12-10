@@ -205,7 +205,7 @@ impl DatabaseHandle {
     pub async fn check_erased_since(&self, head: &CapturedHead, basis: &InflightBasis) -> Result<()> {
         let admitted = self.admit_replica_read(None).await?;
         basis.require_family_unchanged(&admitted.masks)?;
-        read_progress::check_erased_since(self.writer(), admitted.mask(head).fold(), basis).await
+        read_progress::check_erased_since(&self.writes, admitted.mask(head).fold(), basis).await
     }
 
     pub(crate) async fn require_current_family(&self, basis: &InflightBasis) -> Result<()> {

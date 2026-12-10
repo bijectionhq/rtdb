@@ -13,7 +13,7 @@ use crate::feeds::{
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
+use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, read_progress::InflightBasis};
 use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, transaction::OrderedTransaction};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::TimedCut as Cut;
@@ -254,8 +254,6 @@ impl Attachment {
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
-    pub fn maintenance(&self) -> DatabaseMaintenance<'_> { self.handle.maintenance() }
-
     pub fn handle(&self) -> &DatabaseHandle { &self.handle }
 
     fn runtime_now(&self) -> Instant { self.monotonic.now().into_tokio() }
@@ -922,7 +920,7 @@ impl Attachment {
     }
 
     pub(crate) async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
-        self.serve(async { self.maintenance().release_pin(&name).await }).await
+        self.serve(async { self.handle.release_pin(&name).await }).await
     }
 
     pub(crate) async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::FloorRaise> {

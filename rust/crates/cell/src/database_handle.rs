@@ -3,7 +3,6 @@
 pub mod delivery;
 pub mod held_read;
 pub mod history;
-pub mod maintenance;
 pub mod ordered_reads;
 pub mod placement;
 pub mod read_capture;
@@ -25,21 +24,19 @@ mod read_residency_tests;
 mod view_cache;
 mod writes;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
-use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
-use rtdb_writer::{BindSourceRequest, Role, WriterHandle, start_source_ingest};
+use rtdb_writer::{Role, WriterHandle};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::{
-    maintenance::DatabaseMaintenance,
     read_capture::CapturedHead,
     read_progress::{AppliedProgress, MirrorEvidence},
     read_selector::{ReadPoint, ReadSelector},
@@ -57,12 +54,17 @@ pub struct DatabaseHandle {
     exact_mirror: ExactQuorumMirror,
     heads: FreshViewCoalescer<Arc<CapturedHead>>,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
-    jobs: std::sync::Mutex<Option<CancellationToken>>,
-    source: std::sync::Mutex<Option<RunningSource>>,
+    bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
     reader: Option<adapter::ReaderScope>,
     /// The replica this handle reads from when it follows the database rather than writing it.
     follower: Option<Followed>,
+}
+
+#[derive(Default)]
+struct BoundTasks {
+    jobs: Option<CancellationToken>,
+    source: Option<CancellationToken>,
 }
 
 /// A followed database: the replica its reads capture from, and the assignment that holds the read-only seat it was
@@ -84,24 +86,24 @@ pub enum AttachmentHealth {
 }
 
 impl DatabaseHandle {
-    pub fn open(writes: WriterHandle) -> Self {
+    pub fn open(writes: Arc<WriterHandle>) -> Self {
         Self::assembled(writes, None, None)
     }
 
     /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
     /// log grows, and every read of the handle captures the replica's applied head.
-    pub async fn follow(writes: WriterHandle) -> Result<Self> {
+    pub async fn follow(writes: Arc<WriterHandle>) -> Result<Self> {
         Self::followed(writes, None).await
     }
 
-    async fn followed(writes: WriterHandle, reader: Option<adapter::ReaderScope>) -> Result<Self> {
+    async fn followed(writes: Arc<WriterHandle>, reader: Option<adapter::ReaderScope>) -> Result<Self> {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
         let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
         Ok(Self::assembled(writes, reader, Some(Followed { owner, replica })))
     }
 
-    fn assembled(writes: WriterHandle, reader: Option<adapter::ReaderScope>, follower: Option<Followed>) -> Self {
+    fn assembled(writes: Arc<WriterHandle>, reader: Option<adapter::ReaderScope>, follower: Option<Followed>) -> Self {
         let database_id = writes.database_id();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
@@ -109,10 +111,9 @@ impl DatabaseHandle {
         let features = writes.write_features();
         let buffers = writes.buffers();
         let exact_mirror = writes.exact_mirror();
-        let writes = Arc::new(writes);
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
-            jobs: Default::default(), source: Default::default(),
+            bound: Mutex::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }
@@ -127,10 +128,6 @@ impl DatabaseHandle {
         self::read_tokens::ReadTokens::new(Uuid::from_bytes(self.database_id), Arc::clone(&self.tokens))
     }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
-    pub fn maintenance(&self) -> DatabaseMaintenance<'_> { DatabaseMaintenance(self) }
-
-    pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }
-
     pub fn status(&self) -> AttachmentHealth {
         let status = self.writes.status();
         if let Some(failure) = status.failure { return AttachmentHealth::Failed(failure); }
@@ -224,105 +221,42 @@ impl DatabaseHandle {
         self.writes.status().retained_log_bytes
     }
 
-    pub async fn shutdown_writer(&self) -> Result<()> {
-        self.stop_source();
-        self.stop_jobs();
-        self.writes.shutdown().await
-    }
-
-    pub(crate) async fn fence_for_move(&self) -> Result<logkeeper_contract::Lsn> {
-        self.stop_source();
-        self.stop_jobs();
-        self.writes.fence_for_move().await
-    }
-
-    /// Plans and dispatches this writer's jobs now, then on each notification of `demand`, paced by `pacing`
-    /// (`JobDispatcher::run`), until the writer shuts down or parks. A later call replaces the running loop.
-    pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, pacing: JobPacing, demand: Arc<tokio::sync::Notify>) -> Result<()> {
-        if !self.is_writer().await {
-            return Err(no_writer());
-        }
-        let cancellation = CancellationToken::new();
-        let (writes, db_id, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.database_id), cancellation.clone());
-        tokio::spawn(async move { dispatcher.run(db_id, writes.as_ref(), pacing, &demand, token).await });
-        if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
+    pub fn bind_jobs(&self, cancellation: CancellationToken) {
+        if let Some(previous) = self.bound.lock().jobs.replace(cancellation) {
             previous.cancel();
         }
-        Ok(())
     }
 
-    /// Starts supervising the database's running source, if it runs one, via the root-injected
-    /// [`SourceRuntime`]. A later call replaces the running supervisor.
-    pub(crate) async fn run_source(&self, runtime: &Arc<dyn SourceRuntime>) -> Result<bool> {
-        let Some((binding, start)) = self.writes.writer_source_start().await? else {
-            self.stop_source();
-            return Ok(false);
-        };
-        let cancellation = CancellationToken::new();
-        let handle = start_source_ingest(
-            self.database_id,
-            runtime,
-            binding,
-            start.cursor,
-            Arc::clone(&self.writes),
-            cancellation.clone(),
-        );
-        let running = RunningSource { cancellation, handle };
-        if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
-            previous.cancellation.cancel();
-        }
-        Ok(true)
-    }
-
-    /// Whether the database's source committed no batch in the last `after`; true when it runs none.
-    /// Idle parking waits for it, so a database parks only once upstream has gone quiet.
-    pub(crate) fn source_quiet_for(&self, after: Duration) -> bool {
-        self.source
-            .lock()
-            .expect("source lock")
-            .as_ref()
-            .is_none_or(|running| running.handle.status.quiet_for(after))
-    }
-
-    /// Validates the binding's kind, secret-free settings, and mapper via `runtime`, folds it
-    /// through `Request::Source`, and starts supervising it.
-    pub(crate) async fn bind_source(
-        &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
-    ) -> Result<u64> {
-        let bound_at = self.record_source_binding(runtime, retry_key, request).await?;
-        self.run_source(runtime).await?;
-        Ok(bound_at)
-    }
-
-    /// Validates the binding via `runtime` and folds it through `Request::Source`, starting no supervisor: a
-    /// writer seated only for the binding parks next, and the park's report carries the source's watch.
-    pub(crate) async fn record_source_binding(
-        &self, runtime: &Arc<dyn SourceRuntime>, retry_key: Vec<u8>, request: BindSourceRequest,
-    ) -> Result<u64> {
-        runtime.validate(request.kind, &request.settings, &request.mapper)?;
-        let receipt = self.writes.bind_source(retry_key, request).await?;
-        source_settled(&receipt)?;
-        Ok(receipt.basis.position())
-    }
-
-    /// Stops the database's external source and its ingest; a refused command is the error.
-    pub(crate) async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
-        let receipt = self.writes.unbind_source(retry_key).await?;
-        source_settled(&receipt)?;
-        self.stop_source();
-        Ok(())
-    }
-
-    fn stop_source(&self) {
-        if let Some(source) = self.source.lock().expect("source lock").take() {
-            source.cancellation.cancel();
+    pub fn bind_source(&self, cancellation: CancellationToken) {
+        if let Some(previous) = self.bound.lock().source.replace(cancellation) {
+            previous.cancel();
         }
     }
 
-    fn stop_jobs(&self) {
-        if let Some(jobs) = self.jobs.lock().expect("job loop lock").take() {
+    pub fn stop_source(&self) {
+        if let Some(source) = self.bound.lock().source.take() {
+            source.cancel();
+        }
+    }
+
+    pub fn stop_tasks(&self) {
+        let mut bound = self.bound.lock();
+        if let Some(source) = bound.source.take() {
+            source.cancel();
+        }
+        if let Some(jobs) = bound.jobs.take() {
             jobs.cancel();
         }
+    }
+
+    pub async fn pin_time(
+        &self, name: &str, time: rtdb_value::timestamp::Timestamp, expires: rtdb_value::timestamp::Timestamp,
+    ) -> Result<rtdb_fold_persisted::history::HeldPin> {
+        self.writes.pin_time(name, time, expires).await
+    }
+
+    pub async fn release_pin(&self, name: &str) -> Result<()> {
+        self.writes.release_pin(name).await
     }
 
     pub async fn is_writer(&self) -> bool {
@@ -332,28 +266,8 @@ impl DatabaseHandle {
 
 impl Drop for DatabaseHandle {
     fn drop(&mut self) {
-        self.stop_source();
-        self.stop_jobs();
+        self.stop_tasks();
     }
-}
-
-/// A source command's receipt: refused when the writer refused the command.
-fn source_settled(receipt: &Receipt) -> Result<()> {
-    match &receipt.outcome {
-        Outcome::Then => Ok(()),
-        Outcome::Refused { error } => Err(error.clone()),
-        other => Err(Anomaly::from_code(crate::errors::SOURCE_COMMAND, format!("A source command settled {other:?}"))),
-    }
-}
-
-/// A writer's running source supervisor: its cancellation token and handle (`SourceStatusView`).
-struct RunningSource {
-    cancellation: CancellationToken,
-    handle: SourceRunHandle,
-}
-
-fn no_writer() -> Anomaly {
-    Anomaly::from_code(rtdb_log::errors::NO_WRITER, "This node has no active writer epoch")
 }
 
 fn not_held(error: Anomaly) -> Anomaly {
@@ -377,7 +291,7 @@ async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
         Role::Follower => panic!("test writer was opened as a follower"),
     };
     let buffers = writer.buffers();
-    let handle = DatabaseHandle::open(writer);
+    let handle = DatabaseHandle::open(std::sync::Arc::new(writer));
     let files = handle.files();
     assert!(Arc::ptr_eq(files.engine_files(), &buffers));
     assert_eq!(handle.local_writer_epoch().await, Some(expected_epoch));

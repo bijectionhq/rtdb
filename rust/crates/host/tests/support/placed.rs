@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use rtdb_cell::seat::Seat;
 use std::{
     collections::BTreeMap,
     net::SocketAddr,
@@ -94,6 +95,7 @@ impl WorkerDirectory for InProcess {
 struct Attached {
     db_id: Uuid,
     serving: Arc<Attachment>,
+    seat: Arc<Seat>,
 }
 
 pub struct Placed {
@@ -178,11 +180,12 @@ impl Placed {
         };
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(db_id, writer_node).await), Arc::clone(&self.cell.memory)));
+        let seat = Arc::new(Seat::new(self.cell.writer(db_id, writer_node).await));
+        let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)));
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
         let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
         let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
-        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving });
+        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database
     }
 
@@ -190,7 +193,7 @@ impl Placed {
     /// from what the cell holds durably: a restart of `name`.
     pub async fn restart(&self, name: &str) -> Arc<Database> {
         self.node.detach_local(name.into()).await.unwrap();
-        self.serving(name).handle().shutdown_writer().await.unwrap();
+        self.seat(name).shutdown().await.unwrap();
         self.attach(name).await
     }
 
@@ -205,7 +208,7 @@ impl Placed {
     pub async fn split_into(&self, name: &str, splits: Vec<Vec<rtdb_format::log_record::shard::PlaceRange>>) -> Arc<Database> {
         use rtdb_format::log_record::shard::ShardId;
         self.node.detach_local(name.into()).await.unwrap();
-        self.serving(name).handle().shutdown_writer().await.unwrap();
+        self.seat(name).shutdown().await.unwrap();
         let db_id = self.database_id(name);
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
@@ -215,11 +218,12 @@ impl Placed {
         for (receiver, places) in (1..).map(ShardId).zip(splits) {
             writer.split_shard(ShardId::HOME, receiver, places).await.unwrap();
         }
-        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(writer), Arc::clone(&self.cell.memory)));
+        let seat = Arc::new(Seat::new(writer));
+        let serving = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)));
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
         let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
         let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
-        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving });
+        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
         database
     }
 
@@ -256,28 +260,32 @@ impl Placed {
         Arc::clone(&self.attached.lock().unwrap().get(name).unwrap_or_else(|| panic!("{name} is not attached")).serving)
     }
 
+    pub fn seat(&self, name: &str) -> Arc<Seat> {
+        Arc::clone(&self.attached.lock().unwrap().get(name).unwrap_or_else(|| panic!("{name} is not attached")).seat)
+    }
+
     pub fn database_id(&self, name: &str) -> Uuid {
         self.attached.lock().unwrap().get(name).unwrap_or_else(|| panic!("{name} is not attached")).db_id
     }
 
     /// Flushes every row of `name`'s head into a published root, which also names every definition since the last one.
     pub async fn flush(&self, name: &str) {
-        self.serving(name).maintenance().retained_root(None).await.unwrap();
+        self.seat(name).maintenance().retained_root(None).await.unwrap();
     }
 
     /// Builds, in this process, every compaction and artefact `name`'s newest root offers, pass after pass until a pass
     /// applies nothing.
     pub async fn compact_all(&self, name: &str) {
-        let (serving, db_id) = (self.serving(name), self.database_id(name));
+        let (seat, db_id) = (self.seat(name), self.database_id(name));
         let cancellation = CancellationToken::new();
         loop {
-            let Some(root) = serving.maintenance().job_root().await else { return };
+            let Some(root) = seat.maintenance().job_root().await else { return };
             let mut requests = self.cell.jobs().compaction_requests(db_id, root).await.unwrap();
             requests.extend(self.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap());
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
-                    applied |= serving.maintenance().accept_job(request, reply).await.unwrap() == Some(Decision::Applied);
+                    applied |= seat.maintenance().accept_job(request, reply).await.unwrap() == Some(Decision::Applied);
                 }
             }
             if !applied {
@@ -288,13 +296,13 @@ impl Placed {
 
     pub async fn apply_job(&self, name: &str, request: JobRequest) -> Option<Decision> {
         let reply = self.jobs.dispatch(request.clone()).await.unwrap()?;
-        let serving = self.serving(name);
-        serving.maintenance().accept_job(request, reply).await.unwrap()
+        let seat = self.seat(name);
+        seat.maintenance().accept_job(request, reply).await.unwrap()
     }
 
     /// `name`'s applied head, as its writer last folded it.
     pub async fn head(&self, name: &str) -> HeadState {
-        self.serving(name).maintenance().applied_head().await.unwrap()
+        self.seat(name).maintenance().applied_head().await.unwrap()
     }
 
     /// The tries of `name`'s applied head whose leaves are resident.
@@ -303,9 +311,9 @@ impl Placed {
     }
 
     pub async fn stop(self) {
-        let writers: Vec<_> = self.attached.lock().unwrap().values().map(|attached| Arc::clone(&attached.serving)).collect();
-        for serving in writers {
-            serving.handle().shutdown_writer().await.unwrap();
+        let writers: Vec<_> = self.attached.lock().unwrap().values().map(|attached| Arc::clone(&attached.seat)).collect();
+        for seat in writers {
+            seat.shutdown().await.unwrap();
         }
         self.node.shutdown();
         tokio::time::timeout(Duration::from_secs(10), self.driver).await.unwrap().unwrap().unwrap();

@@ -160,5 +160,5 @@ impl LifecycleActs {
 /// Whether a wake keeps the writer this node holds: a `failover` drops one storage withdrew on its own (an
 /// adapter handoff whose successor never sealed) and seals the head onward.
 fn keeps_writer(tenancy: &Tenancy, failover: bool) -> bool {
-    tenancy.held().is_some_and(|seated| decide::keeps_writer(failover, seated.writer.writer().status().handed_off))
+    tenancy.held().is_some_and(|seated| decide::keeps_writer(failover, seated.seat.writer().status().handed_off))
 }
