@@ -159,20 +159,6 @@ pub fn declarations_at(meta: &crate::history::DbHead, time: Timestamp) -> Vec<In
     meta.tables_at(time).flat_map(|(_, table)| table.side_indexes.values().cloned()).collect()
 }
 
-/// The ordered signed-section target of a SQL declaration, under the table's incarnation.
-pub fn sql_ordered_target(declaration: &IndexDeclaration, generation: u64) -> Result<Option<rtdb_typed::derive::IndexTarget<'static>>> {
-    use rtdb_format::ordered_index_key::ORDERED_KIND;
-    use rtdb_typed::{derive::IndexTarget, index::projection::{Kind, Ordered, Projection}};
-
-    if declaration.kind != ORDERED_KIND { return Ok(None); }
-    let projection = Projection {
-        kind: Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() }),
-        filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: None,
-    };
-    projection.validate()?;
-    Ok(Some(IndexTarget::unrouted(declaration.table.clone(), generation, projection)))
-}
-
 /// The owner of a database's projections as maintenance reads it (wave 46 I1, I5): which indexes the database maintains
 /// at a head, and how their sections derive. Maintenance materializes the section of every maintained index that a
 /// live file lacks: a staged generation's backfill, and the repair of a section a merge could not carry.

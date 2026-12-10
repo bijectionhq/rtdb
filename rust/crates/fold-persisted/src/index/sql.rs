@@ -2,15 +2,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sha2::{Digest, Sha256};
+
 use crate::{history::DbHead, snapshot::Snapshot};
 use rtdb_format::{
-    derived::IndexDeclaration,
+    derived::{IndexDeclaration, KindId},
     event::{StoredEvent, StoredOperation, written_basis},
-    ordered_index_key::{AtomRef, KeyCodec, float_order},
+    ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
 };
+use rtdb_text::spec::SearchSpec;
 use rtdb_typed::{
     derive::{IndexTarget, ProjectableImage},
-    index::{projection::{RowImage, VersionId}, section::{IndexDelta, Section, SectionKey}},
+    index::{projection::{Kind, Ordered, Projection, RowImage, VersionId}, section::{IndexDelta, Section, SectionKey}},
     model::ColumnDef,
 };
 use rtdb_value::{
@@ -21,7 +24,35 @@ use rtdb_value::{
     value::Value,
 };
 
-use super::{SectionDerivation, derive::{derive_events, derive_file, version_of}, section_missing, sql_ordered_target};
+use super::{SectionDerivation, derive::{derive_events, derive_file, version_of}, section_missing};
+
+pub const SEARCH_KIND: KindId = KindId::literal("search");
+
+pub fn maintained_kind(kind: &KindId) -> bool { *kind == ORDERED_KIND || *kind == SEARCH_KIND }
+
+/// The signed-section projections a SQL declaration maintains under a table incarnation.
+pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<IndexTarget<'static>>> {
+    let kinds: Vec<_> = if declaration.kind == ORDERED_KIND {
+        vec![Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() })]
+    } else if declaration.kind == SEARCH_KIND {
+        let analyzer = SearchSpec::decode(&declaration.spec)?.analyzer;
+        declaration.columns.iter().map(|column| Kind::Text { column: column.clone(), analyzer }).collect()
+    } else {
+        return Ok(Vec::new());
+    };
+    kinds.into_iter().map(|kind| {
+        let projection = Projection {
+            kind, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: None,
+        };
+        projection.validate()?;
+        let mut target = IndexTarget::unrouted(declaration.table.clone(), generation, projection);
+        if declaration.kind == SEARCH_KIND {
+            target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
+                .chain_update(target.key.identity).finalize().into();
+        }
+        Ok(target)
+    }).collect()
+}
 
 struct SqlImage<'a> {
     event: &'a StoredEvent,
@@ -83,7 +114,7 @@ impl SqlDerivation {
         for declaration in declarations {
             if !snapshot.placement(&declaration.table).is_home() { continue; }
             let Some(definition) = meta.definition_at(&declaration.table, time) else { continue; };
-            if let Some(target) = sql_ordered_target(declaration, definition.generation)? {
+            for target in self::targets(declaration, definition.generation)? {
                 targets.insert(target.key.clone(), target);
             }
         }
@@ -118,7 +149,7 @@ pub fn write_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::ordered_index_key::{Atom, ORDERED_KIND};
+    use rtdb_format::ordered_index_key::Atom;
     use rtdb_typed::index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_value::{
         id::TableRef,
@@ -127,6 +158,65 @@ mod tests {
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
     };
+
+    #[test]
+    fn sql_search_sections_keep_one_bitemporal_corpus_per_declared_column() {
+        use rtdb_typed::index::projection::{TEXT_DOCUMENT, TEXT_TERM};
+        use rtdb_value::index_key::ordered_bytes;
+
+        let mut declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"),
+            name: "search_docs".into(),
+            kind: SEARCH_KIND,
+            columns: vec!["title".into(), "body".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: SearchSpec::named("simple", true).unwrap().encode(),
+        };
+        let projections = targets(&declaration, 0).unwrap();
+        let [title, body] = projections.as_slice() else { panic!("expected both projected columns") };
+        assert_ne!(title.key, body.key);
+        assert_ne!(title.key.identity, title.projection.identity());
+        declaration.spec = SearchSpec::named("simple", false).unwrap().encode();
+        assert_eq!(targets(&declaration, 0).unwrap()[0].key, title.key);
+
+        let put = |at, title: &str, body: &str, valid_time| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([7; 16]),
+            system_from: Timestamp(10 * at),
+            commit_position: 0,
+            valid_time,
+            operation: StoredOperation::Put(StructFields::from([
+                ("title".into(), Value::Utf8(title.to_owned())),
+                ("body".into(), Value::Utf8(body.to_owned())),
+            ])),
+            recency: None,
+        };
+        let before = put(1, "fox fox", "dog", Interval::ALL);
+        let after = put(2, "dog", "fox", Interval::from_micros(10, 20).unwrap());
+        let delta = write_entries(&projections, &[before.clone(), after], &[], 0).unwrap();
+        let title = [Section::new(delta[&title.key].clone())];
+        let body = [Section::new(delta[&body.key].clone())];
+        let mask = EraseMask::default();
+        let stats = |sections: &[Section], tag, valid| {
+            let read = IndexRead::new(sections, 2, &mask);
+            let mut prefix = ordered_place(b"");
+            prefix.push(tag);
+            if tag == TEXT_TERM { ordered_bytes(b"fox", &mut prefix); }
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(20, 21).unwrap(),
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+            };
+            read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, 20)
+                .map(|entry| (entry.version, entry.summary.length)).collect::<Vec<_>>()
+        };
+        assert_eq!(stats(&title, TEXT_DOCUMENT, 5), [(version_of(&before), 2)]);
+        assert_eq!(stats(&title, TEXT_TERM, 5), [(version_of(&before), 2)]);
+        assert!(stats(&title, TEXT_TERM, 15).is_empty());
+        assert_eq!(stats(&body, TEXT_TERM, 15).iter().map(|(_, length)| *length).collect::<Vec<_>>(), [1]);
+    }
 
     #[test]
     fn sql_ordered_file_repair_nets_wide_scalar_keys_at_both_temporal_windows() {
@@ -139,7 +229,7 @@ mod tests {
             generation: 1,
             spec: vec![1],
         };
-        let target = sql_ordered_target(&declaration, 0).unwrap().unwrap();
+        let target = targets(&declaration, 0).unwrap().pop().unwrap();
         let key = target.key.clone();
         let put = |at, score, start, end| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),

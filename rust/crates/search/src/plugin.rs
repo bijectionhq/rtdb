@@ -2,6 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
+use rtdb_fold_persisted::index::sql::SEARCH_KIND;
 use rtdb_format::{
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
     event::PutText,
@@ -17,7 +18,6 @@ use rtdb_value::{
     value::Value,
 };
 
-pub const SEARCH_KIND: KindId = KindId::literal("search");
 pub const SEARCH_FORMAT: FormatGeneration = FormatGeneration::new(17).unwrap();
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {

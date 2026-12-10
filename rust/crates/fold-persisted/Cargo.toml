@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-seal.workspace = true
 rtdb-typed.workspace = true
+rtdb-text.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

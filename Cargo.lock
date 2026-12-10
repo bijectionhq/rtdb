@@ -4699,6 +4699,7 @@ dependencies = [
  "rtdb-seal",
  "rtdb-source-state",
  "rtdb-store",
+ "rtdb-text",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",

@@ -221,15 +221,15 @@ impl TransactState {
         for effect in &tx.effects {
             let Some(table) = effect.written_table() else { continue };
             let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
-            let ordered_sql = || {
-                use rtdb_format::ordered_index_key::ORDERED_KIND;
+            let indexed_sql = || {
+                use rtdb_fold_persisted::index::sql::maintained_kind;
 
                 let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                     .or_else(|| self.head.meta.table(table));
                 snapshot.placement(table).is_home() && definition.is_some_and(|definition| !definition.dropped
-                    && definition.side_indexes.values().any(|declaration| declaration.kind == ORDERED_KIND))
+                    && definition.side_indexes.values().any(|declaration| maintained_kind(&declaration.kind)))
             };
-            if !typed && !ordered_sql() { continue; }
+            if !typed && !indexed_sql() { continue; }
             let iid = match effect {
                 Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
                     .and_then(|id| snapshot.row_iid(table, &id, Some(cells)).ok()),
