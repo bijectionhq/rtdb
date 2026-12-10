@@ -2707,3 +2707,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: restate the handoff with a bound snapshot: the receiver's slots for the moved places equal the giver's at a re-read taken after the receiver held them, a giver that kept changing is refused and nothing is adopted; and the deadline holder of a moved cell is answered only once the receiver's stream holds the `Adopted` of (or a listed root above) the custody `Place`
 - maps-to: SHARD-v2 R63; `verification/rtdb/shells/deadline-adopted.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_deadline_holder_is_answered_only_after_adoption_and_its_snapshot_is_bound_to_the_handoff`.
+
+## SHARD-v2 R57 §5 to §7: range-filtered handoff, guards at every owner, holds at the source cell
+
+- status: todo
+- cause: a handoff may move a cell range inside a place; a claim over a placed table commits as an Xact over every owner of a split place (`claims::split_owners`, `cross_participants`); a held copy is kept and decided by the owner of its source row's cell (`hold_source`); the placement trail is canonical form without a slice cap and shares structure (`imbl::OrdMap`).
+- files: `rust/crates/shard/src/slots.rs`, `rust/crates/shard/src/claims.rs`, `rust/crates/shard/src/writer/{adoption,cross}.rs`, `rust/crates/tx/src/typed/hold_places.rs`, `rust/crates/tx/src/transact.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`
+- obligation: a row, slot and index entry move to exactly one of giver and receiver by the cell of the base row, and no place aggregate moves with a slice; adopting twice or crashing between steps leaves one owner per cell; `join` keeps the map canonical and `owners_at` still tiles each place.
+- maps-to: SHARD-v2 R57 §3, §5, §6, §7; `verification/rtdb/shells/{slice-handoff,cell-owner,shard-placement}.json`.
+- mutation-controls: `slice-handoff.json` mutants in `test_a_range_inside_a_place_is_handed_off_per_row_and_per_entry_and_guarded_at_every_owner`.

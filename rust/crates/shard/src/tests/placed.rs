@@ -18,9 +18,9 @@ use rtdb_format::log_record::shard::XactOutcome;
 use super::executor::{cross_frames, first_xact, streams_of};
 use crate::port::is_moved;
 
-fn placed() -> TableName { TableName::new("app", "placed").unwrap() }
+pub(super) fn placed() -> TableName { TableName::new("app", "placed").unwrap() }
 
-fn definition() -> TableDef {
+pub(super) fn definition() -> TableDef {
     TableDef {
         table: placed(),
         columns: vec![ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
@@ -31,13 +31,13 @@ fn definition() -> TableDef {
     }
 }
 
-fn class() -> PlacementClass { PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() } }
+pub(super) fn class() -> PlacementClass { PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() } }
 
 /// A put of the row `id` at the logical place `place`.
-fn put(place: &[u8], id: &[u8]) -> adapter::Mutation { put_with(place, id, &[], None) }
+pub(super) fn put(place: &[u8], id: &[u8]) -> adapter::Mutation { put_with(place, id, &[], None) }
 
 /// A put of the row `id` at `place`, carrying `units` and expiring at `expires`.
-fn put_with(place: &[u8], id: &[u8], units: &[&[u8]], expires: Option<adapter::Instant>) -> adapter::Mutation {
+pub(super) fn put_with(place: &[u8], id: &[u8], units: &[&[u8]], expires: Option<adapter::Instant>) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: placed(),
         row: adapter::PutRow {
@@ -49,7 +49,7 @@ fn put_with(place: &[u8], id: &[u8], units: &[&[u8]], expires: Option<adapter::I
 }
 
 /// Whether `writer`, the owner of the logical place `place`, holds a put of the row `id` there.
-async fn written_at(writer: &ShardWriter, place: &[u8], id: &[u8]) -> bool {
+pub(super) async fn written_at(writer: &ShardWriter, place: &[u8], id: &[u8]) -> bool {
     let memory = MemoryBudget::new(1 << 20);
     let key = rtdb_value::place::row_key(place, id);
     let events = writer.read_point(&placed().table_ref(), &EntityId::Binary(key), Some(&EntityId::Binary(place.to_vec())), &memory).await.unwrap();
@@ -61,14 +61,14 @@ async fn written_at(writer: &ShardWriter, place: &[u8], id: &[u8]) -> bool {
 fn across(keys: &LineageKeys) -> (Vec<u8>, Vec<u8>) { (name_in(keys, 0x80), name_in(keys, 0xC0)) }
 
 /// A logical place name the placer puts in the quarter that starts at `first`.
-fn name_in(keys: &LineageKeys, first: u8) -> Vec<u8> {
+pub(super) fn name_in(keys: &LineageKeys, first: u8) -> Vec<u8> {
     (0u32..).map(|number| format!("place-{number}").into_bytes())
         .find(|name| matches!(place_in(keys, &class(), name), Place::At(prefix) if prefix[0] >= first && prefix[0] - first < 0x40))
         .expect("a quarter of the places holds a name")
 }
 
 /// `request` anchored at the place of its single owner, as the database's admission anchors a typed submission.
-fn anchored(writer: &ShardWriter, mut request: ShardRequest) -> ShardRequest {
+pub(super) fn anchored(writer: &ShardWriter, mut request: ShardRequest) -> ShardRequest {
     let ShardRequest::Plain(transact) = &mut request else { panic!("a plain request") };
     let (_, submit) = transact.adapter_submit().expect("a typed submission");
     let anchor = reach(writer.head().snapshot(), submit).anchor(writer.head().meta.shard_placement()).expect("one owner");
@@ -78,7 +78,7 @@ fn anchored(writer: &ShardWriter, mut request: ShardRequest) -> ShardRequest {
 
 /// Home and shard 2, which owns the quarter from `0x80`, each reading the other (a shard other than home reads the definition
 /// registry, which is home's, through its peers), with the placed table defined.
-async fn defined() -> (Database, ShardWriter, ShardWriter) {
+pub(super) async fn defined() -> (Database, ShardWriter, ShardWriter) {
     let database = Database::new();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let registry = Arc::new(super::executor::Registry::default());

@@ -9,6 +9,11 @@ mod edit;
 pub use edit::{Change, Edit, PublicationId};
 
 /// One participant may contribute many named parts. A database by itself uses the home participant.
+///
+/// R57-L3/R37: SHARD-v2 R57 §8.1 keys staged parts by cell, so a handoff moves them with their cells and a Publish spanning
+/// several owners is the many-owner Xact. A part here is named by its participant shard and carries no cell, so the participant is
+/// the part's only owner; a part keyed by cell is a change of this key's persisted form and of `Directory::prepare_publish`, which the
+/// wr-stage lane owns, and it is not made here.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PartKey {
     pub participant: ShardId,

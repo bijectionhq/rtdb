@@ -71,8 +71,6 @@ impl ShardWriter {
     pub(crate) async fn apply_tail(
         &mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version, moved: &[PlaceRange],
     ) -> Result<()> {
-        // R57-L3: a handoff of part of a place is the split protocol's; this one moves whole places and refuses the rest.
-        MovedPlaces::new(moved, Locator::new(self.pipeline.durable().head(), self.typed_places)).require_whole_places()?;
         let applied = self.applied_through();
         if frames.iter().any(|frame| frame.version <= applied && holds_transaction(&frame.sections)) {
             return Err(Anomaly::from_code(crate::errors::SHARD_TAIL_BELOW_HEAD,
@@ -243,7 +241,6 @@ impl ShardWriter {
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
-        moved.require_whole_places()?;
         for _ in 0..SNAPSHOT_ATTEMPTS {
             let slots = giver.moved_slots(&moved).await?;
             self.port.adopt_slots(&moved, slots.clone()).await?;
@@ -281,7 +278,7 @@ impl ShardWriter {
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
-        moved.require_whole_places()?; // R57-L2: an epoch set is a place aggregate.
+        // A handoff of part of a place moves no aggregate of it: `holds_carry` names whole places only (SHARD-v2 R57 §3).
         let epochs = giver.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
         if epochs.is_empty() && head.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at)).is_empty() {
@@ -298,7 +295,7 @@ impl ShardWriter {
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
-        moved.require_whole_places()?; // R57-L2: a kept-total carry is a place aggregate.
+        // As the epoch sets: a kept-total carry moves with the whole place, never with a slice of it (R57 §3).
         let carries = giver.meta.moved_carries(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
         let carried = !carries.is_empty();

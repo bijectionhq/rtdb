@@ -38,6 +38,7 @@ mod remote_topology;
 mod seated;
 mod seated_adopt;
 mod seated_trim;
+mod slices;
 mod stage2;
 mod stage2b;
 mod sweep;

@@ -341,6 +341,16 @@ impl ShardWriter {
         self.run(&requests).await
     }
 
+    /// The owners of split places `ready`'s claims reach (SHARD-v2 R57 §5): none for a writer without peers, which refuses such a
+    /// claim instead ([`SHARD_CROSS_SHARD`]), and none while no place is split.
+    async fn claim_owners(&self, ready: &Ready<'_>) -> BTreeSet<ShardId> {
+        if self.peers.is_none() || ready.transact.claims().next().is_none() {
+            return BTreeSet::new();
+        }
+        let opened = self.claims.open(ready.transact.claims().cloned().collect()).await;
+        super::claims::split_owners(&*opened, ready.transact.claims(), self.head())
+    }
+
     /// Runs `requests` and answers each, in order. The writer group-commits them as the main writer does
     /// (`GroupCommitQueuedWrites`): every request that reaches no other shard, an adapter submission included, joins
     /// the batch in arrival order, is decided at its granted version on the speculative head after those before it,
@@ -351,7 +361,8 @@ impl ShardWriter {
         let mut batch = Vec::new();
         for request in requests {
             let ready = self.ready(request);
-            match self.cross_participants(&ready) {
+            let claimed = self.claim_owners(&ready).await;
+            match self.cross_participants(&ready, &claimed) {
                 // A write on several shards is a cross-shard transaction (SHARD-v1 §6). The writes before it decide at the
                 // head it reads and share its append.
                 Some(participants) => {

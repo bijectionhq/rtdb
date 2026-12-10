@@ -4,7 +4,7 @@
 //! below its decision's (§6.3 step 3), so its claims may reach any place; a writer without peers refuses a claim whose
 //! footprint reaches a place another shard owns [`SHARD_CROSS_SHARD`].
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
@@ -95,8 +95,7 @@ fn within(evidence: &ClaimEvidence, head: &HeadState, shard: ShardId) -> bool {
         return shard == ShardId::HOME && owns_every_cell(placement, shard);
     };
     regions.iter().all(|region| match region {
-        // R57-L3: a unique claim over a split place reads every owner of the place at the version below the decision, and
-        // commits as an Xact over them; until then a claim is verified by the owner of its row's cell alone.
+        // A claim of one row is the row's owner's alone, at its cell (SHARD-v2 R57 §5).
         ClaimRegion::Row { table, iid } => {
             let cell = if placed(table) { RowCell::At(iid.cell()) } else { RowCell::Home };
             placement.owner(cell).shard == shard
@@ -105,6 +104,27 @@ fn within(evidence: &ClaimEvidence, head: &HeadState, shard: ShardId) -> bool {
             if placed(table) { owns_every_cell(placement, shard) } else { shard == ShardId::HOME }
         }
     })
+}
+
+/// The owners of split places a write carrying `claims` must run an Xact over (SHARD-v2 R57 §5): a claim over a whole table, an
+/// index range of a placed table, or the whole database reads every owner of a place that several shards own at the version
+/// below the decision, so the write commits over those owners, and two concurrent writes guarded in different slices of one
+/// place are ordered by their holds. A claim of one row, a claim over a table placed at `Home`, and every claim while no place is
+/// split (N = 1 included) name none: the set is empty and the write is as it was.
+pub(super) fn split_owners<'a>(
+    opened: &dyn ClaimVerifier, claims: impl IntoIterator<Item = &'a Claim>, head: &HeadState,
+) -> BTreeSet<ShardId> {
+    let placement = head.meta.shard_placement();
+    if !placement.has_placed_owners() {
+        return BTreeSet::new();
+    }
+    let reaches_places = claims.into_iter().filter_map(|claim| opened.verify(claim).ok()).any(|evidence| {
+        evidence.footprint.regions().is_none_or(|regions| regions.iter().any(|region| match region {
+            ClaimRegion::Row { .. } => false,
+            ClaimRegion::Table(table) | ClaimRegion::IndexRange { table, .. } => !head.snapshot().placement(table).is_home(),
+        }))
+    });
+    if reaches_places { placement.split_owners() } else { BTreeSet::new() }
 }
 
 /// Whether `shard` owns every cell: home while no other shard holds a range, another shard while its ranges, joined, are the
@@ -119,4 +139,41 @@ fn owns_every_cell(placement: &ShardPlacement, shard: ShardId) -> bool {
 fn cross_shard() -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD,
         "The claim reaches places another shard owns; a shard writer verifies claims within its own places only")
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
+    use rtdb_value::{claim::ClaimFootprint, coord::{Cut, DatabaseId}};
+
+    use super::*;
+
+    struct Fixed(ClaimEvidence);
+
+    impl ClaimVerifier for Fixed {
+        fn verify(&self, _: &Claim) -> Result<ClaimEvidence> { Ok(self.0.clone()) }
+    }
+
+    fn head() -> HeadState {
+        let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        HeadState::empty(
+            DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        )
+    }
+
+    fn evidence(regions: impl IntoIterator<Item = ClaimRegion>) -> Fixed {
+        Fixed(ClaimEvidence { basis: Cut::new([1; 16], 1), footprint: ClaimFootprint::from_regions(regions), binding: Default::default() })
+    }
+
+    /// Guessed fixture: the head places no table and no range, as at N = 1; a split place is covered by the placement's own test
+    /// (`the_split_owners_are_every_owner_of_a_place_a_range_cuts_and_none_while_no_place_is_cut`).
+    #[test]
+    fn no_claim_names_a_split_owner_at_one_shard_and_a_row_claim_names_none() {
+        let claim = Claim::from_bytes(vec![1]);
+        let table = evidence([ClaimRegion::Table(TableRef::new("app", "placed"))]);
+        assert!(split_owners(&table, [&claim], &head()).is_empty(), "no place is split at N = 1, so the write is as it was");
+        let row = evidence([ClaimRegion::Row { table: TableRef::new("app", "placed"), iid: rtdb_value::id::Iid([0; 16]) }]);
+        assert!(split_owners(&row, [&claim], &head()).is_empty(), "a claim of one row is its owner's alone");
+    }
 }

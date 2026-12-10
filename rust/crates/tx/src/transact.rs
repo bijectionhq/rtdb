@@ -725,20 +725,25 @@ impl ResolvedTransact {
     /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
     /// place its generation's scope names, `places` locating that name under the scope's table at a [`Place`], instead
     /// of at `Home`: a router generation follows its logical place across a split, a merge and a seat transfer. A held
-    /// copy follows its source place and a kept-total carry its row's place the same way. Every other effect is retained
+    /// copy follows its source row's cell, and a kept-total carry its row's place. Every other effect is retained
     /// exactly as [`Self::retaining_places`] retains it.
     pub fn retaining_places_and_routers(
         &self, head: &HeadState, owns: &impl Owns, places: crate::typed::placer::TypedPlaces,
     ) -> Result<Self> {
-        use crate::typed::{carry_places::carry_place, hold_places::hold_place, router_places::router_place};
-        // A router row lies at its generation's place, a held copy at its source place (SHARD-v2 R33) and a kept-total
-        // carry at its row's place (SHARD-v2 ix-guard, R28): each follows its logical place, never the key's iid prefix.
-        let logical = |effect: &Effect| router_place(effect).or_else(|| hold_place(effect)).or_else(|| carry_place(effect));
+        use crate::typed::{carry_places::carry_place, hold_places::hold_source, router_places::router_place};
+        // A router row lies at its generation's place and a kept-total carry at its row's place (SHARD-v2 ix-guard, R28): each
+        // follows its logical place, never the key's iid prefix. A held copy lies at its source row's cell (SHARD-v2 R33, R57 §6):
+        // it is row-scoped, kept where `owns` holds the cell of its source row.
+        let logical = |effect: &Effect| router_place(effect).or_else(|| carry_place(effect));
+        let locator = crate::typed::placer::Locator::new(head, places);
         let mut retained = self.retaining_places(head, owns)?;
-        retained.effects.retain(|effect| logical(effect).is_none());
+        retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());
         for effect in &self.effects {
-            // R57-L2 (routers, kept-total carries), R57-L3 (held copies): kept by one owner of the whole logical place.
+            // R57-L2 (routers, kept-total carries): kept by one owner of the whole logical place.
             if let Some((table, place)) = logical(effect) && owns.place(places(head, &table, &place))? {
+                retained.effects.push(effect.clone());
+            }
+            if let Some((table, key)) = hold_source(effect) && owns.cell(locator.cell(&table, &key)) {
                 retained.effects.push(effect.clone());
             }
         }

@@ -3790,14 +3790,14 @@ class ShellTests(unittest.TestCase):
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
         run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
                "a cross-shard request shares its append with the batch before it")
-        head = "            let ready = self.ready(request);\n            match self.cross_participants(&ready) {"
+        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            match self.cross_participants(&ready, &claimed) {"
         for law, original, replacement in (
             (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
             (take, "        taken += 1;\n        frames += queued.batch.frames.len();\n", "        taken += 1;\n        break;\n"),
             ("a group holds at most today's group size", "const GROUP_FRAMES: usize = 64;", "const GROUP_FRAMES: usize = usize::MAX;"),
             ("a group's frames are laid out by version", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
             (run, head,
-             "            let ready = self.ready(request);\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            match self.cross_participants(&ready) {"),
+             "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            match self.cross_participants(&ready, &claimed) {"),
             (run, "                None => batch.push(ready),\n            }\n            if batch.len() == BATCH {",
              "                None => batch.push(ready),\n            }\n            if batch.len() == 1 {"),
             ("a batch is one grant request, one ask for each request admitted",
@@ -3857,7 +3857,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(shell, "a batch is never cut for an adapter submission", head,
-            ("            let ready = self.ready(request);\n            let alone = false;\n            match self.cross_participants(&ready) {",))
+            ("            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            let alone = false;\n            match self.cross_participants(&ready, &claimed) {",))
 
     def test_no_request_kind_runs_alone_in_a_shard_writer_s_batch(self):
         shell = "group-commit"
@@ -5493,13 +5493,14 @@ class ShellTests(unittest.TestCase):
         copied = "the map a Place leaves is the carved copy, never an edit in place"
         disjoint = "a snapshot's ranges are nonempty, disjoint and in cell order"
         gaps = "home names its gap ranges: a shard's cells are the runs of the whole cell space it owns, home's the gaps between the others'"
-        bounded = "the slices of a place are bounded in the placement trail, as each Place folds"
-        decoded = "the slices of a place are bounded as a snapshot decodes, whatever the configuration"
+        joined = "a Place joins the range it inserts with its neighbours of one owner: the canonical form, validated on fold (SHARD-v2 R57 §7)"
+        decoded = "a snapshot refuses two adjacent ranges of one owner: canonical form is checked as it decodes, never a per-place count"
+        shared = "the trail shares structure: the map and epochs are persistent maps, so a Place costs the ranges it changes"
         in_place = "the live map is never edited in place: only a Place's carved copy replaces it"
-        carve = "carve(&mut next, start, end);\n            if shard != ShardId::HOME {\n                next.insert(start, (end, shard.0));\n            }"
+        carve = "carve(&mut next, start, end);\n            if shard != ShardId::HOME {\n                next.insert(start, (end, shard.0));\n                join(&mut next, start);\n            }"
         self.check_rejected_replacements(shell, carved, carve, (
-            "if shard != ShardId::HOME {\n                next.insert(start, (end, shard.0));\n            }",
-            "if shard != ShardId::HOME {\n                next.insert(start, (end, shard.0));\n            }\n            carve(&mut next, start, end);"))
+            "if shard != ShardId::HOME {\n                next.insert(start, (end, shard.0));\n                join(&mut next, start);\n            }",
+            "if shard != ShardId::HOME {\n                next.insert(start, (end, shard.0));\n                join(&mut next, start);\n            }\n            carve(&mut next, start, end);"))
         owner = "Some((_, &(end, shard))) if u128::from(cell) < end => Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() },"
         self.check_rejected_replacements(shell, looked, owner, (
             owner.replace("< end", "<= end"), owner.replace("u128::from(cell) < end", "true")))
@@ -5512,13 +5513,54 @@ class ShellTests(unittest.TestCase):
         runs = "shard_runs(ranges, 0, TOP).into_iter().filter(|&(_, _, of)| of == shard.0)"
         self.check_rejected_replacements(shell, gaps, runs, (
             runs.replace("of == shard.0", "of != 0 && of == shard.0"), runs.replace("0, TOP", "0, TOP >> 1")))
-        self.check_rejected_replacements(shell, bounded, "check_slices(&next, cut_places)?;", (
-            "", "let _ = check_slices(&next, cut_places);"))
-        self.check_rejected_replacements(shell, decoded, "check_slices(&ranges, ranges.iter()", (
-            "let _unchecked = (&ranges, ranges.iter()",))
+        self.check_rejected_replacements(shell, joined, "next.insert(start, (end, shard.0));\n                join(&mut next, start);", (
+            "next.insert(start, (end, shard.0));", "next.insert(start, (end, shard.0));\n                let _ = join;"))
+        self.check_rejected_replacements(shell, decoded, "Adjacent placement ranges of one owner must be one range", (
+            "Placement ranges are fine",))
+        self.check_rejected_replacements(shell, shared, "type RangeMap = imbl::OrdMap<u64, (u128, u32)>;", (
+            "type RangeMap = std::collections::BTreeMap<u64, (u128, u32)>;",))
+        self.check_forbidden_replacements(shell, "no clone of a std map per trail step, and no cap on the slices of a place (SHARD-v2 R57 §7)",
+            "type RangeMap = imbl::OrdMap<u64, (u128, u32)>;", (
+            "type RangeMap = imbl::OrdMap<u64, (u128, u32)>;\nconst MAX_SLICES_PER_PLACE: usize = 64;",
+            "type RangeMap = imbl::OrdMap<u64, (u128, u32)>;\nfn check_slices() {}",
+            "type RangeMap = imbl::OrdMap<u64, (u128, u32)>;\nfn clone_map(map: &BTreeMap<u64, (u128, u32)>) {}"))
         self.check_forbidden_replacements(shell, in_place, "        self.ranges = next;", (
             "        self.ranges.insert(0, (1, 1));\n        self.ranges = next;",
             "        self.ranges.retain(|_, _| true);\n        self.ranges = next;"))
+
+    def test_a_range_inside_a_place_is_handed_off_per_row_and_per_entry_and_guarded_at_every_owner(self):
+        shell = "slice-handoff"
+        for law, original, mutants in (
+            ("a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 \u00a77, \u00a71)",
+             "pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(self.places.cell(&row.table, &row.row_key)) }",
+             ("pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(Cell::Home) }",
+              "pub fn holds(&self, row: &RowAddress) -> bool { self.holds_place(self.places.place(&row.table, &row.row_key)) }")),
+            ("a place-scoped aggregate moves only with the whole place, never with a slice of it (the giver keeps its partial, R57 \u00a73)",
+             "Some(window) => PlacedRange::coalesced(&self.ranges).iter().any(|run| run.cells().is_some_and(|run| run.covers(&window))),",
+             ("Some(window) => self.ranges.iter().any(|run| run.cells().is_some_and(|run| run.overlaps(&window))),",)),
+            ("the adopted tail is kept per row by its cell, the cells moved to the receiver and those it owned already (SHARD-v2 R57 \u00a77 step 3)",
+             "fn cell(&self, cell: RowCell) -> bool { self.moved.iter().any(|range| range.holds(cell)) || self.owned.cell(cell) }",
+             ("fn cell(&self, cell: RowCell) -> bool { self.owned.cell(cell) }",
+              "fn cell(&self, cell: RowCell) -> bool { self.moved.iter().any(|range| range.holds(cell)) }")),
+            ("every transaction of the tail folds restricted by that rule",
+             "tx.retaining_places_and_routers(&head, &owns, self.typed_places)?",
+             ("tx.retaining_places(&head, &owns)?",)),
+            ("a hold is decided by the owner of its source row's cell at the grant (SHARD-v2 R33, R57 \u00a76)",
+             "placement.owner_at(places.cell(&table, &key), grant.0)?.shard",
+             ("placement.require_sole_owner_at(places.place(&table, &key), grant.0)?.shard",
+              "placement.owner_at(places.cell(&table, &key), 0)?.shard".replace("owner_at(", "sole_owner_at(").replace("0)?", "0)?.unwrap().shard;//"))),
+            ("a claim over a placed table reads every owner of a split place: its owners are the claim's participants (SHARD-v2 R57 \u00a75)",
+             "if reaches_places { placement.split_owners() } else { BTreeSet::new() }",
+             ("if reaches_places { BTreeSet::new() } else { BTreeSet::new() }",)),
+            ("the write commits as an Xact over the owners the claims reach, so two guarded writes in different slices are ordered by their holds",
+             "shards.extend(claimed.iter().copied());", ("",)),
+            ("the writer asks its claims' owners before it routes",
+             "let claimed = self.claim_owners(&ready).await;", ("let claimed = BTreeSet::new();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(shell, "the whole-place refusal is gone: a range inside a place is a handoff (SHARD-v2 R57 \u00a77)",
+            "pub fn holds_cell(&self, cell: Cell) -> bool { self.ranges.iter().any(|range| range.holds(cell)) }", (
+            "pub fn holds_cell(&self, cell: Cell) -> bool { self.require_whole_places().is_ok() && self.ranges.iter().any(|range| range.holds(cell)) }",))
 
     def test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut(self):
         shell = "cell-tiling"
@@ -8302,14 +8344,15 @@ class ShellTests(unittest.TestCase):
              "after = scan.clone();", ("after = FiredDuePosition::from_name(entry.name.clone());", "")),
             ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
              "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
-            ("a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)",
-             "router_place(effect).or_else(|| hold_place(effect))", ("router_place(effect)",)),
-            ("a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)",
-             "retained.effects.retain(|effect| logical(effect).is_none());", ("retained.effects.retain(|effect| router_place(effect).is_none());",)),
+            ("a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)",
+             "retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());", ("retained.effects.retain(|effect| logical(effect).is_none());",)),
+            ("a held copy is kept where the shard owns the cell of its source row, not the place or its own key's cell (SHARD-v2 R33, R57 §6)",
+             "if let Some((table, key)) = hold_source(effect) && owns.cell(locator.cell(&table, &key))", ("if let Some((table, key)) = hold_source(effect) && owns.cell(Cell::Home)", "if let Some((table, _)) = hold_source(effect) && owns.cell(locator.cell(&table, &[]))")),
             ("only a copy in sys.held names a hold place (SHARD-v2 R33)",
              "if *table != held_table().table.table_ref() {\n        return None;\n    }", ("",)),
-            ("a held copy's place is its source_place column (SHARD-v2 R33)",
-             "Some(Value::Binary(place)) => Some((source, place.clone())),", ("Some(Value::Binary(_)) => Some((source, Vec::new())),",)),
+            ("a held copy's row is its source_place and source_id columns (SHARD-v2 R33, R57 §6)",
+             "(Some(Value::Binary(place)), Some(Value::Binary(id))) => Some((source, rtdb_value::place::row_key(place, id))),",
+             ("(Some(Value::Binary(place)), Some(Value::Binary(_))) => Some((source, place.clone())),",)),
             ("a kept-total carry is retained where its row's logical place lies, as a router row is (SHARD-v2 ix-guard, R28)",
              ".or_else(|| carry_place(effect));", (";",)),
             ("only an erase that kept a count names a carry place (SHARD-v2 ix-guard, R28)",
@@ -8414,10 +8457,10 @@ class ShellTests(unittest.TestCase):
              "if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner != deciding) {",
              ("if false {", "if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner == deciding) {",
               "if hold_owners(effects, placement, grant, places)?.is_empty() {")),
-            ("the owners of the held copies are the owners of their source places at the grant (SHARD-v2 R33)",
-             "placement.require_sole_owner_at(places.place(&table, &place), grant.0)?.shard",
-             ("placement.require_sole_owner(places.place(&table, &place))?.shard", "placement.require_sole_owner_at(places.place(&table, &place), 0)?.shard",
-              "placement.require_sole_owner_at(Place::Home, grant.0)?.shard")),
+            ("the owners of the held copies are the owners of their source rows' cells at the grant (SHARD-v2 R33, R57 §6)",
+             "placement.owner_at(places.cell(&table, &key), grant.0)?.shard",
+             ("placement.owner(places.cell(&table, &key))?.shard", "placement.owner_at(places.cell(&table, &key), 0)?.shard",
+              "placement.owner_at(Cell::Home, grant.0)?.shard", "placement.require_sole_owner_at(places.place(&table, &key), grant.0)?.shard")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -8491,8 +8534,8 @@ class ShellTests(unittest.TestCase):
              "let meta = head.meta.with_handed_carries(|table, at| moved.holds_carry(table, at), &carries)?;",
              ("let meta = head.meta.as_ref().clone();",)),
             ("a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)",
-             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        moved.require_whole_places()?; // R57-L2: a kept-total carry is a place aggregate.\n        let carries",
-             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        moved.require_whole_places()?; // R57-L2: a kept-total carry is a place aggregate.\n        let carries",)),
+             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        // As the epoch sets: a kept-total carry moves with the whole place, never with a slice of it (R57 §3).\n        let carries",
+             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        // As the epoch sets: a kept-total carry moves with the whole place, never with a slice of it (R57 §3).\n        let carries",)),
             ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
              "if head.meta.moved_carries(|table, at| moved.holds_carry(table, at)) == carries {\n            return Ok(carried);\n        }",
              ("",)),
@@ -8647,7 +8690,7 @@ class ShellTests(unittest.TestCase):
             ("a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)",
              "if let Some((table, place)) = logical(effect) && owns.place(places(head, &table, &place))?", ("if let Some((table, _)) = logical(effect) && owns.place(Place::Home)?",)),
             ("the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)",
-             "retained.effects.retain(|effect| logical(effect).is_none());", ("retained.effects.retain(|_| true);",)),
+             "retained.effects.retain(|effect| logical(effect).is_none() && hold_source(effect).is_none());", ("retained.effects.retain(|_| true);",)),
             ("a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)",
              "let owner = self.home.placement().require_sole_owner(located)?.shard;", ("let owner = ShardId::HOME;",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",

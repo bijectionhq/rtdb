@@ -30,7 +30,7 @@
       ],
       "require": {
         "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "if let Some\\(\\(table, place\\)\\) = logical\\(effect\\) && owns\\.place\\(places\\(head, &table, &place\\)\\)\\?",
-        "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);"
+        "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\) && hold_source\\(effect\\)\\.is_none\\(\\)\\);"
       }
     },
     {

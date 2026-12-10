@@ -413,7 +413,7 @@ impl ShardWriter {
     /// participant (R56): it is validated at the granted version through [`PeerContext::state_at`], at `v − 1` on its
     /// durable prefix (X2), and takes no hold, no copy and no entry in a Mark. The argument is in [`PeerContext::state_at`]. `None` while it writes only this shard's
     /// places, or this writer has no peers to read the others through, or it is not plain row work.
-    pub(super) fn cross_participants(&self, ready: &Ready<'_>) -> Option<BTreeSet<ShardId>> {
+    pub(super) fn cross_participants(&self, ready: &Ready<'_>, claimed: &BTreeSet<ShardId>) -> Option<BTreeSet<ShardId>> {
         self.peers.as_ref()?;
         if !matches!(ready.kind, Kind::Plain | Kind::Granted { .. }) {
             return None;
@@ -427,6 +427,8 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement();
         let mut shards: BTreeSet<ShardId> = row_cells(&ready.transact, self.head()).into_iter()
             .map(|cell| placement.owner(cell).shard).collect();
+        // A guard over a split place reads every owner of it, and commits over them (SHARD-v2 R57 §5).
+        shards.extend(claimed.iter().copied());
         if shards.iter().all(|shard| *shard == self.shard) {
             return None;
         }

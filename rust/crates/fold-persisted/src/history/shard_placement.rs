@@ -477,6 +477,15 @@ impl ShardPlacement {
         })
     }
 
+    /// Every shard that owns cells of a split place at the map's version (SHARD-v2 R57 §5): the owners a guard over a placed
+    /// table reads at `v - 1` and commits an Xact over. A place is split only where a range begins or ends inside it, so only
+    /// the places at the ends of the ranges are asked; empty while no range cuts a place, as at N = 1.
+    pub fn split_owners(&self) -> BTreeSet<ShardId> {
+        let ends: BTreeSet<u32> = self.ranges.iter().flat_map(|(&start, &(end, _))| [(start >> 32) as u32, ((end - 1) >> 32) as u32]).collect();
+        ends.into_iter().map(|place| Place::At(place.to_be_bytes())).map(|place| self.owners(place))
+            .filter(|runs| runs.len() > 1).flatten().map(|(_, owner)| owner.shard).collect()
+    }
+
     /// Whether more than one shard owns cells of `place` at the map's version.
     pub fn is_split(&self, place: Place) -> bool { self.sole_owner(place).is_none() }
 
@@ -1483,6 +1492,18 @@ mod tests {
             shard: ShardId(1), epoch: 1, seat: None,
         };
         assert_eq!(ShardPlacement::default().fold_record(&record, 1).unwrap_err().code.name, PLACEMENT_INVALID);
+    }
+
+    #[test]
+    fn the_split_owners_are_every_owner_of_a_place_a_range_cuts_and_none_while_no_place_is_cut() {
+        let mut placement = ShardPlacement::default();
+        assert!(placement.split_owners().is_empty(), "N = 1: no range, no split place");
+        placement.place(&[prefixes(3, Some(4))], ShardId(1), 1, 10).unwrap();
+        assert!(placement.split_owners().is_empty(), "a range that moves whole places cuts none");
+        placement.place(&[cells(5 << 32 | 0x8000_0000, Some(6 << 32))], ShardId(2), 1, 20).unwrap();
+        assert_eq!(placement.split_owners(), BTreeSet::from([ShardId::HOME, ShardId(2)]), "home keeps the other half of place 5");
+        placement.place(&[cells(5 << 32 | 0x8000_0000, Some(6 << 32))], ShardId::HOME, 1, 30).unwrap();
+        assert!(placement.split_owners().is_empty(), "given back, the place is whole");
     }
 
     #[test]

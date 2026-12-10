@@ -45,7 +45,7 @@ impl ShardFlush for NoFlush {
 
 /// The parts of a writer for `shard` under `epoch` over an empty head: the state at the newest root of a shard that
 /// never flushed, whose version frontier is 0.
-async fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
+pub(super) async fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
     let port = database.port(shard).await;
     let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
@@ -69,7 +69,7 @@ async fn own_port(database: &Database, shard: ShardId) -> Arc<OwnLogPort> {
 }
 
 /// The log `shard`'s stream lives in, as its giver hands over its tail from.
-async fn own_log_of(database: &Database, shard: ShardId) -> Arc<dyn HomeLog> { own_port(database, shard).await.log() }
+pub(super) async fn own_log_of(database: &Database, shard: ShardId) -> Arc<dyn HomeLog> { own_port(database, shard).await.log() }
 
 /// The versions an `Adopted` frame carries copied.
 fn copied_versions(record: &Record) -> Vec<u64> {
@@ -77,13 +77,13 @@ fn copied_versions(record: &Record) -> Vec<u64> {
     copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes).unwrap().0.0).collect()
 }
 
-const ROOMY: u64 = 16 << 20;
+pub(super) const ROOMY: u64 = 16 << 20;
 
 fn prefixes(start: u8, end: u8) -> PlaceRange {
     PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }
 }
 
-fn ok(replies: Vec<Result<Receipt>>) -> u64 {
+pub(super) fn ok(replies: Vec<Result<Receipt>>) -> u64 {
     replies.iter().map(version).max().unwrap()
 }
 

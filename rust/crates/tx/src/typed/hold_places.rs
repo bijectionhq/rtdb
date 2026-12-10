@@ -1,9 +1,11 @@
-//! Where a held copy lies: the source place of the version it copies (SHARD-v2 R33).
+//! Where a held copy lies: the cell of the source row of the version it copies (SHARD-v2 R33, R57 §6).
 //!
-//! A source-place hold copies each erased version into `sys.held` at that version's own place, named by the copy's
-//! `source_place` column within its `source_table`. That place is stable across ownership moves, so a split, a merge or
-//! a seat transfer that moves the place moves the copies held at it, whichever shard's iid prefix their keys would
-//! otherwise lie at. The place is located by its source table's placement ([`super::placer`]).
+//! A source-place hold copies each erased version into `sys.held` at that version's own row, named by the copy's
+//! `source_table`, `source_place` and `source_id` columns: the source row's key is `row_key(source_place, source_id)`, so no
+//! column is added (the public typed wire is unchanged). That cell is stable across ownership moves, so a split, a merge or
+//! a seat transfer that moves the row's cell moves the copies held at it, whichever shard's iid prefix their keys would
+//! otherwise lie at. The cell is located by the source table's placement ([`super::placer`]), as a row's is, so a place that
+//! several shards own holds each copy at one owner.
 
 use std::collections::BTreeSet;
 
@@ -15,34 +17,33 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, value::
 use super::placer::Locator;
 use crate::transact::Effect;
 
-/// The source table and source place bytes of the held copy `effect` writes, `None` for any other effect and for a copy
-/// whose source table is no typed table.
-pub fn hold_place(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
+/// The source table and the source row's key of the held copy `effect` writes, `None` for any other effect and for a copy
+/// whose source table is no typed table or that names no source row.
+pub fn hold_source(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
     let Effect::Put { table, cells, .. } = effect else { return None };
     if *table != held_table().table.table_ref() {
         return None;
     }
     let Some(Value::Utf8(source)) = cells.get("source_table") else { return None };
     let source = TableName::try_from(source.clone()).ok()?.table_ref();
-    match cells.get("source_place") {
-        Some(Value::Binary(place)) => Some((source, place.clone())),
+    match (cells.get("source_place"), cells.get("source_id")) {
+        (Some(Value::Binary(place)), Some(Value::Binary(id))) => Some((source, rtdb_value::place::row_key(place, id))),
         _ => None,
     }
 }
 
-/// The shard that owns the source place of each held copy `effects` write at `grant`, `places` locating a place name under
-/// its source table (SHARD-v2 R33): the owners whose serial decisions order the copies, as the owner of any row is.
+/// The shard that owns the source row of each held copy `effects` write at `grant`, `places` locating a row under its source
+/// table (SHARD-v2 R33, R57 §6): the owners whose serial decisions order the copies, as the owner of any row is. A copy lies
+/// at its source row's cell, so a place several shards own gives each copy to the owner of that row's cell.
 pub fn hold_owners(effects: &[Effect], placement: &ShardPlacement, grant: Version, places: &Locator) -> Result<BTreeSet<ShardId>> {
-    effects.iter().filter_map(hold_place)
-        // R57-L3: a held copy lies at its source row's cell, which the hold does not yet carry; until it does the source place is
-        // asked of one owner, and refused PLACE_SPLIT where several shards own it.
-        .map(|(table, place)| Ok(placement.require_sole_owner_at(places.place(&table, &place), grant.0)?.shard))
+    effects.iter().filter_map(hold_source)
+        .map(|(table, key)| Ok(placement.owner_at(places.cell(&table, &key), grant.0)?.shard))
         .collect()
 }
 
-/// Refuses a decision by `deciding` whose held copies lie at a source place another shard owns at `grant` (SHARD-v2 R33,
-/// §5): a held copy is ordered by the serial decision of the owner of its source place, so a decision by the owner holds
-/// exactly its own places, and an erase that holds copies at another owner's places is a global record (V6') mixed with
+/// Refuses a decision by `deciding` whose held copies lie at a source row's cell another shard owns at `grant` (SHARD-v2 R33,
+/// R57 §6): a held copy is ordered by the serial decision of the owner of its source row's cell, so a decision by the owner holds
+/// exactly its own cells, and an erase that holds copies at another owner's places is a global record (V6') mixed with
 /// placed writes, which stays refused in a cross-shard transaction. Refused [`GLOBAL_MIXED`](crate::errors::GLOBAL_MIXED),
 /// definitely: nothing was appended, and the erase retries over the units each owner holds. At N = 1 the placement map
 /// answers home at every cut and the check always passes.
@@ -52,7 +53,7 @@ pub fn require_owned_holds(
     if hold_owners(effects, placement, grant, places)?.iter().any(|owner| *owner != deciding) {
         return Err(Anomaly::from_code(
             crate::errors::GLOBAL_MIXED,
-            "A hold's source place is owned by a shard other than the one deciding the erase, and a global record mixed with placed writes is refused",
+            "A hold's source row is owned by a shard other than the one deciding the erase, and a global record mixed with placed writes is refused",
         ));
     }
     Ok(())
@@ -85,10 +86,13 @@ mod tests {
 
     fn home(_: &HeadState, _: &TableRef, _: &[u8]) -> Place { Place::Home }
 
-    fn copy_of(place: &[u8]) -> Effect {
+    fn copy_of(place: &[u8]) -> Effect { copy_of_row(place, b"r1") }
+
+    fn copy_of_row(place: &[u8], id: &[u8]) -> Effect {
         let cells = StructFields::from([
             ("source_table".into(), Value::Utf8("app.items".into())),
             ("source_place".into(), Value::Binary(place.to_vec())),
+            ("source_id".into(), Value::Binary(id.to_vec())),
         ]);
         Effect::Put { table: held_table().table.table_ref(), valid: Interval::ALL, cells }
     }
@@ -96,17 +100,17 @@ mod tests {
     fn items() -> TableRef { TableRef::new("app", "items") }
 
     #[test]
-    fn a_held_copy_lies_at_its_source_place_of_its_source_table_and_no_other_row_does() {
+    fn a_held_copy_lies_at_its_source_row_of_its_source_table_and_no_other_row_does() {
         let held = copy_of(b"alpha");
-        assert_eq!(hold_place(&held), Some((items(), b"alpha".to_vec())));
+        assert_eq!(hold_source(&held), Some((items(), rtdb_value::place::row_key(b"alpha", b"r1"))));
         let cells = StructFields::from([("source_place".into(), Value::Binary(b"alpha".to_vec()))]);
         let other = Effect::Put { table: items(), valid: Interval::ALL, cells };
-        assert_eq!(hold_place(&other), None);
+        assert_eq!(hold_source(&other), None);
         let unnamed = Effect::Put {
             table: held_table().table.table_ref(), valid: Interval::ALL,
             cells: StructFields::from([("source_place".into(), Value::Binary(b"alpha".to_vec()))]),
         };
-        assert_eq!(hold_place(&unnamed), None, "a copy with no source table lies nowhere a placer can locate");
+        assert_eq!(hold_source(&unnamed), None, "a copy with no source table lies nowhere a placer can locate");
     }
 
     fn shard_two_owns_the_upper_half() -> ShardPlacement {
@@ -154,5 +158,33 @@ mod tests {
     #[test]
     fn at_one_shard_the_check_always_passes() {
         assert!(require_owned_holds(&[copy_of(b"far")], &ShardPlacement::default(), Version(9), &at(far), ShardId::HOME).is_ok());
+    }
+
+    /// Guessed fixture: shard 2 owns the upper half of the cells of place `0x90000000`, home the lower half.
+    fn shard_two_owns_half_of_the_far_place() -> ShardPlacement {
+        let record = ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: (0x9000_0000u64 << 32 | 0x8000_0000).to_be_bytes(), end: Some((0x9000_0001u64 << 32).to_be_bytes()) }],
+            shard: ShardId(2), epoch: 1, seat: None,
+        };
+        DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap().shard_placement().clone()
+    }
+
+    #[test]
+    fn a_hold_is_decided_by_the_owner_of_its_source_row_s_cell_in_a_split_place() {
+        let placement = shard_two_owns_half_of_the_far_place();
+        let places = at(far);
+        let mut owners = BTreeSet::new();
+        for id in 0u8..64 {
+            let copy = copy_of_row(b"far", &[id]);
+            let (table, key) = hold_source(&copy).unwrap();
+            let expected = placement.owner_at(places.cell(&table, &key), 9).unwrap().shard;
+            assert_eq!(hold_owners(std::slice::from_ref(&copy), &placement, Version(9), &places).unwrap(), BTreeSet::from([expected]));
+            let deciding = if expected == ShardId(2) { ShardId::HOME } else { ShardId(2) };
+            assert_eq!(require_owned_holds(std::slice::from_ref(&copy), &placement, Version(9), &places, deciding).unwrap_err().code, crate::errors::GLOBAL_MIXED);
+            assert!(require_owned_holds(std::slice::from_ref(&copy), &placement, Version(9), &places, expected).is_ok());
+            owners.insert(expected);
+        }
+        assert_eq!(owners, BTreeSet::from([ShardId::HOME, ShardId(2)]), "the rows of one place lie in both halves, so both owners decide holds");
+        assert!(placement.owner_at(places.cell(&items(), &rtdb_value::place::row_key(b"far", b"x")), 4).unwrap().shard == ShardId::HOME, "before the Place every cell is home's");
     }
 }
