@@ -1129,8 +1129,8 @@ message ReadRequest {
   // For a head lookup, include the frame identity and requested seal kind.
   // A named position always includes cut evidence.
   bool require_cut_evidence = 6;
-  // Require the physical work of the read.
-  bool preparation_estimate = 8;
+  reserved 8;
+  reserved "preparation_estimate";
   // The kind of seal a head lookup's cut evidence carries. EXACT requires
   // require_cut_evidence. A read of a named position always uses EXACT.
   SealKind seal_evidence = 9;
@@ -1145,6 +1145,8 @@ message ReadRequest {
   // Unavailable, to be retried. Requires a database id; exclusive with at.
   optional uint64 min_cut = 12;
   uint32 wait_millis = 13;
+  // Include one logical work report per query.
+  bool report_work = 14;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.
@@ -1224,47 +1226,40 @@ message WorkBound {
   }
 }
 
-// Every field counts work over the requested tables only: the lookups that
-// place an exact cut, the cut's evidence and row origins are not counted.
-
-message PhysicalWork {
-  // Stored data pages decoded.
-  WorkBound blocks = 1;
-  // Distinct stored versions decoded, obsolete and fork-capped ones included.
-  WorkBound versions = 2;
-  WorkBound object_requests = 3;
-  WorkBound object_bytes = 4;
-  WorkBound local_bytes = 5;
-  WorkBound peer_bytes = 6;
-  WorkBound decoded_bytes = 7;
-  // Bytes the read holds for its answer.
-  WorkBound retained_bytes = 8;
-}
-
-// Read off the view the read itself scanned, so it describes the layout of
-// that read. Every chunk of one read carries the same estimate; a new read at
-// the same cut, a continuation included, may differ once compaction changes
-// the layout. An estimate either compares or is unavailable; none is unranked.
-
-message PhysicalReadEstimate {
-  message Compared {
-    // A complete scan of the requested tables.
-    PhysicalWork scan = 1;
-    // The requested ranges in order, under their limits and continuations.
-    // RTDB seeks each range by key, so this counts exactly the data pages
-    // the read decoded and the versions those pages and the live segments
-    // hold: at most scan's versions, and fewer for a narrow or limited range.
-    PhysicalWork ordered = 2;
-    uint64 row_upper_bound = 3;
-    // The bytes the read may hold before it refuses Overloaded.
-    uint64 memory_bytes = 4;
+// Logical work for one query at the page's admitted cut.
+message QueryWork {
+  enum AccessPath {
+    ACCESS_PATH_UNSPECIFIED = 0;
+    NO_ACCESS = 1;
+    PLACE_SEEK = 2;
+    ORDERED_INDEX_SEEK = 3;
+    UNITS_SEEK = 4;
+    WHOLE_TABLE = 5;
+    TEXT = 6;
+    VECTOR_EXACT = 7;
+    VECTOR_APPROXIMATE = 8;
+    SPATIAL = 9;
+    FUSE = 10;
+    TOTAL = 11;
   }
-  oneof estimate {
-    // A requested table's catalog does not count its versions, or its ranges
-    // route through the store's key index.
-    Empty unavailable = 1;
-    Compared compared = 2;
-  }
+
+  AccessPath access = 1;
+  // Declared projection names. A fused read names its text and vector indexes.
+  optional string index = 2;
+  optional string secondary_index = 3;
+  // Admitted logical entries used, with at most one per examined version slice per index leg.
+  uint64 index_entries = 4;
+  // Admitted row slices used by the query. A summary counts its live contributions.
+  uint64 rows_examined = 5;
+  // Row payloads on this page. Scalar and grouped summaries carry no row payloads.
+  uint64 rows_returned = 6;
+  uint64 ranked_candidates = 7;
+  // Logical index views contributing admitted entries, independent of physical layout.
+  uint64 sections_read = 8;
+  // Monotonic server time spent serving the query, including its share of any coalesced seek.
+  uint64 serve_ns = 9;
+  // Whether the ranking is exact. True for unranked queries.
+  bool exact = 10;
 }
 
 message Group {
@@ -1393,7 +1388,8 @@ message ReadPage {
   // Exact authenticated frame identity of cut, including non-Batch
   // entries at the position.
   ReadCutEvidence evidence = 4;
-  PhysicalReadEstimate preparation = 6;
+  reserved 6;
+  reserved "preparation";
   // Census register identity in force at cut: version and canonical SHA-256
   // digest of CensusRegister.
   uint32 register_version = 7;
@@ -1402,6 +1398,9 @@ message ReadPage {
   // order the queries first name them. A client that ranks the rows a query
   // selected finds its index's column here.
   repeated TableDef definitions = 9;
+  // One report per query, in request order, when requested. Counts apply the caller's
+  // visibility and the family erase mask at this cut.
+  repeated QueryWork work = 10;
 }
 
 message ReadReply {
@@ -1786,8 +1785,10 @@ message SealedReadRequest {
   uint64 at = 2;
   // 1 to 64 queries, all answered at at.
   repeated Query queries = 3;
-  // Require the physical work of the read.
-  bool preparation_estimate = 4;
+  reserved 4;
+  reserved "preparation_estimate";
+  // Include one logical work report per query.
+  bool report_work = 5;
 }
 
 message SealedReadReply {

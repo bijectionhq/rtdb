@@ -103,18 +103,18 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
 
     // A point read of each place finds its one row, wherever its owner is.
     for place in &places {
-        let (read, _) = driver.adapter_read(vec![scan(BTreeSet::from([place.clone()]))], None, NoEvidence, &scope, &cancel).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![scan(BTreeSet::from([place.clone()]))], None, NoEvidence, &scope, &cancel, false).await.unwrap();
         assert_eq!(rows(&read), 1, "the row at {} is read from its owner", String::from_utf8_lossy(place));
     }
     // A scan of every place merges both owners' rows.
-    let (read, _) = driver.adapter_read(vec![scan(places.iter().cloned().collect())], None, NoEvidence, &scope, &cancel).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![scan(places.iter().cloned().collect())], None, NoEvidence, &scope, &cancel, false).await.unwrap();
     assert_eq!(rows(&read), places.len(), "the scan answers the rows of both owners");
     assert!(!read.local_sections, "no one owner holds the sections of a placed table's places");
     // A ranked read ranks the rows of both owners under one cut: every row but the one that says owl matches fox.
     let ranked = query(places.iter().cloned().collect(), Shape::Text {
         index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 100, after: None,
     });
-    let (read, _) = driver.adapter_read(vec![ranked], None, NoEvidence, &scope, &cancel).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![ranked], None, NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked rows") };
     assert_eq!(page.rows.len(), places.len() - 1, "the ranking spans the rows of both owners");
 }

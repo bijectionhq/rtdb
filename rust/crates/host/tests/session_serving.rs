@@ -1204,7 +1204,7 @@ async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await)), Arc::clone(&cell.memory));
-    let (read, view) = driver.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+    let (read, view) = driver.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
     assert!(read.answers.is_empty(), "a read that names no query reads the cut alone");
     let grant = view.grant(&CancellationToken::new()).await.unwrap();
@@ -1345,6 +1345,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
     let (page, _) = database.adapter_read(
         vec![notes_rows(1, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None,
         &rtdb_value::labels::ReaderScope::Unrestricted, &CancellationToken::new(),
+        false,
     ).await.unwrap();
     let (rows, _) = answered_rows(&page);
     assert_eq!(rows.len(), 1);
@@ -1353,7 +1354,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
 }
 
 #[tokio::test]
-async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one_scan_of_the_table() {
+async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files() {
     let mut writes = Vec::<(&[u8], Option<&str>)>::new();
     for (index, key) in [b"a" as &[u8], b"ab", b"b", b"ba", b"bb", b"c", b"ca", b"d"].into_iter().enumerate() {
         writes.push((key, Some(if index % 2 == 0 { "even" } else { "odd" })));
@@ -1364,7 +1365,7 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
     writes.push((b"e", Some("live")));
     let (_cell, driver) = notes_table(notes_definition(), &writes).await;
     let cancel = CancellationToken::new();
-    let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, true).await.unwrap();
     let (rows, resume) = answered_rows(&whole);
     assert_eq!(resume, None);
     let live = rows.iter().map(|(row, _)| (row.id.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
@@ -1372,11 +1373,13 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
         (&b"a"[..], "even"), (b"b", "even"), (b"bb", "odd"), (b"c", "again"), (b"ca", "even"), (b"d", "odd"), (b"e", "live"),
     ].into_iter().map(|(id, text)| (id.to_vec(), Some(text.to_owned()))).collect();
     assert_eq!(live, expected, "eight keys and a live one, two of them deleted and one put again");
-    let work = whole.work[&notes().table_ref()];
-    assert_eq!(work.ordered_pages, writes.len() as u64 - 1, "each flushed write is an ordered page of its own");
+    let [work] = whole.work.as_slice() else { panic!("expected one report") };
+    assert_eq!(work.access, rtdb_typed::read::AccessPath::PlaceSeek);
+    assert_eq!((work.rows_examined, work.rows_returned), (7, 7));
 
     let (count, _) = driver.adapter_read(
         vec![notes_query(rtdb_typed::query::Shape::Count)], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel,
+        true,
     ).await.unwrap();
     assert!(matches!(count.answers[0].answer, rtdb_typed::query::Answer::Count(7)));
 }
@@ -1421,7 +1424,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         (Some(before.basis.position()), 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
         (None, (1.0_f64 + 0.5 / 1.5).ln()),
     ] {
-        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected text hits") };
         assert!(page.resume.is_none());
         let hits = &page.rows;
@@ -1476,6 +1479,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
     let (read, _) = driver.adapter_read(
         vec![pattern, probe(r#""red boat" AND NOT paid"#), probe("NOT paid")],
         None, NoEvidence, &scope, &cancel,
+        false,
     ).await.unwrap();
     for (answer, expected) in read.answers.iter().zip([
         &["fuzzy", "phrase", "reversed", "staged", "wildcard"][..],
@@ -1490,7 +1494,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
     let Answer::Ranked(negated) = &read.answers[2].answer else { unreachable!() };
     assert!(negated.rows.iter().all(|(_, score)| score.0 == 0.0));
 
-    let refused = driver.adapter_read(vec![probe("fox AND")], None, NoEvidence, &scope, &cancel).await;
+    let refused = driver.adapter_read(vec![probe("fox AND")], None, NoEvidence, &scope, &cancel, false).await;
     let Err(error) = refused else { panic!("expected an invalid query refusal") };
     assert_eq!(error.code, rtdb_text::errors::INVALID_SEARCH_QUERY);
 }
@@ -1532,6 +1536,7 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
     for cut in [initial.basis, within.basis, outside.basis] {
         let (read, _) = driver.adapter_read(
             vec![probe.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+            false,
         ).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
         assert_eq!(page.rows.len(), 1);
@@ -1597,6 +1602,7 @@ async fn restricted_text_scores_ignore_invisible_epoch_advances() {
     ] {
         let (read, _) = driver.adapter_read(
             vec![probe.clone()], Some(cut.position()), NoEvidence, reader, &CancellationToken::new(),
+            false,
         ).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
         assert_eq!(page.rows.len(), 1);
@@ -1643,14 +1649,14 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
         index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 0, after: None,
     });
     let scope = rtdb_value::labels::ReaderScope::Unrestricted;
-    let (default, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let (default, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(default) = &default.answers[0].answer else { panic!("expected text hits") };
     assert_eq!(default.rows.len(), 128);
     assert!(default.resume.is_some());
 
     let Shape::Text { limit, .. } = &mut query.shape else { unreachable!() };
     *limit = 1000;
-    let (page, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(page) = &page.answers[0].answer else { panic!("expected text hits") };
     let resume = page.resume.as_ref().expect("expected a ranked continuation");
     assert_eq!(page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), (0..128).collect::<Vec<u8>>());
@@ -1659,11 +1665,11 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
 
     let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
     *after = Some(resume.clone());
-    let (continued, _) = driver.adapter_read(vec![query.clone()], Some(resume.cut.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let (continued, _) = driver.adapter_read(vec![query.clone()], Some(resume.cut.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(continued) = &continued.answers[0].answer else { panic!("expected text hits") };
     assert!(continued.resume.is_none());
     assert_eq!(continued.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), [128, 129]);
-    assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel).await.is_err());
+    assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel, false).await.is_err());
 }
 
 #[tokio::test]
@@ -1713,7 +1719,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("wanted".into()),
     });
     for (cut, winner) in [(first.basis, b"a"), (later.basis, b"d")] {
-        let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         let Answer::Nearest { page, served } = &page.answers[0].answer else { panic!("expected vector hits") };
         assert!(page.footprint.derived.is_some());
         assert_eq!(page.rows[0].0.0.id.as_slice(), winner);
@@ -1791,7 +1797,7 @@ async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
         project: Projection::All, limit: 1, after: None,
     });
     query.predicate.places = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
-    let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     assert_eq!(read.local_sections, !sharded);
     let Answer::Fused { page, served } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert!(page.footprint.derived.is_some());
@@ -1808,7 +1814,7 @@ async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
     let cursor = ranked_cursor(&wire).unwrap();
     assert_eq!(cursor.cut, both.basis);
     *after = Some(cursor);
-    let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Fused { page, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert_eq!(page.rows.len(), 1);
     assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"a");
@@ -1858,6 +1864,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     for (at, count) in [(first.basis.position(), 1), (second.basis.position(), 0)] {
         let (page, _) = driver.adapter_read(
             vec![query("before"), query("after")], Some(at), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+            false,
         ).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Total { count, sums: Vec::new() });
         assert_eq!(page.answers[1].answer, Answer::Total { count: 1 - count, sums: Vec::new() });
@@ -1930,6 +1937,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let (page, _) = driver.adapter_read(
         vec![query("original", 5), query("original", 15), query("current", 5)],
         Some(floor.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+        false,
     ).await.unwrap();
     assert_eq!(page.answers.len(), 3);
     for (answer, count) in page.answers.iter().zip([0, 1, 1]) {
@@ -1946,7 +1954,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
         let mut after = None;
         let mut seen = Vec::new();
         loop {
-            let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+            let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert!(rows.len() <= 2);
             seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
@@ -1986,7 +1994,7 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
         });
         let mut seen = Vec::new();
         for _ in 0..expected.len() {
-            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&page);
             assert_eq!(rows.len(), 1);
             seen.push(rows[0].0.id.clone());
@@ -2037,7 +2045,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
         let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
         query.predicate.places = [b"left".to_vec(), b"right".to_vec()].into();
         for (expected_id, expected_place) in expected {
-            let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+            let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].0.id.as_slice(), &[expected_id]);
@@ -2092,7 +2100,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
         query.predicate.places = [b"right".to_vec()].into();
         query.predicate.families = [b"left".to_vec()].into();
         for (text, place, from) in expected {
-            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
             assert!(page.answers[0].section_footprint.is_some());
             let (rows, resume) = answered_rows(&page);
             assert_eq!(rows.len(), 1);
@@ -2105,7 +2113,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
         query.predicate.valid = ValidSelect::At(15);
         let Shape::Rows { limit, .. } = &mut query.shape else { unreachable!() };
         *limit = 4;
-        let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         let (rows, resume) = answered_rows(&page);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"left\0member" && note_text(row) == Some("z")));
@@ -2150,6 +2158,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
     let mut groups = notes_query(Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] });
     let (page, _) = driver.adapter_read(
         vec![rows.clone(), groups.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel,
+        false,
     ).await.unwrap();
     let Answer::SectionRows { rows: first, resume } = &page.answers[0].answer else { panic!("expected sparse page") };
     assert!(first.is_empty());
@@ -2167,6 +2176,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
     groups.section_after = Some(resume.clone());
     let (next, _) = driver.adapter_read(
         vec![rows.clone(), groups], Some(page.cut.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+        false,
     ).await.unwrap();
     let Answer::Rows { rows: last, resume: None } = &next.answers[0].answer else { panic!("expected final listing page") };
     assert_eq!(last[0].0.id.as_slice(), b"4096");
@@ -2179,6 +2189,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
     rows.predicate.filter = None;
     assert!(driver.adapter_read(
         vec![rows], Some(page.cut.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+        false,
     ).await.is_err());
 }
 
@@ -2227,12 +2238,14 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     groups.shape = Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] };
     let (page, _) = driver.adapter_read(
         vec![count, groups], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+        true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
         key: vec![Value::Utf8("x".into())], measures: vec![Value::Int64(3)],
     }]));
-    assert_eq!(page.work[&notes().table_ref()].ordered_versions, 0);
+    assert_eq!(page.work.iter().map(|work| work.rows_examined).collect::<Vec<_>>(), [1, 3]);
+    assert!(page.work.iter().all(|work| work.index.as_deref() == Some("by_text")));
 }
 
 #[tokio::test]
@@ -2288,6 +2301,7 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
     for (cut, point_count, slice_count) in [(before, 2, 2), (changed, 1, 3), (expired, 0, 2)] {
         let (page, _) = driver.adapter_read(
             vec![count.clone(), groups.clone()], Some(cut), NoEvidence, &scope, &CancellationToken::new(),
+            false,
         ).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Count(point_count));
         assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
@@ -2342,22 +2356,24 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("geo".into()),
     });
-    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel, true).await.unwrap();
     let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a spatial page") };
     assert_eq!(first.rows[0].0.0.id, b"first");
     assert!(first.footprint.derived.is_some());
     assert_ne!(first.resume.as_ref().unwrap().generation, [0; 32]);
-    assert_eq!(page.work[&notes().table_ref()].ordered_versions, 2);
+    assert_eq!(page.work[0].access, rtdb_typed::read::AccessPath::Spatial);
+    assert_eq!(page.work[0].index.as_deref(), Some("geo"));
+    assert_eq!((page.work[0].rows_examined, page.work[0].rows_returned), (2, 1));
     let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
     *after = first.resume.clone();
-    let (page, _) = driver.adapter_read(vec![query], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![query], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     let Answer::Ranked(last) = &page.answers[0].answer else { panic!("expected a spatial page") };
     assert_eq!(last.rows[0].0.0.id, b"second");
     assert!(last.resume.is_none());
 }
 
 #[tokio::test]
-async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
+async fn covered_aggregate_work_reports_only_admitted_index_entries() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
     use rtdb_value::labels::ReaderScope;
@@ -2382,6 +2398,7 @@ async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bod
     });
     let (page, _) = driver.adapter_read(
         vec![notes_query(Shape::Count), grouped, filtered_count], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+        true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(3));
     assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
@@ -2389,7 +2406,8 @@ async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bod
         measures: vec![Value::Int64(2), Value::Utf8("y".into()), Value::Utf8("y".into())],
     }]));
     assert_eq!(page.answers[2].answer, Answer::Count(2));
-    assert_eq!(page.work[&notes().table_ref()].ordered_versions, 0);
+    assert_eq!(page.work.iter().map(|work| work.rows_examined).collect::<Vec<_>>(), [3, 2, 2]);
+    assert!(page.work.iter().all(|work| work.access == rtdb_typed::read::AccessPath::OrderedIndexSeek));
 }
 
 #[tokio::test]
@@ -2413,7 +2431,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     ]).await;
 
     let cancel = CancellationToken::new();
-    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, true).await.unwrap();
     for op in [Compare::Eq, Compare::Ge] {
         let filter = Filter::Compare {
             column: Column::Field("text".into()),
@@ -2425,12 +2443,15 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
         query.predicate.filter = Some(filter);
         let (seek, _) = driver.adapter_read(
             vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel,
+            true,
         ).await.unwrap();
         let (hits, resume) = answered_rows(&seek);
         assert_eq!(hits, expected);
         assert_eq!(hits.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"flushed".as_slice(), b"live".as_slice()]);
         assert_eq!(resume, None);
-        assert!(seek.work[&notes().table_ref()].ordered_versions < scan.work[&notes().table_ref()].ordered_versions);
+        assert_eq!(seek.work[0].index.as_deref(), Some("by_text"));
+        assert_eq!(seek.work[0].rows_examined, 2);
+        assert!(seek.work[0].rows_examined < scan.work[0].rows_examined);
     }
 }
 
@@ -2475,13 +2496,56 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(
         vec![query("kept"), query("ordinary")], Some(erase.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+        true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
     assert_eq!(page.answers[1].answer, Answer::Total { count: 0, sums: Vec::new() });
+    assert!(page.work.iter().all(|work| (work.rows_examined, work.index_entries, work.sections_read) == (0, 0, 0)));
     let (page, _) = driver.adapter_read(
         vec![query("kept")], Some(before.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+        true,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
+    assert_eq!((page.work[0].rows_examined, page.work[0].index_entries, page.work[0].sections_read), (0, 0, 0));
+}
+
+#[tokio::test]
+async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let mut sensitive = note_write(b"erased", Some("sensitive"));
+    let Mutation::Put { row, .. } = &mut sensitive else { unreachable!() };
+    let units = BTreeSet::from([b"unit".to_vec()]);
+    row.units.clone_from(&units);
+    let at = submit_typed!(&writer, epoch, 1, vec![notes_definition(), sensitive, note_write(b"surviving", Some("live"))]).basis.position();
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = ReaderScope::Unrestricted;
+    let queries = vec![notes_rows(0, false, None)];
+    let (before, _) = driver.adapter_read(queries.clone(), Some(at), NoEvidence, &scope, &cancel, true).await.unwrap();
+    assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
+    drop(before);
+    let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None })]);
+    let erased = driver.adapter_submit(epoch, [4; 32], request, rtdb_typed::submit::SubmitSeal::ReceiptOnly,
+        None, DecisionVisibility::unrestricted(), &cancel).await.unwrap().0;
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
+
+    let (after, _) = driver.adapter_read(queries, Some(at), NoEvidence, &scope, &cancel, true).await.unwrap();
+    assert_eq!(after.cut.basis.position(), at);
+    assert_eq!((after.work[0].rows_examined, after.work[0].rows_returned), (1, 1));
+    let (rows, _) = answered_rows(&after);
+    assert_eq!(rows[0].0.id, b"surviving");
 }
 
 #[tokio::test]
@@ -2545,17 +2609,19 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     };
     for (group, exact, clamped) in [("sales", large, i128::MAX), ("returns", -large, i128::MIN)] {
         let early = Some(overflowing.basis.position());
-        let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel).await.err().unwrap();
+        let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel, false).await.err().unwrap();
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
-        let (page, _) = driver.adapter_read(vec![total("clamped", group)], early, NoEvidence, &scope, &cancel).await.unwrap();
+        let (page, _) = driver.adapter_read(vec![total("clamped", group)], early, NoEvidence, &scope, &cancel, false).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Total { count: 2, sums: vec![clamped] });
         let (page, _) = driver.adapter_read(
             vec![total("strict", group)], Some(offset.basis.position()), NoEvidence, &scope, &cancel,
+            false,
         ).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Total { count: 3, sums: vec![exact] });
     }
     let (page, _) = driver.adapter_read(
         vec![total("strict", "sales")], Some(retracted.basis.position()), NoEvidence, &scope, &cancel,
+        false,
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Total { count: 3, sums: vec![0] });
 }
@@ -2630,12 +2696,13 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
             (&ReaderScope::PublicOnly, 0, 0),
             (&scoped, 1, scoped_sum),
         ] {
-            let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, scope, &cancel).await.unwrap();
+            let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, scope, &cancel, true).await.unwrap();
             assert_eq!(page.answers[0].answer, Answer::Total { count, sums: vec![sum] });
             assert_eq!(page.answers[0].section_footprint.as_ref().and_then(|footprint| footprint.derived.as_ref()).is_some(),
                 scope != &ReaderScope::PublicOnly);
-            assert_eq!(page.work.get(&notes().table_ref()).map(|work| work.ordered_versions),
-                (scope == &ReaderScope::Unrestricted).then_some(0));
+            assert_eq!(page.work[0].rows_examined, count);
+            assert_eq!(page.work[0].index_entries, count);
+            assert_eq!(page.work[0].sections_read, u64::from(count > 0));
         }
         let grouped = |label| notes_query(Shape::Total {
             frame: None,
@@ -2643,6 +2710,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         });
         let (page, _) = driver.adapter_read(
             vec![grouped(1), grouped(2)], Some(cut.position()), NoEvidence, &scoped, &cancel,
+            false,
         ).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: vec![scoped_sum] });
         assert_eq!(page.answers[1].answer, Answer::Total { count: 0, sums: vec![0] });
@@ -2655,7 +2723,8 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     let mut search = notes_query(Shape::Text {
         index: "search".into(), query: "picked".into(), project: Projection::All, limit: 3, after: None,
     });
-    let (page, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, &scoped, &cancel).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, &scoped, &cancel, true).await.unwrap();
+    assert_eq!((page.work[0].rows_examined, page.work[0].rows_returned, page.work[0].ranked_candidates), (1, 1, 1));
     let Answer::Ranked(page) = &page.answers[0].answer else { panic!("expected text hits") };
     let hits = &page.rows;
     assert_eq!(hits.len(), 1);
@@ -2678,7 +2747,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         vec![(b"public".to_vec(), b"a".to_vec())],
     ).unwrap();
     for (scope, count) in [(&scoped, 1), (&ReaderScope::PublicOnly, 0)] {
-        let (read, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, scope, &cancel).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![search.clone()], Some(at.basis.position()), NoEvidence, scope, &cancel, false).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected text hits") };
         assert_eq!(page.rows.len(), count);
         assert_eq!(page.footprint.places, search.predicate.places);
@@ -2730,10 +2799,10 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
     let cancel = CancellationToken::new();
 
     let ids = |read: &rtdb_database::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
-    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert!(head.cut.system_time.0 >= 150, "the head's cut is past the expiry");
     assert_eq!(ids(&head), vec![b"plain".to_vec()], "the head's cut hides the expired row");
-    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert!(earlier.cut.system_time.0 < 150, "the earlier cut is before the expiry");
     assert_eq!(ids(&earlier), vec![b"short".to_vec()], "the earlier cut still shows the row");
 }
@@ -2758,13 +2827,13 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 
     let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], Some(marker), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     let seal = read.exact_seal.unwrap();
     assert!(read.frame_digest.is_some());
     assert_eq!(seal.genesis.base.0, marker);
     assert!(seal.seal.unwrap().verifies_batch(&seal.genesis.header()));
     assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap(), Some(seal));
-    let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert!(read.exact_seal.is_some());
 }
 
@@ -2797,7 +2866,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
     let position = first.basis.position();
     let query = || vec![notes_rows(1, false, None)];
-    let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (live, _) = driver.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(first.system_time, live.cut.system_time);
     let live_digest = live.frame_digest.expect("the committed frame has a digest");
     assert_ne!(live_digest, *batch_digest);
@@ -2828,7 +2897,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
 
-    let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(read.frame_digest, Some(live_digest));
     assert_eq!(read.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
@@ -2837,7 +2906,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     clock.store(2_000, Ordering::SeqCst);
     reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
-    let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.err().unwrap();
+    let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
 }
 
@@ -2953,7 +3022,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
         touches.iter().map(|touch| touch.event_key).collect::<Vec<_>>(),
     );
 
-    let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
     let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
     assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
@@ -3099,7 +3168,7 @@ async fn adapter_read_reports_genesis_census_register_identity() {
     let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     for at in [None, Some(0)] {
-        let (read, _) = reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (read, _) = reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         assert_eq!(read.cut.basis.position(), 0);
         assert_eq!(read.register.version(), register.version());
         assert_eq!(read.register.digest(), register.digest());
@@ -3128,15 +3197,15 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
     let cancel = CancellationToken::new();
 
     // Reader before the first edit observes R1 at head.
-    let (before, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (before, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(before.cut.basis.position(), cut1.basis.position());
     assert_eq!((before.register.version(), before.register.digest()), (r1.version(), r1.digest()));
 
     // Edit to R2: the same reader now sees R2 at head, and R1 at the pre-edit cut.
     writer.edit_census_register(r2.clone()).await.unwrap();
-    let (after_edit_head, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (after_edit_head, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((after_edit_head.register.version(), after_edit_head.register.digest()), (r2.version(), r2.digest()));
-    let (at_cut1_before_tx2, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (at_cut1_before_tx2, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((at_cut1_before_tx2.register.version(), at_cut1_before_tx2.register.digest()), (r1.version(), r1.digest()));
 
     // Commit tx2 under R2, then edit to R3 and commit tx3 under R3.
@@ -3152,7 +3221,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
         (Some(cut3.basis.position()), &r3),
         (None, &r3),
     ] {
-        let (read, _) = reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (read, _) = reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
     }
 }
@@ -3192,15 +3261,15 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     // Native fork at the pre-edit cut inherits R1.
     fixtures::lineage::adopt_native_fork(&cell, &parent_reader, native_before_edit, Some(cut1.basis.position())).await;
     let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(native_before_edit).await)), Arc::clone(&cell.memory));
-    let (read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((read.register.version(), read.register.digest()), (r1.version(), r1.digest()));
 
     // Native fork at head inherits R2 and keeps R1 at the inherited pre-edit cut.
     fixtures::lineage::adopt_native_fork(&cell, &parent_reader, native_at_head, None).await;
     let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(native_at_head).await)), Arc::clone(&cell.memory));
-    let (head_read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (head_read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((head_read.register.version(), head_read.register.digest()), (r2.version(), r2.digest()));
-    let (past_read, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (past_read, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((past_read.register.version(), past_read.register.digest()), (r1.version(), r1.digest()));
 
     // Filtered fork at the pre-edit cut inherits R1; filtered fork at the post-edit cut inherits R2.
@@ -3212,7 +3281,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
         let at = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: cut.system_time };
         fixtures::lineage::adopt_filtered_fork(&cell, &parent_reader, child, at, &filter).await;
         let reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(child).await)), Arc::clone(&cell.memory));
-        let (read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (read, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
     }
 }
@@ -3246,9 +3315,9 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     let cancel = CancellationToken::new();
 
     writer.restore_to(cut2.system_time, None).await.unwrap();
-    let (head_after_first, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (head_after_first, _) = reader.adapter_read(vec![], None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((head_after_first.register.version(), head_after_first.register.digest()), (r3.version(), r3.digest()));
-    let (at_cut1, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let (at_cut1, _) = reader.adapter_read(vec![], Some(cut1.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!((at_cut1.register.version(), at_cut1.register.digest()), (r1.version(), r1.digest()));
 
     let parked = writer.park_cold().await.unwrap();
@@ -3259,7 +3328,7 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
     let marker = restored.value.recorded().0;
     let cold_reader = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
     for at in [None, Some(marker), Some(cut1.basis.position())] {
-        let (read, _) = cold_reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (read, _) = cold_reader.adapter_read(vec![], at, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         let expected = if at == Some(cut1.basis.position()) { &r1 } else { &r3 };
         assert_eq!((read.register.version(), read.register.digest()), (expected.version(), expected.digest()));
     }
@@ -3286,7 +3355,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         }};
     }
     async fn value_at(reader: &Attachment, at: Option<u64>, cancel: &CancellationToken) -> rtdb_value::error::Result<String> {
-        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, cancel).await?;
+        let (page, _) = reader.placed().adapter_read(vec![notes_rows(1, false, None)], at, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, cancel, false).await?;
         Ok(note_text(&answered_rows(&page).0[0].0).expect("the note has text").to_owned())
     }
 
@@ -3404,8 +3473,8 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     let mut after = None;
     for _ in 0..2 {
         let query = notes_rows(1, false, after.take());
-        let (durable, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancellation).await.unwrap();
-        let embedded = memory.read(&[query], None, &scope, 1 << 20, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap();
+        let (durable, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancellation, false).await.unwrap();
+        let embedded = memory.read(&[query], None, &scope, 1 << 20, Timestamp(clock.load(Ordering::SeqCst)), None).await.unwrap();
         let (durable, next) = answered_rows(&durable);
         let Answer::Rows { rows, resume } = &embedded.result.answers[0].answer else { panic!("embedded rows") };
         assert_eq!(durable.iter().map(|(row, _)| row).collect::<Vec<_>>(), rows.iter().map(|(row, _)| row).collect::<Vec<_>>());

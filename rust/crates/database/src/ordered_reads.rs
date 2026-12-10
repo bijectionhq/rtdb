@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures, Slot};
-use rtdb_fold_persisted::{HeadState, catalog::Admission, index::{Repair, repaired_sections_at}, persisted::{KeySeek, range_work}};
+use rtdb_fold_persisted::{HeadState, catalog::Admission, index::{Repair, repaired_sections_at}, persisted::KeySeek};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_typed::index::section::SectionKey;
 use rtdb_unit_store::cache::BufferPool;
@@ -19,13 +19,6 @@ pub struct OrderedSeek<'a> {
     pub range: &'a TypedRange,
     pub reverse: bool,
     pub wanted: Option<usize>,
-}
-
-pub struct OrderedHistories {
-    pub entries: Vec<Vec<(EntityId, Vec<StoredEvent>)>>,
-    pub scan: Option<(u64, Option<u64>)>,
-    pub pages: u64,
-    pub versions: u64,
 }
 
 /// A read at one cut with the tables it seeks resident and their erasure masks held.
@@ -47,12 +40,12 @@ impl<'a> OrderedRanges<'a> {
         Ok(Self { head, storage, cut, erasures })
     }
 
-    pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<OrderedHistories> {
+    pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
         let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
         let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();
         let seek = self.storage.seek_ranges(&self.head, table, self.cut, &seeks, &counts, &mut budget.0).await?;
-        let scan = range_work(self.head.as_ref(), table, self.cut)?.map(|work| (work.files, work.versions));
-        Ok(OrderedHistories { entries: seek.entries, scan, pages: seek.work.pages, versions: seek.work.versions })
+        tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
+        Ok(seek.entries)
     }
 
     pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {

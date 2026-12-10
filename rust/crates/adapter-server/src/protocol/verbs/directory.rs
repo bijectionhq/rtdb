@@ -105,10 +105,10 @@ pub(crate) fn sealed_read(request: &proto::SealedReadRequest) -> Result<(), Stat
 
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
 /// Exact seal at a positive cut, the genesis alone at position zero.
-pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u64, queries: usize) -> Result<(), Status> {
+pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u64, queries: usize, report_work: bool) -> Result<(), Status> {
     use proto::read_cut_evidence::Anchor;
     let invalid = || internal("invalid adapter sealed read page");
-    super::data::read_page(page, queries)?;
+    super::data::read_page(page, queries, report_work)?;
     let cut = page.cut.as_ref().ok_or_else(invalid)?;
     if cut.database_id.as_ref() != database_id || cut.position != at || !page.complete {
         return Err(invalid());

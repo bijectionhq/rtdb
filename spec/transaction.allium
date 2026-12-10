@@ -261,7 +261,7 @@ rule FailSessionTransaction {
 -- carried it, each expiry with its row, and each row a batch changed by place and position.
 -- A row's storage key leads with its place, so a place's rows are one key range of the table.
 -- Guards, erasure by unit and reads seek these ranges and indexes and never scan a table, so what a judge or a read
--- decides depends only on the rows at the places it names; a read's estimate counts only what those seeks decoded.
+-- decides depends only on the rows at the places it names.
 -- A predicate naming no place and no family selects every place: it seeks the whole table, or the whole change index,
 -- as one range, and admission grants it only to the database's writer epoch.
 -- A guard or read whose filter's top-level conjunction requires _units to contain a unit seeks that unit's entries of

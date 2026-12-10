@@ -260,7 +260,7 @@ impl MemoryDatabase {
     }
 
     async fn read_at(
-        &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp,
+        &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead> {
         let state = self.retained(at)?;
         let cut = self.timed_cut(at, state);
@@ -269,7 +269,7 @@ impl MemoryDatabase {
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
         let erasures = erased.iter().fold(Sha256::new(), |digest, unit| digest.chain_update(unit.0)).finalize().into();
-        let result = read::answer(&mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope, erasures, self.state.incarnation).await?;
+        let result = read::answer(&mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope, erasures, self.state.incarnation, clock).await?;
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
             let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
@@ -284,8 +284,11 @@ impl MemoryDatabase {
         Ok(MemoryRead { cut, result, witnesses, recorded_answers })
     }
 
-    pub async fn read(&self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp) -> Result<MemoryRead> {
-        self.read_at(queries, at.unwrap_or(self.head), scope, budget, now).await
+    pub async fn read(
+        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
+        clock: Option<read::WorkClock<'_>>,
+    ) -> Result<MemoryRead> {
+        self.read_at(queries, at.unwrap_or(self.head), scope, budget, now, clock).await
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
@@ -1080,9 +1083,66 @@ mod tests {
     }
 
     fn hits(db: &MemoryDatabase, at: Option<u64>) -> Vec<(Vec<u8>, crate::model::F64)> {
-        let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+        let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "fox", b"one"), put(2, "fox", b"two")]);
+        let mut query = text();
+        let Shape::Text { limit, .. } = &mut query.shape else { unreachable!() };
+        *limit = 1;
+        let mut count = query.clone();
+        count.shape = Shape::Count;
+        let queries = [query, count];
+        let at = Some(db.cut().basis.position());
+        let tick = std::time::Instant::now();
+        let clock = || tick;
+        let read = |budget, clock: Option<read::WorkClock<'_>>| complete(db.read(&queries, at, &ReaderScope::Unrestricted, budget, Timestamp(20), clock));
+
+        let plain = read(1 << 20, None).unwrap();
+        let profiled = read(1 << 20, Some(&clock)).unwrap();
+        assert_eq!(profiled.cut, plain.cut);
+        assert_eq!(profiled.result.answers, plain.result.answers);
+        assert_eq!(profiled.witnesses, plain.witnesses);
+        assert_eq!(profiled.recorded_answers, plain.recorded_answers);
+        let Answer::Ranked(page) = &profiled.result.answers[0].answer else { panic!("expected text results") };
+        assert!(page.resume.is_some());
+        assert_eq!(
+            read(0, None).err().unwrap().code.name,
+            read(0, Some(&clock)).err().unwrap().code.name,
+        );
+        let [text, count] = profiled.result.work.as_slice() else { panic!("expected reports in request order") };
+        assert_eq!((text.access, text.index.as_deref()), (read::AccessPath::Text, Some("body")));
+        assert_eq!((text.rows_examined, text.rows_returned), (2, 1));
+        assert_eq!((count.access, count.index.as_deref()), (read::AccessPath::PlaceSeek, None));
+        assert_eq!((count.rows_examined, count.rows_returned), (2, 0));
+    }
+
+    #[test]
+    fn disabling_work_leaves_the_report_unallocated_and_does_not_read_the_work_clock() {
+        use std::{sync::atomic::{AtomicU64, Ordering}, time::{Duration, Instant}};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+        let reads = AtomicU64::new(0);
+        let start = Instant::now();
+        let clock = || start + Duration::from_nanos(reads.fetch_add(1, Ordering::Relaxed));
+        let query = [text()];
+        let read = |enabled: bool| complete(db.read(&query, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20),
+            enabled.then_some(&clock as read::WorkClock<'_>))).unwrap();
+
+        let plain = read(false);
+        assert_eq!(plain.result.work.capacity(), 0);
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        let profiled = read(true);
+        assert!(reads.load(Ordering::Relaxed) >= 2);
+        assert_eq!(profiled.result.work[0].serve_ns, 1);
     }
 
     // SHARD-v2 R60, RECONCILED-52 T2 (fixtures are guesses, unrun: the answer's rows are `(Row, _)` pairs). The version filled at commit
@@ -1106,7 +1166,7 @@ mod tests {
         let mut query = text();
         let by = |name: &str| OrderKey { column: Column::Field(name.into()), descending: false };
         query.shape = Shape::Rows { project: Projection::All, order: vec![by(WRITTEN_COLUMN), by("ordinal")], limit: 20, after: None };
-        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
         let ids: Vec<u8> = rows.iter().map(|(row, _)| row.id[0]).collect();
         assert_eq!(ids, vec![2, 1, 4, 3], "the first commit's requests by ordinal, then the second's: (version, ordinal) is the submission order");
@@ -1120,7 +1180,7 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         apply(&mut db, 2, vec![put(1, "before", b"subject")]);
         let query = Query { shape: Shape::Count, ..text() };
-        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2))).unwrap();
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
         let check = |db: &mut MemoryDatabase, time, sealed| {
             let request = Submit {
@@ -1174,7 +1234,7 @@ mod tests {
             staged,
             ..text()
         }];
-        let read = |db: &MemoryDatabase, time| complete(db.read(&query, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(time))).unwrap();
+        let read = |db: &MemoryDatabase, time| complete(db.read(&query, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(time), None)).unwrap();
         let initial = read(&db, 2);
         let Answer::Rows { rows, resume: None } = &initial.result.answers[0].answer else { panic!("a complete row page"); };
         assert_eq!(rows.len(), 1);
@@ -1268,7 +1328,7 @@ mod tests {
             let mut query = text();
             query.predicate.valid = ValidSelect::At(at);
             query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
-            let read = complete(db.read(&[query], cut, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+            let read = complete(db.read(&[query], cut, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
             let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
             rows.len()
         };
@@ -1293,7 +1353,7 @@ mod tests {
                 shape: Shape::Aggregate { group_by: vec!["body".into()], measures: vec![Measure::Count] },
                 ..text()
             };
-            let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2))).unwrap();
+            let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
             let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
             let check = |db: &mut MemoryDatabase, time| {
                 let request = Submit {
@@ -1338,7 +1398,7 @@ mod tests {
             let event_id = row_deadlines[0].armed.unwrap().event_id;
             let enrolled = custody.cut().basis.position();
             let query = address.query();
-            let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(8))).unwrap();
+            let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(8), None)).unwrap();
             let before = read(&custody, Some(enrolled));
             let Answer::Rows { rows, .. } = &before.result.answers[0].answer else { panic!("expected duty rows"); };
             assert_eq!(rows.len(), 2);
@@ -1455,7 +1515,7 @@ mod tests {
         let child = parent.fork([2; 16], cap, [8; 32], Some(&filter)).unwrap();
 
         assert_eq!(hits(&child, None), hits(&control, None));
-        let answer = complete(child.read(&[text()], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+        let answer = complete(child.read(&[text()], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Ranked(page) = &answer.result.answers[0].answer else { panic!("ranked page") };
         let ((row, origin), _) = &page.rows[0];
         assert_eq!(row.id, [1]);
@@ -1632,7 +1692,7 @@ mod tests {
         db.unhold_feed(7, b"reader", Timestamp(21)).unwrap();
         let latest = db.cut();
         assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
-        let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22))).err().unwrap();
+        let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
         assert_eq!(retired.kind, Kind::NotFound(NotFoundKind::CutRetired));
     }
 
@@ -1739,7 +1799,7 @@ mod tests {
         apply(&mut root, 2, vec![put(1, "fox", b"subject")]);
         let mut fork = root.fork([2; 16], root.cut().basis.position(), [8; 32], None).unwrap();
         let birth = fork.cut().basis.position();
-        let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let read = complete(fork.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let witness = fork.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
 
         apply(&mut fork, 3, vec![put(2, "owl", b"other")]);
@@ -1860,7 +1920,7 @@ mod tests {
                 query.shape = Shape::Total { index: "total".into(), group: Vec::new(), frame: Some(TotalFrame {
                     live_at: Timestamp(now), moving_valid_time: moving,
                 }) };
-                complete(db.read(&[query], Some(cut.basis.position()), &scope, 1 << 20, Timestamp(now))).unwrap()
+                complete(db.read(&[query], Some(cut.basis.position()), &scope, 1 << 20, Timestamp(now), None)).unwrap()
             };
             let before = read(5, if moving { ValidSelect::At(3) } else { ValidSelect::All });
             assert_eq!(before.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
@@ -1912,7 +1972,7 @@ mod tests {
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
         };
-        let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time)).unwrap();
+        let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         let initial = read(&db);
         assert_eq!(initial.result.answers[0].answer, Answer::Count(69));
         let sealed = initial.witnesses[0].as_ref().unwrap();
@@ -1962,7 +2022,7 @@ mod tests {
             Shape::Total { index: "total".into(), group: Vec::new(), frame: None },
             Shape::Aggregate { group_by: vec!["body".into()], measures: vec![Measure::Min("n".into())] },
         ].map(|shape| Query { shape, ..text() });
-        let read = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let read = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let [count, total, groups] = read.witnesses.as_slice() else { panic!("three witnesses") };
         let register = |sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
         let [count, total, groups] = [count, total, groups].map(register);
@@ -2003,7 +2063,7 @@ mod tests {
         let query = Query { shape: Shape::Aggregate {
             group_by: vec!["body".into()], measures: vec![Measure::Min("n".into())],
         }, ..text() };
-        let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let watch = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), None);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(7)).unwrap(), None);
@@ -2038,7 +2098,7 @@ mod tests {
                 }) },
                 ..text()
             };
-            let read = complete(db.read(&[query], position, &ReaderScope::Unrestricted, 1 << 20, Timestamp(now))).unwrap();
+            let read = complete(db.read(&[query], position, &ReaderScope::Unrestricted, 1 << 20, Timestamp(now), None)).unwrap();
             read.result.answers.into_iter().next().unwrap().answer
         };
         let expected = Answer::Total { count: 1, sums: Vec::new() };
@@ -2046,7 +2106,7 @@ mod tests {
         assert_eq!(total(&db, Some(basis), 10), expected);
         let query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
         let scope = ReaderScope::Unrestricted;
-        let read = complete(db.read(&[query], Some(basis), &scope, 1 << 20, Timestamp(9))).unwrap();
+        let read = complete(db.read(&[query], Some(basis), &scope, 1 << 20, Timestamp(9), None)).unwrap();
         let witness = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
         let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
@@ -2060,7 +2120,7 @@ mod tests {
         assert_eq!(total(&db, None, 11), expected);
         assert_eq!(total(&db, Some(basis), 9), expected);
         let rows = Query { shape: Shape::Count, ..text() };
-        let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11))).unwrap();
+        let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(0));
         let Mutation::Put { table, mut row } = put(2, "new event", b"subject") else { unreachable!() };
         row.expires = Some(crate::submit::Instant::At(20));
@@ -2074,7 +2134,7 @@ mod tests {
         let scope = ReaderScope::Unrestricted;
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![put(1, "fox", b"one")]);
-        let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.witnesses[0].as_ref().unwrap();
         let later = Timestamp(60 * 60 * 1_000_000);
 
@@ -2095,7 +2155,7 @@ mod tests {
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, std::iter::once(put(1, "fox", b"one"))
             .chain((2..=101).map(|id| put(id, "owl", b"one"))).collect());
-        let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.witnesses[0].as_ref().unwrap();
         let registration = db.register_witness(sealed, &scope).unwrap();
         let before = hits(&db, None);

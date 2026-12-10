@@ -165,7 +165,7 @@ where
         let expected_at = request.at;
         let seal_kind = super::read_seal_kind(&request);
         let require_cut_evidence = seal_kind.is_some();
-        let preparation_estimate = request.preparation_estimate;
+        let report_work = request.report_work;
         let database_id = expected_database.clone().unwrap_or_else(|| to_wire(bound));
         let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
         let admitted = match expected_database.as_deref() {
@@ -185,7 +185,6 @@ where
             }
         };
         let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>, u32, bytes::Bytes)> = None;
-        let mut preparation: Option<proto::PhysicalReadEstimate> = None;
         loop {
             let response = responses.next().await
                 .ok_or_else(|| internal_status("adapter read ended before its terminal chunk", RefusalEffect::NotApplied))?;
@@ -197,17 +196,13 @@ where
                     break;
                 }
             };
-            data::read_page(&page, query_count)?;
+            data::read_page(&page, query_count, report_work)?;
             let cut = page.cut.as_ref()
                 .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
             let evidence = page.evidence.as_ref();
             fields::read_provenance(cut, evidence, require_cut_evidence)?;
             if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
-            }
-            data::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;
-            if preparation.is_none() {
-                preparation = page.preparation.clone();
             }
             let admitted = basis.get_or_insert_with(|| {
                 (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone())
@@ -1110,10 +1105,10 @@ pub async fn sealed_read(
     use proto::sealed_read_reply::Outcome;
     directory::sealed_read(&request)?;
     let database_id = request.database_id.clone();
-    let (at, queries) = (request.at, request.queries.len());
+    let (at, queries, report_work) = (request.at, request.queries.len(), request.report_work);
     let outcome = match backend.sealed_read(request).await {
         Ok(page) => {
-            directory::sealed_read_page(&page, &database_id, at, queries)?;
+            directory::sealed_read_page(&page, &database_id, at, queries, report_work)?;
             Outcome::Page(page)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedRead, reason, true)),

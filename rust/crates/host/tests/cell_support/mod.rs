@@ -784,7 +784,7 @@ impl Node {
         let database = self.server.node().catalog().database(&name)?;
         let adapter = database.serving();
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
-        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &self.cancellation).await?;
+        let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &self.cancellation, false).await?;
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
         Ok(read.cut.basis.position())
     }

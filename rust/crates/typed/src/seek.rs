@@ -524,6 +524,11 @@ pub struct OrderedWindow {
 }
 
 impl OrderedWindow {
+    pub(crate) fn admits_row(&self, columns: &[String], row: &super::model::Row) -> bool {
+        ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.place)
+            .any(|(lo, hi)| key >= lo && (hi.is_empty() || key < hi)))
+    }
+
     pub fn is_restricted(&self) -> bool {
         !matches!(self.prefixes.as_slice(), [prefix] if prefix.is_empty()) || !self.next.0.is_empty() || !self.next.1.is_empty()
     }

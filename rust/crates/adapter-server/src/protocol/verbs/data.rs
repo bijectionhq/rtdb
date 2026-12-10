@@ -284,58 +284,14 @@ pub(crate) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(
     Ok(())
 }
 
-pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize) -> Result<(), Status> {
+pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work: bool) -> Result<(), Status> {
+    use proto::query_work::AccessPath;
     if page.answers.len() != query_count || page.answers.iter().any(|answer| answer.answer.is_none())
         || page.register_version == 0 || page.register_digest.len() != 32
+        || page.work.len() != (if report_work { query_count } else { 0 })
+        || page.work.iter().any(|work| work.access == 0 || AccessPath::try_from(work.access).is_err())
     {
         return Err(internal("invalid adapter read page"));
-    }
-    Ok(())
-}
-
-/// A read's estimate: on its first chunk exactly when asked for, and on a later chunk absent or unchanged.
-pub(crate) fn read_preparation(
-    preparation: Option<&proto::PhysicalReadEstimate>,
-    first: Option<&proto::PhysicalReadEstimate>,
-    requested: bool,
-) -> Result<(), Status> {
-    use proto::physical_read_estimate::{Compared, Estimate};
-
-    let invalid = || internal("invalid adapter read preparation");
-    let Some(preparation) = preparation else {
-        return match first.is_some() || !requested {
-            true => Ok(()),
-            false => Err(invalid()),
-        };
-    };
-    if !requested || first.is_some_and(|first| first != preparation) {
-        return Err(invalid());
-    }
-    let work = |work: Option<&proto::PhysicalWork>| {
-        work.is_some_and(|work| {
-            [
-                &work.blocks,
-                &work.versions,
-                &work.object_requests,
-                &work.object_bytes,
-                &work.local_bytes,
-                &work.peer_bytes,
-                &work.decoded_bytes,
-                &work.retained_bytes,
-            ]
-            .into_iter()
-            .all(|bound| bound.as_ref().is_some_and(|bound| bound.bound.is_some()))
-        })
-    };
-    let valid = match &preparation.estimate {
-        Some(Estimate::Unavailable(_)) => true,
-        Some(Estimate::Compared(Compared { scan, ordered, memory_bytes, .. })) => {
-            work(scan.as_ref()) && work(ordered.as_ref()) && *memory_bytes > 0
-        }
-        None => false,
-    };
-    if !valid {
-        return Err(invalid());
     }
     Ok(())
 }

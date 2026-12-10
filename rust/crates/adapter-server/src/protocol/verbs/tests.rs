@@ -905,11 +905,11 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
         register_digest: register_digest.clone(),
         ..Default::default()
     };
-    assert!(data::read_page(&valid, 0).is_ok());
-    assert!(data::read_page(&valid, 1).is_err(), "a page answers every query");
-    assert!(data::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, 0).is_err());
-    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0).is_err());
-    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0).is_err());
+    assert!(data::read_page(&valid, 0, false).is_ok());
+    assert!(data::read_page(&valid, 1, false).is_err(), "a page answers every query");
+    assert!(data::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, 0, false).is_err());
+    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0, false).is_err());
+    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0, false).is_err());
 
     let edited = rtdb_format::census::CensusRegister::new(2, vec![
         rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) },
@@ -1974,56 +1974,27 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
 }
 
 #[test]
-fn adapter_read_preparation_arrives_first_when_asked_and_never_changes() {
-    use proto::{
-        physical_read_estimate::{Compared, Estimate},
-        work_bound::Bound,
+fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
+    let (register_version, register_digest) = ungrouped_register();
+    let answer = proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() };
+    let work = proto::QueryWork { access: proto::query_work::AccessPath::PlaceSeek as i32, ..Default::default() };
+    let mut page = proto::ReadPage {
+        answers: vec![answer.clone(), answer],
+        register_version,
+        register_digest,
+        ..Default::default()
     };
-
-    let bound = || {
-        Some(proto::WorkBound {
-            bound: Some(Bound::Unknown(proto::Empty {})),
-        })
-    };
-    let work = proto::PhysicalWork {
-        blocks: bound(),
-        versions: Some(proto::WorkBound {
-            bound: Some(Bound::Exact(3)),
-        }),
-        object_requests: bound(),
-        object_bytes: bound(),
-        local_bytes: bound(),
-        peer_bytes: bound(),
-        decoded_bytes: bound(),
-        retained_bytes: bound(),
-    };
-    let compared = |rows| proto::PhysicalReadEstimate {
-        estimate: Some(Estimate::Compared(Compared {
-            scan: Some(work.clone()),
-            ordered: Some(work.clone()),
-            row_upper_bound: rows,
-            memory_bytes: 64,
-        })),
-    };
-    let first = compared(3);
-    assert!(data::read_preparation(Some(&first), None, true).is_ok());
-    assert!(data::read_preparation(None, None, true).is_err(), "asked for, the first chunk carries it");
-    assert!(data::read_preparation(Some(&first), None, false).is_err(), "not asked for, it is absent");
-    assert!(data::read_preparation(None, None, false).is_ok());
-    assert!(data::read_preparation(None, Some(&first), true).is_ok(), "a later chunk may omit it");
-    assert!(data::read_preparation(Some(&first), Some(&first), true).is_ok());
-    assert!(data::read_preparation(Some(&compared(4)), Some(&first), true).is_err(), "a repeat is unchanged");
-    let mut unbounded = work.clone();
-    unbounded.peer_bytes = None;
-    let partial = proto::PhysicalReadEstimate {
-        estimate: Some(Estimate::Compared(Compared {
-            scan: Some(work),
-            ordered: Some(unbounded),
-            row_upper_bound: 3,
-            memory_bytes: 64,
-        })),
-    };
-    assert!(data::read_preparation(Some(&partial), None, true).is_err(), "every measure names its bound");
+    assert!(data::read_page(&page, 2, false).is_ok());
+    assert!(data::read_page(&page, 2, true).is_err());
+    page.work.push(work.clone());
+    assert!(data::read_page(&page, 2, true).is_err());
+    page.work.push(work);
+    assert!(data::read_page(&page, 2, true).is_ok());
+    assert!(data::read_page(&page, 2, false).is_err());
+    page.work[1].access = 0;
+    assert!(data::read_page(&page, 2, true).is_err());
+    page.work[1].access = i32::MAX;
+    assert!(data::read_page(&page, 2, true).is_err());
 }
 
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {

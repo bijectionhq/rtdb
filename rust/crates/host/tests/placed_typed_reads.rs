@@ -105,7 +105,7 @@ async fn two_owners() -> (PlacedDatabase, PlacedCell) {
 async fn a_total_over_two_owners_counts_the_rows_of_both() {
     let (driver, _cell) = two_owners().await;
     let total = query(Shape::Total { frame: None, index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
-    let (read, _) = driver.adapter_read(vec![total], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+    let (read, _) = driver.adapter_read(vec![total], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Total { count: u64::from(ROWS), sums: Vec::new() });
 }
 
@@ -118,7 +118,7 @@ async fn an_ordered_read_pages_across_two_owners_under_a_cursor() {
     paged.predicate.filter = Some(Filter::Compare { column: Column::Field("text".into()), op: Compare::Ge, value: Value::Utf8("v".into()) });
     let mut seen = Vec::new();
     loop {
-        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
         let Answer::Rows { rows, resume } = &read.answers[0].answer else { panic!("expected a rows page: {:?}", read.answers[0].answer) };
         seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
         let Shape::Rows { after, .. } = &mut paged.shape else { unreachable!() };
@@ -140,7 +140,7 @@ async fn an_index_over_the_version_filled_at_commit_orders_two_owners_commits_by
     let mut seen = Vec::new();
     let mut versions = Vec::new();
     loop {
-        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
         let Answer::Rows { rows, resume } = &read.answers[0].answer else { panic!("expected a rows page: {:?}", read.answers[0].answer) };
         seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
         versions.extend(rows.iter().map(|(row, _)| row.columns[rtdb_typed::model::WRITTEN_COLUMN].clone()));

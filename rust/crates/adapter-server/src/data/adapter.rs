@@ -318,7 +318,6 @@ impl ReadCall {
         let database = self.database_id();
         let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
-        let tables = queries.iter().map(|query| query.query.predicate.table.table_ref()).collect::<Vec<_>>();
         self.admit_every_place(queries.iter().any(|query| query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
@@ -337,14 +336,14 @@ impl ReadCall {
         let scope = self.principal.reader_scope(self.database.name());
         let read = match (&self.database, request.min_cut) {
             (Reading::Replica { attachment, read, .. }, _) => {
-                attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation).await
+                attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.report_work).await
             }
             (Reading::Catalog(_), Some(position)) => {
                 let min_cut = MinCut { position, until };
-                self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation).await
+                self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &scope, &self.cancellation, request.report_work).await
             }
             (Reading::Catalog(_), None) => {
-                self.attachment().adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation).await
+                self.attachment().adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation, request.report_work).await
             }
         };
         let (read, view) = read.map_err(|error| read_cut_refusal(database, request.at, &error))?;
@@ -384,7 +383,7 @@ impl ReadCall {
                 witnesses.push(witness);
             }
         }
-        let mut page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate, &witnesses, &tokens).await?;
+        let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
         if read.local_sections {
             for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
                 let Some(query) = query else { continue; };
@@ -1301,6 +1300,22 @@ mod tests {
             ).unwrap()
         }
 
+        #[tokio::test]
+        async fn report_work_adds_only_per_query_work_to_a_live_page() {
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
+            define(&writer).await;
+            let read = reading(&writer, epoch).await;
+            let plain = Arc::clone(&read).checked_read(typed_read()).await.unwrap().chunks.next().await.unwrap().unwrap();
+            let request = ReadRequest { report_work: true, ..typed_read() };
+            let mut profiled = read.checked_read(request).await.unwrap().chunks.next().await.unwrap().unwrap();
+            let work = std::mem::take(&mut profiled.work);
+            assert_eq!(profiled, plain);
+            let [work] = work.as_slice() else { panic!("expected one query work report") };
+            assert_eq!(work.access, proto::query_work::AccessPath::PlaceSeek as i32);
+            assert_eq!((work.rows_examined, work.rows_returned), (0, 0));
+        }
+
         #[test]
         fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
             let det = deterministic();
@@ -1671,11 +1686,11 @@ mod tests {
                 rtdb_database::feeds::AdapterReadEvidence::Digest,
                 rtdb_database::feeds::AdapterReadEvidence::Exact,
             ] {
-                let refused = follower.adapter_read(Vec::new(), None, evidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.err()
+                let refused = follower.adapter_read(Vec::new(), None, evidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.err()
                     .expect("a replica refuses a head read");
                 assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
             }
-            writer.adapter_read(Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new())
+            writer.adapter_read(Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new(), false)
                 .await.expect("the writer answers a head read at its confirmed head");
         }
 

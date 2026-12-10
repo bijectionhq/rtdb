@@ -435,10 +435,10 @@ impl PlacedDatabase {
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
     pub async fn adapter_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, at, evidence, scope, cancellation).await
+        self.typed_read(queries, at, evidence, scope, cancellation, report_work).await
     }
 
     /// Every query answered at the database's admitted cut, at or above `min_cut`: a followed database's applied head
@@ -446,9 +446,9 @@ impl PlacedDatabase {
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
     pub async fn adapter_read_at_least(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        scope: &ReaderScope, cancellation: &CancellationToken,
+        scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, scope, cancellation).await
+        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, scope, cancellation, report_work).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -456,7 +456,7 @@ impl PlacedDatabase {
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
+        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
@@ -470,12 +470,12 @@ impl PlacedDatabase {
                 TypedCut::ExactApplied(min_cut)
             }
         };
-        self.typed_read(queries, at, evidence, scope, cancellation).await
+        self.typed_read(queries, at, evidence, scope, cancellation, report_work).await
     }
 
     async fn typed_read(
         &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
-        scope: &ReaderScope, cancellation: &CancellationToken,
+        scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
@@ -531,7 +531,7 @@ impl PlacedDatabase {
                         self.handle.shard_reads().await?
                     } else { None };
                     let rows = read_typed_at(
-                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)),
+                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), report_work,
                     ).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }).await

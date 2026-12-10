@@ -21,7 +21,6 @@ impl BoundHeads {
         if queries.iter().any(|query| query.query.predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let tables: Vec<_> = queries.iter().map(|query| query.query.predicate.table.table_ref()).collect();
         let (pool, scope) = self.sealed_read_scope(id).await?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
@@ -36,7 +35,7 @@ impl BoundHeads {
             return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) }));
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
-        let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope).await.map_err(|error| {
+        let read = read_typed(sealed.head(), &sealed.files(), &queries, Some(at), &scope, request.report_work).await.map_err(|error| {
             if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) {
                 Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named.clone()) })
             } else {
@@ -57,7 +56,7 @@ impl BoundHeads {
             })?;
             cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
         };
-        let page = typed_read_page(cut, &read, &tables, Some(evidence), request.preparation_estimate, &[], &tokens).await?;
+        let page = typed_read_page(cut, &read, Some(evidence), &[], &tokens).await?;
         // The hold and the authority are confirmed again after the read, so a page never outlives either.
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
         if self.sealed_read_scope(id).await? != (pool, scope) {

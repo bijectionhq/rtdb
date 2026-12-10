@@ -199,6 +199,14 @@ fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
     request
 }
 
+/// The query admission charges the request without its observational flag.
+fn read_request_bytes(request: &mut proto::ReadRequest) -> usize {
+    let report_work = std::mem::take(&mut request.report_work);
+    let bytes = request.encoded_len();
+    request.report_work = report_work;
+    bytes
+}
+
 /// A data client over the peer relay to the writer's node.
 async fn relay(peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status> {
     use hyper_util::rt::TokioIo;
@@ -509,7 +517,7 @@ impl DataService {
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
         let (request_metadata, _, mut body) = request.into_parts();
-        let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let charged = charge(admitted.memory(), read_request_bytes(&mut body), 32)?;
         rtdb_adapter_api::typed::pin_typed_read(&mut body)?;
         verbs::data::read(&body)?;
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &body)?;
@@ -1134,6 +1142,19 @@ impl Service<http::Request<Body>> for DataService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_work_changes_neither_the_charged_request_nor_peer_cut_admission() {
+        let mut plain = proto::ReadRequest { database: "orders".into(), ..Default::default() };
+        let mut profiled = proto::ReadRequest { report_work: true, ..plain.clone() };
+        let basis = Cut::new([2; 16], 42);
+        let mut metadata = MetadataMap::new();
+        metadata.insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
+        assert!(profiled.encoded_len() > plain.encoded_len());
+        assert_eq!(read_request_bytes(&mut plain), read_request_bytes(&mut profiled));
+        assert!(profiled.report_work);
+        assert_eq!(peer_read_index(true, &metadata, &plain).unwrap(), peer_read_index(true, &metadata, &profiled).unwrap());
+    }
 
     #[test]
     fn only_a_peer_can_supply_a_single_certified_head_cut() {

@@ -315,7 +315,13 @@ entity SealedSnapshotRead {
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
--- Physical read estimates that include hidden rows are not delivered to a restricted reader.
+-- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.
+-- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
+-- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
+-- Expired, obsolete and fork-capped versions and payload-free carries contribute no count.
+-- Work reporting changes neither the answer, cut, cursor, evidence, admission, charges nor cache keys.
+-- An unprofiled read collects no work, creates no report and reads no reporting clock.
+-- Physical pages, bytes and versions decoded stay in operator telemetry.
 -- Change feeds filter the keys and images of protected events as well as their row payloads.
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.
 -- Sealed reads use the request's authority.

@@ -419,7 +419,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false)
     };
     assert!(bounded(Some(below), None).await.is_ok());
     assert!(bounded(None, Some(below)).await.is_ok());
@@ -515,7 +515,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
-        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation)
+        attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false)
     };
     let (rows, delivery) = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
@@ -530,7 +530,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let child = Arc::new(cell.writer(child_db.0, 3).await);
     let live = rtdb_database::serving::PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
     let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
-        &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation).await.unwrap();
+        &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
@@ -789,7 +789,7 @@ fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
             staged: None,
             section_after: None,
         }],
-        preparation_estimate: false,
+        report_work: true,
     }
 }
 
@@ -858,9 +858,10 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let follower = rtdb_session::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(follower, Arc::clone(&cell.memory)));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
         let head = rtdb_database::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
-        let live = rtdb_database::feeds::read_typed(&head, follower.placed().files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
+        let live = rtdb_database::feeds::read_typed(&head, follower.placed().files(), std::slice::from_ref(&query), Some(second), &scope, false).await.unwrap();
         let (followed, _) = follower.placed().adapter_read_replica(
             vec![query.clone()], bound, until, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel,
+            false,
         ).await.unwrap();
         for answer in [&live.answers[0].answer, &followed.answers[0].answer] {
             assert!(matches!(answer, rtdb_typed::query::Answer::Count(count) if *count == expected));
@@ -900,6 +901,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let authorized = route.bind(access(read.with(Right::ReadProtected)), None);
     let filtered = restricted.sealed_read(count_at(db, floor_pos)).await.unwrap();
     assert_eq!(counted(&filtered), 0);
+    assert_eq!((filtered.work[0].rows_examined, filtered.work[0].rows_returned), (0, 0));
     let filtered = page(restricted.sealed_changes(sealed_request(db, floor_pos, None, 10)).await.unwrap());
     assert!(events(&filtered).is_empty());
     let visible = page(authorized.sealed_changes(sealed_request(db, floor_pos, None, 10)).await.unwrap());
@@ -907,6 +909,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let at_floor = authorized.sealed_read(count_at(db, floor_pos)).await.unwrap();
     assert_eq!(at_floor.cut.as_ref().unwrap().position, floor_pos);
     assert_eq!(counted(&at_floor), 2, "the snapshot at the floor holds the rows written through it");
+    assert_eq!((at_floor.work[0].rows_examined, at_floor.work[0].rows_returned), (2, 0));
     let evidence = at_floor.evidence.as_ref().unwrap();
     assert!(matches!(evidence.anchor, Some(proto::read_cut_evidence::Anchor::Record(_))));
     let sealed = evidence.sealed.as_ref().unwrap();

@@ -31,7 +31,7 @@
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
-        "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(\\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
+        "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(move \\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
         "staged additions obey the time and the reader's visibility": "query\\.staged\\.additions\\(time\\.0\\)\\.filter\\(move \\|row\\| access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\)\\)"
       }
     },

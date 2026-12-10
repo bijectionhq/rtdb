@@ -256,7 +256,13 @@ For label-restricted typed totals and text scoring, index entries name candidate
 The signed contributions of admitted versions determine totals and corpus statistics, and an unrestricted total reads its sections directly.
 A cached index block may contribute as a whole only when all its versions are admitted and none is erased.
 An invisible winning version still shadows the versions it supersedes.
-Typed read preparation returns the existing unavailable estimate if the requested work would include hidden versions.
+Live, replica and sealed typed reads return one `QueryWork` per query in request order when `report_work` is set.
+The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.
+A summary reports live inputs, and `rows_returned` counts row payloads rather than the contents of scalar or grouped results.
+`sections_read` counts contributing logical index views and is independent of files and compaction.
+The query's server time covers serving at the admitted cut and includes the shared seek for queries served from the same seek.
+The flag is outside query identity, cut admission, delivery evidence and memory charging.
+Physical seek and cache telemetry remains internal to RTDB.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.
 SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.
 A follower reads under the original caller's scope at its own admitted cut.

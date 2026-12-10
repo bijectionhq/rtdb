@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
-    rtdb_typed::read::AdapterWork,
 };
 use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit};
@@ -253,10 +252,9 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
 }
 
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
-/// name, the cut's `evidence` and, when `estimate` asks for it, the read's physical work over `tables`. The live read
-/// and the sealed read build their page here, so the two answer alike.
+/// name, the cut's evidence and any requested logical work. Live and sealed reads use the same projection.
 pub async fn typed_read_page(
-    cut: proto::Cut, read: &AdapterRows, tables: &[TableRef], evidence: Option<proto::ReadCutEvidence>, estimate: bool,
+    cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
     witnesses: &[Option<Vec<u8>>], tokens: &rtdb_database::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
@@ -272,7 +270,6 @@ pub async fn typed_read_page(
         answers.push(typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
             .map_err(|_| Reason::Unavailable(proto::Empty {}))?);
     }
-    let preparation = estimate.then(|| preparation(tables, &read.work, read.memory.limit_bytes()));
     let mut defined = std::collections::BTreeSet::new();
     let definitions = read.answers.iter()
         .filter(|answer| defined.insert(answer.def.table.clone()))
@@ -283,42 +280,42 @@ pub async fn typed_read_page(
         answers,
         complete: true,
         evidence,
-        preparation,
+        work: read.work.iter().map(query_work).collect(),
         register_version: read.register.version(),
         register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
         definitions,
     })
 }
 
-/// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
-/// queries name, so no figure counts a row at another place, and each query may return at most the versions its seeks
-/// decoded. Both the scan and the ordered figure are that seek: no read scans a table whole.
-fn preparation(queried: &[TableRef], work: &BTreeMap<TableRef, AdapterWork>, memory: u64) -> proto::PhysicalReadEstimate {
-    use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
+fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
+    use proto::query_work::AccessPath as Wire;
+    use rtdb_typed::read::AccessPath;
 
-    let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
-    let pages = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_pages));
-    let decoded = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_versions));
-    let mut rows = 0u64;
-    for table in queried {
-        let Some(work) = work.get(table) else { return unavailable };
-        rows = rows.saturating_add(work.ordered_versions);
-    }
-    let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
-    let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
-    let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
-    let sought = proto::PhysicalWork {
-        blocks: bound(Bound::Exact(pages)),
-        versions: bound(Bound::Exact(decoded)),
-        object_requests: stored(pages == 0),
-        object_bytes: stored(pages == 0),
-        local_bytes: stored(pages == 0),
-        peer_bytes: stored(pages == 0),
-        decoded_bytes: stored(decoded == 0),
-        retained_bytes: retained(decoded),
+    let access = match work.access {
+        AccessPath::NoAccess => Wire::NoAccess,
+        AccessPath::PlaceSeek => Wire::PlaceSeek,
+        AccessPath::OrderedIndexSeek => Wire::OrderedIndexSeek,
+        AccessPath::UnitsSeek => Wire::UnitsSeek,
+        AccessPath::WholeTable => Wire::WholeTable,
+        AccessPath::Text => Wire::Text,
+        AccessPath::VectorExact => Wire::VectorExact,
+        AccessPath::VectorApproximate => Wire::VectorApproximate,
+        AccessPath::Spatial => Wire::Spatial,
+        AccessPath::Fuse => Wire::Fuse,
+        AccessPath::Total => Wire::Total,
     };
-    let compared = Compared { scan: Some(sought.clone()), ordered: Some(sought), row_upper_bound: rows, memory_bytes: memory };
-    proto::PhysicalReadEstimate { estimate: Some(Estimate::Compared(compared)) }
+    proto::QueryWork {
+        access: access as i32,
+        index: work.index.clone(),
+        secondary_index: work.secondary_index.clone(),
+        index_entries: work.index_entries,
+        rows_examined: work.rows_examined,
+        rows_returned: work.rows_returned,
+        ranked_candidates: work.ranked_candidates,
+        sections_read: work.sections_read,
+        serve_ns: work.serve_ns,
+        exact: work.exact,
+    }
 }
 
 /// The frame identity of a cut: its frame's digest, or genesis at position zero, with the writer's seal of a tip at or

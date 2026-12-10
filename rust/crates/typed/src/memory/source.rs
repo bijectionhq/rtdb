@@ -17,7 +17,7 @@ use crate::{
         section::{EraseMask, IndexRead, Section, SectionKey},
     },
     model::{Defined, TableName},
-    read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, Seek, VectorRouting},
+    read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting},
     seek::{places_key, units_key},
 };
 
@@ -101,7 +101,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn prepare_units(&mut self, _: &BTreeSet<TableRef>) -> Result<()> { Ok(()) }
 
-    async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Seek<Vec<u8>>> {
+    async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut Budget) -> Result<Vec<Vec<u8>>> {
         let table = &self.state.tables[table];
         let mut keys = BTreeSet::new();
         for (key, history) in &table.rows {
@@ -119,15 +119,14 @@ impl SectionSource for MemorySections<'_> {
         }
         let entries = keys.into_iter().filter(|key| ranges.iter().any(|range| inside(range, key))).collect::<Vec<_>>();
         for entry in &entries { budget.charge(entry.len() as u64)?; }
-        Ok(Seek { entries, pages: 0, versions: 0 })
+        Ok(entries)
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Seek<Vec<(VersionId, AdapterRow)>>> {
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         let table = &self.state.tables[&def.def.table];
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
         let mut entries = Vec::new();
-        let mut versions = 0;
         for range in ranges {
             let mut rows = Vec::new();
             for (_, history) in table.rows.range(range.0.clone()..).take_while(|(key, _)| inside(&range, key)) {
@@ -135,13 +134,12 @@ impl SectionSource for MemorySections<'_> {
                     if row.live_at(live_at.unwrap_or(self.cut.system_time).0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
                         rows.push((event.version, (row, event.origin(self.database))));
-                        versions += 1;
                     }
                 }
             }
             entries.push(rows);
         }
-        Ok(Seek { entries, pages: 0, versions })
+        Ok(entries)
     }
 
     async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
