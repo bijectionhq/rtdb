@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(verification): bind placed SQL moves through the RETURNING projection` (fx-a9). Built: no. From the repo root run `cargo test --locked -p rtdb-host --test wire update_returning_moves_each_placed_row_from_its_own_iid`.
+
 - `Wire VectorSpec.recall ANN probing, SQL RETURNING/window support, and audit-debt fixes (unverified)`.
   Verify the vector member-range selection and exact emission, search and spatial partition admission, SQL window binding and execution, mutation projection and pgwire portal delivery, and rootless declared-loss collection.
   EQUIV-RECOVER still requires the Logkeeper bounded successor transition and keeper-authorized rootless disposal.

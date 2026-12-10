@@ -764,6 +764,35 @@ async fn pgwire_returns_inserted_updated_and_deleted_rows_and_resumes_a_returnin
 }
 
 #[tokio::test]
+async fn update_returning_moves_each_placed_row_from_its_own_iid() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let create = client.query("CREATE TABLE orders (_id BIGINT, customer BIGINT) PLACE BY (customer)").await;
+    assert_eq!(tags(&create), b"CZ");
+    let insert = client.query("INSERT INTO orders (_id, customer) VALUES (1, 10), (2, 20)").await;
+    assert_eq!(tags(&insert), b"CZ");
+
+    let moved = client.query(
+        "UPDATE orders SET customer = 30 WHERE _id IN (1, 2) RETURNING _id AS doc, customer AS read_at",
+    ).await;
+    assert!(!tags(&moved).contains(&b'E'));
+    let expected = [
+        vec![Some(b"1".to_vec()), Some(b"30".to_vec())],
+        vec![Some(b"2".to_vec()), Some(b"30".to_vec())],
+    ];
+    let mut returned = rows(&moved);
+    returned.sort();
+    assert_eq!(returned, expected);
+
+    let stored = client.query("SELECT _id, customer FROM orders ORDER BY _id, customer").await;
+    assert!(!tags(&stored).contains(&b'E'));
+    assert_eq!(rows(&stored), expected);
+
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn binary_bind_parameters_and_result_formats_use_declared_oids() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

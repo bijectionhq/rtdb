@@ -5089,10 +5089,18 @@ class ShellTests(unittest.TestCase):
              "put_columns(input, true, returning.as_ref())", "put_columns(input, false, returning.as_ref())"),
             ("an update's put keeps the iid each row was read at",
              "rows(table, input, RowKind::Put { read_at }, returning.map", "rows(table, input, RowKind::Put { read_at: None }, returning.map"),
+            ("an update's put keeps the iid each row was read at",
+             "field.name == name && is_write_column(field, returning)).map(Field::expression)",
+             "field.name == name).map(Field::expression)"),
+            ("an update's put keeps the iid each row was read at",
+             "expressions.extend(returned_expressions(returning));\n    Ok((Arc::new(input.project(expressions)?), read_at))",
+             "expressions.splice(..0, returned_expressions(returning));\n    Ok((Arc::new(input.project(expressions)?), read_at))"),
             ("the batched path is told whether the put is an update's",
              "                        read_at.is_some(),", "                        false,"),
             ("an update's put stages its moves at the column of the field its rows were read at",
              "mutation, read_at, memory)?", "mutation, None, memory)?"),
+            ("an update's put stages its moves at the column of the field its rows were read at",
+             "(0..at).collect::<Vec<_>>()", "(0..at).rev().collect::<Vec<_>>()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
