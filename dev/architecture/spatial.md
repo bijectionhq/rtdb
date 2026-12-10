@@ -9,8 +9,10 @@ The same kernel owns the spatial operation grammar, typed operand evaluation, ra
 Native value and WKB inputs share admission through borrowed views.
 Cube-face cell covers supply both index keys and geometry generator covers.
 `rtdb-spatial` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
-A build writes one format 5 object per owner on the shared packed `CowTree`, keyed `posting key ‖ iid ‖ system_from ‖ valid_from ‖ valid_to`, one row per covering key the kernel's `Location::keys` assigns.
-A null location has no posting, and a put whose location the kernel refuses is counted in the receipt instead.
-The reader prepares the region, takes the predicate's cover (`Predicate::cover`), scans each inclusive key range, and checks live rows against the same cover; the host then evaluates `spatial_match` exactly on the resolved rows at the captured cut.
-It declines to exact scan for refused or null operands, a predicate with no cover, a refused stored or live location, an uncovered owner, or more than 100k candidates.
-A missing or corrupt object also posts a repair.
+The SQL reader takes signed posting keys from the active declaration at the admitted capture.
+Each posting is identified by its version, partition values and cover key.
+A null location contributes no posting, and a non-null location without a derivable cover contributes a candidate for exact evaluation.
+The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
+The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
+Signed sections use the shared file repair and erasure path.
+The legacy Format 5 builder remains registered pending removal of the derived jobs.

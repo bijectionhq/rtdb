@@ -14,6 +14,11 @@ use rtdb_plan::ClaimProvider;
 use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, ReadOutcome, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
+/// Whether binding and execution both take the declaration from the admitted section read.
+pub(crate) fn reads_signed_sections(kind: &KindId) -> bool {
+    *kind == rtdb_format::ordered_index_key::ORDERED_KIND || *kind == rtdb_format::spatial_index_spec::SPATIAL_KIND
+}
+
 /// Metric name for the single host counter tracking every side-index partition decline (`{kind, reason}`, K-18).
 pub const SIDE_INDEX_DECLINE_METRIC: &str = "side_index_decline";
 

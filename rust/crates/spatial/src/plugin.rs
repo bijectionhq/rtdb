@@ -2,21 +2,31 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::{
-    cow_tree::ResidencyPageReader,
+    index::sql::captured_sections,
     derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
 use rtdb_format::{
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    ordered_index_key::KeyCodec,
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
 };
 use rtdb_geometry::GeometryWork;
-use rtdb_typed::index::spatial::{Location, Predicate, WORK_BYTES, WORK_STEPS};
+use rtdb_typed::{
+    derive::sliced_entry_key,
+    index::{
+        section::{ScanDirection, SignedEntry},
+        spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, Location, Predicate, WORK_BYTES, WORK_STEPS},
+    },
+};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
-use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{Iid, TableRef}, numeric, time::EventOp, value::Value};
+use rtdb_value::{
+    error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{ordered_place, prefix_range, split_ordered_place},
+    numeric, value::Value,
+};
 
-use crate::postings::{self, Keys, SpatialReceipt};
+use crate::postings;
 
 pub const SPATIAL_FORMAT: FormatGeneration = FormatGeneration::new(postings::FORMAT_VERSION).unwrap();
 
@@ -256,163 +266,90 @@ impl ClaimProvider for SpatialClaimProvider {
 
 pub struct SpatialReader;
 
-fn declined(decline: Decline) -> Result<ReadOutcome> {
-    Ok(ReadOutcome::Decline(decline))
-}
-
 fn cancelled() -> Anomaly {
     Anomaly::from_code(crate::errors::CANCELLED, "Spatial index read cancelled")
+}
+
+/// Computes a conservative cover when the scalar can use one.
+fn cover(
+    payload: &SpatialClaimPayload, partition: &PartitionReadContext<'_>,
+) -> Result<Option<Vec<rtdb_geometry::KeyRange>>> {
+    let (Value::Binary(region), Value::Utf8(operation)) =
+        (payload.region.resolve(partition)?, payload.operation.resolve(partition)?)
+    else { return Ok(None); };
+    let radius = match payload.radius.as_ref().map(|operand| operand.resolve(partition)).transpose()? {
+        None | Some(Value::Null | Value::Undefined) => None,
+        Some(value) => {
+            let Some(number) = numeric::number(value) else { return Ok(None); };
+            Some(number)
+        }
+    };
+    let Ok(predicate) = Predicate::parse(operation, radius, false) else { return Ok(None); };
+    if predicate.cover_predicate().is_none() || matches!(predicate, Predicate::Nearest { .. }) {
+        return Ok(None);
+    }
+    let Some(_work_reservation) = partition.memory.try_reserve(WORK_BYTES) else { return Ok(None); };
+    let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+    let Ok(region) = Location::decode(region, &mut work) else { return Ok(None); };
+    if predicate.validate_region(&region).is_err() { return Ok(None); }
+    let Ok(prepared) = predicate.prepare_geometry(region.geometry, &mut work, |_, _| Ok(())) else {
+        return Ok(None);
+    };
+    Ok(predicate.cover(&prepared, &mut work).ok().flatten())
+}
+
+fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geometry::KeyRange]>) -> Result<bool> {
+    let corrupt = || Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
+    let (_, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+    for _ in 0..partitions { KeyCodec::decode_atom(&mut rest)?; }
+    match rest.split_first().ok_or_else(corrupt)? {
+        (&GEOMETRY_RESIDUAL, id) => {
+            let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
+            if !rest.is_empty() { return Err(corrupt()); }
+            Ok(true)
+        }
+        (&COVERING_GEOMETRY, posting) => {
+            let (key, id) = posting.split_first_chunk::<8>().ok_or_else(corrupt)?;
+            let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
+            if !rest.is_empty() { return Err(corrupt()); }
+            let key = (u64::from_be_bytes(*key) ^ (1 << 63)) as i64;
+            Ok(cover.is_none_or(|ranges| ranges.iter().any(|range| range.start <= key && key <= range.end)))
+        }
+        _ => Err(corrupt()),
+    }
 }
 
 #[async_trait]
 impl IndexReader for SpatialReader {
     fn kind(&self) -> KindId { SPATIAL_KIND }
 
-    /// Answers the iids whose location has a posting key in the region's cover: a superset of the rows the claimed
-    /// `spatial_match` is true for. Declines whenever the exact route could answer differently: operands the kernel
-    /// refuses or nulls, a predicate with no cover, an owner holding a refused location, an uncovered owner, or a
-    /// live row the kernel refuses.
     async fn read(
         &self,
         claim: &AccessClaim,
         declaration: &IndexDeclaration,
         partition: &PartitionReadContext<'_>,
     ) -> Result<ReadOutcome> {
-        let _spec = SpatialSpec::decode(&declaration.spec)?;
         let payload = SpatialClaimPayload::decode(&claim.payload)?;
-        let Some(column) = declaration.columns.first() else { return declined(Decline::NotCovered) };
-        let (Value::Binary(region), Value::Utf8(operation)) =
-            (payload.region.resolve(partition)?, payload.operation.resolve(partition)?)
-        else {
-            return declined(Decline::NotCovered);
-        };
-        let radius = match &payload.radius {
-            None => None,
-            Some(radius) => match radius.resolve(partition)? {
-                Value::Null | Value::Undefined => None,
-                value => match numeric::number(value).filter(|radius| radius.is_finite() && *radius >= 0.0) {
-                    Some(radius) => Some(radius),
-                    None => return declined(Decline::NotCovered),
-                },
-            },
-        };
-        let Ok(predicate) = Predicate::parse(operation, radius, false) else { return declined(Decline::NotCovered) };
-        if matches!(predicate, Predicate::Nearest { .. }) {
-            return declined(Decline::NotCovered);
-        }
-        let Some(work_reservation) = partition.memory.try_reserve(WORK_BYTES) else {
-            return declined(Decline::OverBudget);
-        };
-        // The region's cover, computed and its geometry work released before any read.
-        let ranges = {
-            let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-            let Ok(region) = Location::decode(region, &mut work) else { return declined(Decline::NotCovered) };
-            if predicate.validate_region(&region).is_err() {
-                return declined(Decline::NotCovered);
-            }
-            let Ok(prepared) = predicate.prepare_geometry(region.geometry, &mut work, |_, _| Ok(())) else {
-                return declined(Decline::NotCovered);
-            };
-            let Ok(Some(ranges)) = predicate.cover(&prepared, &mut work) else { return declined(Decline::NotCovered) };
-            ranges
-        };
-        drop(work_reservation);
-
-        if partition.snapshot().trie_catalog().fork_capped() {
-            return declined(Decline::NotCovered);
-        }
-        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
-            return declined(Decline::NotCovered);
-        };
-        let expected_digest = postings::spec_digest(&declaration.table, column, &declaration.spec);
-        let tries = partition.snapshot().trie_catalog().current_tries(&declaration.table);
-        let mut owners = Vec::with_capacity(tries.len());
-        for trie in tries {
-            let resolved_view = trie.owner_view();
-            let Some(record) = trie.artefacts.iter().find(|record| {
-                record.kind() == SPATIAL_KIND.as_str()
-                    && record.typed_format_generation() == Some(SPATIAL_FORMAT)
-                    && record.definition_version() == declaration.generation as i64
-                    && record.typed_owner_view() == resolved_view
-            }) else {
-                return declined(Decline::NotCovered);
-            };
-            let object = trie.artefact_key(&table_entry.slug, record)?;
-            let receipt = match SpatialReceipt::decode(record.stats()) {
-                Ok(receipt) if receipt.spec_digest == expected_digest => receipt,
-                _ => return declined(Decline::corrupt(&object)),
-            };
-            if receipt.refused > 0 {
-                return declined(Decline::NotCovered);
-            }
-            owners.push((object, receipt));
-        }
-
-        let mut candidates: BTreeSet<Iid> = BTreeSet::new();
+        if partition.cancellation.is_cancelled() { return Err(cancelled()); }
+        let cover = cover(&payload, partition)?;
+        let range = prefix_range(ordered_place(b""));
+        let held = captured_sections(
+            partition.partition.read(), partition.storage, partition.memory, declaration, 0, &range,
+        ).await?;
+        let read = held.read();
+        let now = partition.partition.read().cut().system_time.0;
+        let mut candidates = BTreeSet::new();
         let mut charge = partition.memory.reserve(0)?;
-        let mut add = |iid| {
-            let allocation = Arc::get_mut(&mut charge).expect("the reader owns the candidate reservation");
-            if !candidates.contains(&iid) {
+        let allocation = Arc::get_mut(&mut charge).expect("the reader owns the candidate reservation");
+        for entry in read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now) {
+            if partition.cancellation.is_cancelled() { return Err(cancelled()); }
+            let iid = Iid(entry.version.iid);
+            if !candidates.contains(&iid) && meets_cover(entry, declaration.partition_columns.len(), cover.as_deref())? {
                 allocation.grow_to(allocation.bytes().saturating_add(64))?;
                 candidates.insert(iid);
             }
-            Ok::<_, Anomaly>(())
-        };
-        for (object, receipt) in owners {
-            if partition.cancellation.is_cancelled() {
-                return Err(cancelled());
-            }
-            let Some(root) = &receipt.root else { continue };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
-            for range in &ranges {
-                let collect = postings::visit(&pages, root, *range, partition.memory, |posting| {
-                    if partition.cancellation.is_cancelled() {
-                        return Err(cancelled());
-                    }
-                    if posting.meets(partition.bounds) {
-                        add(posting.iid)?;
-                    }
-                    Ok(())
-                }).await;
-                if let Err(error) = collect {
-                    return declined(Decline::of_read_error(&object, error)?);
-                }
-            }
         }
-
-        // Cover live segments in the captured snapshot.
-        for segment in partition.snapshot().iter_segments(&declaration.table) {
-            for (batch, start) in segment.batches_from(0) {
-                for offset in start..batch.len() {
-                    if offset % 128 == 0 && partition.cancellation.is_cancelled() {
-                        return Err(cancelled());
-                    }
-                    let event = batch.view().borrow_event(offset)?;
-                    let header = event.header();
-                    if header.op != EventOp::Put
-                        || header.valid_time.lower().0 >= partition.bounds.valid_time.upper().0
-                        || header.valid_time.upper().0 <= partition.bounds.valid_time.lower().0
-                        || header.system_from.0 >= partition.bounds.system_time.upper().0
-                    {
-                        continue;
-                    }
-                    match postings::event_keys(&event, column)? {
-                        Keys::Null => {}
-                        Keys::Refused => return declined(Decline::NotCovered),
-                        Keys::Covering(keys) => {
-                            if postings::covered(&keys, &ranges) && add(header.iid).is_err() {
-                                return declined(Decline::OverBudget);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        match CandidateIids::from_set(candidates, partition.memory) {
-            Ok(candidates) => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(candidates))),
-            Err(error) if error.kind == Kind::Busy(BusyKind::ResourceExhausted) => declined(Decline::OverBudget),
-            Err(error) => Err(error),
-        }
+        Ok(ReadOutcome::Answer(IndexAnswer::Candidates(CandidateIids::from_set(candidates, partition.memory)?)))
     }
 }
 
@@ -474,6 +411,35 @@ pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_spatial_candidates_match_inclusive_cover_and_keep_residual_rows() {
+        use rtdb_format::ordered_index_key::AtomRef;
+        use rtdb_typed::index::{
+            projection::VersionId,
+            section::{Sign, Summary, ValidSlice},
+            spatial::covering_key,
+        };
+        use rtdb_value::index_key::ordered_bytes;
+
+        let version = VersionId { iid: [7; 16], system_from: 10, ordinal: 1 };
+        let posting = |body: &[u8]| {
+            let mut key = ordered_place(b"");
+            KeyCodec::encode_atom(AtomRef::Text("east"), &mut key);
+            key.extend_from_slice(body);
+            ordered_bytes(&version.iid, &mut key);
+            version.encode(&mut key);
+            ValidSlice { from: 0, to: 50 }.append(&mut key);
+            SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: vec![], summary: Summary::default() }
+        };
+        let cover = [rtdb_geometry::KeyRange { start: 5, end: 15 }];
+        assert!(meets_cover(&posting(&covering_key(5)), 1, Some(&cover)).unwrap());
+        assert!(meets_cover(&posting(&covering_key(15)), 1, Some(&cover)).unwrap());
+        assert!(!meets_cover(&posting(&covering_key(16)), 1, Some(&cover)).unwrap());
+        assert!(meets_cover(&posting(&covering_key(16)), 1, None).unwrap());
+        assert!(meets_cover(&posting(&[GEOMETRY_RESIDUAL]), 1, Some(&[])).unwrap());
+        assert!(meets_cover(&posting(&[2]), 1, None).is_err());
+    }
 
     #[test]
     fn spatial_spec_codec_accepts_tagged_wkb_and_rejects_unknown_encoding() {

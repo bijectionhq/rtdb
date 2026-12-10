@@ -3,7 +3,7 @@ use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
-use rtdb_format::ordered_index_key::ORDERED_KIND;
+use crate::side_indexes::reads_signed_sections;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
@@ -97,7 +97,7 @@ impl ScanCursor {
             scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
         }).collect();
         let active_claim = scan.access.claim()
-            .filter(|claim| accelerate || (scan.nullness.is_empty() && !restricted && claim.kind == ORDERED_KIND))
+            .filter(|claim| accelerate || (scan.nullness.is_empty() && !restricted && reads_signed_sections(&claim.kind)))
             .and_then(|claim| {
                 execution
                     .context
@@ -120,14 +120,14 @@ impl ScanCursor {
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
-                let declaration = if claim.kind == ORDERED_KIND {
+                let declaration = if reads_signed_sections(&claim.kind) {
                     partition.read().definition(&scan.table.name.table)
                         .and_then(|definition| definition.side_indexes.get(&claim.declaration_name))
                 } else {
                     snapshot.table_catalog().index_declaration(&scan.table.name.table, &claim.declaration_name)
                 }.filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation);
                 let outcome = match declaration {
-                    Some(_) if claim.kind != ORDERED_KIND && !side_indexes_apply(snapshot) => Ok(ReadOutcome::Decline(Decline::NotCovered)),
+                    Some(_) if !reads_signed_sections(&claim.kind) && !side_indexes_apply(snapshot) => Ok(ReadOutcome::Decline(Decline::NotCovered)),
                     Some(declaration) => {
                         let read_context = PartitionReadContext {
                             database: &scan.table.name.database,
@@ -140,7 +140,7 @@ impl ScanCursor {
                         };
                         reader.read(claim, declaration, &read_context).await
                     }
-                    None if claim.kind == ORDERED_KIND => Err(rtdb_fold_persisted::index::section_missing(&scan.table.name.table)),
+                    None if reads_signed_sections(&claim.kind) => Err(rtdb_fold_persisted::index::section_missing(&scan.table.name.table)),
                     None => Ok(ReadOutcome::Decline(Decline::NotCovered)),
                 };
                 match decline_policy.decide(&scan.table.name.database, &claim.kind, &scan.table.name.table, outcome)? {

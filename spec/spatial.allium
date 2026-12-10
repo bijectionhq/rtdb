@@ -1,6 +1,5 @@
 -- allium: 3
--- Spatial subsystem: tagged-WKB spatial postings, deterministic covering keys,
--- authenticated posting directories, and exact geometric refinement at the captured cut.
+-- Spatial subsystem: signed tagged-WKB postings and exact geometric refinement at the captured cut.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read
@@ -22,43 +21,24 @@ value SpatialDefinition {
 
 entity SpatialPostings {
     definition: SpatialDefinition
-    owner_view: catalog/OwnerView
-    directory_digest: Bytes
-    digest_valid: Boolean
+    projection_identity: Bytes
+    table_generation: Integer
     present: Boolean
-    -- Format 5: one owner's posting keys on the shared packed CowTree; puts whose location the kernel refuses are counted, not posted.
-    format_generation: Integer
-    refused_rows: Integer
-    last_routed_exact: Boolean
+    digest_valid: Boolean
 }
 
 value SpatialClaimOperands {
-    -- The region, operation and optional radius of the claimed spatial_match conjunct, literal or bound parameter, resolved at read.
-    accepted: Boolean
+    -- The region, operation and radius of the claimed spatial_match conjunct are resolved at the read.
     has_cover: Boolean
 }
 
--- Partition reads visit posting ranges incrementally and admit each distinct candidate under the query memory budget.
--- Capacity refusal is reported as OverBudget and the partition uses the exact route.
-
 ---- Rules
 
-rule PublishSpatialPostings {
-    -- A posting object is a deterministic function of the trie's tagged-WKB geometry and partition columns,
-    -- published immutably with an authenticated directory digest before the catalog records its receipt.
-    when: SpatialPostingsPublished(postings, view, digest)
-    requires: postings.definition.generation > 0
-
-    ensures:
-        postings.owner_view = view
-        postings.directory_digest = digest
-        postings.digest_valid = true
-        postings.present = true
-}
-
 rule SpatialCandidatesNarrowExactResolution {
-    -- Candidate-superset instance of read.CandidatesNarrowResolution: covering keys include every visible
-    -- geometry satisfying a positive topology predicate at the cut, and exact refinement evaluates on resolved rows.
+    -- A valid cover contains the posting keys of every geometry that can satisfy its predicate.
+    -- A non-null location without a derivable cover enters the candidate set for exact evaluation.
+    -- An operation without a usable cover tests every indexed non-null location.
+    -- Exact refinement runs on the resolved rows at the same cut.
     when: SpatialScanExecuted(postings, snapshot, candidates, visible_matches)
     requires: postings.present
         and postings.digest_valid
@@ -68,39 +48,4 @@ rule SpatialCandidatesNarrowExactResolution {
     ensures:
         for iid in visible_matches:
             candidates.contains(iid) and not snapshot.erased_iids.contains(iid)
-}
-
-rule DeclineSpatialPartition {
-    -- Pass K K-14: the reader declines whenever the exact route could answer differently or the cover cannot narrow:
-    -- operands the kernel refuses or nulls, a predicate with no cover (all, disjoint, outside, unknown, nearest),
-    -- an owner holding a refused location, or a live row the kernel refuses; the exact route then reports any refusal.
-    when: SpatialPartitionDeclined(postings, operands)
-    requires: not operands.accepted
-        or not operands.has_cover
-        or postings.refused_rows > 0
-        or not postings.present
-
-    ensures:
-        postings.last_routed_exact = true
-}
-
-rule AnswerSpatialPartitionFromCover {
-    -- A covered partition answers the iids with a posting key in the region's cover, live rows checked against the same cover.
-    when: SpatialPartitionAnswered(postings, operands)
-    requires: postings.present
-        and postings.digest_valid
-        and postings.format_generation == 5
-        and postings.refused_rows == 0
-        and operands.accepted
-        and operands.has_cover
-
-    ensures:
-        postings.last_routed_exact = false
-}
-
----- Invariants
-
-invariant CoveringPostingsNeverDropVisibleMatch {
-    for p in SpatialPostings:
-        p.present implies p.definition.generation > 0
 }
