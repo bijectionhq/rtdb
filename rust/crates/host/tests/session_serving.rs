@@ -1270,6 +1270,7 @@ fn notes_query(shape: rtdb_tx::typed::query::Shape) -> rtdb_tx::typed::query::Qu
         },
         shape,
         staged: Default::default(),
+        section_after: None,
     }
 }
 
@@ -1919,6 +1920,81 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
         assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"right" && note_text(row) == Some("a")));
         assert!(resume.is_none());
     }
+}
+
+#[tokio::test]
+async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{
+            filter::{Column, Compare, Filter, OrderKey},
+            model::{IndexDef, IndexKind, Value},
+            query::{AggregateFragment, Answer, Measure, MeasureFragment, Projection, Shape},
+        },
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    for (batch, start) in (0..4097).step_by(64).enumerate() {
+        let mutations = (start..(start + 64).min(4097)).map(|row| {
+            let key = format!("{row:04}");
+            note_write(key.as_bytes(), Some(&key))
+        }).collect();
+        clock.fetch_add(10, Ordering::SeqCst);
+        submit_typed!(&writer, epoch, (batch + 1) as u8, mutations);
+    }
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let order = vec![OrderKey { column: Column::Field("text".into()), descending: false }];
+    let mut rows = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
+    rows.predicate.filter = Some(Filter::Compare {
+        column: Column::Id, op: Compare::Eq, value: Value::Id(b"4096".to_vec()),
+    });
+    let mut groups = notes_query(Shape::Aggregate { group_by: vec!["text".into()], measures: vec![Measure::Count] });
+    let (page, _) = driver.adapter_read(
+        vec![rows.clone(), groups.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel,
+    ).await.unwrap();
+    let Answer::SectionRows { rows: first, resume } = &page.answers[0].answer else { panic!("expected sparse page") };
+    assert!(first.is_empty());
+    assert_eq!(resume.cut, page.cut.basis);
+    let tokens = driver.read_tokens();
+    let mut sealed = tokens.seal_section_cursor(resume).await.unwrap();
+    assert_eq!(&tokens.open_section_cursor(resume.cut, &sealed).await.unwrap(), resume);
+    rows.section_after = Some(tokens.open_section_cursor(resume.cut, &sealed).await.unwrap());
+    sealed[0] ^= 1;
+    assert!(tokens.open_section_cursor(resume.cut, &sealed).await.is_err());
+    let Answer::SectionAggregate { fragment: AggregateFragment::Groups(first), resume: Some(resume) } = &page.answers[1].answer
+        else { panic!("expected first group fragment") };
+    assert_eq!(first.len(), 4096);
+    assert_eq!(resume.cut, page.cut.basis);
+    groups.section_after = Some(resume.clone());
+    let (next, _) = driver.adapter_read(
+        vec![rows.clone(), groups], Some(page.cut.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+    ).await.unwrap();
+    let Answer::Rows { rows: last, resume: None } = &next.answers[0].answer else { panic!("expected final listing page") };
+    assert_eq!(last[0].0.id.as_slice(), b"4096");
+    let Answer::SectionAggregate { fragment: AggregateFragment::Groups(last), resume: None } = &next.answers[1].answer
+        else { panic!("expected last group fragment") };
+    assert_eq!(last.len(), 1);
+    assert_eq!(last[0].key, [Value::Utf8("4096".into())]);
+    assert_eq!(last[0].measures, [MeasureFragment::Value(Value::Int64(1))]);
+
+    rows.predicate.filter = None;
+    assert!(driver.adapter_read(
+        vec![rows], Some(page.cut.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel,
+    ).await.is_err());
 }
 
 #[tokio::test]

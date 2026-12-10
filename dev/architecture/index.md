@@ -79,6 +79,7 @@ A subsequent file repair uses the same retained history and derives the same con
   The section derives each block summary from its entries on first use.
   Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
   Covered typed aggregates use the same block summaries over ranges and prefixes of ordered row projections.
+  Their bounded section pages continue at an authenticated prefix position under the same retained cut.
   The R28 carry constructor admits a kept total only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   Whole-row unit coverage permits an ungrouped count per logical place.
   A carry contains its admitted group key and additive summary, with no row id or payload.

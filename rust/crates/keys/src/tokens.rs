@@ -32,6 +32,19 @@ impl TokenPayload for DerivedReadToken {
     }
 }
 
+/// An opaque work position for a typed section scan.
+pub struct SectionCursorToken;
+
+impl TokenPayload for SectionCursorToken {
+    const PURPOSE: &'static str = "rtdb.read/section-cursor/v1";
+    const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+    fn invalid() -> Anomaly {
+        let kind = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate);
+        Anomaly::from_code(kind.code(), "The section cursor does not match the retained read")
+    }
+}
+
 /// Unwrapped symmetric key material for one token key generation.
 #[derive(Clone)]
 pub struct TokenKeyMaterial {

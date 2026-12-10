@@ -33,7 +33,7 @@ impl Query {
             index: vector.index.clone(), vector: vector.vector.clone(), near: vector.near, project: project.clone(),
             limit: vector.limit, after: None,
         };
-        let component = |shape| Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone() };
+        let component = |shape| Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None };
         (component(text), component(vector))
     }
 

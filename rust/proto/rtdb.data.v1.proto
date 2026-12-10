@@ -880,6 +880,13 @@ message RankedCursor {
   sint64 valid_from_micros = 9;
 }
 
+// Continues a bounded section page at the same retained cut.
+// The authenticated position is opaque to the reader.
+message SectionCursor {
+  Cut cut = 1;
+  bytes token = 2;
+}
+
 message Query {
   message Rows {
     Projection project = 1;
@@ -997,6 +1004,7 @@ message Query {
     Fuse fuse = 21;
   }
   Staged staged = 8;
+  SectionCursor section_after = 22;
 }
 
 message ReadRequest {
@@ -1153,6 +1161,28 @@ message Answer {
     ReadFootprint footprint = 4;
   }
   message Groups { repeated Group groups = 1; }
+  message SectionPage {
+    message Measure {
+      oneof contribution {
+        TypedValue value = 1;
+        // Signed 128-bit big-endian sum, converted after all pages are merged.
+        bytes integer_sum = 2;
+      }
+    }
+    message Group {
+      repeated TypedValue key = 1;
+      repeated Measure measures = 2;
+    }
+    message Groups { repeated Group groups = 1; }
+    oneof fragment {
+      Rows rows = 1;
+      uint64 count = 2;
+      Groups groups = 3;
+    }
+    // Absent on the last aggregate fragment. Merge all fragments for an exact aggregate.
+    // An ordered row fragment may contain no rows before this continuation.
+    SectionCursor resume = 4;
+  }
   message Total {
     uint64 count = 1;
     // Exactly 16 bytes per sum, signed two's-complement, most significant
@@ -1182,6 +1212,7 @@ message Answer {
     Nearest nearest = 5;
     Total total = 20;
     Fused fused = 21;
+    SectionPage section_page = 23;
   }
   // Present for a section-served count, group aggregate or total.
   ReadFootprint summary_footprint = 22;

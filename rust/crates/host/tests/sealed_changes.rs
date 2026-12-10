@@ -794,6 +794,7 @@ fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
             }),
             shape: Some(proto::query::Shape::Count(Empty {})),
             staged: None,
+            section_after: None,
         }],
         preparation_estimate: false,
     }

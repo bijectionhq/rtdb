@@ -100,7 +100,12 @@ entity TypedRead {
     -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
     -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
-    -- The section page counts logical candidate entries and refuses once it exceeds its candidate limit.
+    -- A section page stops at its logical work bound and returns a continuation even if its fragment has no matching rows.
+    -- A continuation pins the database and exact retained cut before routing and authenticates the scan position.
+    -- The resumed read binds the same query, section generation, effective scope, restore incarnation and erasure admission.
+    -- Ordered rows continue after the last examined candidate in the global order.
+    -- Aggregates continue at the first unread prefix.
+    -- Count and group fragments compose across the complete sequence, retaining exact signed 128-bit integer sums until final conversion.
     -- For unrestricted tables, a covered count or grouped aggregate reads only its ordered index sections.
     -- A count adds signed block summaries at the cut when its predicate is fully described by the selected key ranges.
     -- Covered aggregates restrict the section scan to the selected prefixes and comparison bounds before evaluating residual predicates.

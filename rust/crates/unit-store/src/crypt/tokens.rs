@@ -233,14 +233,18 @@ pub async fn open_claim(database_id: Uuid, keys: &dyn TokenKeyRing, claim: &Clai
 }
 
 pub async fn open_derived_read(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    open_read_token::<DerivedReadToken>(database, keys, token).await
+}
+
+pub async fn open_read_token<P: TokenPayload>(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let active = |error: Anomaly| {
         if matches!(error.kind, Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::KeyExpired)) {
-            DerivedReadToken::invalid()
+            P::invalid()
         } else {
             error
         }
     };
-    let (payload, material) = open_token::<DerivedReadToken>(database, keys, token).await.map_err(active)?;
+    let (payload, material) = open_token::<P>(database, keys, token).await.map_err(active)?;
     keys.check_readable(material.generation).await.map_err(active)?;
     Ok(payload)
 }
@@ -348,7 +352,11 @@ async fn open_token<P: TokenPayload>(
 
 impl TokenIssuer {
     pub fn seal_derived_read(&self, evidence: &[u8]) -> Result<Vec<u8>> {
-        seal_token::<DerivedReadToken>(self.database_id, &self.material, evidence)
+        self.seal_read_token::<DerivedReadToken>(evidence)
+    }
+
+    pub fn seal_read_token<P: TokenPayload>(&self, payload: &[u8]) -> Result<Vec<u8>> {
+        seal_token::<P>(self.database_id, &self.material, payload)
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {

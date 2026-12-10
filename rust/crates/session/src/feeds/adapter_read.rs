@@ -42,7 +42,8 @@ use rtdb_tx::typed::{
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::{Keyset, ValidSelect},
-    query::{AggregateFold, Answer, Nearness, Query, ReadFootprint, Shape, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
+    query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition,
+        Shape, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     routers::CommittedRouter,
     text::{Document, Hit, TextRead},
@@ -190,12 +191,27 @@ pub(crate) async fn read_typed_at(
         let access = scope.for_table(visibility_at(head, &query.predicate.table.table_ref(), cut.system_time).is_some());
         if access != RowAccess::All { return None; }
         let plan = match &query.shape {
-            Shape::Rows { order, after, .. } => OrderedQuery::Rows(index::ordered_page(def, &query.predicate, order, after.as_ref())?),
+            Shape::Rows { order, after, .. } => {
+                let mut ordered = index::ordered_page(def, &query.predicate, order, after.as_ref())?;
+                if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
+                    ordered.after_candidate(suffix.clone(), place.clone());
+                }
+                OrderedQuery::Rows(ordered)
+            }
             Shape::Count | Shape::Aggregate { .. } => OrderedQuery::Aggregate(index::aggregate_index(def, query)?),
             _ => return None,
         };
         Some((number, plan))
     }).collect();
+    for (number, query) in queries.iter().enumerate() {
+        if query.section_after.is_some() && !ordered_queries.contains_key(&number) {
+            return Err(invalid_predicate("No ordered plan serves this section cursor"));
+        }
+    }
+    let page_cut = SectionPageCut {
+        cut, scope: scope.read_fingerprint(), erasures: head.erasure_fingerprint(),
+        incarnation: head.incarnation_at(head.cut().basis.position()),
+    };
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
         !ordered_queries.contains_key(number) && visible_table(&query.predicate.table)
     }).map(|(_, query)| query);
@@ -274,14 +290,14 @@ pub(crate) async fn read_typed_at(
                 let result = match plan {
                     OrderedQuery::Rows(plan) => {
                         let (answer, cost, footprint) =
-                            ordered_answer(&captured, cut, defined, query, plan, &places, &derivation, &mut admission).await?;
+                            ordered_answer(&captured, &page_cut, defined, query, plan, &places, &derivation, &mut admission).await?;
                         pages = pages.saturating_add(cost.ordered_pages);
                         versions = versions.saturating_add(cost.ordered_versions);
                         (answer, Some(footprint))
                     }
                     OrderedQuery::Aggregate(plan) => {
                         let (answer, footprint) =
-                            aggregate_answer(&captured, cut, defined, query, plan, &places, &derivation, &mut admission).await?;
+                            aggregate_answer(&captured, &page_cut, defined, query, plan, &places, &derivation, &mut admission).await?;
                         (answer, Some(footprint))
                     }
                 };
@@ -446,8 +462,29 @@ enum OrderedQuery<'a> {
     Aggregate(index::AggregateIndex<'a>),
 }
 
+struct SectionPageCut {
+    cut: Cut,
+    scope: [u8; 32],
+    erasures: [u8; 32],
+    incarnation: u64,
+}
+
+impl SectionPageCut {
+    fn context(&self, query: &Query, section: &SectionKey) -> Result<[u8; 32]> {
+        let context = SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation);
+        if let Some(after) = &query.section_after
+            && (after.cut != self.cut.basis || after.context != context)
+        {
+            return Err(invalid_predicate("The section cursor does not match the retained read"));
+        }
+        Ok(context)
+    }
+}
+
+const SECTION_PAGE_WORK: usize = 1 << 12;
+
 async fn aggregate_answer(
-    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
+    captured: &OrderedRanges<'_>, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
     derivation: &TypedDerivation, budget: &mut ReadBudget,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let mut groups = match &query.shape {
@@ -467,13 +504,24 @@ async fn aggregate_answer(
     ranges.sort_unstable();
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
+    let context = at.context(query, &key)?;
+    if let Some(after) = &query.section_after {
+        let SectionPosition::Aggregate { next } = &after.position else {
+            return Err(invalid_predicate("The section cursor names a row page"));
+        };
+        ranges.retain_mut(|(lo, hi)| {
+            if lo.as_slice() < next.as_slice() { lo.clone_from(next); }
+            hi.is_empty() || lo.as_slice() < hi.as_slice()
+        });
+    }
     let mut count = 0u64;
+    let mut resume = None;
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
         let read = sections.read();
         let rows_in = |range: &KeyRange| {
             if ordered_slices(&defined.def) {
-                read.summary_slices(range, query.predicate.valid.section_window(), cut.system_time.0, 0).rows
+                read.summary_slices(range, query.predicate.valid.section_window(), at.cut.system_time.0, 0).rows
             } else {
                 read.summary(range, 0).rows
             }
@@ -485,16 +533,20 @@ async fn aggregate_answer(
             })?;
         } else {
             let mut examined = 0;
-            for range in &ranges {
+            'ranges: for range in &ranges {
                 let mut remaining = range.clone();
-                while let Some(entry) = read.first_stored_key(&remaining) {
-                    if examined == ORDERED_PAGE_CANDIDATES {
-                        return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered aggregate exceeds its prefix limit"));
-                    }
-                    examined += 1;
+                while let Some(entry) = read.first_counted_key(&remaining) {
                     let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
                         crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                     ))?;
+                    if examined == SECTION_PAGE_WORK {
+                        resume = Some(SectionCursor {
+                            cut: at.cut.basis, context,
+                            position: SectionPosition::Aggregate { next: remaining.0.max(prefix.key.to_vec()) },
+                        });
+                        break 'ranges;
+                    }
+                    examined += 1;
                     let end = successor(prefix.key);
                     let bounded_end = if remaining.1.is_empty() || (!end.is_empty() && end < remaining.1) {
                         end.clone()
@@ -514,9 +566,23 @@ async fn aggregate_answer(
             }
         }
     }
-    let answer = match groups {
-        Some(groups) => Answer::Groups(groups.finish()),
-        None => Answer::Count(count),
+    if let Some(SectionCursor { position: SectionPosition::Aggregate { next }, .. }) = &resume {
+        ranges.retain_mut(|(lo, hi)| {
+            if hi.is_empty() || hi.as_slice() > next.as_slice() { hi.clone_from(next); }
+            lo.as_slice() < hi.as_slice()
+        });
+    }
+    let answer = if query.section_after.is_some() || resume.is_some() {
+        let fragment = match groups {
+            Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
+            None => AggregateFragment::Count(count),
+        };
+        Answer::SectionAggregate { fragment, resume }
+    } else {
+        match groups {
+            Some(groups) => Answer::Groups(groups.finish()),
+            None => Answer::Count(count),
+        }
     };
     Ok((answer, range_footprint(&query.predicate, key, ranges)))
 }
@@ -554,13 +620,12 @@ impl PartialOrd for OrderedEntry<'_> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
-const ORDERED_PAGE_CANDIDATES: usize = 1 << 16;
-
 async fn ordered_answer(
-    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
+    captured: &OrderedRanges<'_>, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
     places: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
 ) -> Result<(Answer<AdapterRow>, AdapterWork, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
+    let cut = at.cut;
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let mut rows = Vec::new();
     let mut bounds = Vec::new();
@@ -570,6 +635,10 @@ async fn ordered_answer(
     }
     let table = defined.def.table.table_ref();
     let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
+    let context = at.context(query, &section)?;
+    if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
+        return Err(invalid_predicate("The section cursor names an aggregate page"));
+    }
     let Some(lo) = bounds.iter().map(|bound| &bound.range.0).min() else {
         let footprint = range_footprint(&query.predicate, section, Vec::new());
         return Ok((Answer::Rows { rows, resume: None }, work, footprint));
@@ -584,36 +653,54 @@ async fn ordered_answer(
     for (range, run) in runs.iter_mut().enumerate() {
         if let Some(next) = run.next() { heap.push(OrderedEntry::new(next, range, &bounds[range], plan.reverse)); }
     }
-    let mut candidates = std::iter::from_fn(|| {
+    let mut ordered = std::iter::from_fn(|| {
         let current = heap.pop()?;
         if let Some(next) = runs[current.range].next() {
             heap.push(OrderedEntry::new(next, current.range, &bounds[current.range], plan.reverse));
         }
         Some(current)
-    });
+    }).peekable();
+    let mut candidates = std::iter::from_fn(|| {
+        let first = ordered.next()?;
+        let mut keys = vec![first.key];
+        while let Some(entry) = ordered.next_if(|next| next.suffix == first.suffix && next.place == first.place) {
+            keys.push(entry.key);
+        }
+        Some((first, keys))
+    }).peekable();
     let limit = effective_limit(*limit);
     let mut examined = 0usize;
     let mut last = None;
+    let mut last_examined: Option<OrderedEntry<'_>> = None;
     loop {
-        let batch = candidates.by_ref().take((limit + 1 - rows.len()).min(32)).map(|entry| {
+        if examined == SECTION_PAGE_WORK {
+            if candidates.peek().is_none() { break; }
+            let stop = last_examined.expect("each page can examine a candidate");
+            let ranges = bounds.iter().filter_map(|bound| bound.through(stop.suffix, stop.place, plan.reverse)).collect();
+            let footprint = range_footprint(&query.predicate, section, ranges);
+            let resume = SectionCursor {
+                cut: cut.basis, context,
+                position: SectionPosition::Rows { suffix: stop.suffix.to_vec(), place: stop.place.to_vec() },
+            };
+            return Ok((Answer::SectionRows { rows, resume }, work, footprint));
+        }
+        let wanted = (limit + 1 - rows.len()).min(32).min(SECTION_PAGE_WORK - examined);
+        let batch = candidates.by_ref().take(wanted).map(|(entry, keys)| {
             let key = rtdb_tx::typed::derive::entry_row(entry.key, plan.arity())
                 .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
-            Ok((entry, key))
+            Ok((entry, key, keys))
         }).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
         examined += batch.len();
-        if examined > ORDERED_PAGE_CANDIDATES {
-            return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered read exceeds its candidate limit"));
-        }
-        let found = seek_ranges(captured, &table, batch.iter().map(|(_, key)| index::row_point(key)).collect(), budget).await?;
+        let found = seek_ranges(captured, &table, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), budget).await?;
         work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
         work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
-        for ((entry, _), histories) in batch.into_iter().zip(found.entries) {
+        for ((entry, _, keys), histories) in batch.into_iter().zip(found.entries) {
             for (id, events) in histories {
                 let mut versions = row_versions(captured, cut, defined, &id, &events, |_| true).await?;
                 if defined.def.valid_time { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
                 for (_, (row, origin)) in versions {
-                    if (temporal.is_none() || plan.matches_entry(entry.key, &row)) && query.predicate.matches(&row)
+                    if (temporal.is_none() || keys.iter().any(|key| plan.matches_entry(key, &row))) && query.predicate.matches(&row)
                         && after.as_ref().is_none_or(|after| after.precedes_row(order, &row))
                     {
                         if rows.len() == limit {
@@ -626,6 +713,7 @@ async fn ordered_answer(
                     }
                 }
             }
+            last_examined = Some(entry);
         }
     }
     let footprint = range_footprint(&query.predicate, section, bounds.iter().map(|bound| bound.range.clone()).collect());

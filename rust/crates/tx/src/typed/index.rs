@@ -602,6 +602,10 @@ impl OrderedRun<'_> {
 }
 
 impl OrderedPage {
+    pub fn after_candidate(&mut self, suffix: Vec<u8>, place: Vec<u8>) {
+        self.cursor = Some(OrderedCursor { suffix, place: Some(place), within_row: false });
+    }
+
     pub fn arity(&self) -> usize { self.columns.len() }
 
     /// A point read can return versions whose indexed fields differ from the candidate's.
@@ -972,6 +976,7 @@ mod tests {
             })),
             shape: Shape::Count,
             staged: Default::default(),
+            section_after: None,
         };
         let def = parts_table();
         let plan = aggregate_index(&def, &query).unwrap();

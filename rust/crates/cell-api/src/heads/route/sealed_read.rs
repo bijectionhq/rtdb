@@ -15,7 +15,7 @@ use super::*;
 impl BoundHeads {
     pub(super) async fn sealed_snapshot_read(&self, request: proto::SealedReadRequest) -> Reply<proto::ReadPage> {
         let id = uuid::Uuid::from_slice(&request.database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let queries = typed_wire::queries(&request.queries)
+        let mut queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(Empty {}))?;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if queries.iter().any(|query| query.predicate.every_place()) {
@@ -25,6 +25,8 @@ impl BoundHeads {
         let (pool, scope) = self.sealed_read_scope(id).await?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
+        let tokens = sealed.read_tokens();
+        typed_wire::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
         let at = request.at;
         let named = proto::Cut { database_id: request.database_id.clone(), position: at, time_micros: None };
         if at > sealed.terminal() {
@@ -55,7 +57,7 @@ impl BoundHeads {
             })?;
             cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
         };
-        let page = typed_read_page(cut, &read, &tables, Some(evidence), request.preparation_estimate, &[])?;
+        let page = typed_read_page(cut, &read, &tables, Some(evidence), request.preparation_estimate, &[], &tokens).await?;
         // The hold and the authority are confirmed again after the read, so a page never outlives either.
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
         if self.sealed_read_scope(id).await? != (pool, scope) {

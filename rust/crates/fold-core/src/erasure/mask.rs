@@ -256,6 +256,27 @@ impl LineageErasures {
         !self.closed.is_subset(&captured.closed) || !self.resolved.is_subset(&captured.resolved)
     }
 
+    /// Commits to the erasure admission a paged read must retain across calls.
+    pub fn read_fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new_with_prefix(b"rtdb.read/erasure-admission/v1\0");
+        digest.update([u8::from(self.own_read_through.is_some())]);
+        digest.update(self.own_read_through.unwrap_or_default().to_be_bytes());
+        digest.update((self.read_through.len() as u64).to_be_bytes());
+        for (database, position) in &self.read_through {
+            digest.update(database);
+            digest.update(position.to_be_bytes());
+        }
+        digest.update((self.closed.len() as u64).to_be_bytes());
+        for unit in &self.closed { digest.update(unit); }
+        digest.update((self.resolved.len() as u64).to_be_bytes());
+        for (database, position) in &self.resolved {
+            digest.update(database);
+            digest.update(position.to_be_bytes());
+        }
+        digest.finalize().into()
+    }
+
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: Timestamp) {

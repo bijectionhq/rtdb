@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::{DerivedReadToken, TokenKeyRing, TokenPayload}};
-use rtdb_tx::typed::witness::WitnessEvidence;
+use rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::{DerivedReadToken, SectionCursorToken, TokenKeyRing, TokenPayload}};
+use rtdb_tx::typed::{query::SectionCursor, witness::WitnessEvidence};
 use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -45,6 +45,21 @@ impl ReadTokens {
         let witness = WitnessEvidence::decode(&payload)?;
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope, now)?;
         Ok(witness)
+    }
+
+    pub async fn seal_section_cursor(&self, cursor: &SectionCursor) -> Result<Vec<u8>> {
+        if cursor.cut.database_id() != *self.database_id.as_bytes() { return Err(SectionCursorToken::invalid()); }
+        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
+        let token = issuer.seal_read_token::<SectionCursorToken>(&cursor.encode()?)?;
+        issuer.check_readable().await?;
+        Ok(token)
+    }
+
+    pub async fn open_section_cursor(&self, cut: Basis, token: &[u8]) -> Result<SectionCursor> {
+        let payload = tokens::open_read_token::<SectionCursorToken>(self.database_id, self.keys.as_ref(), token).await?;
+        let cursor = SectionCursor::decode(&payload)?;
+        if cursor.cut != cut { return Err(SectionCursorToken::invalid()); }
+        Ok(cursor)
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {

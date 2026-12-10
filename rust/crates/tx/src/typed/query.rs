@@ -10,12 +10,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod ranked;
+mod section;
 mod fuse;
 mod spatial;
 mod staged;
 mod vector;
 
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
+pub use section::{SectionCursor, SectionPosition};
 pub use fuse::{TextProbe, VectorProbe};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
@@ -76,6 +78,8 @@ pub struct Query {
     pub shape: Shape,
     #[serde(default)]
     pub staged: Staged,
+    #[serde(default)]
+    pub section_after: Option<SectionCursor>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,13 +88,33 @@ pub struct Group {
     pub measures: Vec<Value>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MeasureFragment {
+    Value(Value),
+    IntegerSum(i128),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupFragment {
+    pub key: Vec<Value>,
+    pub measures: Vec<MeasureFragment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AggregateFragment {
+    Count(u64),
+    Groups(Vec<GroupFragment>),
+}
+
 /// One query's answer over rows `R` (a row with whatever the reader attaches to it, such as its origin).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer<R> {
     /// `resume` is the last row's position when more rows follow.
     Rows { rows: Vec<R>, resume: Option<Keyset> },
+    SectionRows { rows: Vec<R>, resume: SectionCursor },
     Count(u64),
     Groups(Vec<Group>),
+    SectionAggregate { fragment: AggregateFragment, resume: Option<SectionCursor> },
     Total { count: u64, sums: Vec<i128> },
     /// Rows with their scores, best first.
     Ranked(RankedPage<R>),
@@ -347,6 +371,16 @@ impl<'a> AggregateFold<'a> {
             key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
     }
+
+    pub fn finish_fragment(self) -> Vec<GroupFragment> {
+        self.groups.into_iter().map(|(key, measures)| GroupFragment {
+            key,
+            measures: measures.into_iter().map(|measure| match measure {
+                MeasureFold::IntegerSum(Some(sum)) => MeasureFragment::IntegerSum(sum),
+                other => MeasureFragment::Value(other.finish()),
+            }).collect(),
+        }).collect()
+    }
 }
 
 #[derive(Clone)]
@@ -417,6 +451,7 @@ mod tests {
             predicate: Predicate { table: def().table, places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
             shape,
             staged: Staged::default(),
+            section_after: None,
         }
     }
 

@@ -275,7 +275,6 @@
    "rtdb.adapter/invalid-predicate",
    "rtdb.adapter/invalid-submit-frame",
    "rtdb.adapter/not-a-typed-table",
-   "rtdb.adapter/ordered-page-work",
    "rtdb.adapter/ordered-summary",
    "rtdb.adapter/purge-seal",
    "rtdb.adapter/replay",
@@ -2856,6 +2855,15 @@
    "rtdb.data.v1.Answer.Rows.footprint=4",
    "rtdb.data.v1.Answer.Rows.ranked_resume=3",
    "rtdb.data.v1.Answer.Rows.resume=2",
+   "rtdb.data.v1.Answer.SectionPage.Group.key=1",
+   "rtdb.data.v1.Answer.SectionPage.Group.measures=2",
+   "rtdb.data.v1.Answer.SectionPage.Groups.groups=1",
+   "rtdb.data.v1.Answer.SectionPage.Measure.integer_sum=2",
+   "rtdb.data.v1.Answer.SectionPage.Measure.value=1",
+   "rtdb.data.v1.Answer.SectionPage.count=2",
+   "rtdb.data.v1.Answer.SectionPage.groups=3",
+   "rtdb.data.v1.Answer.SectionPage.resume=4",
+   "rtdb.data.v1.Answer.SectionPage.rows=1",
    "rtdb.data.v1.Answer.Total.count=1",
    "rtdb.data.v1.Answer.Total.sums=2",
    "rtdb.data.v1.Answer.count=2",
@@ -2864,6 +2872,7 @@
    "rtdb.data.v1.Answer.nearest=5",
    "rtdb.data.v1.Answer.ranked=4",
    "rtdb.data.v1.Answer.rows=1",
+   "rtdb.data.v1.Answer.section_page=23",
    "rtdb.data.v1.Answer.summary_footprint=22",
    "rtdb.data.v1.Answer.total=20",
    "rtdb.data.v1.AppendEnvelope.max_bytes=3",
@@ -3246,6 +3255,7 @@
    "rtdb.data.v1.Query.fuse=21",
    "rtdb.data.v1.Query.predicate=1",
    "rtdb.data.v1.Query.rows=2",
+   "rtdb.data.v1.Query.section_after=22",
    "rtdb.data.v1.Query.spatial=7",
    "rtdb.data.v1.Query.staged=8",
    "rtdb.data.v1.Query.text=5",
@@ -3548,6 +3558,8 @@
    "rtdb.data.v1.SealedReadRequest.database_id=1",
    "rtdb.data.v1.SealedReadRequest.preparation_estimate=4",
    "rtdb.data.v1.SealedReadRequest.queries=3",
+   "rtdb.data.v1.SectionCursor.cut=1",
+   "rtdb.data.v1.SectionCursor.token=2",
    "rtdb.data.v1.Selection.families=5",
    "rtdb.data.v1.Selection.filter=3",
    "rtdb.data.v1.Selection.ids_only=4",
@@ -5305,6 +5317,10 @@
    "rtdb.data.v1.Answer.Groups",
    "rtdb.data.v1.Answer.Nearest",
    "rtdb.data.v1.Answer.Rows",
+   "rtdb.data.v1.Answer.SectionPage",
+   "rtdb.data.v1.Answer.SectionPage.Group",
+   "rtdb.data.v1.Answer.SectionPage.Groups",
+   "rtdb.data.v1.Answer.SectionPage.Measure",
    "rtdb.data.v1.Answer.Total",
    "rtdb.data.v1.AppendEnvelope",
    "rtdb.data.v1.Applied",
@@ -5496,6 +5512,7 @@
    "rtdb.data.v1.SealedChangesRequest",
    "rtdb.data.v1.SealedReadReply",
    "rtdb.data.v1.SealedReadRequest",
+   "rtdb.data.v1.SectionCursor",
    "rtdb.data.v1.Selection",
    "rtdb.data.v1.ServingScope",
    "rtdb.data.v1.SubmitReply",
@@ -8006,6 +8023,8 @@
    "ScopedHoldCommand::Retain",
    "SecretRef::env",
    "SecretRef::file",
+   "SectionPosition::Aggregate",
+   "SectionPosition::Rows",
    "Sections::OrderedRanges",
    "Sections::Partitioned",
    "SegmentModel::coordinate_linear",
@@ -11334,6 +11353,12 @@
     "serde.variant ParameterSlot::SearchTermDf"
    ],
    "reason": "Wave 46 I4 and Round 27 replace caller-supplied SQL search corpus statistics with admitted typed index corpus statistics"
+  },
+  {
+   "names": [
+    "error.code rtdb.adapter/ordered-page-work"
+   ],
+   "reason": "R24 replaces the ordered-page-work refusal with cut-bound section continuations and records the additive data.v1 page and cursor fields"
   }
  ]
 }

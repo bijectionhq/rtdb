@@ -273,10 +273,12 @@ impl ReadCall {
         use rtdb_tx::typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
 
         let database = self.database_id();
-        let queries = typed_wire::queries(&request.queries)
+        let mut queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
         self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
+        let tokens = self.attachment().read_tokens();
+        typed_wire::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))
@@ -313,7 +315,6 @@ impl ReadCall {
         };
         let mut witnesses = Vec::new();
         if read.local_sections {
-            let tokens = self.attachment().read_tokens();
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (selection, answer) in selections.into_iter().zip(&read.answers) {
                 let uses_text = matches!(&answer.answer, rtdb_tx::typed::query::Answer::Ranked(_) | rtdb_tx::typed::query::Answer::Fused { .. });
@@ -329,7 +330,7 @@ impl ReadCall {
                 witnesses.push(witness);
             }
         }
-        let page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate, &witnesses)?;
+        let page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate, &witnesses, &tokens).await?;
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
     }
@@ -1050,6 +1051,7 @@ mod tests {
                 predicate: Some(proto::Predicate { table: Some(table()), places: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
                 staged: None,
+                section_after: None,
             };
             ReadRequest { queries: vec![count], ..read() }
         }
@@ -1098,6 +1100,7 @@ mod tests {
                     }],
                 })),
                 staged: None,
+                section_after: None,
             };
             let mut family_query = query.clone();
             let selection = family_query.predicate.as_mut().unwrap();
@@ -1406,6 +1409,7 @@ mod tests {
                     predicate: Some(proto::Predicate { table: Some(wire_table.clone()), places: vec![place.clone()], ..Default::default() }),
                     shape: Some(proto::query::Shape::Count(proto::Empty {})),
                     staged: None,
+                    section_after: None,
                 }],
                 ..read()
             };

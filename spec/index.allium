@@ -111,6 +111,7 @@ rule ReadTotal {
     -- An ordered row projection over a temporal or expiring table uses the same whole-slice retractions and surviving fragments.
     -- Its identity binds the sliced key format.
     -- Covered ordered aggregates combine signed block summaries over ranges or constant-value prefixes.
+    -- A bounded aggregate continuation partitions these prefixes at one retained cut.
     -- A replacement retracts each affected valid slice in full and asserts any fragments that remain.
     -- The queried group's count and integer sums add the signed contributions of live slices intersecting the requested valid window.
     -- Erase masks remove both signs of an erased version, so no counter increment or decrement enters the log.

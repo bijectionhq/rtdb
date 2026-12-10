@@ -3,7 +3,7 @@ use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_core::erasure::EraseBasis;
+use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read, temporal_basis_for_read};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
@@ -30,6 +30,16 @@ impl CapturedHead {
     }
 
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
+
+    pub fn erasure_fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new_with_prefix(self.0.erase_masks().read_fingerprint());
+        for (position, time) in self.0.erases_above(0) {
+            digest.update(position.to_be_bytes());
+            digest.update(time.0.to_be_bytes());
+        }
+        digest.finalize().into()
+    }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         self.0.meta.check_not_undone(position)

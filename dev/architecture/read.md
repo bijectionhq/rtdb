@@ -30,11 +30,17 @@ A descending order specifies the id as descending, so the reader can reverse the
 The keyset bounds each range before scanning, and the reader merges the ordered ranges and resolves points in batches for the limit and one lookahead.
 The valid-time row cursor includes the place and valid start after the order values and id.
 Its range retains the tied row at that place so its subsequent valid slices remain eligible.
-The read counts logical candidates independent of the number of files and refuses on the candidate bound.
+The read counts logical candidates independent of the number of files.
+At the page work bound, the reader returns a section fragment and an authenticated continuation after the last examined candidate.
+A sparse fragment can contain no matches.
+The continuation routes back to the exact retained cut and binds the query, section generation, restore incarnation, erasure admission and effective read scope.
 For unrestricted readers, a covering ordered index can supply counts, groups, integer sums and extrema from its sections.
 A count whose predicate is fully expressed by its key ranges adds their signed block summaries at the cut.
 Other covered aggregates seek the shortest prefixes fixing their residual predicate, group and measure fields.
 The reader folds each prefix once, weighted by the number of admitted valid slices at the cut.
+At the work bound a group or count answer carries the fragment and a continuation at the first unread prefix.
+The aggregate is exact once all fragments are merged by group key.
+Counts add, extrema combine over their non-null values, and integer sums stay signed 128-bit until the final conversion.
 An integer sum uses a signed 128-bit accumulator and converts to the answer type once per group.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.

@@ -423,7 +423,28 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
     Ok(Query {
         predicate: predicate(query.predicate.as_ref())?, shape,
         staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+        section_after: None,
     })
+}
+
+pub async fn open_section_cursors(
+    requested: &[proto::Query], queries: &mut [Query], tokens: &rtdb_cell::database_handle::read_tokens::ReadTokens,
+) -> crate::protocol::Outcome<()> {
+    for (wire, query) in requested.iter().zip(queries) {
+        if let Some(after) = &wire.section_after {
+            let cut = section_cursor_cut(after).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {}))?;
+            query.section_after = Some(tokens.open_section_cursor(cut, &after.token).await
+                .map_err(|error| crate::lifecycle::refusal(&error))?);
+        }
+    }
+    Ok(())
+}
+
+fn section_cursor_cut(cursor: &proto::SectionCursor) -> Result<Cut, Status> {
+    let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a section cursor must name its cut"))?;
+    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a section cursor database id must hold 16 bytes"))?;
+    if cursor.token.is_empty() { return Err(invalid("a section cursor must carry an authenticated position")); }
+    Ok(Cut::new(database, cut.position))
 }
 
 fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Nearness>, Status> {
@@ -477,24 +498,29 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
     }
 }
 
-/// Resolves ranked continuations before routing so the catalog and a replica both serve the same exact cut.
-pub fn pin_ranked_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
+/// Resolves continuations before routing so the catalog and a replica both serve the same exact cut.
+pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
     use proto::query::Shape;
     for query in &request.queries {
-        let after = match &query.shape {
-            Some(Shape::Text(text)) => &text.after,
-            Some(Shape::Vector(vector)) => &vector.after,
-            Some(Shape::Spatial(spatial)) => &spatial.after,
-            Some(Shape::Fuse(fuse)) => &fuse.after,
-            Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_)) | None => continue,
+        let ranked = match &query.shape {
+            Some(Shape::Text(text)) => text.after.as_ref(),
+            Some(Shape::Vector(vector)) => vector.after.as_ref(),
+            Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
+            Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
+            Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_)) | None => None,
         };
-        let Some(after) = after else { continue };
-        let cut = ranked_cursor(after)?.cut;
+        let cut = match (ranked, &query.section_after) {
+            (Some(after), None) => ranked_cursor(after)?.cut,
+            (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_))) =>
+                section_cursor_cut(after)?,
+            (None, None) => continue,
+            _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),
+        };
         let database = cut.database_id();
         if request.min_cut.is_some() || request.at.is_some_and(|at| at != cut.position())
             || request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
         {
-            return Err(invalid("a ranked cursor must agree with the exact cut of the read"));
+            return Err(invalid("a cursor must agree with the exact cut of the read"));
         }
         request.at = Some(cut.position());
         request.database_id = Some(Bytes::copy_from_slice(&database));
@@ -568,15 +594,35 @@ mod tests {
                 queries: vec![proto::Query { shape: Some(shape), ..Default::default() }],
                 ..Default::default()
             };
-            pin_ranked_read(&mut request).unwrap();
+            pin_typed_read(&mut request).unwrap();
             assert_eq!(request.at, Some(21));
             assert_eq!(request.database_id.as_deref(), Some(&[1; 16][..]));
             request.min_cut = Some(20);
-            assert!(pin_ranked_read(&mut request).is_err());
+            assert!(pin_typed_read(&mut request).is_err());
             request.min_cut = None;
             request.at = Some(22);
-            assert!(pin_ranked_read(&mut request).is_err());
+            assert!(pin_typed_read(&mut request).is_err());
         }
+    }
+
+    #[test]
+    fn a_section_cursor_routes_to_its_database_and_exact_cut() {
+        let mut request = proto::ReadRequest {
+            queries: vec![proto::Query {
+                shape: Some(proto::query::Shape::Count(proto::Empty {})),
+                section_after: Some(proto::SectionCursor {
+                    cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 17, time_micros: None }),
+                    token: vec![1].into(),
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        pin_typed_read(&mut request).unwrap();
+        assert_eq!(request.at, Some(17));
+        assert_eq!(request.database_id.as_deref(), Some(&[2; 16][..]));
+        request.at = Some(18);
+        assert!(pin_typed_read(&mut request).is_err());
     }
 }
 

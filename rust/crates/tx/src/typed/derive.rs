@@ -985,6 +985,7 @@ mod tests {
             },
             shape: Shape::Vector { index: "by_part".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 0, after: None },
             staged: Staged::default(),
+            section_after: None,
         };
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let (plan, _) = query.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();

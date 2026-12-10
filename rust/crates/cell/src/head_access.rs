@@ -112,6 +112,8 @@ impl SealedDatabase {
 
     pub fn files(&self) -> DatabaseFiles { self.handle.files() }
 
+    pub fn read_tokens(&self) -> crate::database_handle::read_tokens::ReadTokens { self.handle.read_tokens() }
+
     pub fn terminal(&self) -> u64 { self.terminal }
 
     pub fn pinned_floor(&self) -> RestorableFloor { self.pinned_floor }

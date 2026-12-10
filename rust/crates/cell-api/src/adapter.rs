@@ -239,13 +239,23 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
 /// name, the cut's `evidence` and, when `estimate` asks for it, the read's physical work over `tables`. The live read
 /// and the sealed read build their page here, so the two answer alike.
-pub fn typed_read_page(
+pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, tables: &[TableRef], evidence: Option<proto::ReadCutEvidence>, estimate: bool,
-    witnesses: &[Option<Vec<u8>>],
+    witnesses: &[Option<Vec<u8>>], tokens: &rtdb_cell::database_handle::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
-    let answers = read.answers.iter().enumerate()
-        .map(|(index, answer)| answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref))).collect::<Result<Vec<_>, _>>()
-        .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    use rtdb_tx::typed::query::Answer;
+    let mut answers = Vec::with_capacity(read.answers.len());
+    for (index, answer) in read.answers.iter().enumerate() {
+        let resume = match &answer.answer {
+            Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. } => {
+                let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::lifecycle::refusal(&error))?;
+                Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() })
+            }
+            _ => None,
+        };
+        answers.push(answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+            .map_err(|_| Reason::Unavailable(proto::Empty {}))?);
+    }
     let preparation = estimate.then(|| preparation(tables, &read.work, read.memory.limit_bytes()));
     let mut defined = std::collections::BTreeSet::new();
     let definitions = read.answers.iter()
@@ -266,22 +276,47 @@ pub fn typed_read_page(
 
 /// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
 /// and, ranked, its score.
-fn answer_to_wire(answer: &TypedAnswer, witness: Option<&[u8]>) -> Result<proto::Answer, Status> {
-    use proto::answer::{Answer as Wire, Groups, Rows, Total};
-    use rtdb_tx::typed::query::Answer;
+fn answer_to_wire(
+    answer: &TypedAnswer, witness: Option<&[u8]>, section_resume: Option<proto::SectionCursor>,
+) -> Result<proto::Answer, Status> {
+    use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
+    use rtdb_tx::typed::query::{AggregateFragment, Answer, MeasureFragment};
 
+    let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_tx::typed::filter::Keyset>| {
+        let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), read_extra(origin, None))).unzip();
+        Ok::<_, Status>(Rows {
+            arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
+            resume: resume.map(typed_wire::keyset_to_wire),
+            ranked_resume: None,
+            footprint: answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
+        })
+    };
     let wire = match &answer.answer {
-        Answer::Rows { rows, resume } => {
-            let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), read_extra(origin, None))).unzip();
-            Wire::Rows(Rows {
-                arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
-                resume: resume.as_ref().map(typed_wire::keyset_to_wire),
-                ranked_resume: None,
-                footprint: answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
-            })
-        }
+        Answer::Rows { rows, resume } => Wire::Rows(rows_to_wire(rows, resume.as_ref())?),
+        Answer::SectionRows { rows, .. } => Wire::SectionPage(SectionPage {
+            fragment: Some(section_page::Fragment::Rows(rows_to_wire(rows, None)?)), resume: section_resume,
+        }),
         Answer::Count(count) => Wire::Count(*count),
         Answer::Groups(groups) => Wire::Groups(Groups { groups: groups.iter().map(typed_wire::group_to_wire).collect() }),
+        Answer::SectionAggregate { fragment, .. } => {
+            let fragment = match fragment {
+                AggregateFragment::Count(count) => section_page::Fragment::Count(*count),
+                AggregateFragment::Groups(groups) => section_page::Fragment::Groups(section_page::Groups {
+                    groups: groups.iter().map(|group| section_page::Group {
+                        key: group.key.iter().map(typed_wire::value_to_wire).collect(),
+                        measures: group.measures.iter().map(|measure| {
+                            use section_page::measure::Contribution;
+                            let contribution = match measure {
+                                MeasureFragment::Value(value) => Contribution::Value(typed_wire::value_to_wire(value)),
+                                MeasureFragment::IntegerSum(sum) => Contribution::IntegerSum(sum.to_be_bytes().to_vec().into()),
+                            };
+                            section_page::Measure { contribution: Some(contribution) }
+                        }).collect(),
+                    }).collect(),
+                }),
+            };
+            Wire::SectionPage(SectionPage { fragment: Some(fragment), resume: section_resume })
+        }
         Answer::Total { count, sums } => Wire::Total(Total {
             count: *count,
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
@@ -308,7 +343,7 @@ fn answer_to_wire(answer: &TypedAnswer, witness: Option<&[u8]>) -> Result<proto:
     Ok(proto::Answer {
         answer: Some(wire),
         summary_footprint: match &answer.answer {
-            Answer::Count(_) | Answer::Groups(_) | Answer::Total { .. } =>
+            Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } =>
                 answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
             _ => None,
         },
@@ -421,7 +456,7 @@ mod tests {
             },
             section_footprint: None,
         };
-        let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer, None).unwrap().answer else {
+        let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer, None, None).unwrap().answer else {
             panic!("expected nearest answer");
         };
         let served = wire.served.unwrap();

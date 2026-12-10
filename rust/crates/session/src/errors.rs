@@ -6,10 +6,6 @@ pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ORDERED_PAGE_WORK: Code = Code::new(
-    "rtdb.adapter/ordered-page-work",
-    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
-);
 pub const ORDERED_SUMMARY: Code = Code::new(
     "rtdb.adapter/ordered-summary",
     Kind::Fault(FaultKind::CorruptObject),

@@ -951,6 +951,7 @@ fn streamed_read() -> proto::ReadRequest {
             predicate: Some(items_predicate(&[b"public"])),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             staged: None,
+            section_after: None,
         }],
         ..Default::default()
     }
