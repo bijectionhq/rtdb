@@ -119,7 +119,7 @@ impl RuntimeCore for WriterCore {
             Some(last) => last,
             None => stream.version(head)?,
         };
-        let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options.legal_erasure_bound);
+        let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options().legal_erasure_bound);
         let meta = durable.head().meta.as_ref().clone();
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).

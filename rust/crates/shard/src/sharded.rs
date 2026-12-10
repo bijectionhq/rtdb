@@ -1657,7 +1657,7 @@ impl ShardedCore for WriterCore {
         let meta = self.state().transactions.head().meta.clone();
         let shards: BTreeMap<ShardId, uuid::Uuid> = placement.own_streams().map(|(shard, stream)| (shard, stream.database())).collect();
         let source_cursor = meta.source_cursor().cloned();
-        let database = self.options.database;
+        let database = self.options().database;
         let mut grants = Vec::with_capacity(owed.len());
         let mut evidence = Vec::new();
         for erase in &owed {
@@ -1674,7 +1674,7 @@ impl ShardedCore for WriterCore {
             }
             grants.push(rtdb_writer::erasure::scoped::ScopedEraseGrant {
                 version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
-                inflight: self.options.erase_inflight, durable, shards: shards.clone(), source_cursor: source_cursor.clone(),
+                inflight: self.options().erase_inflight, durable, shards: shards.clone(), source_cursor: source_cursor.clone(),
             });
         }
         let mut ledger = self.erasure().recover_scoped_erases(grants).await?;
