@@ -28,7 +28,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-vector` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-spatial` |
-| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-fold-core` (`index`), `rtdb-format` (`index_key`) |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-fold-core` (`index`), `rtdb-value` (`index_key`) |
 
 Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-sql`, `rtdb-xtql`) are hand-written Lean over bridge-translated `rtdb-plan` types with no Allium file.
 

@@ -17,26 +17,24 @@ pub use rtdb_fold_core::index::projection::VersionId;
 use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
     index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting},
-        section::{IndexRead, ScanDirection, Section, Sign, SignedEntry, ValidSlice}},
+        section::{IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, ValidSlice}},
 };
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{
     head::HeadState,
-    index::{IndexDelta, Maintained, Projections, SectionDerivation, SectionKey},
+    index::{IndexDelta, Maintained, Projections, SectionDerivation},
     live::StagedWrite,
     snapshot::Snapshot,
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::tokens::TokenPayload;
-use rtdb_format::{
-    event::{StoredEvent, StoredOperation},
-    index_key::{FieldValue, OrderedField, split_ordered_field, split_ordered_place},
-};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{
     coord::TimedCut,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
+    index_key::{FieldValue, OrderedField, split_ordered_field, split_ordered_place},
     labels::RowAccess,
     time::Interval,
     value::Value as Stored,
@@ -109,12 +107,12 @@ pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<Sectio
 /// The storage key of the row an ordered index entry over `arity` columns names: its place, then after the values, its
 /// ordered id.
 pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
-    let (place, mut rest) = rtdb_format::index_key::split_ordered_place(entry)?;
+    let (place, mut rest) = rtdb_value::index_key::split_ordered_place(entry)?;
     for _ in 0..arity {
-        rest = rtdb_format::index_key::skip_ordered_field(rest)?;
+        rest = rtdb_value::index_key::skip_ordered_field(rest)?;
     }
-    let (id, trailing) = rtdb_format::index_key::split_ordered_place(rest)?;
-    (trailing.is_empty() && !id.is_empty()).then(|| rtdb_format::place::row_key(&place, &id))
+    let (id, trailing) = rtdb_value::index_key::split_ordered_place(rest)?;
+    (trailing.is_empty() && !id.is_empty()).then(|| rtdb_value::place::row_key(&place, &id))
 }
 
 pub(super) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
@@ -185,7 +183,7 @@ pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
 
 /// Streams distinct logical keys with a live version in the selected window, in index order.
 pub fn ordered_keys<'section, 'read>(
-    read: &'read IndexRead<'section>, range: &rtdb_format::index_key::KeyRange, direction: ScanDirection,
+    read: &'read IndexRead<'section>, range: &rtdb_value::index_key::KeyRange, direction: ScanDirection,
     temporal: Option<(super::filter::ValidSelect, i64)>,
 ) -> impl Iterator<Item = &'section [u8]> + use<'section, 'read> {
     let plain = temporal.is_none().then(|| read.entries(range, direction));

@@ -337,8 +337,8 @@ mod tests {
     fn a_fork_child_inherits_the_census_register_in_force_at_its_fork_cut() -> Result<()> {
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
-        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }])?;
-        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }])?;
+        let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }])?;
+        let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }])?;
         let parent = DbHead::genesis(PARENT)
             .with_census_register(r1.clone())
             .advance(timed(1, 100))?

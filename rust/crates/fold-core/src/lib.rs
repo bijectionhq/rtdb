@@ -16,9 +16,8 @@ pub mod erasure;
 pub mod index;
 #[allow(unexpected_cfgs)]
 pub mod intake;
-#[cfg(test)]
 #[allow(unexpected_cfgs)]
-mod kafka;
+pub mod kafka;
 mod owned_changes;
 pub mod publish_step;
 #[cfg(test)]

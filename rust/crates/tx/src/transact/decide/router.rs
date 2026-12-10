@@ -86,7 +86,7 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router uses erased training units"));
             }
             let model_iid = view.reads.entity_iid(&table, &entity)?;
-            let key = rtdb_fold_persisted::index::SectionKey {
+            let key = rtdb_fold_core::index::section::SectionKey {
                 table: id.scope.table.clone(),
                 identity: rtdb_fold_core::index::generation::router_section_identity(model_iid),
                 generation: id.scope.table_generation,

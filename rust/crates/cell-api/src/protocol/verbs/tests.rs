@@ -908,7 +908,7 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
     assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0).is_err());
 
     let edited = rtdb_format::census::CensusRegister::new(2, vec![
-        rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
+        rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) },
     ]).unwrap();
     let second_version = edited.version();
     let second_digest = Bytes::copy_from_slice(&edited.digest());

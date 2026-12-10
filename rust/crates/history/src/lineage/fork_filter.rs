@@ -1,4 +1,4 @@
-use rtdb_format::place::{Selector, split_key};
+use rtdb_value::place::{Selector, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -152,7 +152,7 @@ impl ForkFilter {
         Ok(filter)
     }
 
-    /// Whether the row of `table` at storage key `key` ([`rtdb_format::place::row_key`]) is selected. A key that names
+    /// Whether the row of `table` at storage key `key` ([`rtdb_value::place::row_key`]) is selected. A key that names
     /// no place is never selected.
     pub fn contains(&self, table: &TableRef, key: &[u8]) -> bool {
         let Some((place, id)) = split_key(key) else { return false };
@@ -162,7 +162,7 @@ impl ForkFilter {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::place::row_key;
+    use rtdb_value::place::row_key;
 
     use super::*;
 

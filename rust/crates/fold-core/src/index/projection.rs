@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::index_key::{FieldValue, ordered_bytes, ordered_field, ordered_place};
+use rtdb_value::index_key::{FieldValue, ordered_bytes, ordered_field, ordered_place};
 use rtdb_text::Analyzer;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};

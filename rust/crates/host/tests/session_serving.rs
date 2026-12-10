@@ -2437,7 +2437,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
         panic!("no restore lies under the cursor")
     };
     assert_eq!(through, second.basis.position());
-    let key = rtdb_format::place::row_key(b"public", b"k");
+    let key = rtdb_value::place::row_key(b"public", b"k");
     let texts = touches.iter().map(|touch| match &touch.change {
         AdapterChange::Put { cells, .. } => (touch.at, touch.key.clone(), cells.get("text").cloned()),
         other => panic!("only puts: {other:?}"),
@@ -2527,7 +2527,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     };
     assert_eq!(
         touches.iter().map(|touch| (touch.at, touch.key.clone(), matches!(touch.change, AdapterChange::Put { .. }))).collect::<Vec<_>>(),
-        vec![(kept_put, rtdb_format::place::row_key(b"public", b"kept"), true)],
+        vec![(kept_put, rtdb_value::place::row_key(b"public", b"kept"), true)],
     );
 }
 
@@ -2538,8 +2538,8 @@ async fn adapter_read_reports_genesis_census_register_identity() {
     let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(101);
     let register = CensusRegister::new(3, vec![
-        CensusGroup { name: "data".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
-        CensusGroup { name: "search".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"s".to_vec()) },
+        CensusGroup { name: "data".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) },
+        CensusGroup { name: "search".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"s".to_vec()) },
     ]).unwrap();
     let birth = fixtures::lineage::empty_birth(register.clone());
     cell.logs().bear(id, &birth).await.unwrap();
@@ -2564,9 +2564,9 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
     let id = Uuid::from_u128(102);
-    let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
-    let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
-    let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
+    let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }]).unwrap();
+    let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }]).unwrap();
+    let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"c".to_vec()) }]).unwrap();
     let birth = fixtures::lineage::empty_birth(r1.clone());
     cell.logs().bear(id, &birth).await.unwrap();
 
@@ -2621,8 +2621,8 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     let filtered_before_edit = Uuid::from_u128(106);
     let filtered_after_edit = Uuid::from_u128(107);
 
-    let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
-    let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
+    let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }]).unwrap();
+    let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }]).unwrap();
     let birth = fixtures::lineage::empty_birth(r1.clone());
     cell.logs().bear(parent_id, &birth).await.unwrap();
 
@@ -2675,9 +2675,9 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
         Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
     });
     let id = Uuid::from_u128(108);
-    let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) }]).unwrap();
-    let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) }]).unwrap();
-    let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"c".to_vec()) }]).unwrap();
+    let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }]).unwrap();
+    let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }]).unwrap();
+    let r3 = CensusRegister::new(3, vec![CensusGroup { name: "c".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"c".to_vec()) }]).unwrap();
     let birth = fixtures::lineage::empty_birth(r1.clone());
     cell.logs().bear(id, &birth).await.unwrap();
 

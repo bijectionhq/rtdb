@@ -2,7 +2,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::place::{Selector, split_key};
+use rtdb_value::place::{Selector, split_key};
 
 pub const MAX_CENSUS_ENTRIES: usize = 64;
 pub const COUNTER_FIELD: &str = "n";
@@ -16,7 +16,7 @@ pub struct CensusGroup {
 }
 
 impl CensusGroup {
-    /// Whether the row of `table` at storage key `key` ([`crate::place::row_key`]) is in this group.
+    /// Whether the row of `table` at storage key `key` ([`rtdb_value::place::row_key`]) is in this group.
     pub fn admits(&self, table: &TableRef, key: &[u8]) -> bool {
         self.table == *table && split_key(key).is_some_and(|(place, _)| self.selector.admits(place))
     }
@@ -137,7 +137,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::REGISTE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::place::row_key;
+    use rtdb_value::place::row_key;
 
     fn table() -> TableRef { TableRef::new("app", "rows") }
 

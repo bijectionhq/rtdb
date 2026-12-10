@@ -117,7 +117,7 @@ pub async fn project_typed_changes<A>(
         for touch in touches {
             if touch.at <= read.after || touch.at > through || !touch.visible || touch.withheld { continue; }
             // A typed row's storage key names its place and id.
-            let (place, id) = rtdb_format::place::split_key(&touch.key).ok_or_else(incomplete)?;
+            let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let row = match &touch.change {
                 AdapterChange::Put { cells, valid } => {
                     let row = rtdb_tx::typed::cells::row(def, &touch.key, *valid, cells).map_err(|_| incomplete())?;
@@ -498,7 +498,7 @@ mod tests {
     }
 
     fn place_range(place: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
-        let start = rtdb_format::place::row_key(place, &[]);
+        let start = rtdb_value::place::row_key(place, &[]);
         let mut end = start.clone();
         *end.last_mut().unwrap() += 1;
         (start, Some(end))
@@ -546,7 +546,7 @@ mod tests {
             self.0.lock().unwrap().push(request.scope);
             let touch = rtdb_session::feeds::AdapterTouch {
                 at: 1,
-                key: rtdb_format::place::row_key(b"home", b"a"),
+                key: rtdb_value::place::row_key(b"home", b"a"),
                 change: AdapterChange::Delete,
                 visible: !denied,
                 withheld: false,

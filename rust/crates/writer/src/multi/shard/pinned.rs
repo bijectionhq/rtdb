@@ -18,9 +18,10 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result, id::Place};
 
-use rtdb_format::index_key::KeyRange;
+use rtdb_value::index_key::KeyRange;
 
-use super::index_read::{IndexSections, SectionKey, SectionSource};
+use rtdb_fold_core::index::section::SectionKey;
+use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_pins::ReadPin;
 

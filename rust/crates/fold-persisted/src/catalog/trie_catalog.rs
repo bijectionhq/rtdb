@@ -48,7 +48,7 @@ pub struct TrieSections {
 
 impl TrieSections {
     /// The section of `key`'s index and generation.
-    pub fn section(&self, key: &crate::index::SectionKey) -> Option<&PublishedObject> {
+    pub fn section(&self, key: &rtdb_fold_core::index::section::SectionKey) -> Option<&PublishedObject> {
         self.sections.iter().find(|((identity, generation), _)| *identity == key.identity && *generation == key.generation)
             .map(|(_, object)| object)
     }

@@ -193,7 +193,7 @@ rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	retire	r-w2
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
-rust/crates/format/src/term.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+rust/crates/fold-core/src/kafka/term.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/format/src/trie/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/format/src/trie/leaf_merge_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/format/src/trie/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active

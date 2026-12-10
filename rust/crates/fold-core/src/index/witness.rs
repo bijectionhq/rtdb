@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_format::index_key::KeyRange;
+use rtdb_value::index_key::KeyRange;
 use serde::{Deserialize, Serialize};
 
 use super::section::{Sign, SignedEntry};
@@ -282,7 +282,7 @@ impl TextBounds {
 mod tests {
     use super::*;
     use crate::index::{projection::VersionId, section::Summary};
-    use rtdb_format::index_key::prefix_range;
+    use rtdb_value::index_key::prefix_range;
 
     fn entry(key: &[u8], sign: Sign, length: i64) -> SignedEntry {
         SignedEntry {

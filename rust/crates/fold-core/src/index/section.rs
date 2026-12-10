@@ -14,10 +14,20 @@ use std::{
     sync::OnceLock,
 };
 
-use rtdb_format::index_key::KeyRange;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::index_key::KeyRange;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::projection::VersionId;
+
+/// Which head section and which segment sections hold an index's entries: the table, the projection's identity
+/// ([`super::projection::Projection::identity`]) and the generation of the table the entries were
+/// derived under, so a table dropped and defined anew starts with no entry.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub struct SectionKey {
+    pub table: TableRef,
+    pub identity: [u8; 32],
+    pub generation: u64,
+}
 
 /// Whether an entry asserts or retracts its version's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -598,7 +608,7 @@ fn temporal_bounds(entry: &SignedEntry) -> Option<(ValidSlice, i64)> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::index_key::prefix_range;
+    use rtdb_value::index_key::prefix_range;
 
     use super::*;
 

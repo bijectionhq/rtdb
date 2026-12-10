@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use rtdb_format::{census::CensusGroup, place::{Selector, row_key}};
+use rtdb_format::census::CensusGroup;
+use rtdb_value::place::{Selector, row_key};
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 use super::*;

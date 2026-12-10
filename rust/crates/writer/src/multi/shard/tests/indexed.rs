@@ -107,7 +107,7 @@ async fn a_typed_write_to_an_indexed_table_commits_and_its_entries_are_read_thro
     let key = section_key(&parts_definition(), "by_part", generation_of(part.head())).unwrap();
     let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
     let sections = part.index(&source, &key, &(Vec::new(), Vec::new())).await.unwrap();
-    let row = rtdb_format::place::row_key(b"home", b"r1");
+    let row = rtdb_value::place::row_key(b"home", b"r1");
     assert_eq!(rows_at(&sections, b"b"), [row], "the row's newest version asserts its entry");
     assert!(rows_at(&sections, b"a").is_empty(), "the version it replaced retracted its own");
 }

@@ -77,9 +77,9 @@ pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_his
 }
 
 /// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
-pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_format::place::Selector, &'static str> {
+pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_value::place::Selector, &'static str> {
     use proto::selector::Kind;
-    use rtdb_format::place::{MAX_SELECTOR_PLACES, Selector};
+    use rtdb_value::place::{MAX_SELECTOR_PLACES, Selector};
 
     match selector.and_then(|selector| selector.kind.as_ref()) {
         Some(Kind::Places(places)) => {

@@ -41,7 +41,7 @@ A loss whose roots, retirement and lineage have been collected cannot start rele
 ## Exact census and first moments
 
 Each database keeps a versioned `CensusRegister` of at most 64 groups and `BoundedAdd` counters plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
-A group is a table and a place selector (`rtdb_format::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
+A group is a table and a place selector (`rtdb_value::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
 A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
 For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * commit_ts) mod 2^128` using keeper-witnessed `commit_ts` (never bitemporal system time), continuous across erase, restore, mask, park, move, and suspend, with `as_of` fencing later commits.

@@ -98,10 +98,6 @@ pub const RUN_INDEX_PREFIX: Code = Code::new(
     "rtdb.format/run-index-prefix",
     Kind::Fault(FaultKind::Internal),
 );
-pub const TERM_SEQUENCE_OVERFLOW: Code = Code::new(
-    "rtdb.format/term-sequence-overflow",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const WRONG_FAMILY: Code = Code::new(
     "rtdb.history/wrong-family",
     Kind::Incorrect(IncorrectKind::Invalid),

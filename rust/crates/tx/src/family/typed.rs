@@ -1071,7 +1071,7 @@ mod tests {
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
         let sweep = Submit::sweep([3; 32], 2, vec![crate::adapter_request::ExpiryEntry {
-            table: notes(), key: rtdb_format::place::row_key(b"place", b"key"), expires: -5,
+            table: notes(), key: rtdb_value::place::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();
         assert_eq!(submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap(), sweep);

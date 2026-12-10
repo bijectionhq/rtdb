@@ -31,7 +31,7 @@ use rtdb_cell::records::{
 use rtdb_cell::residency::Residency;
 use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_format::census::CensusRegister;
-use rtdb_format::place::Selector;
+use rtdb_value::place::Selector;
 use rtdb_history::lineage::{ForkFilter, ForkFilterEntry};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::{Cell, Db, Pool};

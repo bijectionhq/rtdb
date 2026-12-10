@@ -18,6 +18,7 @@ pub mod extension;
 pub mod float_text;
 pub mod hash;
 pub mod id;
+pub mod index_key;
 pub mod instant_text;
 pub mod interval_step;
 pub mod key_range;
@@ -34,6 +35,7 @@ pub mod numeric_list;
 pub mod order;
 pub mod ordered;
 pub mod ordered_hex;
+pub mod place;
 pub mod position;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;

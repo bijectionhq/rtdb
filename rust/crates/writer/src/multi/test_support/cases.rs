@@ -182,7 +182,7 @@ macro_rules! writer_case_helpers {
 
         /// The storage key of the adapter row `id` at [`ADAPTER_PLACE`]: its entity id in the typed table's storage.
         pub(super) fn adapter_key(id: &[u8]) -> Vec<u8> {
-            rtdb_format::place::row_key(ADAPTER_PLACE, id)
+            rtdb_value::place::row_key(ADAPTER_PLACE, id)
         }
 
         /// A put of the adapter row `id` holding `value`, carrying `units`.

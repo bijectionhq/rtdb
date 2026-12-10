@@ -261,10 +261,10 @@ pub(crate) fn declaration_to_proto(declaration: &rtdb_format::census::CensusRegi
             schema: Some(group.table.schema.clone()),
             table: Some(group.table.table.clone()),
             selector: Some(proto::CensusSelector { kind: Some(match &group.selector {
-                rtdb_format::place::Selector::Places(places) => proto::census_selector::Kind::Places(
+                rtdb_value::place::Selector::Places(places) => proto::census_selector::Kind::Places(
                     proto::census_selector::Places { places: places.iter().cloned().collect() },
                 ),
-                rtdb_format::place::Selector::Family(family) => proto::census_selector::Kind::Family(family.clone()),
+                rtdb_value::place::Selector::Family(family) => proto::census_selector::Kind::Family(family.clone()),
             }) }),
         }).collect(),
         counters: declaration.counters().iter().map(|counter| proto::CensusCounter {
@@ -287,9 +287,9 @@ pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> R
         let table = group.table.ok_or_else(|| invalid("A census group requires its table"))?;
         let selector = match group.selector.and_then(|selector| selector.kind) {
             Some(proto::census_selector::Kind::Places(places)) => {
-                rtdb_format::place::Selector::Places(places.places.into_iter().collect())
+                rtdb_value::place::Selector::Places(places.places.into_iter().collect())
             }
-            Some(proto::census_selector::Kind::Family(family)) => rtdb_format::place::Selector::Family(family),
+            Some(proto::census_selector::Kind::Family(family)) => rtdb_value::place::Selector::Family(family),
             None => return Err(invalid("A census group requires its selector")),
         };
         Ok(rtdb_format::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
@@ -448,7 +448,7 @@ mod tests {
 
         let register = rtdb_format::census::CensusRegister::with_counters(
             2,
-            vec![rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) }],
+            vec![rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) }],
             vec![rtdb_format::census::CensusCounter {
                 name: "balance".into(),
                 table: rtdb_value::id::TableRef::new("public", "balances"),

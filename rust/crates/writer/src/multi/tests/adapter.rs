@@ -84,7 +84,7 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
     assert_eq!(remaining, [3, 2]);
     assert_eq!(writer.row_expiry_due(), Some(3_250));
     let kept: BTreeSet<_> = stored_rows(&writer).await.into_iter().map(|(key, _)| key).collect();
-    assert_eq!(kept, BTreeSet::from([adapter_key(b"extended"), rtdb_format::place::row_key(b"another", b"live")]));
+    assert_eq!(kept, BTreeSet::from([adapter_key(b"extended"), rtdb_value::place::row_key(b"another", b"live")]));
     assert_eq!(stored_rows_at(&writer, before).await.len(), adapter::SWEEP_PAGE_SIZE + 3);
 }
 
@@ -121,7 +121,7 @@ async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     assert_eq!(writer.row_expiry_due(), Some(3_000));
     let rows = stored_rows(&writer).await;
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, rtdb_format::place::row_key(b"a", b"partly-live"));
+    assert_eq!(rows[0].0, rtdb_value::place::row_key(b"a", b"partly-live"));
 }
 
 #[tokio::test]
@@ -149,7 +149,7 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
 /// The adapter rows holding a value that `database` reads at `cut`, as (id, value).
 async fn adapter_rows_at(database: &WriterCore, cut: rtdb_value::coord::TimedCut) -> Vec<(Vec<u8>, Vec<u8>)> {
     stored_rows_at(database, cut).await.into_iter().filter_map(|(key, cells)| {
-        let (_, id) = rtdb_format::place::split_key(&key)?;
+        let (_, id) = rtdb_value::place::split_key(&key)?;
         let Some(Value::Binary(value)) = cells.get("value") else { return None; };
         Some((id.to_vec(), value.clone()))
     }).collect()
@@ -214,18 +214,18 @@ fn delete_in_family(name: &[u8]) -> adapter::Mutation {
 }
 
 /// The census group `name` of the adapter rows `selector` admits.
-fn adapter_group(name: &str, selector: rtdb_format::place::Selector) -> rtdb_format::census::CensusGroup {
+fn adapter_group(name: &str, selector: rtdb_value::place::Selector) -> rtdb_format::census::CensusGroup {
     rtdb_format::census::CensusGroup { name: name.into(), table: adapter_table().table_ref(), selector }
 }
 
-fn family(bytes: &[u8]) -> rtdb_format::place::Selector { rtdb_format::place::Selector::Family(bytes.to_vec()) }
+fn family(bytes: &[u8]) -> rtdb_value::place::Selector { rtdb_value::place::Selector::Family(bytes.to_vec()) }
 
-fn places(places: &[&[u8]]) -> rtdb_format::place::Selector {
-    rtdb_format::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
+fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
+    rtdb_value::place::Selector::Places(places.iter().map(|place| place.to_vec()).collect())
 }
 
 /// The fork filter entry of the adapter rows `selector` admits, with ids in `ids` when given.
-fn adapter_entry(selector: rtdb_format::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_history::lineage::ForkFilterEntry {
+fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_history::lineage::ForkFilterEntry {
     let ids = ids.map(|(start, end)| rtdb_history::lineage::ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
     rtdb_history::lineage::ForkFilterEntry::new(adapter_table().table_ref(), selector, ids).unwrap()
 }

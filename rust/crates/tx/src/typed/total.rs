@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_core::index::section::{IndexRead, Summary};
-use rtdb_format::index_key::KeyRange;
+use rtdb_value::index_key::KeyRange;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{derive::{entry_row, sliced_entry_key}, filter::ValidSelect, query::Answer};

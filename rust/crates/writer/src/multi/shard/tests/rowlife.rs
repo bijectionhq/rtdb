@@ -14,7 +14,7 @@ use super::{
 
 const ARMED_AT: i64 = 5_000_000;
 
-fn row(id: &[u8]) -> Vec<u8> { rtdb_format::place::row_key(b"home", id) }
+fn row(id: &[u8]) -> Vec<u8> { rtdb_value::place::row_key(b"home", id) }
 
 /// Arms `role` of the row `id` of `lasting` at `ARMED_AT`.
 fn arm(id: &[u8], role: &str) -> adapter::Mutation {

@@ -4,7 +4,9 @@ use crate::{
     term_types::{Term, TermSequence},
 };
 #[cfg(not(verus_keep_ghost))]
-use {rtdb_value::error::{Anomaly, Result}, rtdb_format::term::{Term, TermSequence}};
+pub mod term;
+#[cfg(not(verus_keep_ghost))]
+use {rtdb_value::error::{Anomaly, Result}, term::{Term, TermSequence}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

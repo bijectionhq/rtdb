@@ -6,7 +6,7 @@ use rtdb_fold_core::index::{
     projection::{FlatRouting, VectorRouting, vector_cell_prefix, vector_generation_prefix},
     section::{SignedEntry, ValidSlice},
 };
-use rtdb_format::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
+use rtdb_value::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::typed::{

@@ -16,7 +16,8 @@ use rtdb_fold_persisted::{
     index::{Repair, repaired_sections_at, unsectioned},
     persisted::{ReadKey, prefetch},
 };
-use rtdb_format::{event::StoredOperation, index_key::split_ordered_place};
+use rtdb_format::event::StoredOperation;
+use rtdb_value::index_key::split_ordered_place;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, id::Iid, value::Value as StoredValue};
 use sha2::{Digest, Sha256};

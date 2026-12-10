@@ -16,8 +16,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_core::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, Sign, SignedEntry}};
-use rtdb_format::index_key::KeyRange;
+use rtdb_fold_core::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
+use rtdb_value::index_key::KeyRange;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -26,16 +26,6 @@ use crate::catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
 use rtdb_format::event::StoredEvent;
 use crate::snapshot::Snapshot;
-
-/// Which head section and which segment sections hold an index's entries: the table, the projection's identity
-/// ([`rtdb_fold_core::index::projection::Projection::identity`]) and the generation of the table the entries were
-/// derived under, so a table dropped and defined anew starts with no entry.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct SectionKey {
-    pub table: TableRef,
-    pub identity: [u8; 32],
-    pub generation: u64,
-}
 
 /// The signed entries one write derives, by section: a key with no entry is still present for every index of every
 /// typed table the write writes, so the segment its rows go to holds a section for each.
@@ -278,7 +268,7 @@ pub async fn derive_section(
 #[cfg(test)]
 mod tests {
     use rtdb_fold_core::index::section::Summary;
-    use rtdb_format::index_key::prefix_range;
+    use rtdb_value::index_key::prefix_range;
 
     use super::*;
 

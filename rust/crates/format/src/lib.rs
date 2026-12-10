@@ -3,8 +3,6 @@ pub mod bloom;
 pub mod catalog;
 pub mod catalog_time;
 pub mod census;
-pub mod place;
-pub mod index_key;
 pub mod columns;
 pub mod batch;
 pub mod cow_page;
@@ -35,8 +33,6 @@ pub mod log_record;
 pub mod trie;
 
 pub mod relation_types;
-
-pub mod term;
 
 pub mod batch_ipc;
 pub use batch_ipc::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch};

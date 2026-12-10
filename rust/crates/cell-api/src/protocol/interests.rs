@@ -96,11 +96,11 @@ pub enum TableRead {
     Places(Vec<(Vec<u8>, Option<Vec<u8>>)>),
 }
 
-/// The storage keys of `place`'s rows: every key with its length and bytes as prefix ([`rtdb_format::place::row_key`]),
+/// The storage keys of `place`'s rows: every key with its length and bytes as prefix ([`rtdb_value::place::row_key`]),
 /// or none when no storage key can hold a place that long.
 fn place_keys(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     u16::try_from(place.len()).ok()?;
-    let start = rtdb_format::place::row_key(place, &[]);
+    let start = rtdb_value::place::row_key(place, &[]);
     let mut end = start.clone();
     while end.last() == Some(&u8::MAX) { end.pop(); }
     let end = match end.last_mut() {
@@ -252,7 +252,7 @@ impl<A> InterestIndex<A> {
         let ids = self.tables.get(table).map(|interests| {
             let mut ids = interests.every_place.clone();
             if let Some(placed) = interests.places.get(place) { ids.extend(placed); }
-            if let Some(family) = interests.families.get(rtdb_format::place::family_of(place)) { ids.extend(family); }
+            if let Some(family) = interests.families.get(rtdb_value::place::family_of(place)) { ids.extend(family); }
             ids
         }).unwrap_or_default();
         ids.into_iter().filter_map(move |id| {
@@ -349,7 +349,7 @@ mod tests {
         index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         index.register(2, selection("items", &[b"away", b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         let range = |place: &[u8]| {
-            let start = rtdb_format::place::row_key(place, &[]);
+            let start = rtdb_value::place::row_key(place, &[]);
             let mut end = start.clone();
             *end.last_mut().unwrap() += 1;
             (start, Some(end))
@@ -358,9 +358,9 @@ mod tests {
         let TableRead::Places(ranges) = index.table_read(&table("items")) else { unreachable!() };
         let (start, end) = &ranges[1];
         let held = |key: &[u8]| key >= start.as_slice() && end.as_ref().is_none_or(|end| key < end.as_slice());
-        assert!(held(&rtdb_format::place::row_key(b"home", b"id")));
-        assert!(!held(&rtdb_format::place::row_key(b"homes", b"id")), "a longer place sharing the bytes is another prefix");
-        assert!(!held(&rtdb_format::place::row_key(b"hom", b"eid")));
+        assert!(held(&rtdb_value::place::row_key(b"home", b"id")));
+        assert!(!held(&rtdb_value::place::row_key(b"homes", b"id")), "a longer place sharing the bytes is another prefix");
+        assert!(!held(&rtdb_value::place::row_key(b"hom", b"eid")));
     }
 
     #[test]

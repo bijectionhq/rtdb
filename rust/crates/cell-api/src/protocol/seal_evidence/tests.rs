@@ -282,7 +282,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
 #[test]
 fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
     use rtdb_history::lineage::{ForkFilter, ForkFilterEntry, ForkIdRange};
-    let patients = || rtdb_format::place::Selector::Places([b"patient".to_vec()].into());
+    let patients = || rtdb_value::place::Selector::Places([b"patient".to_vec()].into());
     let ids = |start: &[u8], end: Option<&[u8]>| Some(ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
     let filter = ForkFilter::new(vec![
         ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), patients(), ids(b"100", Some(b"200"))).unwrap(),

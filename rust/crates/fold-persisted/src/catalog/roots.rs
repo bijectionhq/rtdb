@@ -418,7 +418,7 @@ mod tests {
         use rtdb_format::census::{CensusGroup, CensusRegister};
 
         let catalogs = catalogs();
-        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(vec![1]) }]).unwrap();
+        let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(vec![1]) }]).unwrap();
         let parent = parent_meta().with_census_register(register.clone());
         let head = open_fork(CHILD, PARENT, pinned(&catalogs, &parent).await, Timestamp(900), &catalogs).await.unwrap();
         assert_eq!(head.meta.census_register(), &register);

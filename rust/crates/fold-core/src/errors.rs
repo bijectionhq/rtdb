@@ -28,3 +28,7 @@ pub const STAGED_INDEX_UNCOVERED: Code =
     Code::new("rtdb.index/staged-uncovered", Kind::Busy(BusyKind::Busy));
 pub const TEMPORAL_CEILING: Code = Code::new("rtdb/temporal-ceiling", Kind::Fault(FaultKind::Internal));
 pub const UNSORTED_EVENTS: Code = Code::new("rtdb.fold-core/unsorted-events", Kind::Incorrect(IncorrectKind::Invalid));
+pub const TERM_SEQUENCE_OVERFLOW: Code = Code::new(
+    "rtdb.format/term-sequence-overflow",
+    Kind::Fault(FaultKind::Internal),
+);

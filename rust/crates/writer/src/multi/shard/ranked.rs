@@ -19,11 +19,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::index::projection::VersionId;
-use rtdb_format::{index_key::KeyRange, log_record::shard::ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::index_key::KeyRange;
 use rtdb_tx::typed::ranked_sections::RankedSectionsAtPlace;
 use rtdb_value::{coord::Version, error::Result, id::Place};
 
-use super::index_read::{IndexSections, SectionKey, SectionSource};
+use rtdb_fold_core::index::section::SectionKey;
+use super::index_read::{IndexSections, SectionSource};
 use super::pinned::PinnedCut;
 use super::read::ShardReads;
 

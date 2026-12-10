@@ -10,7 +10,7 @@ use sha2::{Digest as _, Sha256};
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
 use crate::typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
-use rtdb_format::place::row_key;
+use rtdb_value::place::row_key;
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.
@@ -505,7 +505,7 @@ impl Submit {
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
             && !entries.is_empty() && entries.len() <= SWEEP_PAGE_SIZE
             && entries.windows(2).all(|pair| pair[0] < pair[1])
-            && entries.iter().all(|entry| rtdb_format::place::split_key(&entry.key).is_some_and(|(place, id)| {
+            && entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
                 let max = crate::typed::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
             }))).then_some(entries)

@@ -384,9 +384,9 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parent_reader = storage.reader_database(parent).await.unwrap();
     let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
-        rtdb_history::lineage::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_format::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
+        rtdb_history::lineage::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
         rtdb_history::lineage::ForkFilterEntry::new(
-            rtdb_value::id::TableRef::new("app", "rows"), rtdb_format::place::Selector::Places([b"public".to_vec()].into()),
+            rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Places([b"public".to_vec()].into()),
             Some(rtdb_history::lineage::ForkIdRange::new(b"/".to_vec(), None).unwrap()),
         ).unwrap(),
     ]).unwrap();

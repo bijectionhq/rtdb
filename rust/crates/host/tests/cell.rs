@@ -2045,7 +2045,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let end = b"id-stop";
     let filter = ForkFilter::new(vec![rtdb_history::lineage::ForkFilterEntry::new(
         rtdb_value::id::TableRef::new("public", "docs"),
-        rtdb_format::place::Selector::Places([b"patient".to_vec()].into()),
+        rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
         Some(rtdb_history::lineage::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
     ).unwrap()]).unwrap();
     let outcome = node.acts().prepare_fork(child, PreparedFork {

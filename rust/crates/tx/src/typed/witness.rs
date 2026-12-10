@@ -7,8 +7,9 @@ use rtdb_fold_core::index::{
     section::SignedEntry,
     witness::{Effect, Footprint, Matcher, Use},
 };
-use rtdb_fold_persisted::index::{IndexDelta, SectionKey};
-use rtdb_format::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
+use rtdb_fold_core::index::section::SectionKey;
+use rtdb_fold_persisted::index::IndexDelta;
+use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use rtdb_keys::tokens::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::TimedCut, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -130,7 +131,7 @@ impl DerivedFootprint {
         }] }
     }
 
-    pub fn ranges(section: SectionKey, ranges: Vec<rtdb_format::index_key::KeyRange>) -> Self {
+    pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
         }] }

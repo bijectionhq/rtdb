@@ -15,7 +15,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
-use rtdb_fold_persisted::index::SectionKey;
+use rtdb_fold_core::index::section::SectionKey;
 use rtdb_fold_core::index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_blob::key::ObjectKey;

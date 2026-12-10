@@ -7,8 +7,8 @@ use rtdb_fold_core::index::{
     section::{IndexRead, SignedEntry, Summary, ValidSlice},
     witness::{Footprint, TextCandidate, TextStability, TextStatistics, bm25},
 };
-use rtdb_fold_persisted::index::SectionKey;
-use rtdb_format::{
+use rtdb_fold_core::index::section::SectionKey;
+use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place},
     place::row_key,
 };

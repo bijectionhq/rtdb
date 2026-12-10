@@ -7,7 +7,7 @@
 //! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_format::index_key::{KeyRange, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
 use super::candidate::{Candidate, Decided};
@@ -23,7 +23,7 @@ use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 use crate::erased_units;
-use rtdb_fold_persisted::index::SectionKey;
+use rtdb_fold_core::index::section::SectionKey;
 use crate::typed::witness::WitnessEvidence;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
@@ -703,7 +703,7 @@ fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Res
         GuardSeek::Units(unit) => {
             let keys = seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten()
                 .filter_map(|(entry, _)| index::unit_row(entry))
-                .filter(|key| rtdb_format::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
+                .filter(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(place)))
                 .collect();
             for (id, events) in points(view, &table, keys)? {
                 rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter())?);
@@ -735,7 +735,7 @@ fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since
     Ok(entries.into_iter().flatten()
         .filter_map(|(key, _)| index::split_changes_key(key))
         .filter(|(_, position, _)| *position > since.0)
-        .map(|(place, _, id)| rtdb_format::place::row_key(&place, id))
+        .map(|(place, _, id)| rtdb_value::place::row_key(&place, id))
         .collect())
 }
 

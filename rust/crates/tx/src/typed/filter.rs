@@ -12,7 +12,7 @@ use std::{cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_format::place::{family_of, row_key};
+use rtdb_value::place::{family_of, row_key};
 
 use super::model::{ColumnType, MAX_FILTER_TERMS, MAX_PLACES, Row, TableDef, TableName, ValidTime, Value};
 

@@ -8,8 +8,8 @@
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
-use rtdb_format::index_key::FieldValue;
-use rtdb_format::place::row_key;
+use rtdb_value::index_key::FieldValue;
+use rtdb_value::place::row_key;
 use serde::{Deserialize, Serialize};
 
 /// The longest table, column or index name, in bytes.
@@ -123,7 +123,7 @@ pub enum Value {
 impl Value {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 
-    /// The value as an index reads it ([`rtdb_format::index_key::FieldValue`]).
+    /// The value as an index reads it ([`rtdb_value::index_key::FieldValue`]).
     pub fn field(&self) -> FieldValue<'_> {
         match self {
             Self::Null => FieldValue::Null,

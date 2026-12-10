@@ -8,7 +8,8 @@ use rtdb_fold_persisted::{
     HeadState,
     persisted::{KeySeek, seek_ranges},
 };
-use rtdb_format::{event::{StoredEvent, StoredOperation}, place::row_key};
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_value::place::row_key;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{
     adapter_request::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide},

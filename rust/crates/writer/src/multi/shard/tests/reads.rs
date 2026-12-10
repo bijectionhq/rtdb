@@ -256,7 +256,7 @@ async fn a_deadline_resolves_to_the_owner_of_its_place_at_home_s_head_whichever_
     assert_eq!(after_split.database, home, "a shard whose stream lives in home's log holds its slots in home's database");
 
     // A typed row lies at home until typed places are placed: its deadline resolves to home whoever armed it.
-    let row = rtdb_format::place::row_key(b"home", b"r1");
+    let row = rtdb_value::place::row_key(b"home", b"r1");
     assert_eq!(reads_of(&database, []).deadline_owner(home, &row).unwrap().shard, ShardId::HOME);
 }
 

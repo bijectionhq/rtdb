@@ -17,7 +17,7 @@ const NOW: i64 = 10_000_000;
 /// The typed place `far` lies at the quarter shard 2 owns; every other lies at home.
 fn far_at_two(name: &[u8]) -> Place { if name == b"far" { TWO } else { Place::Home } }
 
-fn row(place: &[u8], id: &[u8]) -> Vec<u8> { rtdb_format::place::row_key(place, id) }
+fn row(place: &[u8], id: &[u8]) -> Vec<u8> { rtdb_value::place::row_key(place, id) }
 
 /// A put of the row `id` at `place` expiring at `expires`, with its deadline `expire` armed.
 fn put_armed(place: &[u8], id: &[u8], expires: Instant) -> Vec<adapter::Mutation> {

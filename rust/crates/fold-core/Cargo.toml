@@ -8,10 +8,9 @@ publish.workspace = true
 
 [dependencies]
 rtdb-budget.workspace = true
-rtdb-format.workspace = true
 rtdb-geometry.workspace = true
 rtdb-text.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true
 

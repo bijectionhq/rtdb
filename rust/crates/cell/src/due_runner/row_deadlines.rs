@@ -670,7 +670,7 @@ mod tests {
         let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableName::new("app", "bytes").unwrap();
-        let row_key = rtdb_format::place::row_key(b"home", b"seat");
+        let row_key = rtdb_value::place::row_key(b"home", b"seat");
         let row = RowAddress { table: table.table_ref(), row_key };
         writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
@@ -893,7 +893,7 @@ mod tests {
         let writer = cell.logs().writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableName::new("app", "bytes").unwrap();
-        let row_key = rtdb_format::place::row_key(b"home", b"seat");
+        let row_key = rtdb_value::place::row_key(b"home", b"seat");
         let row = RowAddress { table: table.table_ref(), row_key };
         writer.adapter_submit(epoch, [4; 32], Submit {
             database_id: rtdb_budget::kernel::log_database_id(*db.0.as_bytes()).0,
@@ -1092,7 +1092,7 @@ mod tests {
         let writer = writer_logs.writer_on(db.0, 1, writer_log).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let table = TableName::new("app", "bytes").unwrap();
-        let row_key = rtdb_format::place::row_key(b"home", b"seat");
+        let row_key = rtdb_value::place::row_key(b"home", b"seat");
         let key = Key { table: table.table_ref(), bytes: Bytes::from(row_key.clone()) };
         let row = RowAddress { table: table.table_ref(), row_key };
         let edit_op = |role: &str, edit: Edit| Mutation::RowDeadline(adapter::RowDeadlineEdit {

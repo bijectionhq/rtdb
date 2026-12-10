@@ -189,7 +189,7 @@ async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_q
     let mut writer = fixture.cell.writer(database, 1).await;
     let old = fixture.log.head().await.unwrap();
     let replacement = CensusRegister::new(2, vec![CensusGroup {
-        name: "accounts".into(), table: TableRef::new("public", "docs"), selector: rtdb_format::place::Selector::Family(b"acct".to_vec()),
+        name: "accounts".into(), table: TableRef::new("public", "docs"), selector: rtdb_value::place::Selector::Family(b"acct".to_vec()),
     }]).unwrap();
     assert!(matches!(fixture.census(old.version).await, Census::At(CensusAt { register, contents: CensusContents::Exact(totals), .. })
         if register.version() == 1 && totals.ungrouped() == restored_remainder));
@@ -509,8 +509,8 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let inventory = FootprintInventory::new(cell.storage().clone());
 
     let register = CensusRegister::new(2, vec![
-        CensusGroup { name: "alpha".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"a".to_vec()) },
-        CensusGroup { name: "beta".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"b".to_vec()) },
+        CensusGroup { name: "alpha".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) },
+        CensusGroup { name: "beta".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) },
     ]).unwrap();
 
     let db = Db(Uuid::from_u128(43));
