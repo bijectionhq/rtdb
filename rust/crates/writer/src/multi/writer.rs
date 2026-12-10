@@ -259,12 +259,14 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         let head = self.head();
         let snapshot = head.snapshot();
-        let units = part.validate_stage(snapshot, key.cell).map_err(|error| {
+        let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
             if error == rtdb_tx::publication::PartError::WriterControl {
                 return Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure");
             }
             Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range")
-        })?.into_units();
+        })?;
+        let registrations: Vec<_> = staged_units.registrations().collect();
+        let units = staged_units.into_units();
         self.require_staging_units_open(&units).await?;
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let read = TransactState::receipt_read_key(&receipt_key, None);
@@ -282,12 +284,18 @@ impl WriterCore {
         };
         let pages = self.publication_pages()?;
         // A database of shards stages the part at the owner of its cells, through its shard runtime (SHARD-v2 R37, R57 §7).
+        // A protected part attaches its units at their anchors and captures its decision fold set at its owner there (R56 K3, K9);
+        // the marks are read after its units were checked open, as at one owner.
         if self.is_sharded() {
-            if !units.is_empty() {
-                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "Protected staging requires custody at the shard owners"));
-            }
+            let protected = if units.is_empty() {
+                None
+            } else {
+                let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
+                let database_mark = lineage.newest(*self.options.database.as_bytes());
+                Some(crate::publication::ProtectedStage { units, registrations, database_mark, lineage })
+            };
             let ground = self.ground_of(pages, staging_limit);
-            let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part };
+            let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part, protected };
             return match self.plane().publication(self, ground, op).await? {
                 crate::publication::PublicationAnswer::Staged(staged) => Ok(staged),
                 _ => Err(misanswered()),

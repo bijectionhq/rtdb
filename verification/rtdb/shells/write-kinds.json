@@ -56,7 +56,7 @@
         "rust/crates/shard/src/lane.rs"
       ],
       "require": {
-        "a request doing anything but row work is routed to home, any other to its anchor's owner": "pub\\(crate\\)\\s+fn\\s+owner\\(&self,\\s*request:\\s*&ShardRequest\\)\\s*->\\s*ShardId\\s*\\{\\s*let\\s+transact\\s*=\\s*request\\.transact\\(\\);\\s*if\\s+home_only\\(transact\\)\\s*\\{\\s*ShardId::HOME\\s*\\}\\s*else\\s*\\{\\s*self\\.home\\.route\\(transact\\.anchor\\)\\.shard\\s*\\}\\s*\\}"
+        "a request doing anything but row work is routed to home, any other to its anchor's owner": "pub\\(crate\\)\\s+fn\\s+owner\\(&self,\\s*request:\\s*&Work\\)\\s*->\\s*ShardId\\s*\\{\\s*match\\s+request\\s*\\{\\s*Work::Request\\(request\\)\\s*=>\\s*\\{\\s*let\\s+transact\\s*=\\s*request\\.transact\\(\\);\\s*if\\s+home_only\\(transact\\)\\s*\\{\\s*ShardId::HOME\\s*\\}\\s*else\\s*\\{\\s*self\\.home\\.route\\(transact\\.anchor\\)\\.shard\\s*\\}\\s*\\}\\s*Work::Anchors\\s*\\{\\s*at,\\s*\\.\\.\\s*\\}\\s*=>\\s*self\\.home\\.placement\\(\\)\\.owner\\(\\*at\\)\\.shard,\\s*\\}\\s*\\}"
       }
     },
     {

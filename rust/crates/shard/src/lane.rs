@@ -30,10 +30,25 @@ pub const REROUTES: usize = 2;
 
 /// A request on its way to the writer of the shard that owns it, and where its answer goes.
 pub(crate) struct Job {
-    pub(crate) request: ShardRequest,
+    pub(crate) request: Work,
     /// How many times a writer answered it `Moved` and it was routed again.
     pub(crate) hops: usize,
     pub(crate) reply: Reply,
+}
+
+/// What a lane's writer runs for a job.
+pub(crate) enum Work {
+    /// A transaction, batched with the others its lane takes.
+    Request(ShardRequest),
+    /// A change of the anchor table a protected Stage orders before its part lands (SHARD-v2 §5.1 K2, K3, R37): the writer of
+    /// the shard owning `at`, the part's custodian cell, coordinates it alone or as one `Xact` with the anchors' and the
+    /// cells' owners ([`ShardWriter::commit_anchors`]). It runs while every other lane runs, so each participant answers its
+    /// hold.
+    Anchors { at: rtdb_value::cell::Cell, commit: rtdb_tx::anchors::AnchorCommit },
+}
+
+impl From<ShardRequest> for Work {
+    fn from(request: ShardRequest) -> Self { Self::Request(request) }
 }
 
 /// Where a request's answer goes: a transaction's receipt.
@@ -81,9 +96,14 @@ impl Routes {
 
     /// The shard whose writer runs `request` (SHARD-v1 §3 step 1): home for `HOME` and for every operation only home
     /// runs, otherwise the owner of its anchor place by home's committed placement map.
-    pub(crate) fn owner(&self, request: &ShardRequest) -> ShardId {
-        let transact = request.transact();
-        if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }
+    pub(crate) fn owner(&self, request: &Work) -> ShardId {
+        match request {
+            Work::Request(request) => {
+                let transact = request.transact();
+                if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }
+            }
+            Work::Anchors { at, .. } => self.home.placement().owner(*at).shard,
+        }
     }
 
     /// A new queue for `shard`, which its writer's lane drains; requests routed to `shard` go to it from now on.
@@ -213,13 +233,34 @@ async fn drive(
                 Err(_) => break,
             }
         }
-        let (requests, waiting): (Vec<ShardRequest>, Vec<(usize, Reply)>) =
-            jobs.into_iter().map(|Job { request, hops, reply }| (request, (hops, reply))).unzip();
-        let replies = writer.run(&requests).await;
+        let mut requests = Vec::with_capacity(jobs.len());
+        let mut waiting = Vec::with_capacity(jobs.len());
+        let mut anchors = Vec::new();
+        for Job { request, hops, reply } in jobs {
+            match request {
+                Work::Request(request) => {
+                    requests.push(request);
+                    waiting.push((hops, reply));
+                }
+                Work::Anchors { at, commit } => anchors.push((at, commit, hops, reply)),
+            }
+        }
+        let replies = if requests.is_empty() { Vec::new() } else { writer.run(&requests).await };
         let mut moved = Vec::new();
         for ((request, (hops, reply)), result) in requests.into_iter().zip(waiting).zip(replies) {
             match result {
-                Err(error) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
+                Err(error) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
+                    moved.push(Job { request: Work::Request(request), hops: hops + 1, reply });
+                }
+                result => reply.send(result),
+            }
+        }
+        // A protected Stage's anchor change runs after the batch, as its own `Xact` (SHARD-v2 §5.1 K3, R37).
+        for (at, commit, hops, reply) in anchors {
+            match writer.commit_anchors(commit.clone()).await {
+                Err(error) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
+                    moved.push(Job { request: Work::Anchors { at, commit }, hops: hops + 1, reply });
+                }
                 result => reply.send(result),
             }
         }

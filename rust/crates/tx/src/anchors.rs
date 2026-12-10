@@ -32,6 +32,11 @@ pub enum AnchorCommit {
     /// skipped (its rows are removed by the fingerprint sets, K11), and a unit frozen by an erase refuses the whole
     /// registration retryably, which the scan asks again once the erase closes or clears it.
     Backfill { attaches: Vec<Attach> },
+    /// Attaches each of `attaches` for a protected part a Stage is about to land (K2, K3, X12; R37): each unit at each cell its
+    /// rows write, and at the cell the part is staged at, so the registered places contain the unit's staged parts as they
+    /// contain its rows, in one record with the markers, at each cell's owner. Unlike a backfill, a unit closed on its anchor
+    /// path refuses the whole attach `Erased`, as a write's attach does, and one frozen by an erase refuses it retryably.
+    Stage { attaches: Vec<Attach> },
 }
 
 /// One row-bearing cell of this owner a unit is attached at, as the switch-over scan found it in an older file or staged part.
@@ -46,7 +51,15 @@ impl AnchorCommit {
     pub fn units(&self) -> Cow<'_, [[u8; 32]]> {
         match self {
             Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units } => Cow::Borrowed(units),
-            Self::Backfill { attaches } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
+            Self::Backfill { attaches } | Self::Stage { attaches } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
+        }
+    }
+
+    /// The (unit, cell) pairs it registers with their markers: a backfill's or a Stage's; `None` for a change of anchors alone.
+    pub fn attaches(&self) -> Option<&[Attach]> {
+        match self {
+            Self::Backfill { attaches } | Self::Stage { attaches } => Some(attaches),
+            Self::Freeze { .. } | Self::Clear { .. } | Self::Compact { .. } => None,
         }
     }
 
@@ -65,8 +78,8 @@ impl AnchorCommit {
                 digest.update(before.0.to_be_bytes());
             }
             Self::Compact { .. } => digest.update(b"compact\0"),
-            Self::Backfill { attaches } => {
-                digest.update(b"backfill\0");
+            Self::Backfill { attaches } | Self::Stage { attaches } => {
+                digest.update(if self.is_backfill() { b"backfill\0".as_slice() } else { b"stage\0".as_slice() });
                 for attach in attaches {
                     digest.update(match attach.cell {
                         Cell::Home => [0u8; 9],
@@ -125,6 +138,10 @@ mod tests {
         assert_ne!(at(Cell::At(7)).retry(), at(Cell::At(8)).retry());
         assert_ne!(at(Cell::At(7)).retry(), at(Cell::Home).retry());
         assert_eq!(at(Cell::Home).units().as_ref(), &[[1; 32]]);
+        let staged = AnchorCommit::Stage { attaches: vec![Attach { unit: [1; 32], cell: Cell::At(7) }] };
+        assert_ne!(staged.retry(), at(Cell::At(7)).retry(), "a Stage's attach is never answered by a backfill's receipt");
+        assert_eq!(staged.attaches(), Some([Attach { unit: [1; 32], cell: Cell::At(7) }].as_slice()));
+        assert!(!staged.is_backfill());
         assert!(at(Cell::Home).is_backfill() && !AnchorCommit::Compact { units: vec![] }.is_backfill());
     }
 }

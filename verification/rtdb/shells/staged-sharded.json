@@ -19,7 +19,7 @@
         "a settlement installs only over the staging root it was prepared over (SHARD-v2 R37)": "if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err",
         "an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)": "match closed_since_stage\\(head\\.meta\\.shard_placement\\(\\), &closed, settlement\\) \\{\\s*Some\\(unit\\) => Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),[\\s\\S]*?uncovered\\.or_else\\(\\|\\| settlement\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\.find\\(\\|unit\\| closed\\.closes\\(unit\\) \\|\\| placement\\.is_unit_erased\\(unit\\)\\)\\)",
         "an install compares a part's closing copies with its persisted decision fold set (SHARD-v2 R56 K9, K10)": "let fold_set = staged\\.decision_fold_set\\.as_ref\\(\\)\\?;\\s*staged\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\s*\\.find\\(\\|unit\\| placement\\.unit_closed_at\\(unit\\)\\.is_some_and\\(\\|at\\| !fold_set\\.covers_copy\\(at\\)\\)\\)",
-        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "Some\\(span\\) => placement\\.owner\\(Cell::At\\(span\\.start\\)\\)\\.shard,",
+        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "placement\\.owner\\(part_anchor_cell\\(cell\\)\\)\\.shard[\\s\\S]*?Some\\(span\\) => Cell::At\\(span\\.start\\),",
         "a Publish's scoped erase names the units of both arms (SHARD-v2 R56 §5.1)": "let arms = submit\\.ops\\.iter\\(\\)\\.chain\\(submit\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\)\\);"
       }
     },
@@ -32,8 +32,35 @@
         "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
         "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "Some\\(edit\\) => \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;",
         "a Publish that erases by unit is refused before any owner is held until its Xact carries the scoped erase (SHARD-v2 R56 §5.1)": "if !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE",
+        "a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)": "Some\\(protected\\) => \\{\\s*self\\.attach_staged\\(key\\.cell, protected\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?\\s*\\}[\\s\\S]*?let head = heads\\.get\\(&custodian\\)[\\s\\S]*?PreparedStagePart::at_attach_grant\\(part, placement, protected\\.database_mark, protected\\.lineage\\)\\?[\\s\\S]*?directory\\.stage\\(head\\.meta\\.staging_root\\(\\), id, key, expected, prepared,",
+        "a protected part is refused where its custodian holds a closure of one of its units (SHARD-v2 R56 K2, K9)": "placement\\.is_unit_erased\\(&digest\\) \\|\\| closed\\.closes\\(&digest\\)\\s*\\}\\) \\{\\s*return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\);",
+        "a protected part registers every cell its rows write and the cell it is staged at (SHARD-v2 R56 K3, X12)": "if !self\\.home\\.placement\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?protected\\.registrations\\.iter\\(\\)\\.map\\(\\|\\(unit, cell\\)\\| Attach \\{ unit: unit\\.0, cell: \\*cell \\}\\)\\.collect\\(\\);\\s*attaches\\.extend\\(protected\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| Attach \\{ unit: UnitDigest::of\\(unit\\)\\.0, cell: at \\}\\)\\);\\s*let commit = AnchorCommit::Stage \\{",
         "staged payload keys retire against every owner's staging root (R37, SHARD-v2 R37, R57 §7)": "let roots: Vec<StagingRoot> = heads\\.values\\(\\)\\.map\\(\\|head\\| head\\.meta\\.staging_root\\(\\)\\.clone\\(\\)\\)\\.collect\\(\\);\\s*ground\\.pages\\.retire_unheld_payloads\\(&roots\\)\\.await",
         "a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)": "if expected\\.is_some\\(\\) \\{\\s*Self::retire_unheld\\(ground, &heads\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.commit_edits\\(edits, buffers\\)\\.await\\?;[^\\n]*\\n(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(released\\)[\\s\\S]*?let receipt = receipt\\?;(?:\\s*//[^\\n]*\\n)*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;\\s*Ok\\(receipt\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "a Stage's attach refuses a unit closed on its anchor path and registers no place under a freeze (SHARD-v2 R56 K2, K3)": "backfill_effects\\(view, attaches, !commit\\.is_backfill\\(\\), &mut effects\\)\\?;[\\s\\S]*?Some\\(AnchorRefusal::Closed\\) if closed_refuses => return Err\\(Anomaly::erased\\(attach\\.unit\\.to_vec\\(\\)\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => continue,\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/lane.rs"
+      ],
+      "require": {
+        "a Stage's attach runs at its custodian's lane while every lane runs (SHARD-v2 R56 K3, R37)": "Work::Anchors \\{ at, \\.\\. \\} => self\\.home\\.placement\\(\\)\\.owner\\(\\*at\\)\\.shard,[\\s\\S]*?Work::Anchors \\{ at, commit \\} => anchors\\.push\\(\\(at, commit, hops, reply\\)\\),[\\s\\S]*?for \\(at, commit, hops, reply\\) in anchors \\{\\s*match writer\\.commit_anchors\\(commit\\.clone\\(\\)\\)\\.await \\{"
       }
     },
     {

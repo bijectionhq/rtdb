@@ -19,9 +19,15 @@ use rtdb_value::{cell::Cell, error::{Anomaly, Result}, labels::ReaderScopeToken,
 /// The shard a part staged at `cell` is staged at (SHARD-v2 R37, R57 §7): the owner of its span's first cell, home for a part
 /// at the home cell. A Stage, a replacement and an Abandon of the part are ordered there.
 pub fn part_custodian(placement: &ShardPlacement, cell: PartCell) -> ShardId {
+    placement.owner(part_anchor_cell(cell)).shard
+}
+
+/// The cell a part staged at `cell` is held at: its span's first cell, the home cell for a part at the home cell. Its custodian
+/// owns it, and a protected part's units register its place there (SHARD-v2 R37, §5.1 K3).
+pub fn part_anchor_cell(cell: PartCell) -> Cell {
     match cell.cells() {
-        None => placement.owner(Cell::Home).shard,
-        Some(span) => placement.owner(Cell::At(span.start)).shard,
+        None => Cell::Home,
+        Some(span) => Cell::At(span.start),
     }
 }
 

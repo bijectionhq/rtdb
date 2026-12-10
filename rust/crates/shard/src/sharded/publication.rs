@@ -24,10 +24,12 @@ use std::sync::Arc;
 use rtdb_fold_persisted::{head::HeadState, history::{StagingRoot, StagingRootEdit}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_tx::{publication::{Part, PartKey, PublicationId}, transact::Receipt};
+use rtdb_tx::{anchors::{AnchorCommit, Attach}, publication::{Part, PartCell, PartKey, PublicationId}, transact::Receipt};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
-use rtdb_writer::publication::{Holding, PublicationAnswer, PublicationOp, StagedPart, StagingGround, manifest_across};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_writer::publication::{
+    Holding, PreparedStagePart, ProtectedStage, PublicationAnswer, PublicationOp, StagedPart, StagingGround, manifest_across,
+};
 use tokio::sync::oneshot;
 
 use super::{AtRestHome, Sharded};
@@ -41,8 +43,8 @@ impl Sharded {
     pub(crate) async fn publication(&mut self, ground: StagingGround, op: PublicationOp, buffers: Arc<BufferPool>) -> Result<PublicationAnswer> {
         self.rest().await?;
         match op {
-            PublicationOp::Stage { id, key, expected, part } => {
-                self.stage_part(&ground, &buffers, &id, key, expected, part).await.map(PublicationAnswer::Staged)
+            PublicationOp::Stage { id, key, expected, part, protected } => {
+                self.stage_part(&ground, &buffers, &id, key, expected, part, protected).await.map(PublicationAnswer::Staged)
             }
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
                 self.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
@@ -128,8 +130,10 @@ impl Sharded {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn stage_part(
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
+        protected: Option<ProtectedStage>,
     ) -> Result<StagedPart> {
         let custodian = crate::part_custodian(&self.home.placement(), key.cell);
         let directory = ground.directory();
@@ -144,8 +148,32 @@ impl Sharded {
                 return Err(moved("A part a split left whole at two owners is fixed until its publication settles"));
             }
         }
+        // A protected part's units attach at their anchors before it lands (R56 K2, K3, X12), and its decision fold set is
+        // captured at its custodian once that attach's copies are folded there (K9, K10): the owner's closures, with the marks
+        // the writer checked its units under.
+        let heads = match &protected {
+            Some(protected) => {
+                self.attach_staged(key.cell, protected).await?;
+                self.heads(buffers).await?
+            }
+            None => heads,
+        };
         let head = heads.get(&custodian).ok_or_else(|| moved("No writer of the part's owner runs"))?;
-        let (staged, edit) = directory.stage(head.meta.staging_root(), id, key, expected, part, ground.limit, head.meta.witnessed_lo()).await?;
+        let prepared = match protected {
+            None => PreparedStagePart::from(part),
+            Some(protected) => {
+                let placement = head.meta.shard_placement();
+                let closed = head.snapshot().lineage_erasures();
+                if let Some(unit) = protected.units.iter().find(|unit| {
+                    let digest = UnitDigest::of(unit).0;
+                    placement.is_unit_erased(&digest) || closed.closes(&digest)
+                }) {
+                    return Err(Anomaly::erased(unit.clone()));
+                }
+                PreparedStagePart::at_attach_grant(part, placement, protected.database_mark, protected.lineage)?
+            }
+        };
+        let (staged, edit) = directory.stage(head.meta.staging_root(), id, key, expected, prepared, ground.limit, head.meta.witnessed_lo()).await?;
         let heads = match edit {
             Some(edit) => {
                 ground.pages.finish().await?;
@@ -160,6 +188,31 @@ impl Sharded {
             Self::retire_unheld(ground, &heads).await?;
         }
         Ok(StagedPart { part: staged.part, manifest })
+    }
+
+    /// Attaches every unit `protected` carries before its part lands (SHARD-v2 §5.1 K2, K3, X12; R37): each unit at its anchor,
+    /// with a marker at each cell its rows write and at `cell`'s anchor cell, where the part is staged, so the registered places
+    /// contain the unit's staged parts as they contain its rows, and a scoped erase of the unit holds the part's custodian. One
+    /// [`AnchorCommit::Stage`] at the custodian's writer, with every lane running, so the `Xact` it may be holds its participants.
+    /// A unit closed on its anchor path refuses the Stage `Erased`, naming the unit as supplied; one an erase froze refuses it
+    /// retryably. Inert in a database that registers no unit (N = 1, and before its switch-over).
+    async fn attach_staged(&mut self, cell: PartCell, protected: &ProtectedStage) -> Result<()> {
+        if !self.home.placement().registers_units() {
+            return Ok(());
+        }
+        let at = crate::staging::part_anchor_cell(cell);
+        let mut attaches: BTreeSet<Attach> = protected.registrations.iter().map(|(unit, cell)| Attach { unit: unit.0, cell: *cell }).collect();
+        attaches.extend(protected.units.iter().map(|unit| Attach { unit: UnitDigest::of(unit).0, cell: at }));
+        let commit = AnchorCommit::Stage { attaches: attaches.into_iter().collect() };
+        match self.commit_anchors(at, commit).await {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let named = error.erased_unit()
+                    .and_then(|digest| protected.units.iter().find(|unit| UnitDigest::of(unit).0.as_slice() == digest))
+                    .cloned();
+                Err(named.map_or(error, Anomaly::erased))
+            }
+        }
     }
 
     /// Retires the key custody of every protected payload that no owner's staging root names (R37, SHARD-v2 R37, R57 §7), with

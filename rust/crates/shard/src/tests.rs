@@ -744,7 +744,7 @@ async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log
                 then: vec![RowEffect::Delete { table: docs.clone(), ids: vec![EntityId::Integer(ids[shard][usize::from(round)])], valid: None }].into(),
                 ..delete(&[u8::try_from(shard).unwrap(), round], *anchor)
             };
-            routes.dispatch(Job { request: ShardRequest::Plain(request), hops: 0, reply: Reply::Receipt(reply) });
+            routes.dispatch(Job { request: ShardRequest::Plain(request).into(), hops: 0, reply: Reply::Receipt(reply) });
             answers.push(answer);
         }
         let answered = tokio::time::timeout(std::time::Duration::from_secs(10), futures::future::join_all(answers)).await

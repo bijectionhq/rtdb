@@ -62,8 +62,8 @@ impl StagingGround {
 /// Publish retry or a completed key at home's receipt: each part lives at the owner of its cells (SHARD-v2 R37, R57 §7).
 #[derive(Debug)]
 pub enum PublicationOp {
-    /// Stage `part` at `key`, replacing the part of digest `expected`.
-    Stage { id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part },
+    /// Stage `part` at `key`, replacing the part of digest `expected`; `protected` where it carries units.
+    Stage { id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part, protected: Option<ProtectedStage> },
     /// Abandon the publication at `manifest`, under a receipt retained until `expires_at`, judged at the keepers' witnessed
     /// lower bound `witnessed_lo`.
     Abandon { id: PublicationId, manifest: Digest, witnessed_lo: rtdb_value::timestamp::Timestamp, expires_at: rtdb_value::timestamp::Timestamp },
@@ -72,6 +72,20 @@ pub enum PublicationOp {
         id: PublicationId, manifest: Digest, tail: Option<Part>, within: Option<HistoryWindow>, visibility: DecisionVisibility,
         expiry: Option<rtdb_value::timestamp::Timestamp>,
     },
+}
+
+/// What the Stage of a part that carries units hands the shard runtime (SHARD-v2 R37, §5.1 K3, K9): the writer checked every
+/// unit open under the chain's ledgers first, and the shard runtime attaches each unit at its anchor, at each cell its rows
+/// write and at the cell the part is staged at, before it captures the part's decision fold set at the custodian and lands it.
+#[derive(Debug)]
+pub struct ProtectedStage {
+    /// The units the part carries, as supplied: a refusal of one names it.
+    pub units: std::collections::BTreeSet<Vec<u8>>,
+    /// Each unit, by digest, at each cell its rows write ([`rtdb_tx::publication::StageUnits::registrations`]).
+    pub registrations: Vec<(rtdb_value::unit_digest::UnitDigest, rtdb_value::cell::Cell)>,
+    /// The database's own erase-ledger mark the units were checked under, and the lineage's ledger mark.
+    pub database_mark: Option<u64>,
+    pub lineage: rtdb_fold_core::erasure::LedgerMark,
 }
 
 /// What a [`PublicationOp`] answers.

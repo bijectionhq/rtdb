@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::{cow_tree::PackedPageStore, history::StagingRoot};
 use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+use rtdb_typed::submit as adapter;
 use rtdb_value::labels::DecisionVisibility;
 use rtdb_writer::publication::{Holding, StagingGround, manifest_across};
 
@@ -133,4 +134,109 @@ async fn a_participant_that_crashed_before_folding_its_share_settles_from_home_s
     successor.catch_up().await.unwrap();
     assert!(written_at(&successor, &far, b"r1").await, "the share's row is installed");
     assert_eq!(successor.head().meta.staging_root(), &StagingRoot::EMPTY, "the share's settlement is installed with it");
+}
+
+/// Stages, at its custodian `writer`, a protected part `name` putting the row `row` at `place` that carries `unit`, as the shard
+/// runtime's Stage does (`Sharded::stage_part`, SHARD-v2 R37, R56 K3, K9): the unit attaches at its anchor, at the row's cell
+/// and at the part's cell, in one `AnchorCommit::Stage`; then the part's decision fold set is captured at the custodian and
+/// the part lands on its stream. Guessed fixture: the database and lineage marks are `None` and empty (no erase entry yet).
+pub(super) async fn stage_protected(
+    writer: &mut ShardWriter, ground: &StagingGround, id: &PublicationId, place: &[u8], row: &[u8], name: u8, unit: &[u8],
+) -> rtdb_value::error::Result<()> {
+    use rtdb_tx::anchors::{AnchorCommit, Attach};
+    let cell = cell_of(writer, place, row);
+    let key = PartKey { cell: PartCell::at(cell), name: vec![name] };
+    let part = Part::new(Vec::new(), vec![super::placed::put_with(place, row, &[unit], None)], None).unwrap();
+    let registrations: Vec<_> = part.validate_stage(writer.head().snapshot(), key.cell).unwrap().registrations().collect();
+    let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+    let attaches: std::collections::BTreeSet<Attach> = registrations.iter().map(|(unit, cell)| Attach { unit: unit.0, cell: *cell })
+        .chain([Attach { unit: digest, cell: crate::staging::part_anchor_cell(key.cell) }]).collect();
+    writer.commit_anchors(AnchorCommit::Stage { attaches: attaches.into_iter().collect() }).await?;
+    let placement = writer.head().meta.shard_placement().clone();
+    let prepared = rtdb_writer::publication::PreparedStagePart::at_attach_grant(
+        part, &placement, None, rtdb_fold_core::erasure::LedgerMark::empty(),
+    )?;
+    let root = writer.head().meta.staging_root().clone();
+    let (_, edit) = ground.directory().stage(&root, id, key, None, prepared, ground.limit, None).await?;
+    ground.pages.finish().await?;
+    writer.commit_staging_edit(edit.expect("a new part edits the root")).await
+}
+
+/// SHARD-v2 R37, R56 K3, K9, X12: a protected part staged at each of two owners attaches its unit at the unit's anchor (home's)
+/// with a marker at the owner of each part's cell, carries its decision fold set, and the two parts publish as one `Xact`,
+/// whose decision attaches nothing more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_protected_part_staged_at_two_owners_attaches_its_unit_and_publishes_atomically() {
+    let (database, mut home, mut two) = defined().await;
+    super::placed::register_units(&mut home, &mut two).await;
+    let (ground, id) = (ground(), publication(&home));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let unit = super::placed::unit_anchored_at(&two, ShardId::HOME);
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    stage_protected(&mut two, &ground, &id, &far, b"r1", 1, &unit).await.unwrap();
+    home.catch_up().await.unwrap();
+    stage_protected(&mut home, &ground, &id, &near, b"r2", 2, &unit).await.unwrap();
+    two.catch_up().await.unwrap();
+
+    let (far_place, near_place) = (rtdb_tx::typed::placer::place_in(&keys, &class(), &far), rtdb_tx::typed::placer::place_in(&keys, &class(), &near));
+    let anchor = home.head().meta.shard_placement().unit_scopes().anchor(&digest).cloned().expect("the unit's anchor is home's");
+    assert!(anchor.places.contains(&far_place) && anchor.places.contains(&near_place), "both parts' places are registered");
+    assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&digest, far_place), "shard 2 holds the marker of its part");
+    let held = ground.directory().held_part(two.head().meta.staging_root(), &id, &PartKey {
+        cell: PartCell::at(cell_of(&two, &far, b"r1")), name: vec![1],
+    }).await.unwrap().expect("shard 2 holds its part");
+    assert!(held.decision_fold_set.is_some(), "a protected part persists its decision fold set");
+
+    let before = super::executor::cross_frames(&database).len();
+    let request = prepared(&ground, &id, &home, &two).await;
+    let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).expect("the publication commits");
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    assert_eq!(database.home.xact_end(Version(receipt.basis.position())).await.unwrap(), XactEnd::Commit);
+    assert!(super::executor::cross_frames(&database).len() > before);
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(written_at(&two, &far, b"r1").await && written_at(&home, &near, b"r2").await, "both parts installed at one grant");
+    assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY);
+    assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY);
+    assert_eq!(home.head().meta.shard_placement().unit_scopes().anchor(&digest).cloned(), Some(anchor), "the Publish attached nothing more");
+}
+
+/// SHARD-v2 R56 K9, K10: a unit an erase closes after its part was staged refuses that part's Publish `Erased` at the owner's
+/// `v − 1` (the closing copy is one the part's fold set misses), and every owner keeps its root; a new Stage carrying the unit is
+/// refused at its attach.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k9_a_part_whose_unit_closed_after_staging_is_refused_at_publish() {
+    let (_database, mut home, mut two) = defined().await;
+    super::placed::register_units(&mut home, &mut two).await;
+    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    two.catch_up().await.unwrap();
+    let (ground, id) = (ground(), publication(&home));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let unit = super::placed::unit_anchored_at(&two, ShardId::HOME);
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    stage_protected(&mut two, &ground, &id, &far, b"r1", 1, &unit).await.unwrap();
+    stage(&mut home, &ground, &id, &near, b"r2", 2).await;
+    home.catch_up().await.unwrap();
+
+    // The scoped erase holds shard 2, which holds the part's registered place, and closes the unit there.
+    let erase = super::expiring::typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.clone()].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&super::expiring::judged(&mut home, erase).await), "the scoped erase commits");
+    two.catch_up().await.unwrap();
+    assert!(two.head().meta.shard_placement().is_unit_erased(&digest), "the custodian folded the closure");
+    let (held_two, held_home) = (two.head().meta.staging_root().clone(), home.head().meta.staging_root().clone());
+
+    let request = prepared(&ground, &id, &home, &two).await;
+    let error = home.run(&[ShardRequest::Plain(request)]).await.remove(0).unwrap_err();
+    assert_eq!(error.erased_unit(), Some(digest.as_slice()), "the install is refused as the unit's erasure");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(!written_at(&two, &far, b"r1").await && !written_at(&home, &near, b"r2").await, "no owner installs anything");
+    assert_eq!((two.head().meta.staging_root(), home.head().meta.staging_root()), (&held_two, &held_home));
+
+    let refused = stage_protected(&mut two, &ground, &id, &far, b"r3", 3, &unit).await.unwrap_err();
+    assert_eq!(refused.erased_unit(), Some(digest.as_slice()), "a closed unit attaches to no new place");
 }

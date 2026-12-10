@@ -37,7 +37,7 @@ use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
 use rtdb_writer::{Parked, WriterCore, flush::Publications};
-use super::lane::{Job, Lane, Queue, Reply, Routes};
+use super::lane::{Job, Lane, Queue, Reply, Routes, Work};
 use super::own_log::stage_adoption;
 use super::runtime::{RuntimeCore as _, ShardFactory};
 use super::own_db::OwnDbCore as _;
@@ -630,7 +630,20 @@ impl Sharded {
     /// [`REROUTES`](super::REROUTES) the `Moved` is the answer. Waits on nothing: the pipeline goes on at once.
     pub(crate) fn dispatch(&mut self, request: ShardRequest, reply: Reply) {
         self.resume();
-        self.routes.dispatch(Job { request, hops: 0, reply });
+        self.routes.dispatch(Job { request: Work::Request(request), hops: 0, reply });
+    }
+
+    /// Orders `commit`, a change of the anchor table, at the writer of the shard owning the cell `at` with every lane running,
+    /// so the `Xact` it may be holds its participants (SHARD-v2 §5.1 K3, R37), then brings every writer to rest again and
+    /// answers its receipt.
+    pub(crate) async fn commit_anchors(&mut self, at: rtdb_value::cell::Cell, commit: rtdb_tx::anchors::AnchorCommit) -> Result<Receipt> {
+        let (reply, answer) = oneshot::channel();
+        self.resume();
+        self.routes.dispatch(Job { request: Work::Anchors { at, commit }, hops: 0, reply: Reply::Receipt(reply) });
+        let receipt = answer.await
+            .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every anchor change")));
+        self.rest().await?;
+        receipt
     }
 
     /// Answers `request` as [`Sharded::dispatch`] routes it, then brings every writer to rest and flushes each shard

@@ -38,6 +38,8 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 ///
 /// - A backfill registers each (unit, cell) the switch-over scan found, as an attach does ([`backfill_effects`]), and records
 ///   the marker of each at the scanning owner in the same record.
+/// - A Stage's attach registers each (unit, cell) of the part it precedes the same way, each marker at its cell's owner, and
+///   refuses a closed unit `Erased` (R37, K3).
 ///
 /// A change that changes no anchor still records its receipt, so its retry answers it.
 pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
@@ -45,10 +47,10 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     if let Some(receipt) = super::router::retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
     let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
     let mut effects = Vec::new();
-    if let AnchorCommit::Backfill { attaches } = commit {
-        backfill_effects(view, attaches, &mut effects)?;
+    if let Some(attaches) = commit.attaches() {
+        backfill_effects(view, attaches, !commit.is_backfill(), &mut effects)?;
     }
-    for unit in commit.units().iter().filter(|_| !commit.is_backfill()) {
+    for unit in commit.units().iter().filter(|_| commit.attaches().is_none()) {
         let anchor = view.reads.anchor(unit)?.unwrap_or_default();
         let change = match commit {
             AnchorCommit::Freeze { plan, .. } => {
@@ -65,7 +67,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
                 .filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())
                 .map(|_| AnchorChange::Clear { plan: *plan }),
             AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),
-            AnchorCommit::Backfill { .. } => None,
+            AnchorCommit::Backfill { .. } | AnchorCommit::Stage { .. } => None,
         };
         if let Some(change) = change {
             effects.push(Effect::Anchor { unit: *unit, change });
@@ -95,8 +97,10 @@ const MAX_ANCHOR_PATH: usize = 64;
 /// at the cell and, where the unit's anchor does not name the cell's place yet, its registration, in the one record. A unit whose
 /// anchor path holds a closed anchor is skipped, since a closed unit takes no registration and the fingerprint sets remove its
 /// rows (K11); one whose path holds a freeze refuses [`rtdb_fold_persisted::errors::UNIT_ERASING`] for the whole step, so a
-/// registration never lands under a freeze (K2) and the scan asks again once the erase closed or cleared it.
-fn backfill_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], effects: &mut Vec<Effect>) -> Result<()> {
+/// registration never lands under a freeze (K2) and the scan asks again once the erase closed or cleared it. A Stage's attach
+/// (`closed_refuses`) refuses a closed path `Erased` instead, naming the unit by digest, as a write's attach refuses it: its part
+/// must not land (K2, R37).
+fn backfill_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], closed_refuses: bool, effects: &mut Vec<Effect>) -> Result<()> {
     use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal, registered_place};
     let mut registered = std::collections::BTreeSet::new();
     let mut marked = std::collections::BTreeSet::new();
@@ -113,6 +117,7 @@ fn backfill_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], effect
             path.push(anchor);
         }
         match path_refusal(path.iter().map(Option::as_ref)) {
+            Some(AnchorRefusal::Closed) if closed_refuses => return Err(Anomaly::erased(attach.unit.to_vec())),
             Some(AnchorRefusal::Closed) => continue,
             Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
                 "A unit an erase froze registers no place until the erase closes it or its freeze is cleared")),
