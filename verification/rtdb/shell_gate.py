@@ -7342,17 +7342,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_placed_sql_activation_requires_pinned_capture_even_with_complete_coverage(self):
-        law = "a covered placed SQL declaration refuses activation while pinned capture is unavailable (wave 46 I5/I9)"
-        for original, mutants in (
-            ("if placed_activation {", ("if false {",)),
-            ("!view.head.snapshot().placement(table).is_home()", ("false",)),
-            ("Effect::Place { table: placed, placement } if placed == table && !placement.is_home()", (
-                "Effect::Place { .. } if false",
-            )),
-        ):
-            self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
-
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):
         shell = "sql-pinned-capture"
         v = "SHARD-v2 ix-cut"

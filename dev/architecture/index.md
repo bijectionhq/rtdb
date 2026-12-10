@@ -99,7 +99,7 @@ It nets that read's transaction-local events with the retained sections and appl
   When backfill is needed, the first attempt commits only hidden stages and reports `rtdb.sql/index-building`.
   The stage receipt has a separate namespace, so the same retry key can activate the index and commit the rest of the selected branch after coverage completes.
   A placed table's stage is global metadata that every owner folds on the pinned decision basis.
-  A placed release also requires a pinned owner read path and refuses `rtdb.sql/index-placement` at activation while that path is unavailable.
+  A placed table's SQL scan reads every owner under the one pinned capture its read was admitted with (`CapturePins`), and refuses `rtdb.shard/pin-missing` where an owner has none and the pin's lease error where it lapsed.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.

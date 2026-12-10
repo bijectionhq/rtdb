@@ -1486,7 +1486,6 @@
    "rtdb.sql/control-size",
    "rtdb.sql/illegal-arg",
    "rtdb.sql/index-building",
-   "rtdb.sql/index-placement",
    "rtdb.sql/invalid-query-plan",
    "rtdb.sql/invalid-sql-tx-op",
    "rtdb.sql/lead-lag-default-expr",
@@ -11627,6 +11626,12 @@
     "error.code rtdb.sql/index-placement"
    ],
    "reason": "SHARD-v2 ix-stage: rtdb.sql/index-placement removed; a placed SQL declaration stages and activates through owner coverage"
+  },
+  {
+   "names": [
+    "error.code rtdb.sql/index-placement"
+   ],
+   "reason": "SHARD-v2 ix-cut: rtdb.sql/index-placement removed; a placed SQL index activates once every owner covers it and its scans read under the pinned capture"
   }
  ]
 }
