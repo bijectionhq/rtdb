@@ -97,6 +97,9 @@ rule ReadAtCut {
     -- tail, no lagging build and no decline to an exact scan.
     -- A range's entries can be pulled in key order in either direction.
     -- Each entry is decided from the signs for its key and version across every section before the reader advances.
+    -- For a bitemporal read, the requested valid-time and system-time windows are half-open.
+    -- A version qualifies when its valid fragments overlap the valid-time window at the later of its assertion time
+    -- and the lower system bound, provided that instant is before the upper system bound and at or below the cut.
     when: IndexRead(state, cut, range, hits, summary_rows)
     requires: state.active_identity = state.projection.identity
 

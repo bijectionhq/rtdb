@@ -25,6 +25,8 @@ The four kinds differ only in key, payload, group bound and residual check.
 - `IndexRead` reads every section at one cut under the `EraseMask`.
   `entries` seeks the range in every section and merges their unread heads in key order, forward or backward.
   It yields one assertion at a time after netting the signs for its key and version across the sections.
+  `entries_bitemporal` also applies half-open valid-time and system-time windows.
+  It nets each version at its first possible instant in the requested system window, since the visible valid-time coverage of that version only shrinks thereafter.
   `scan` collects the ascending stream for callers that need a materialized range.
   `summary` adds signed contributions, so row counts, integer sums, a text index's document count and total length, and a term's document frequency are exact additive summaries at any cut, with no correction at read time and no counter row.
 - `Generations` holds an index's activated generations and at most one staged one (round 27 E4, I5).

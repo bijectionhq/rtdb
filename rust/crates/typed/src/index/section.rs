@@ -537,6 +537,31 @@ impl<'a> IndexRead<'a> {
         self.entries_by(range, direction, valid_key, move |entry| valid_weight(entry, window, now))
     }
 
+    /// Produces each version visible during both requested windows, up to the captured cut.
+    ///
+    /// A version's valid-time coverage can only shrink after its original assertion.
+    /// Its first possible instant in the system window therefore suffices, even if later writes split or end its valid
+    /// slices. Entries from every section must be netted at that instant before the version can qualify.
+    pub fn entries_bitemporal<'read>(
+        &'read self,
+        range: &KeyRange,
+        direction: ScanDirection,
+        bounds: rtdb_value::time::TemporalBounds,
+        now: i64,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        let valid = ValidSlice { from: bounds.valid_time.lower().0, to: bounds.valid_time.upper().0 };
+        let system_from = bounds.system_time.lower().0;
+        let system_to = bounds.system_time.upper().0;
+        self.entries_by(range, direction, valid_key, move |entry| {
+            let first = entry.version.system_from.max(system_from);
+            if first < system_to && entry.time <= first {
+                valid_weight(entry, valid, now)
+            } else {
+                0
+            }
+        })
+    }
+
     fn entries_by<'read, W: Fn(&SignedEntry) -> i128 + 'read>(
         &'read self, range: &KeyRange, direction: ScanDirection, key_of: fn(&[u8]) -> &[u8], weight: W,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read, W> {
@@ -774,6 +799,55 @@ mod tests {
             assert_eq!(summary.rows, 1);
             assert_eq!(summary.sums, [i256::from_i128(7)]);
         }
+    }
+
+    #[test]
+    fn a_bitemporal_section_read_nets_each_version_at_its_first_requested_instant() {
+        use rtdb_value::time::{Interval, TemporalBounds};
+
+        let change = |key: u8, born: i64, at: u64, sign, valid: ValidSlice| {
+            let mut entry = entry(&[key], key, at, sign, 0);
+            entry.version.system_from = born;
+            entry.time = i64::try_from(at).unwrap();
+            entry.version.encode(&mut entry.key);
+            valid.append(&mut entry.key);
+            entry.payload = i64::MAX.to_be_bytes().to_vec();
+            entry
+        };
+        let whole = ValidSlice { from: 0, to: 20 };
+        let left = ValidSlice { from: 0, to: 10 };
+        let right = ValidSlice { from: 10, to: 20 };
+        let old = change(b'a', 2, 2, Sign::Plus, whole);
+        let new = change(b'b', 4, 4, Sign::Plus, whole);
+        let invisible = change(b'c', 4, 4, Sign::Plus, whole);
+        let mask = EraseMask::new([invisible.version]);
+        let sections = [
+            Section::new(vec![old.clone()]),
+            Section::new(vec![
+                change(b'a', 2, 3, Sign::Minus, whole),
+                change(b'a', 2, 3, Sign::Plus, left),
+                new,
+                invisible,
+            ]),
+        ];
+        let scan = |valid: ValidSlice, (from, to), cut, direction| {
+            read(&sections, cut, &mask)
+                .entries_bitemporal(
+                    &(Vec::new(), Vec::new()), direction,
+                    TemporalBounds {
+                        valid_time: Interval::from_micros(valid.from, valid.to).unwrap(),
+                        system_time: Interval::from_micros(from, to).unwrap(),
+                    },
+                    5,
+                )
+                .map(|entry| entry.key[0])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(scan(right, (2, 5), 4, ScanDirection::Reverse), [b'b', b'a']);
+        assert_eq!(scan(right, (3, 5), 4, ScanDirection::Forward), [b'b']);
+        assert_eq!(scan(left, (3, 5), 4, ScanDirection::Forward), [b'a', b'b']);
+        assert!(scan(right, (3, 4), 4, ScanDirection::Forward).is_empty());
+        assert!(scan(right, (3, 5), 3, ScanDirection::Forward).is_empty());
     }
 
     #[test]
