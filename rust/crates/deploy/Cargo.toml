@@ -35,7 +35,6 @@ rtdb-s3.workspace = true
 rtdb-store.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-trust.workspace = true
-rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

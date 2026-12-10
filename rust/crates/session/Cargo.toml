@@ -16,7 +16,6 @@ rtdb-wire.workspace = true
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
 rtdb-auth.workspace = true
-rtdb-crypto.workspace = true
 futures.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-eval.workspace = true

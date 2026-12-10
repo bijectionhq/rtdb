@@ -11,7 +11,6 @@ rtdb-database.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-net.workspace = true
-rtdb-crypto.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
@@ -45,6 +44,7 @@ rcgen = "=0.14.10"
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-blob.workspace = true
+rtdb-crypto.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
