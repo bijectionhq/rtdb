@@ -365,6 +365,9 @@ entity TypedFeedPage {
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
+    -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits, including when its tables are placed.
+    -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
+    -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- On event pages the erased address contains only the table and writer receipt after the interest's place and visibility checks.
     -- Its place, row identifier and before-image references are empty.

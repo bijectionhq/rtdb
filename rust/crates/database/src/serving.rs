@@ -663,10 +663,12 @@ impl PlacedDatabase {
             })?;
             Ok(reads.owner_at(cell, rtdb_value::coord::Version(touch.at))?.shard == shard)
         };
-        crate::feeds::read_adapter_changes_merged(
+        let page = crate::feeds::read_adapter_changes_merged(
             &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,
             |after, through| reads.placement.changes(after, through),
-        ).await
+        ).await?;
+        self.handle.require_current_family(&InflightBasis::of(&home_head)).await?;
+        Ok(page)
     }
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
@@ -699,23 +701,22 @@ impl PlacedDatabase {
         }).await
     }
 
-    /// Takes the initial family mask before the first page of a live unsharded feed.
+    /// Takes the initial family mask before the first page of a live feed.
     pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
         self.serve(async {
             let head = self.current_head().await?;
             let meta = &head.fold().meta;
-            if !head.shard_placement().is_absent() || (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()) {
+            if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
                 return Ok(None);
             }
-            let admission = self.handle.admit_replica_read(None).await?;
-            Ok(Some(FeedFamilyBasis(Arc::clone(admission.family_closure()))))
+            Ok(Some(FeedFamilyBasis(self.handle.observe_family_mask().await?)))
         }).await
     }
 
     pub async fn adapter_feed_family_advanced(&self, basis: &FeedFamilyBasis) -> Result<bool> {
         self.serve(async {
-            let admission = self.handle.admit_replica_read(None).await?;
-            Ok(admission.family_closure().inherited_unit_masks_advanced_since(&basis.0))
+            let masks = self.handle.observe_family_mask().await?;
+            Ok(masks.inherited_unit_masks_advanced_since(&basis.0))
         }).await
     }
 

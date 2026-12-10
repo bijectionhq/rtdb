@@ -147,7 +147,13 @@ impl DatabaseHandle {
             require_floor(floor, position)?;
         }
         let masks = self.writes.read_masks().await?;
+        let masks = masks.admit()?;
         Ok(ReadAdmission { floor, masks })
+    }
+
+    /// Observes family changes for feed invalidation, without granting a row read.
+    pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {
+        Ok(Arc::clone(self.writes.read_masks().await?.observed()))
     }
 
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every

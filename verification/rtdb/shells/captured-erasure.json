@@ -5,7 +5,15 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence": "fn needs_shard_read_resolution\\(&self\\) -> bool \\{\\s*self\\.is_sharded\\(\\) \\|\\| self\\.seat\\.health\\.prefix\\(\\)\\.is_some_and\\(\\|state\\| \\{\\s*!state\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}\\)[\\s\\S]*?async fn read_masks\\(&self\\)[\\s\\S]*?let masks = self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\?;\\s*if self\\.database\\.needs_shard_read_resolution\\(\\) \\{\\s*require_resolved\\(&masks\\)\\?;\\s*\\}\\s*Ok\\(masks\\)"
+        "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence": "pub fn admit\\(self\\) -> Result<Arc<LineageErasures>> \\{\\s*match self \\{\\s*Self::Unsharded\\(masks\\) => Ok\\(masks\\),\\s*Self::Placed\\(masks\\) => \\{\\s*require_resolved\\(&masks\\)\\?;\\s*Ok\\(masks\\)\\s*\\}\\s*\\}\\s*\\}[\\s\\S]*?fn needs_shard_read_resolution\\(&self\\) -> bool \\{\\s*self\\.is_sharded\\(\\) \\|\\| self\\.seat\\.health\\.prefix\\(\\)\\.is_some_and\\(\\|state\\| \\{\\s*!state\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}\\)[\\s\\S]*?async fn read_masks\\(&self\\)[\\s\\S]*?let masks = self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\?;\\s*if self\\.database\\.needs_shard_read_resolution\\(\\) \\{\\s*Ok\\(ReadMasks::Placed\\(masks\\)\\)\\s*\\} else \\{\\s*Ok\\(ReadMasks::Unsharded\\(masks\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read.rs"
+      ],
+      "require": {
+        "row admission honors the serving rule while a feed can observe the same prefix without row admission": "pub async fn admit_replica_read\\([\\s\\S]*?let masks = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*let masks = masks\\.admit\\(\\)\\?;\\s*Ok\\(ReadAdmission \\{ floor, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*Ok\\(Arc::clone\\(self\\.writes\\.read_masks\\(\\)\\.await\\?\\.observed\\(\\)\\)\\)"
       }
     },
     {
@@ -13,7 +21,8 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "unsharded typed and SQL change pages check the captured family mask before returning": "let head = self\\.admitted_feed_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage\\), request, scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)[\\s\\S]*?let head = self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?\\.mask\\(&head\\);\\s*let page = crate::feeds::read_adapter_changes\\(&head, &self\\.storage, &request\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
+        "unsharded typed and SQL change pages check the captured family mask before returning": "let head = self\\.admitted_feed_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage\\), request, scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)[\\s\\S]*?let head = self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?\\.mask\\(&head\\);\\s*let page = crate::feeds::read_adapter_changes\\(&head, &self\\.storage, &request\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)",
+        "the placed page rechecks its admitted family mask after merging the selected owners": "let page = crate::feeds::read_adapter_changes_merged\\([\\s\\S]*?\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&home_head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
       }
     },
     {
