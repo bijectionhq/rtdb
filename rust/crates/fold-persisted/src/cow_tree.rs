@@ -595,7 +595,7 @@ mod packed_residency_tests {
 
         let store = rtdb_unit_store::memory::writer();
         let object = ObjectKey::new("~objects/tables/docs/artefacts/l01-rc-b00/ordered-index/d1/00000000000000000000000000000001.16").unwrap();
-        store.put_unit(&UnitName::new(object.clone()).unwrap(), rtdb_format::ipc::pages::ObjectForm::Opaque, bytes).await.unwrap();
+        store.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes).await.unwrap();
         let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
         let reader = ResidencyPageReader::new(Arc::clone(&residency), object);
 

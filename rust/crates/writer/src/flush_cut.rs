@@ -12,7 +12,8 @@ use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
+use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
@@ -242,7 +243,7 @@ pub(crate) async fn write_l0(
     drop(file);
     let data_name = names.next();
     let data = store
-        .put_unit_file(&UnitName::new(ObjectKey::new(data_name.to_string())?)?, ObjectForm::ArrowIpc, temporary.path())
+        .put_unit_file(&UnitName::new(ObjectKey::new(data_name.to_string())?)?, &ARROW_FILE, temporary.path())
         .await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
@@ -253,7 +254,7 @@ pub(crate) async fn write_l0(
     let metadata = store
         .put_unit(
             &UnitName::new(ObjectKey::new(metadata_name.to_string())?)?,
-            ObjectForm::Opaque,
+            &FIXED,
             Bytes::from(bytes),
         )
         .await?;
@@ -302,7 +303,7 @@ pub(crate) async fn write_sections(
     for (key, section) in sections {
         let name = names.next();
         let stored = store
-            .put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(section.encode()))
+            .put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(section.encode()))
             .await?;
         written.push(publication::IndexSection {
             identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(physical(name, stored)),

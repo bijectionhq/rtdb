@@ -3,42 +3,31 @@
 //! A page is the unit of encryption, statistics, compression and rewrite.
 //! An Arrow IPC file's pages are its own: the schema prefix, each dictionary and record-batch block, and the footer.
 //! Within a record-batch page, each top-level column's buffers are one chunk, so that a column opens under its own key.
-//! Any other object is cut into pages of [`rtdb_seal::layout::FIXED_PAGE_BYTES`], each one chunk.
-//! Which of the two an object is, its writer declares as its [`ObjectForm`]: the bytes are never sniffed, so an Arrow
-//! file whose footer does not parse is refused rather than laid out in pages its blocks cut across.
+//! The writer selects this pager explicitly, so a malformed Arrow file is refused before sealing.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::SeekFrom;
 
 use arrow_schema::{DataType, Field, UnionMode};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_seal::layout::{Chunk, ChunkOf, PageLayout}};
+use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek};
+use rtdb_value::error::{Anomaly, Result};
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 
-/// What its writer declares an object to be, which decides how it is laid out in pages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ObjectForm {
-    /// An Arrow IPC file, laid out in its own blocks.
-    ArrowIpc,
-    /// Any other bytes, laid out in fixed pages.
-    Opaque,
+/// Cuts an Arrow IPC file at its schema, dictionary, record-batch and footer boundaries.
+pub struct ArrowFile;
+
+pub const ARROW_FILE: ArrowFile = ArrowFile;
+
+impl Paging for ArrowFile {
+    fn layout(&self, reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
+        arrow_pages(reader, length).map_err(|error| {
+            Anomaly::from_code(crate::errors::UNPARSEABLE_ARROW_FILE, format!("An object declared an Arrow IPC file does not parse as one: {error}"))
+        })
+    }
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_seal::errors::PAGE_LAYOUT, message.to_string())
-}
-
-/// The pages of `plaintext`, laid out as `form`. An Arrow IPC file that does not parse is refused.
-pub fn of(form: ObjectForm, plaintext: &[u8]) -> Result<PageLayout> {
-    of_reader(form, &mut std::io::Cursor::new(plaintext), plaintext.len() as u64)
-}
-
-/// The pages of the `length` bytes `reader` holds, laid out as `form`; leaves `reader` anywhere.
-/// An Arrow IPC file that does not parse is refused.
-pub fn of_reader(form: ObjectForm, reader: &mut (impl Read + Seek), length: u64) -> Result<PageLayout> {
-    match form {
-        ObjectForm::ArrowIpc => arrow_pages(reader, length).map_err(|error| Anomaly::from_code(crate::errors::UNPARSEABLE_ARROW_FILE, format!("An object declared an Arrow IPC file does not parse as one: {error}"))),
-        ObjectForm::Opaque => Ok(PageLayout::fixed(length)),
-    }
 }
 
 /// Splits `[start, end)` into chunks of at most `u32::MAX` bytes of `of`.
@@ -58,7 +47,7 @@ fn page_of(length: u64) -> Vec<Chunk> {
     chunks
 }
 
-fn read_at(reader: &mut (impl Read + Seek), at: u64, length: usize) -> Result<Vec<u8>> {
+fn read_at(reader: &mut dyn ReadSeek, at: u64, length: usize) -> Result<Vec<u8>> {
     reader.seek(SeekFrom::Start(at)).map_err(invalid)?;
     let mut bytes = vec![0; length];
     reader.read_exact(&mut bytes).map_err(invalid)?;
@@ -66,7 +55,7 @@ fn read_at(reader: &mut (impl Read + Seek), at: u64, length: usize) -> Result<Ve
 }
 
 /// The pages of an Arrow IPC file, refusing bytes that are not one.
-fn arrow_pages(reader: &mut (impl Read + Seek), length: u64) -> Result<PageLayout> {
+fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     if length < 2 * 8 + 10 { return Err(invalid("Arrow file shorter than its magic and footer length")); }
     if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
     let tail: [u8; 10] = read_at(reader, length - 10, 10)?.try_into().map_err(|_| invalid("Arrow tail"))?;
@@ -128,7 +117,7 @@ fn children<'a>(fields: impl Iterator<Item = &'a Field>) -> Option<usize> {
 /// The chunks of one record-batch page: its metadata and any bytes before the first column's buffers, then each
 /// top-level column's buffers with the padding after them. `None` where the message's buffers do not divide by column.
 fn column_spans(
-    reader: &mut (impl Read + Seek), fields: &arrow_schema::Fields, offset: u64, metadata: u64, body: u64,
+    reader: &mut dyn ReadSeek, fields: &arrow_schema::Fields, offset: u64, metadata: u64, body: u64,
 ) -> Result<Option<Vec<Chunk>>> {
     let bytes = read_at(reader, offset, usize::try_from(metadata).map_err(invalid)?)?;
     let mut prefix = 0;
@@ -179,7 +168,7 @@ mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
     use arrow_schema::Schema;
 
-    use rtdb_seal::layout::FIXED_PAGE_BYTES;
+    use rtdb_seal::layout::FIXED;
 
     use super::*;
 
@@ -213,7 +202,7 @@ mod tests {
             (frame, metadata, body)
         });
         let (bytes, pages) = super::super::write_prepared_file(&schema, &blocks).unwrap();
-        let layout = of(ObjectForm::ArrowIpc, &bytes).unwrap();
+        let layout = ARROW_FILE.layout_bytes(&bytes).unwrap();
         assert_eq!(pages, [1, 2]);
         assert_eq!(layout.page_count(), 4);
         for (page, (frame, _, _)) in pages.into_iter().zip(&blocks) {
@@ -227,7 +216,7 @@ mod tests {
     #[test]
     fn an_arrow_files_pages_are_its_schema_its_batches_and_its_footer_and_each_column_is_a_chunk() {
         let bytes = arrow_file(3);
-        let layout = of(ObjectForm::ArrowIpc, &bytes).unwrap();
+        let layout = ARROW_FILE.layout_bytes(&bytes).unwrap();
         assert_eq!(layout.page_count(), 1 + 3 + 1, "the schema prefix, three batches and the footer");
         assert_eq!(layout.length(), bytes.len() as u64, "the pages tile the file");
         for page in &layout.pages()[1..4] {
@@ -238,19 +227,14 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_object_is_cut_into_fixed_pages_even_when_it_holds_an_arrow_file() {
-        let bytes = vec![7; FIXED_PAGE_BYTES as usize * 2 + 1];
-        let layout = of(ObjectForm::Opaque, &bytes).unwrap();
-        assert_eq!(layout.page_count(), 3);
-        assert_eq!(layout.length(), bytes.len() as u64);
-        assert_eq!(of(ObjectForm::Opaque, &[]).unwrap().pages(), [vec![Chunk { length: 0, of: ChunkOf::Page }]]);
+    fn fixed_paging_leaves_arrow_bytes_opaque() {
         let arrow = arrow_file(3);
-        assert_eq!(of(ObjectForm::Opaque, &arrow).unwrap(), PageLayout::fixed(arrow.len() as u64));
+        assert_eq!(FIXED.layout_bytes(&arrow).unwrap(), PageLayout::fixed(arrow.len() as u64));
     }
 
     #[test]
     fn an_arrow_file_with_a_truncated_or_corrupt_footer_is_refused() {
-        let refused = |bytes: &[u8]| matches!(of(ObjectForm::ArrowIpc, bytes),
+        let refused = |bytes: &[u8]| matches!(ARROW_FILE.layout_bytes(bytes),
             Err(error) if error.code.name == "rtdb.format/unparseable-arrow-file");
         let file = arrow_file(1);
         assert!(refused(&file[..file.len() - 1]), "a file cut short loses its trailing magic");

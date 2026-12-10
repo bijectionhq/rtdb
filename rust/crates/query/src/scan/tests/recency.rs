@@ -1,3 +1,4 @@
+use rtdb_format::ipc::pages::ARROW_FILE;
 
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
 use rtdb_columnar::BatchCursor;
@@ -60,9 +61,9 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page)?;
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-        memory::put(&store, &ObjectKey::new(slug.metadata_key(&trie))?, metadata.write()?.into()).await?;
+        memory::put(&store, &ObjectKey::new(slug.metadata_key(&trie))?, &ARROW_FILE, metadata.write()?.into()).await?;
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary))?;
-        memory::put(&store, &ObjectKey::new(slug.data_key(&trie))?, data.into()).await?;
+        memory::put(&store, &ObjectKey::new(slug.data_key(&trie))?, &ARROW_FILE, data.into()).await?;
         tries.push(addition);
     }
     state.add_tries(&BTreeMap::from([(table.clone(), tries)]), superseded)?;

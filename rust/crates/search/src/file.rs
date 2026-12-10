@@ -524,7 +524,7 @@ mod tests {
         )
         .unwrap();
         let name = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
-        store.put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes.into()).await.unwrap();
+        store.put_unit(&name, &rtdb_seal::layout::FIXED, bytes.into()).await.unwrap();
         let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
 
         let TermPostings { header: fox_header, postings: fox_postings, .. } =

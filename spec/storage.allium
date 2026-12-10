@@ -50,6 +50,10 @@ entity PublicationReceipt {
 
 ---- Rules
 
+-- Every unit publisher supplies a pager explicitly.
+-- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
+-- A malformed Arrow IPC file is refused before publication.
+-- Opaque byte streams use fixed pages.
 rule PublishSealedUnit {
     -- UnitStore seals plaintext with a fresh salt and publishes immutably through its private UnitSpace before returning a PublicationReceipt.
     when: UnitPublished(store, key, digest)

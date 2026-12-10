@@ -546,7 +546,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&raw), DATABASE, position);
     let (_keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads.clone());
-    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), rtdb_format::ipc::pages::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;

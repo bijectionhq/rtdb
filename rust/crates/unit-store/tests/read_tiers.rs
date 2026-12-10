@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, ops::Range, sync::atomic::{AtomicUsize, Ordering}, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;
@@ -152,7 +152,7 @@ impl Domain {
     async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
         let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
         let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-        Self::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+        Self::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
         let digest = sha256(&body);
         (key, body, digest)
     }
@@ -175,7 +175,7 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
     let node = domain.node().await;
     let key = ObjectKey::new("~objects/a/0").unwrap();
     let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-    Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+    Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
 
     assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
     let first = domain.provider.reads();
@@ -208,7 +208,7 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
 async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
     let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
     let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-    let stored = Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+    let stored = Domain::publish(&node.units).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), &FIXED, body.clone()).await.unwrap();
     let at_rest = domain.provider.at_rest(&key).await;
     let header = UnitHeader::parse(&key, &at_rest).unwrap();
     assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));

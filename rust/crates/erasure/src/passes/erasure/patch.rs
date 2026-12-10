@@ -6,7 +6,8 @@ use bytes::Bytes;
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
 use rtdb_columnar::object_keys::PhysicalObjectName;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
+use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
@@ -207,7 +208,7 @@ impl<'a> Patcher<'a> {
                 .map(|(leaf, seal, over, block)| ((leaf, seal, over), (block.bytes, block.metadata_length, block.body_length))).unzip();
             let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
             let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
-            sealing.put_unit(&UnitName::new(patch.clone())?, ObjectForm::ArrowIpc, Bytes::from(bytes)).await?;
+            sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
             for (((object, page), seal, over), patch_page) in leaves_of.into_iter().zip(patch_pages) {
                 pages.push(PatchedLeaf { object, seal, page, over, patch: patch.clone(), patch_page });
             }
@@ -238,7 +239,7 @@ impl<'a> Patcher<'a> {
                 continue;
             }
             let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
-            let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(kept.encode())).await?;
+            let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(kept.encode())).await?;
             sections.push(publication::IndexSection {
                 object: Some(publication::PhysicalObject {
                     sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
@@ -253,7 +254,7 @@ impl<'a> Patcher<'a> {
         }
         let rebuilt = patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?;
         let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
-        let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(rebuilt.bytes)).await?;
+        let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(rebuilt.bytes)).await?;
         let replacement = publication::File {
             metadata: Some(publication::PhysicalObject {
                 sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),

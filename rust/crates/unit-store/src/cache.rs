@@ -334,12 +334,12 @@ mod pool_tests {
     use super::*;
     use bytes::Bytes;
     use crate::unit_name::UnitName;
-    use rtdb_format::ipc::pages::ObjectForm;
+    use rtdb_seal::layout::FIXED;
 
     /// `bytes` published as the unit `~objects/pool/<name>` of `store`, and its key.
     pub(super) async fn unit(store: &crate::unit_store::UnitStore, name: &str, bytes: &'static [u8]) -> ObjectKey {
         let key = ObjectKey::new(format!("~objects/pool/{name}")).unwrap();
-        store.put_unit(&UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, Bytes::from_static(bytes)).await.unwrap();
+        store.put_unit(&UnitName::new(key.clone()).unwrap(), &FIXED, Bytes::from_static(bytes)).await.unwrap();
         key
     }
 

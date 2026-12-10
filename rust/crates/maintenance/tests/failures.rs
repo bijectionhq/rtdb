@@ -15,7 +15,8 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_blob::{BlobStore, ReadContext, StorageRoot, UNIT_SPACE_PREFIX, error::Error as StorageError, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_unit_store::{StoredUnit, unit_name::UnitName, unit_store::{PlaintextTier, UnitStore}};
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
+use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
@@ -384,8 +385,8 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
         let metadata = Bytes::from(metadata.write().unwrap());
         let unit = |name: ObjectName| UnitName::new(ObjectKey::new(published_object_key(name).unwrap()).unwrap()).unwrap();
-        let data = store.put_unit(&unit(input_name(1)), ObjectForm::ArrowIpc, data).await.unwrap();
-        let metadata = store.put_unit(&unit(input_name(2)), ObjectForm::Opaque, metadata).await.unwrap();
+        let data = store.put_unit(&unit(input_name(1)), &ARROW_FILE, data).await.unwrap();
+        let metadata = store.put_unit(&unit(input_name(2)), &FIXED, metadata).await.unwrap();
         let file = publication::File { data: Some(stored_unit(input_name(1), data)),
             metadata: Some(stored_unit(input_name(2), metadata)),
             trie_key: Some(input.to_string()), ..Default::default() };

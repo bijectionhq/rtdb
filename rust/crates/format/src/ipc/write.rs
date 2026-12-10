@@ -16,6 +16,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedColumn;
 use rtdb_columnar::ipc::schema_translation_bound;
+use rtdb_seal::layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -49,7 +50,7 @@ pub fn encode_padded_page(schema: &Schema, page: &RecordBatch, metadata_length: 
 }
 
 /// An Arrow file of `schema` whose record-batch blocks are `blocks`, each an encoded block with its metadata and body
-/// lengths, in order, with the page of the file's [`crate::ipc::pages::ObjectForm::ArrowIpc`] layout each block is.
+/// lengths, in order, with the page of the file's [`crate::ipc::pages::ARROW_FILE`] layout each block is.
 pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> Result<(Vec<u8>, Vec<u32>)> {
     let mut writer = canonical::FileWriter::new(Vec::new(), schema)?;
     let mut offsets = Vec::with_capacity(blocks.len());
@@ -58,7 +59,7 @@ pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> R
         writer.write_prepared(schema, block, *metadata_length, *body_length)?;
     }
     let bytes = writer.finish()?;
-    let layout = crate::ipc::pages::of(crate::ipc::pages::ObjectForm::ArrowIpc, &bytes)?;
+    let layout = super::pages::ARROW_FILE.layout_bytes(&bytes)?;
     let mut starts = Vec::with_capacity(layout.page_count());
     let mut at = 0u64;
     for page in layout.pages() {

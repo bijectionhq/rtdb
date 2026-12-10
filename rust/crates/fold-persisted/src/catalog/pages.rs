@@ -1120,7 +1120,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use rtdb_store::ObjectRead;
 
-    use rtdb_format::ipc::pages::ObjectForm;
+    use rtdb_seal::layout::FIXED;
     use {rtdb_budget::memory::MemoryBudget, crate::catalog::publish::Publication};
 
     use super::*;
@@ -1284,7 +1284,7 @@ mod tests {
     /// Publishes `bytes` as the unit `key`, sealed, as a writer stores a catalog page, and answers what was stored.
     async fn put_unit(store: &Arc<UnitStore>, key: &ObjectKey, bytes: Bytes) -> rtdb_unit_store::StoredUnit {
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-        store.put_unit(&name, ObjectForm::Opaque, bytes).await.unwrap()
+        store.put_unit(&name, &FIXED, bytes).await.unwrap()
     }
 
     async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<UnitStore>) -> ObjectRef {

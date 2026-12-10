@@ -723,7 +723,7 @@ mod tests {
     /// Publishes `bytes` as the unit `key`, sealed, and answers what was stored.
     async fn put_unit(store: &Arc<UnitStore>, key: &rtdb_blob::key::ObjectKey, bytes: bytes::Bytes) -> rtdb_unit_store::StoredUnit {
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-        store.put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes).await.unwrap()
+        store.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await.unwrap()
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }

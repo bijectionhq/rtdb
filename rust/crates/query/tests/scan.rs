@@ -1,3 +1,4 @@
+use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_store::ObjectRead;
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
@@ -488,14 +489,15 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
         let store = rtdb_unit_store::memory::writer();
         for object in original.list(None).await.unwrap() {
             let bytes = original.read_object(&object.key, ObjectRead::Whole).await.unwrap();
-            let bytes = if object.key.as_str().ends_with(".arrow") {
+            let (pager, bytes): (&'static dyn rtdb_seal::layout::Paging, _) = if object.key.as_str().ends_with(".arrow") {
                 let mut reader = ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
                 let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
                 let mut writer = FileWriter::try_new_with_options(Vec::new(), &reader.schema(), options).unwrap();
                 for page in 0..reader.page_count() { writer.write(&reader.read_page(page).unwrap()).unwrap(); }
-                writer.finish().unwrap(); writer.into_inner().unwrap().into()
-            } else { bytes };
-            rtdb_unit_store::memory::put(&store, &object.key, bytes).await.unwrap();
+                writer.finish().unwrap();
+                (&ARROW_FILE, writer.into_inner().unwrap().into())
+            } else { (&rtdb_seal::layout::FIXED, bytes) };
+            rtdb_unit_store::memory::put(&store, &object.key, pager, bytes).await.unwrap();
         }
         for (time, expected) in [(15, "old"), (25, "new")] {
             let context = query_context(state.value().snapshot().with_system_time_cap(None).unwrap(), Arc::clone(&store), false);
@@ -530,7 +532,7 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     let key: TrieKey = "l02-r2800000103-b00".parse().unwrap();
     for (source, target) in [(slug.data_key(&original.key), slug.data_key(&key)), (slug.metadata_key(&original.key), slug.metadata_key(&key))] {
         let bytes = store.read_object(&ObjectKey::new(source).unwrap(), ObjectRead::Whole).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(target).unwrap(), bytes).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(target).unwrap(), &ARROW_FILE, bytes).await.unwrap();
     }
     let trie = CatalogTrie::notification(key, original.data_file_size, original.metadata).unwrap();
     let catalog = TrieCatalog::default().with_tries(table(), [trie], Timestamp(20)).unwrap();
@@ -695,8 +697,8 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
         let slug = &catalog.entry(table).unwrap().slug;
         let size = bytes.len() as i64;
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.metadata_key(&key)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.data_key(&key)).unwrap(), &ARROW_FILE, bytes.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.metadata_key(&key)).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
         additions.insert(table.clone(), vec![CatalogTrie::notification(key.clone(), size, Some(statistics)).unwrap()]);
         table_stats.insert(table.clone(), live.block_metadata(seed).unwrap().0);
     }

@@ -130,7 +130,7 @@ async fn match_cost_grows_with_the_number_of_search_files() {
             .await
             .unwrap();
             let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-            memory_store.put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes.into()).await.unwrap();
+            memory_store.put_unit(&name, &rtdb_seal::layout::FIXED, bytes.into()).await.unwrap();
             owners.push((key, receipt));
         }
         for kept in [256 << 20, 16 << 20] {

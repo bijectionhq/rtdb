@@ -1,7 +1,8 @@
 use rtdb_fold_persisted::catalog::{Admission, PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
+use rtdb_format::ipc::pages::ARROW_FILE;
 use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
@@ -63,11 +64,11 @@ impl SegmentCompactor {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let data = self.put_fresh(&mut names, ObjectForm::ArrowIpc, data_file).await?;
+            let data = self.put_fresh(&mut names, &ARROW_FILE, data_file).await?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let meta = self.put_fresh(&mut names, ObjectForm::Opaque, meta_file).await?;
+            let meta = self.put_fresh(&mut names, &FIXED, meta_file).await?;
             files.push(publication::File {
                 data: Some(data),
                 metadata: Some(meta),
@@ -167,7 +168,7 @@ pub(crate) async fn put_section(
 ) -> Result<publication::IndexSection> {
     let name = names.next();
     let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
-    let stored = store.put_unit(&unit, ObjectForm::Opaque, Bytes::from(section.encode())).await?;
+    let stored = store.put_unit(&unit, &FIXED, Bytes::from(section.encode())).await?;
     Ok(publication::IndexSection {
         identity: Some(key.identity.to_vec()),
         generation: Some(key.generation),

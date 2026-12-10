@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
 use rtdb_budget::kernel::{DatabaseId, ObjectName};
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_blob::{key::ObjectKey};
@@ -293,7 +293,7 @@ pub(super) async fn write_snapshot(
     let mut keys = Vec::with_capacity(pages.len());
     for (page_digest, bytes) in pages {
         let key = snapshot_key(catalog_id, names, &page_digest)?;
-        store.put_unit(&UnitName::new(key.clone())?, ObjectForm::Opaque, bytes).await?;
+        store.put_unit(&UnitName::new(key.clone())?, &FIXED, bytes).await?;
         keys.push(key);
     }
     Ok((digest, keys))

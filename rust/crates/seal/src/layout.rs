@@ -1,5 +1,7 @@
 //! The page and chunk descriptors passed to the unit sealer.
 
+use std::io::{Cursor, Read, Seek};
+
 use rtdb_value::error::{Anomaly, Result};
 
 /// The page length of an object that is not a columnar file.
@@ -53,4 +55,43 @@ impl PageLayout {
 
     /// The plaintext length the layout tiles.
     pub fn length(&self) -> u64 { self.pages.iter().flatten().map(|chunk| u64::from(chunk.length)).sum() }
+}
+
+/// A seekable plaintext source from which a pager can read its framing.
+pub trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek + ?Sized> ReadSeek for T {}
+
+/// A writer-supplied policy for cutting plaintext into the pages the sealer consumes.
+pub trait Paging: Send + Sync {
+    /// Returns the layout of the first `length` bytes. May change the reader position.
+    fn layout(&self, reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout>;
+
+    fn layout_bytes(&self, bytes: &[u8]) -> Result<PageLayout> {
+        self.layout(&mut Cursor::new(bytes), bytes.len() as u64)
+    }
+}
+
+/// The fixed-size pager for opaque bytes.
+pub struct Fixed;
+
+pub const FIXED: Fixed = Fixed;
+
+impl Paging for Fixed {
+    fn layout(&self, _reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
+        Ok(PageLayout::fixed(length))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_paging_tiles_plaintext_and_gives_empty_plaintext_one_empty_page() {
+        let bytes = vec![7; FIXED_PAGE_BYTES as usize * 2 + 1];
+        let layout = FIXED.layout_bytes(&bytes).unwrap();
+        assert_eq!(layout.page_count(), 3);
+        assert_eq!(layout.length(), bytes.len() as u64);
+        assert_eq!(FIXED.layout_bytes(&[]).unwrap().pages(), [vec![Chunk { length: 0, of: ChunkOf::Page }]]);
+    }
 }

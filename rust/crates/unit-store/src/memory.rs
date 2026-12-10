@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::Paging;
 
 use rtdb_blob::{BlobStore, RetirementHandle, StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
 use rtdb_keys::names::LineageId;
@@ -40,11 +40,9 @@ pub fn writer() -> Arc<UnitStore> {
     publisher(&units(), WRITER_LINEAGE)
 }
 
-/// Publishes the plaintext `bytes` as the unit `key` through `units`, laid out as an Arrow IPC file where `key` names
-/// one (`.arrow`) and in fixed pages otherwise, as a writer publishes a data file or any other unit.
-pub async fn put(units: &UnitStore, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
-    let form = if key.as_str().ends_with(".arrow") { ObjectForm::ArrowIpc } else { ObjectForm::Opaque };
-    units.put_unit(&UnitName::new(key.clone())?, form, bytes).await
+/// Publishes the plaintext `bytes` as unit `key` using the caller's pager.
+pub async fn put(units: &UnitStore, key: &ObjectKey, pager: &'static dyn Paging, bytes: Bytes) -> Result<StoredUnit> {
+    units.put_unit(&UnitName::new(key.clone())?, pager, bytes).await
 }
 
 /// A memory leaf, the keyrings its units are sealed under, and a [`writer`] of them. A test that observes or delays
@@ -97,16 +95,27 @@ pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<UnitStore> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_seal::layout::FIXED;
     use rtdb_store::ObjectRead;
 
     use super::*;
+
+    #[tokio::test]
+    async fn an_arrow_suffix_does_not_override_the_supplied_pager() {
+        let store = writer();
+        let key = ObjectKey::new("~objects/a/opaque.arrow").unwrap();
+        let bytes = Bytes::from_static(b"opaque unit body");
+        let stored = put(&store, &key, &FIXED, bytes.clone()).await.unwrap();
+        assert_eq!(stored.sealed.unwrap().pages, 1);
+        assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), bytes);
+    }
 
     #[tokio::test]
     async fn a_memory_writer_reads_back_the_plaintext_of_the_units_it_wrote() {
         let store = writer();
         let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
         let bytes = Bytes::from_static(b"unit body");
-        let stored = store.put_unit(&name, ObjectForm::Opaque, bytes.clone()).await.unwrap();
+        let stored = store.put_unit(&name, &FIXED, bytes.clone()).await.unwrap();
         assert_eq!(stored.sealed.map(|sealed| sealed.seal.lineage), Some(WRITER_LINEAGE));
         assert_eq!(store.read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
     }
@@ -118,7 +127,7 @@ mod tests {
         let units = units_of(&leaf, Arc::clone(&keyrings));
         let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
         let bytes = Bytes::from_static(b"unit body");
-        let stored = publisher(&units, LineageId([3; 16])).put_unit(&name, ObjectForm::Opaque, bytes.clone()).await.unwrap();
+        let stored = publisher(&units, LineageId([3; 16])).put_unit(&name, &FIXED, bytes.clone()).await.unwrap();
         assert!(stored.sealed.is_some());
         let at_rest = crate::unit_name::stored_key(name.key()).unwrap();
         let sealed = rtdb_blob::BlobStore::read(leaf.as_ref(), &at_rest, None, &rtdb_blob::ReadContext::foreground()).await.unwrap();

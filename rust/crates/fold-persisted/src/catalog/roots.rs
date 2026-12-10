@@ -17,7 +17,7 @@ use {
 use uuid::Uuid;
 
 use crate::catalog::{PageCache, Successors, database_id};
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.
@@ -295,7 +295,7 @@ pub async fn write_root(
     let sealed = catalog.with_sealed_sketches(store.as_ref()).await?;
     let delta = sealed.write_delta(since, through)?;
     for (key, bytes) in delta.objects()? {
-        store.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?;
+        store.put_unit(&UnitName::new(key)?, &FIXED, bytes).await?;
     }
     let root = delta
         .root()

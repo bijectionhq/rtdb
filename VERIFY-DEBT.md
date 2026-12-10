@@ -1632,6 +1632,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(format): relocate table storage keys` (r3-paging 6). Built: no. From repo root, run `cargo test --locked -p rtdb-format --test persistence`, `cargo test --locked -p rtdb-format table_keys` and `cargo test --locked -p rtdb-format --test trie_names`.
 
 - `fix(grpc): require a connection egress fence on data and Flight requests` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc router`, `cargo test --locked -p rtdb-host --features multi --test flight every_data_rpc_refuses_a_request_without_an_egress_fence` and `cargo test --locked -p rtdb-host --features multi --test flight answer`.
+- `refactor(unit-store): require explicit pagers on publication` (r3-paging 7–8). Built: no. From repo root, run `cargo test --locked -p rtdb-seal layout`, `cargo test --locked -p rtdb-format ipc::pages`, `cargo test --locked -p rtdb-unit-store a_unit_declared_arrow`, `cargo test --locked -p rtdb-query a_published_trie_is_read_under_its_descriptor_object_names`, and `cargo test --locked -p rtdb-query --test scan compressed_trie_metadata_and_pages`.
 
 - `tidy(protocol): drop session transport dependencies and message re-exports` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-session --lib admission`, `cargo test --locked -p rtdb-adapter-api`, and `cargo test --locked -p rtdb-host --features multi --test flight`.
 

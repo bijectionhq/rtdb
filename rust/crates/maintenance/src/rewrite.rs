@@ -8,7 +8,8 @@ use std::{io::Write as _, sync::Arc};
 
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_format::ipc::pages::ARROW_FILE;
+use rtdb_seal::layout::{FIXED, Paging};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
@@ -36,15 +37,15 @@ pub async fn rewrite(
     let mut outputs = Vec::with_capacity(descriptors.len());
     for (name, descriptor) in files.iter().zip(descriptors) {
         let mut descriptor = descriptor.as_ref().clone();
-        let objects = descriptor.data.iter_mut().map(|object| (ObjectForm::ArrowIpc, object))
-            .chain(descriptor.metadata.iter_mut().map(|object| (ObjectForm::Opaque, object)))
-            .chain(descriptor.artefacts.iter_mut().filter_map(|artefact| artefact.object.as_mut()).map(|object| (ObjectForm::Opaque, object)))
-            .chain(descriptor.sections.iter_mut().filter_map(|section| section.object.as_mut()).map(|object| (ObjectForm::Opaque, object)));
-        for (form, object) in objects {
+        let objects = descriptor.data.iter_mut().map(|object| (&ARROW_FILE as &'static dyn Paging, object))
+            .chain(descriptor.metadata.iter_mut().map(|object| (&FIXED as &'static dyn Paging, object)))
+            .chain(descriptor.artefacts.iter_mut().filter_map(|artefact| artefact.object.as_mut()).map(|object| (&FIXED as &'static dyn Paging, object)))
+            .chain(descriptor.sections.iter_mut().filter_map(|section| section.object.as_mut()).map(|object| (&FIXED as &'static dyn Paging, object)));
+        for (pager, object) in objects {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            *object = copy(store, form, object, &mut fresh).await?;
+            *object = copy(store, pager, object, &mut fresh).await?;
         }
         descriptor.sections.extend(added.get(name).cloned().unwrap_or_default());
         outputs.push(descriptor);
@@ -61,8 +62,8 @@ pub async fn rewrite(
     PublishRecord::new(&publication, outputs).map(Some)
 }
 
-/// Copies `object`, of `form`, to the next fresh name, through a staged plaintext file read in bounded ranges.
-async fn copy(store: &Arc<UnitStore>, form: ObjectForm, object: &publication::PhysicalObject, fresh: &mut (uuid::Uuid, u64)) -> Result<publication::PhysicalObject> {
+/// Copies `object` to a fresh name using `pager`, through a staged plaintext file read in bounded ranges.
+async fn copy(store: &Arc<UnitStore>, pager: &'static dyn Paging, object: &publication::PhysicalObject, fresh: &mut (uuid::Uuid, u64)) -> Result<publication::PhysicalObject> {
     let name = object.name.clone().ok_or_else(|| crate::invalid("A published object has no name"))?;
     let source = ObjectKey::new(published_object_key(ObjectName::try_from(name)?)?)?;
     let length = store.head(&source).await?.size;
@@ -76,7 +77,7 @@ async fn copy(store: &Arc<UnitStore>, form: ObjectForm, object: &publication::Ph
     staged.as_file().sync_all().map_err(staging)?;
     let target = PhysicalObjectName { database_id: fresh.0, sequence: fresh.1 };
     fresh.1 += 1;
-    let stored = store.put_unit_file(&UnitName::new(ObjectKey::new(target.to_string())?)?, form, staged.path()).await?;
+    let stored = store.put_unit_file(&UnitName::new(ObjectKey::new(target.to_string())?)?, pager, staged.path()).await?;
     Ok(publication::PhysicalObject {
         sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
         name: Some(target.history_name().into()),

@@ -10,7 +10,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
 use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
 
@@ -82,7 +82,7 @@ pub async fn publish_derived_run(store: &UnitStore, publisher: &dyn DerivedPubli
     let extends = derived_extends(catalog, &entry.table, tries)?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
-    let stored = store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?;
+    let stored = store.put_unit_file(&UnitName::new(key)?, &FIXED, staged.file).await?;
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
             sealed: crate::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),

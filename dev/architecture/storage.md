@@ -5,6 +5,9 @@ Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Stora
 ## Scope and invariants
 
 `rtdb-blob` defines the provider-neutral `BlobStore`, `BlobRetirement`, `ProviderProfile`, and disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle` spaces.
+A unit publisher supplies the pager to `UnitStore`.
+`rtdb-format::ipc::pages` cuts Arrow IPC files on their own block boundaries.
+`rtdb-seal::layout` supplies the fixed pager for opaque bytes and defines the layout consumed by the sealer.
 `rtdb-seal` implements pure `Frames` and `Record` AEAD sealing with domain-separated `KeySource` and AAD `Binding`; `rtdb-keys` owns `KeyService`, dense per-database `DatabaseKeys`, publication `UnitKeyrings`, and protected-read tokens.
 `rtdb-unit-store` consumes `OpenedProvider`'s private `UnitSpace` to seal, publish immutably, verify digests on read (`read_object` and `observe_object`), and settle `UploadIntent`s.
 `rtdb-read-tiers` owns the sealed-byte disk cache and peer read tiers with no keys or plaintext; `rtdb-scratch` owns always-sealed local spill storage.

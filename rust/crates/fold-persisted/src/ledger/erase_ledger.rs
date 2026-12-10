@@ -22,7 +22,7 @@ pub use super::masking_mark::MaskingMark;
 use super::masking_mark::MaskingMarkRegisters;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_fold_core::erasure::{
     EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, admit_publication,
@@ -325,7 +325,7 @@ pub async fn put_once(sealing: &UnitStore, key: &ObjectKey) -> Result<()> {
 
 /// Seals `bytes` through `sealing` as the unit at `key`; a retry of the same bytes is a completed write.
 pub async fn put_unit(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> rtdb_blob::error::Result<()> {
-    sealing.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await.map(drop)
+    sealing.put_unit(&UnitName::new(key)?, &FIXED, bytes).await.map(drop)
 }
 
 fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {

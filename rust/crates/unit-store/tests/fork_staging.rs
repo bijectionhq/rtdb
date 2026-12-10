@@ -9,7 +9,7 @@ use rtdb_blob::{
     sha256,
 };
 use rtdb_keys::names::LineageId;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
     ObjectRead, fork_upload::{
@@ -52,7 +52,7 @@ async fn provider_fork_staging_records_intent_admits_completes_and_resolves_seal
     let tag_store = Arc::new(units.with_fork_staging(writer.clone()));
     let tag = UploadTag::writer(tag_store, child, WriterEpoch::GENESIS);
     let (_keys, publication) = fork_units.publication(tag);
-    let stored = publication.put_unit(&name, ObjectForm::Opaque, plaintext.clone()).await.unwrap();
+    let stored = publication.put_unit(&name, &FIXED, plaintext.clone()).await.unwrap();
     assert_eq!(stored.length, plaintext.len() as u64);
 
     // The upload resolved cleanly so the staging attempt can finish.
@@ -124,7 +124,7 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     let (_keys, late_pub) = late_units.publication(late_tag);
     assert!(
         late_pub
-            .put_unit(&UnitName::new(late_key.clone()).unwrap(), ObjectForm::Opaque, Bytes::from_static(b"too-late"))
+            .put_unit(&UnitName::new(late_key.clone()).unwrap(), &FIXED, Bytes::from_static(b"too-late"))
             .await
             .is_err()
     );

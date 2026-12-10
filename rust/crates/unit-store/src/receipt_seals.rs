@@ -45,7 +45,7 @@ pub async fn record_restore_opening(
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = crate::unit_name::UnitName::new(key)?;
-    match sealing.put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes).await {
+    match sealing.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await {
         Ok(_) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }

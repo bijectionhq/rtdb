@@ -1170,7 +1170,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let key = ObjectKey::new("~objects/merge/data.arrow")?;
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone())?;
-        store.put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes).await?;
+        store.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await?;
         Ok((store, key))
     }
 
@@ -1255,7 +1255,7 @@ mod tests {
     async fn disk_cached_unit(cache: &Arc<rtdb_read_tiers::DiskCache>, key: &ObjectKey, bytes: Bytes) -> Result<Arc<UnitStore>> {
         let units = rtdb_unit_store::memory::units().with_disk_cache(Arc::clone(cache), ObjectKey::new("db")?);
         rtdb_unit_store::memory::publisher(&units, rtdb_keys::names::LineageId([4; 16]))
-            .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes).await?;
+            .put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone())?, &rtdb_seal::layout::FIXED, bytes).await?;
         Ok(Arc::new(units))
     }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_unit_store::{unit_name::UnitName, keyrings::PublicationKeys};
 use rtdb_unit_store::{reclaim_ledger::{Claimant, CollectionRecords}, publication::{UploadTag, WriterEpoch}, receipt_seals, unit_store::UnitStore};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
@@ -22,7 +22,7 @@ async fn adapter_evidence_is_sealed_by_its_publication() {
     let ctx = ReadContext::foreground();
 
     assert!(matches!(
-        store.put_unit(&UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, evidence.clone()).await,
+        store.put_unit(&UnitName::new(key.clone()).unwrap(), &FIXED, evidence.clone()).await,
         Err(Error::UntaggedUpload { .. })
     ));
     assert!(matches!(raw.read(&at_rest, None, &ctx).await, Err(Error::MissingObject(_))));

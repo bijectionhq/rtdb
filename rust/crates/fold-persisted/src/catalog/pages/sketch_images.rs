@@ -2,7 +2,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
-use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_seal::layout::FIXED;
 use rtdb_unit_store::unit_name::UnitName;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -172,7 +172,7 @@ impl SketchImages {
             let SketchImage::Unsealed { name, bytes } = image else { continue };
             let bytes = bytes.clone().ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_UNREADABLE,
                 format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
-            let digest = store.put_unit(&UnitName::new(page_key(name)?)?, ObjectForm::Opaque, bytes.clone()).await?.sha256;
+            let digest = store.put_unit(&UnitName::new(page_key(name)?)?, &FIXED, bytes.clone()).await?.sha256;
             next.0.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest }, bytes });
         }
         Ok(next)
