@@ -193,11 +193,13 @@ rule CommitTransaction {
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
--- Each declared total bound names the set of opaque reader-scope tokens cleared for its domain (R64).
+-- Each declared total bound may name opaque reader-scope tokens cleared for every group, or designate a declared Binary column in the bound's scope key (R64).
+-- The designated column holds the concatenated 32-byte tokens cleared for that group.
+-- A null, empty or malformed group value clears no tokens.
 -- Direct, staged and embedded submissions admit their token only under the explicit assertion right.
 -- An absent or unauthorized assertion is least clearance, as is a Publish without the same admitted scope on every staged part.
 -- The scope token does not change the principal's row-read authority.
--- The judge compares the admitted token for membership in the bound's declared set.
+-- The judge compares the admitted token by equality against the cleared tokens of the exact bound group whose quantity changed.
 -- A spend that does not fit after the reclaim is refused CapacityExceeded with the fit/full bit when the token is cleared.
 -- Receipt retries bind the admitted token and, for Publish, the admitted assertion and exact manifest that determine it.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.

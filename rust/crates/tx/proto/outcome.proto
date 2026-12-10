@@ -706,6 +706,7 @@ message TypedIndexDef {
       uint64 max = 2;
       repeated string scope = 3;
       repeated bytes cleared_reader_scopes = 4;
+      optional string cleared_reader_scope_column = 5;
     }
   }
   optional string name = 1;

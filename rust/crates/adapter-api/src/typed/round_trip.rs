@@ -558,3 +558,29 @@ fn a_totals_bound_round_trips_through_its_declaration() {
     let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
     assert_eq!(total_wire.bound, None, "a total without a bound sends none");
 }
+
+#[test]
+fn a_bound_group_clearance_column_round_trips_and_must_be_a_declared_binary_scope_column() {
+    let mut def = schema();
+    def.columns.push(ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    def.indexes = vec![IndexDef {
+        name: "total".into(),
+        kind: IndexKind::Total {
+            group_by: vec!["scopes".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+            on_expire: Default::default(), bound: Some(rtdb_typed::model::TotalBound {
+                cleared_reader_scope_column: Some("scopes".into()),
+                ..rtdb_typed::model::TotalBound::new(String::new(), 500, vec!["scopes".into()])
+            }),
+        },
+    }];
+    let wire = protobuf(definition_to_wire(&def, None));
+    assert_eq!(definition(&wire).unwrap().def, def);
+    let mut outside_scope = wire.clone();
+    let Some(proto::index_def::Kind::Total(total)) = &mut outside_scope.indexes[0].kind else { unreachable!() };
+    total.bound.as_mut().unwrap().scope.clear();
+    assert!(definition(&outside_scope).is_err());
+    let mut both = wire;
+    let Some(proto::index_def::Kind::Total(total)) = &mut both.indexes[0].kind else { unreachable!() };
+    total.bound.as_mut().unwrap().cleared_reader_scopes.push(bytes::Bytes::from_static(&[9; 32]));
+    assert!(definition(&both).is_err());
+}

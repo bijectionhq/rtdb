@@ -169,6 +169,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
                 bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {
                     sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
                     cleared_reader_scopes: bound.cleared_reader_scopes.iter().map(|token| token.0.to_vec()).collect(),
+                    cleared_reader_scope_column: bound.cleared_reader_scope_column.clone(),
                 }),
                 overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
                 on_expire: match on_expire {
@@ -233,6 +234,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
                     }
                     Ok(rtdb_typed::model::TotalBound {
                         sum: bound.sum, max: bound.max, scope: bound.scope, cleared_reader_scopes: tokens.into_iter().collect(),
+                        cleared_reader_scope_column: bound.cleared_reader_scope_column,
                     })
                 }).transpose()?,
                 on_expire: match proto::typed_index_def::total::OnExpire::try_from(total.on_expire) {

@@ -147,6 +147,31 @@ fn writes(view: &View, ops: Vec<Mutation>) -> Vec<Write> {
 }
 
 #[test]
+fn the_same_token_refuses_one_bound_group_and_owes_debt_in_another() {
+    let mut def = bounded(2, "amount");
+    def.columns[0].ty = ColumnType::Binary;
+    let IndexKind::Total { bound, .. } = &mut def.indexes[0].kind else { unreachable!() };
+    let bound = bound.as_mut().unwrap();
+    bound.cleared_reader_scopes.clear();
+    bound.cleared_reader_scope_column = Some("label".into());
+    def.validate().unwrap();
+    let view = View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
+    let put = |bytes| {
+        let mut op = put_seat(b"a", 3);
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(bytes)));
+        op
+    };
+    let matched = [[42; 32], CLEARED.0].concat();
+    let BatchOutcome::Refused(cause) = outcome(&view, &submit(vec![put(matched.clone())])) else { panic!("refusal") };
+    assert_eq!(cause, capacity_in(vec![Value::Binary(matched.clone())], false, &[0], &[]).at(SubmitSite::Primary));
+    for tokens in [[42; 32].to_vec(), [matched.as_slice(), &[0]].concat(), Vec::new()] {
+        let (parent, _) = moved(&writes(&view, vec![put(tokens)]));
+        assert_eq!(parent.unwrap().debt, 1);
+    }
+}
+
+#[test]
 fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_local_add() {
     let empty = view(10, "", &[]);
     let (parent, blocks) = moved(&writes(&empty, vec![put_seat(b"a", 1)]));

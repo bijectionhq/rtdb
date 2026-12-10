@@ -375,14 +375,29 @@ pub struct TotalBound {
     /// the whole total. It is a subset of the total's `group_by`, and a redefine cannot change it.
     #[serde(default)]
     pub scope: Vec<String>,
-    /// Opaque admitted scopes that may observe a fit refusal in this bound's domain.
+    /// Opaque admitted scopes that may observe a fit refusal in every group.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub cleared_reader_scopes: BTreeSet<ReaderScopeToken>,
+    /// A declared Binary scope column holding each group's concatenated 32-byte tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared_reader_scope_column: Option<String>,
 }
 
 impl TotalBound {
     pub fn new(sum: String, max: u64, scope: Vec<String>) -> Self {
-        Self { sum, max, scope, cleared_reader_scopes: BTreeSet::new() }
+        Self { sum, max, scope, cleared_reader_scopes: BTreeSet::new(), cleared_reader_scope_column: None }
+    }
+
+    /// Whether the admitted token has clearance for these scope values, in declared order.
+    pub fn clears(&self, scope: &[Value], token: Option<ReaderScopeToken>) -> bool {
+        let Some(token) = token else { return false };
+        let Some(column) = &self.cleared_reader_scope_column else {
+            return self.cleared_reader_scopes.contains(&token);
+        };
+        let value = self.scope.iter().position(|name| name == column).and_then(|index| scope.get(index));
+        let Some(Value::Binary(tokens)) = value else { return false };
+        let mut chunks = tokens.chunks_exact(token.0.len());
+        chunks.remainder().is_empty() && chunks.any(|entry| entry == token.0.as_slice())
     }
 
     /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope
@@ -393,6 +408,9 @@ impl TotalBound {
             && i64::try_from(self.max).is_ok()
             && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
             && self.scope.iter().all(|scoped| group_by.contains(scoped))
+            && self.cleared_reader_scope_column.as_ref().is_none_or(|name| {
+                self.cleared_reader_scopes.is_empty() && self.scope.contains(name) && column(name) == Some(ColumnType::Binary)
+            })
     }
 
     /// Whether `next` may replace this bound in a redefine: the `max` moves freely (lowering reclaims), the sum and the scope never do.

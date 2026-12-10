@@ -12,7 +12,7 @@
 //! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`], naming the bound and
 //!   carrying the one fit/full bit ([`Capacity`]).
 //!
-//! The admitted submit scope is cleared exactly when the bound declares that opaque token.
+//! The admitted submit scope is cleared exactly when its opaque token belongs to the selected group.
 //! Clearance decides what happens past reclaim.
 //! A cleared submit receives the fit/full bit in a refusal.
 //! Any other submit commits without a fit verdict, and what free headroom could not cover is owed as the parent's
@@ -295,8 +295,9 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
             for (group, (before_in_scope, after_in_scope)) in groups {
                 let row = after_in_scope.or(before_in_scope).expect("a scoped row");
                 let entry = held.entry(group).or_insert_with(|| {
-                    let cleared = view.visibility.reader_scope_token().is_some_and(|token| total.bound.cleared_reader_scopes.contains(&token));
-                    Held::new(total.bound.max, bound::scope_values(total.bound, row), cleared, fresh)
+                    let scope = bound::scope_values(total.bound, row);
+                    let cleared = total.bound.clears(&scope, view.visibility.reader_scope_token());
+                    Held::new(total.bound.max, scope, cleared, fresh)
                 });
                 let delta = after_in_scope.map_or(0, |row| quantity(total.bound, row))
                     - before_in_scope.map_or(0, |row| quantity(total.bound, row));

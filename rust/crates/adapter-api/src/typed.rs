@@ -303,6 +303,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
                             sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
                             cleared_reader_scopes: bound.cleared_reader_scopes.iter()
                                 .map(|token| reader_scope_token(token)).collect::<Result<_, _>>()?,
+                            cleared_reader_scope_column: bound.cleared_reader_scope_column.clone(),
                         })
                     }).transpose()?,
                     on_expire: match proto::index_def::total::OnExpire::try_from(total.on_expire) {
@@ -363,6 +364,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
                     bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {
                         sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
                         cleared_reader_scopes: bound.cleared_reader_scopes.iter().map(|token| Bytes::copy_from_slice(&token.0)).collect(),
+                        cleared_reader_scope_column: bound.cleared_reader_scope_column.clone(),
                     }),
                     on_expire: match on_expire {
                         rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,

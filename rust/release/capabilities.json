@@ -17,6 +17,7 @@
     "pool.read-followers",
     "route.moved",
     "typed.answer-guards",
+    "typed.bound-group-clearance",
     "typed.change-cursor-pin",
     "typed.change-erased-address",
     "typed.describe",

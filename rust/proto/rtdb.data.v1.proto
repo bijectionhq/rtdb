@@ -234,8 +234,12 @@ message IndexDef {
       // bound. Empty is one bound over the whole total. A redefine cannot
       // change sum or scope.
       repeated string scope = 3;
-      // The opaque 32-byte reader scopes cleared for this bound's domain.
+      // The opaque 32-byte reader scopes cleared for every group of this bound.
       repeated bytes cleared_reader_scopes = 4;
+      // A declared Binary column in scope. Each group's value is a sequence of
+      // opaque 32-byte tokens, compared for equality only. Null, empty and
+      // malformed values clear no scopes. Mutually exclusive with field 4.
+      optional string cleared_reader_scope_column = 5;
     }
   }
   string name = 1;
