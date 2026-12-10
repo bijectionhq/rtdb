@@ -366,6 +366,16 @@ mod tests {
     }
 
     #[test]
+    fn a_submit_with_only_the_retired_staged_outcome_refuses() {
+        let mut frame = valid();
+        frame.outcome = None;
+        let mut bytes = frame.encode_to_vec();
+        // Field 12 (Staged), containing field 2 (mutation) with value zero.
+        bytes.extend_from_slice(&[0x62, 2, 0x10, 0]);
+        assert_eq!(SubmitFrame::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
+    }
+
+    #[test]
     fn a_stage_frame_round_trips_with_an_applied_receipt() {
         use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();

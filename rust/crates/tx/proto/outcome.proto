@@ -598,6 +598,7 @@ message TypedColumnDef {
 
 message TypedIndexDef {
   reserved 10;
+  reserved "staged_columns";
   message Ordered {
     repeated string columns = 1;
   }
@@ -1290,10 +1291,12 @@ enum TimeRefusal {
   TIME_REFUSAL_CLOCK_EXHAUSTED = 3;
 }
 
-// A durable Submit payload: the batch's predecessor and position, its times, principal, retry key and fingerprint, and
-// either its applied writes with their recorded results, its time refusal, or the stage of the indexes a define adds.
+// A durable Submit payload with its predecessor, position, times, principal, retry key and fingerprint.
+// An explicit Stage records the ordinary applied writes; a time refusal has its own outcome.
 message SubmitFrame {
+  // The retired Staged outcome recorded effects of an implicit stage on a refused Define.
   reserved 12;
+  reserved "staged";
   message Writes {
     optional Branch branch = 1;
     repeated Write writes = 2;

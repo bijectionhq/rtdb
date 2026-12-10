@@ -453,6 +453,7 @@ rule StageIndex {
     -- Stage projects indexes from the target definition that the committed table does not maintain.
     -- It computes projected added columns against the committed definition.
     -- The batch applies with its usual receipt and leaves the active definition in force.
+    -- Replay uses the ordinary applied batch and its staged index lineage.
     -- The staged set is keyed by name and owner, with at most one live owner per name.
     -- Restaging under that owner replaces the entry and renews its lease.
     -- A stage is maintained by writes and backfill strictly before its expiry in history time.

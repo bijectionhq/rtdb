@@ -171,6 +171,8 @@ It nets that read's transaction-local events with the retained sections and appl
   Backfill publishes the signed runs of one file and projection together on the file's descriptor.
   A build failure can leave a coded diagnostic on that file's descriptor, where persisted coverage reports it as a missing section with a stalled build.
 - Staged generations (round-27 E4, wave 46 I5): an explicit `Stage` records a target projection with an owner and an expiry.
+  The transaction records an applied stage as ordinary `rtdb.tx.SubmitFrame.Writes`, with projected columns on `rtdb.tx.Lineage.Evolves.StagedIndex.added_columns`.
+  The former implicit stage outcome and the old index-level staged columns field are retired from the internal transaction protobuf.
   A `Define` adding or changing a projection requires a live stage and coverage at its decision cut, or it answers `IndexBuilding`.
   `maintained_keys` names declared indexes and live stages, so the writer derives their sections as writes apply and maintenance backfills earlier files while a stage is live.
   A live segment can publish a section only if it derived that index for every write of the table's generation in the segment.

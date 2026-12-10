@@ -3164,6 +3164,10 @@
    "rtdb.data.v1.IncarnationFloor.incarnation=1",
    "rtdb.data.v1.IncarnationFloor.retired=2",
    "rtdb.data.v1.IndexDef.Ordered.columns=1",
+   "rtdb.data.v1.IndexDef.Total.Bound.max=2",
+   "rtdb.data.v1.IndexDef.Total.Bound.scope=3",
+   "rtdb.data.v1.IndexDef.Total.Bound.sum=1",
+   "rtdb.data.v1.IndexDef.Total.bound=6",
    "rtdb.data.v1.IndexDef.Total.group_by=1",
    "rtdb.data.v1.IndexDef.Total.keeps_erased=3",
    "rtdb.data.v1.IndexDef.Total.on_expire=5",
@@ -5137,6 +5141,10 @@
    "rtdb.tx.TypedGuard.unchanged=1",
    "rtdb.tx.TypedGuard.witnessed=3",
    "rtdb.tx.TypedIndexDef.Ordered.columns=1",
+   "rtdb.tx.TypedIndexDef.Total.Bound.max=2",
+   "rtdb.tx.TypedIndexDef.Total.Bound.scope=3",
+   "rtdb.tx.TypedIndexDef.Total.Bound.sum=1",
+   "rtdb.tx.TypedIndexDef.Total.bound=6",
    "rtdb.tx.TypedIndexDef.Total.group_by=1",
    "rtdb.tx.TypedIndexDef.Total.keeps_erased=3",
    "rtdb.tx.TypedIndexDef.Total.on_expire=5",
@@ -5712,6 +5720,7 @@
    "rtdb.data.v1.IndexDef",
    "rtdb.data.v1.IndexDef.Ordered",
    "rtdb.data.v1.IndexDef.Total",
+   "rtdb.data.v1.IndexDef.Total.Bound",
    "rtdb.data.v1.Interest",
    "rtdb.data.v1.InterestAuthority",
    "rtdb.data.v1.InterestEnded",
@@ -6278,6 +6287,7 @@
    "rtdb.tx.TypedIndexDef",
    "rtdb.tx.TypedIndexDef.Ordered",
    "rtdb.tx.TypedIndexDef.Total",
+   "rtdb.tx.TypedIndexDef.Total.Bound",
    "rtdb.tx.TypedRow",
    "rtdb.tx.TypedStageLease",
    "rtdb.tx.TypedTable",
@@ -12086,7 +12096,7 @@
     "proto.field rtdb.tx.TypedIndexDef.staged_columns=10",
     "proto.message rtdb.tx.SubmitFrame.Staged"
    ],
-   "reason": "SHARD-v2 R57 \u00a72: additive Cells place range, PlacedCellEntry/cells=13, shard.v1 PlaceRange cell_start/cell_end, place-split and invalid-cell-range codes"
+   "reason": "b77f05765e retires rtdb.tx.SubmitFrame.Staged, its writes and implicit Define mutation ordinal under spec/index.allium StageIndex and RefuseDefineWhileBuilding. Explicit Stage moves its writes to the ordinary SubmitFrame.Writes outcome; the stage target columns move from TypedIndexDef.staged_columns to Lineage.Evolves.StagedIndex.added_columns. Reserve the retired SubmitFrame.staged and TypedIndexDef.staged_columns names beside their reserved tags. 6e31eae9ac retires rtdb.maintenance/rewrite-staging by attaching an immutable index sidecar without copying row files through a temporary staging file, as described in dev/architecture/index.md."
   }
  ]
 }
