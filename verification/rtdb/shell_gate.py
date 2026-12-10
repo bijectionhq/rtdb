@@ -1086,6 +1086,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
+    def test_publication_keeps_fork_evidence_and_discard_bound_to_their_authority(self):
+        self.check_rejected_replacements(
+            "fork-discard-fence", "a discard runs only for the matching reservation feed key and source",
+            "record.fork_source != Some(expected_source)", ("false",),
+        )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "fork filter lookup requires feed or current child read authority",
+            "watch.confirm_fork_opening(&self.heads, &self.principal, id).await",
+            ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "fork-filter-opening", "the feed grant must cover the childs birth key and database",
+            "let key = node.access.published_birth_feed_key(db).await?;",
+            ("let key = node.access.birth_feed_key(db).await?;",),
+        )
+
     def test_retirement_and_destination_admission_share_a_pool_cas(self):
         for law, original, mutants in (
             ("an empty scan authorizes retirement only against that pools observed tip",
@@ -1179,6 +1195,20 @@ class ShellTests(unittest.TestCase):
             "route-journal", "every route listing page is authorised",
             "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
         )
+
+    def test_an_unnamed_fork_publishes_only_for_its_reservation_owner(self):
+        for law, original, mutants in (
+            ("fork attachment is owned by the original reservation",
+             "if reservation_receipt.principal != caller.principal() {", ("if false {",)),
+            ("fork attachment is owned by the original reservation",
+             "if prior == binding =>", ("if prior.name == binding.name =>",)),
+            ("attach publishes one route with or without a name",
+             "self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;", ("let _ = db;",)),
+            ("unpublished forks do not yield an admission birth key",
+             "binding.filter(|binding| !matches!(binding.access, Some(TenantAccess::Hidden)))",
+             ("binding",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
 
     def test_the_fired_index_never_misses_a_pending_fire(self):
         record = "registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;"
@@ -8978,7 +9008,7 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("let LifecycleReadRequest { name, pool, read } = request;\n        if !caller.admits_pool(&pool) {",
              "let LifecycleReadRequest { name, pool, read } = request;\n        if false {"),
-            ("if !self.authorizer.admits(caller.principal(), &name, LifecycleVerb::Read).await? {", "if false {"),
+            ("if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {", "if false {"),
         ):
             self.check_rejected_replacements(
                 "terminal-split", "terminal replay checks pool scope and dispatches without a receipt",

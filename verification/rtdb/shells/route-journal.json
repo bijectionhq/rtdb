@@ -44,7 +44,8 @@
       ],
       "require": {
         "source sealing requires completed destination admission": "let route_generation = reservation\\?;\\s+let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
-        "move publication and source marking happen after the replayable receipt": "\\}\\)\\.await\\?;\\s*// The keeper result is durable before publication\\.[\\s\\S]*?if let \\(LifecycleRequest::MovePool \\{ name, db, to_pool, \\.\\. \\}, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) = \\(request, &outcome\\)\\s+&& self\\.records\\.publish_route_move\\(&self\\.cell, &pool, db, receipt_key\\)\\.await\\?\\s+\\{[\\s\\S]*?LifecycleAct::MarkMoved[\\s\\S]*?self\\.records\\.release_route_move\\(&self\\.cell, &pool, db, receipt_key\\)\\.await\\?;"
+        "move publication and source marking happen after the replayable receipt": "\\}\\)\\.await\\?;\\s*// The keeper result is durable before publication\\.[\\s\\S]*?if let \\(LifecycleRequest::MovePool \\{ name, db, to_pool, \\.\\. \\}, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) = \\(request, &outcome\\)\\s+&& self\\.records\\.publish_route_move\\(&self\\.cell, &pool, db, receipt_key\\)\\.await\\?\\s+\\{[\\s\\S]*?LifecycleAct::MarkMoved[\\s\\S]*?self\\.records\\.release_route_move\\(&self\\.cell, &pool, db, receipt_key\\)\\.await\\?;",
+        "fork attachment is owned by the original reservation": "if reservation_receipt\\.principal != caller\\.principal\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}\\s+let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior == binding =>"
       }
     },
     {
@@ -96,6 +97,22 @@
       ],
       "require": {
         "the private append request only crosses between control members": "Request::AppendRoutes \\{ \\.\\. \\} => own\\.is_control\\(\\) && peer\\.scope\\.is_control\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "attach publishes one route with or without a name": "async fn attach_under_turn\\([\\s\\S]*?if let Some\\(name\\) = name \\{\\s+self\\.records\\.bind_name\\(&self\\.cell, &self\\.pool, name\\.as_str\\(\\), db, RouteClaim::Claim\\)\\.await\\?;\\s+\\} else \\{\\s+self\\.records\\.publish_unnamed_route\\(&self\\.cell, &self\\.pool, db\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "unpublished forks do not yield an admission birth key": "pub async fn published_birth_feed_key\\([\\s\\S]*?let binding = self\\.registers\\.control_records\\(\\)\\.binding\\(&self\\.cell, Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(binding\\.filter\\(\\|binding\\| !matches!\\(binding\\.access, Some\\(TenantAccess::Hidden\\)\\)\\)"
       }
     }
   ]

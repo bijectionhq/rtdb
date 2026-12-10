@@ -1056,13 +1056,14 @@ message DiscardedForkHead {
 }
 
 // Attach. Publishes a fork ordered by the same principal.
-// Repeating the same name and grants returns the attached database.
+// Repeating the same optional name and grants returns the attached database.
+// Without a name, the fork is addressed and authorized by database id and birth key.
 
 message AttachRequest {
   bytes child_database_id = 1;
   // The full timestamped key from ForkRequest.
   bytes fork_retry_key = 2;
-  string name = 3;
+  optional string name = 3;
   repeated string grants = 4;
 }
 

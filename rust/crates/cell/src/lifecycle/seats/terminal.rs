@@ -56,9 +56,8 @@ impl Seats {
                 return Err(not_reserved());
             };
             let child_pool = named
-                .provisioned
-                .as_ref()
-                .map(|reservation| reservation.pool.clone())
+                .birth.fork_reservation_pool.clone()
+                .or_else(|| named.birth.provisioned.as_ref().map(|reservation| reservation.pool.clone()))
                 .unwrap_or_else(|| self.pool.clone());
             let child_log = pools.of(&child_pool)?.database(child.0);
             let head = match child_log.head().await {

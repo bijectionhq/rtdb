@@ -753,7 +753,7 @@ mod pool_desk {
     use std::sync::{Arc, Mutex};
 
     use rtdb_cell::lifecycle::desk::{
-        AccessAuthorizer, ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleVerb,
+        AccessAuthorizer, ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleTarget, LifecycleVerb,
     };
     use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
     use rtdb_cell::name::DatabaseName;
@@ -767,8 +767,12 @@ mod pool_desk {
 
     #[async_trait::async_trait]
     impl AccessAuthorizer for RecordedAccess {
-        async fn admits(&self, principal: &str, name: &DatabaseName, verb: LifecycleVerb) -> Result<bool> {
-            self.0.lock().unwrap().push((principal.to_owned(), name.as_str().to_owned(), verb));
+        async fn admits(&self, principal: &str, target: LifecycleTarget<'_>, verb: LifecycleVerb) -> Result<bool> {
+            let subject = match target {
+                LifecycleTarget::Name(name) => name.as_str().to_owned(),
+                LifecycleTarget::Database(database) => database.to_string(),
+            };
+            self.0.lock().unwrap().push((principal.to_owned(), subject, verb));
             Ok(true)
         }
     }

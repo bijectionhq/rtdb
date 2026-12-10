@@ -31,7 +31,7 @@ use crate::name::DatabaseName;
 mod genesis;
 pub use genesis::GenesisDatabase;
 use crate::records::{
-    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkName, ForkSource,
+    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
     HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
@@ -92,10 +92,16 @@ pub enum LifecycleVerb {
     Read,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LifecycleTarget<'a> {
+    Name(&'a DatabaseName),
+    Database(Db),
+}
+
 /// Passive authorization port answered by Pass M (no control-plane copy of tenant access, T7).
 #[async_trait]
 pub trait AccessAuthorizer: Send + Sync {
-    async fn admits(&self, principal: &str, name: &DatabaseName, verb: LifecycleVerb) -> Result<bool>;
+    async fn admits(&self, principal: &str, target: LifecycleTarget<'_>, verb: LifecycleVerb) -> Result<bool>;
 }
 
 /// Authorizer for surfaces whose callers are already authenticated and authorized at their own
@@ -105,7 +111,7 @@ pub struct AllowAuthorized;
 
 #[async_trait]
 impl AccessAuthorizer for AllowAuthorized {
-    async fn admits(&self, _principal: &str, _name: &DatabaseName, _verb: LifecycleVerb) -> Result<bool> {
+    async fn admits(&self, _principal: &str, _target: LifecycleTarget<'_>, _verb: LifecycleVerb) -> Result<bool> {
         Ok(true)
     }
 }
@@ -160,7 +166,7 @@ pub enum LifecycleRequest {
     /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
     Attach {
         child: Db,
-        name: DatabaseName,
+        name: Option<DatabaseName>,
         pool: Pool,
         reservation_receipt: ReceiptKey,
         principals: BTreeSet<String>,
@@ -270,10 +276,9 @@ pub enum LifecycleRequest {
 }
 
 impl LifecycleRequest {
-    pub fn name(&self) -> &DatabaseName {
+    pub fn target(&self) -> LifecycleTarget<'_> {
         match self {
             Self::Create { name, .. }
-            | Self::Attach { name, .. }
             | Self::Drop { name, .. }
             | Self::Restore { name, .. }
             | Self::Suspend { name, .. }
@@ -287,9 +292,13 @@ impl LifecycleRequest {
             | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. }
             | Self::SplitShard { name, .. }
-            | Self::MergeShard { name, .. } => name,
-            Self::PrepareFork { parent, .. } => parent,
-            Self::Fork { child, .. } | Self::DiscardFork { child, .. } => child,
+            | Self::MergeShard { name, .. } => LifecycleTarget::Name(name),
+            Self::PrepareFork { parent, .. } => LifecycleTarget::Name(parent),
+            Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
+            Self::Attach { name, child, .. } => match name {
+                Some(name) => LifecycleTarget::Name(name),
+                None => LifecycleTarget::Database(*child),
+            },
         }
     }
 
@@ -396,7 +405,9 @@ impl LifecycleRequest {
             Self::Attach { .. } => 17,
         };
         h.update([tag]);
-        h.update(self.name().as_str().as_bytes());
+        if let LifecycleTarget::Name(name) = self.target() {
+            h.update(name.as_str().as_bytes());
+        }
         h.update([0]);
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
@@ -567,7 +578,7 @@ pub enum LifecycleAct {
         window: Duration,
         expires_at: Millis,
     },
-    Attach { name: DatabaseName, db: Db },
+    Attach { name: Option<DatabaseName>, db: Db },
     DiscardFork { child: Db, order: ForkDiscard, target: ForkDiscardTarget },
     Drop { name: DatabaseName, db: Db, record: DropRecord, scope: DropScope },
     Restore {
@@ -778,7 +789,7 @@ impl LifecycleDesk {
         if !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
-        if !self.authorizer.admits(caller.principal(), request.name(), request.verb()).await? {
+        if !self.authorizer.admits(caller.principal(), request.target(), request.verb()).await? {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
@@ -955,7 +966,7 @@ impl LifecycleDesk {
 
             let act = if created_fresh { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name, reservation_receipt, principals, watermark).await?;
+                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, principals, watermark).await?;
             }
             match act {
                 LifecycleAct::MovePool { name, db, to_pool } => {
@@ -1112,7 +1123,7 @@ impl LifecycleDesk {
         if !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to read pool {pool}")));
         }
-        if !self.authorizer.admits(caller.principal(), &name, LifecycleVerb::Read).await? {
+        if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to read this database's lifecycle"));
         }
         self.dispatcher.read(&pool, read).await
@@ -1162,18 +1173,22 @@ impl LifecycleDesk {
         caller: &CallerScope,
         pool: &Pool,
         child: Db,
-        name: &DatabaseName,
+        name: Option<&DatabaseName>,
         reservation_receipt: &ReceiptKey,
         principals: &BTreeSet<String>,
         watermark: i64,
     ) -> Result<()> {
-        let binding = ForkName { name: name.as_str().to_owned(), principals: principals.clone() };
+        if reservation_receipt.principal != caller.principal() {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
+        }
+        let binding = ForkPublication {
+            name: name.map(|name| name.as_str().to_owned()),
+            principals: principals.clone(),
+            owner: reservation_receipt.clone(),
+        };
         let state = match self.records.fork_disposition(pool, child).await? {
             Some(existing) => existing.value,
             None => {
-                if reservation_receipt.principal != caller.principal() {
-                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
-                }
                 if reservation_receipt.issued_at_millis <= watermark {
                     return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation receipt has expired"));
                 }
@@ -1217,12 +1232,13 @@ impl LifecycleDesk {
 
     /// Dispatches `LifecycleAct::Attach` when `ForkDisposition::Attaching` stands, then advances it to
     /// `ForkDisposition::Attached`; if already `Attached`, reads `ForkBirth` without re-dispatching.
-    async fn complete_attach(&self, pool: &Pool, name: DatabaseName, child: Db) -> Result<LifecycleOutcome> {
+    async fn complete_attach(&self, pool: &Pool, name: Option<DatabaseName>, child: Db) -> Result<LifecycleOutcome> {
         let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
         })?;
+        let name_ref = name.as_ref().map(DatabaseName::as_str);
         let binding = match prior.value {
-            ForkDisposition::Attached { binding, writer_epoch } if binding.name == name.as_str() => {
+            ForkDisposition::Attached { binding, writer_epoch } if binding.name.as_deref() == name_ref => {
                 let LifecycleReadAnswer::ForkBirth(birth_bytes) =
                     self.dispatcher.read(pool, LifecycleRead::ForkBirth { child }).await?
                 else {
@@ -1235,7 +1251,7 @@ impl LifecycleDesk {
                     birth_bytes: birth_bytes.unwrap_or_default(),
                 });
             }
-            ForkDisposition::Attaching { binding } if binding.name == name.as_str() => binding,
+            ForkDisposition::Attaching { binding } if binding.name.as_deref() == name_ref => binding,
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
                 return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
@@ -1279,13 +1295,13 @@ mod tests {
     struct AllowAll;
     #[async_trait]
     impl AccessAuthorizer for AllowAll {
-        async fn admits(&self, _p: &str, _n: &DatabaseName, _v: LifecycleVerb) -> Result<bool> { Ok(true) }
+        async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> { Ok(true) }
     }
 
     struct DenyAll;
     #[async_trait]
     impl AccessAuthorizer for DenyAll {
-        async fn admits(&self, _p: &str, _n: &DatabaseName, _v: LifecycleVerb) -> Result<bool> { Ok(false) }
+        async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> { Ok(false) }
     }
 
     struct CountingDispatcher(AtomicUsize);

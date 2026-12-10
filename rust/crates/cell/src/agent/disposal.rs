@@ -362,15 +362,15 @@ impl Registers {
             records.forget_route(cell, pool, db, route.value.stamp()).await?;
         }
         if let Some(record) = records.named(cell, db).await?
-            && let Some(provisioned) = record.value.provisioned
+            && let Some(reserved_pool) = record.value.fork_reservation_pool.or_else(|| record.value.provisioned.map(|reservation| reservation.pool))
         {
-            if records.fork_disposition(&provisioned.pool, db).await?.is_some_and(|record| matches!(record.value,
+            if records.fork_disposition(&reserved_pool, db).await?.is_some_and(|record| matches!(record.value,
                 crate::records::ForkDisposition::Discarding { .. }
                 | crate::records::ForkDisposition::Discarded { .. }))
             {
                 return Ok(());
             }
-            records.forget_attached_fork(&provisioned.pool, db).await?;
+            records.forget_attached_fork(&reserved_pool, db).await?;
         }
         self.forget_disposed_timers(pool, db).await?;
         records.forget_attached_fork(pool, db).await?;

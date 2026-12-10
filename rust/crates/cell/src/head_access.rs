@@ -164,7 +164,7 @@ fn verified_exact(log: &DatabaseLog, witness: WriterSeal, position: u64) -> Opti
 }
 pub struct Binding {
     pub database: Uuid,
-    pub name: String,
+    pub name: Option<String>,
     pub pool: String,
     pub feed_key: Vec<u8>,
 }
@@ -207,7 +207,7 @@ impl HeadAccess {
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
     pub async fn binding(
-        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
+        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
     }
@@ -217,7 +217,7 @@ impl HeadAccess {
     /// answers it; it wakes nothing and reads no log. A move whose route has not been rebound yet is
     /// `rtdb.multi/move-in-flight`.
     pub async fn route(
-        &self, database: Uuid, admits: impl FnOnce(&TenantAccess) -> bool, may_read: impl FnOnce(&str) -> bool,
+        &self, database: Uuid, admits: impl FnOnce(&TenantAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> bool,
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
         Ok(head_evidence::binding_for(&self.registers, &self.cell, Db(database), admits, may_read).await?.map(|binding| {
             let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
@@ -258,26 +258,31 @@ impl HeadAccess {
     /// Authorizes a read of a sealed database, including after a drop during its retention hold,
     /// using the database's original pool and name recorded with its settled terminal decision.
     pub async fn sealed_binding(
-        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
+        &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         let db = Db(database);
         let named = self.registers.control_records().binding(&self.cell, db).await?;
-        if let Some(provisioned) = named.as_ref().and_then(|named| named.provisioned.as_ref()) {
-            if matches!(provisioned.access, TenantAccess::Hidden) {
+        if let Some(access) = named.as_ref().and_then(|binding| binding.access.as_ref()) {
+            if matches!(access, TenantAccess::Hidden) {
                 return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
             }
-            if !provisioned.access.admits(user) {
+            if !access.admits(user) {
                 return Ok(Err(BindingRefusal::Unauthorized));
             }
         }
         if let Some(terminal) = self.registers.shared().terminals().terminal(&self.cell, db).await?
             && terminal.value.record.replay().is_some()
         {
-            if !may_read(&terminal.value.name) {
+            let name = match named.as_ref() {
+                Some(binding) => binding.birth.name.as_deref(),
+                None => Some(terminal.value.name.as_str()),
+            };
+            if !may_read(name) {
                 return Ok(Err(BindingRefusal::Unauthorized));
             }
-            let feed_key = named.map_or_else(Vec::new, |named| named.feed_key);
-            return Ok(Ok(Binding { database, name: terminal.value.name, pool: terminal.value.pool.to_string(), feed_key }));
+            let name = name.map(str::to_owned);
+            let feed_key = named.map_or_else(Vec::new, |binding| binding.birth.feed_key);
+            return Ok(Ok(Binding { database, name, pool: terminal.value.pool.to_string(), feed_key }));
         }
         self.binding(database, user, may_read).await
     }
@@ -428,6 +433,12 @@ impl HeadAccess {
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
     }
 
+    pub async fn published_birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
+        let binding = self.registers.control_records().binding(&self.cell, Db(database)).await?;
+        Ok(binding.filter(|binding| !matches!(binding.access, Some(TenantAccess::Hidden)))
+            .map(|binding| rtdb_log::feed_key::at_birth(&binding.birth.feed_key, database)))
+    }
+
     /// Confirms whether `database` previously stood in `source_pool` and moved to another pool.
     /// Returns its birth feed key and destination pool only when `database` is visible and either
     /// `source_pool`'s name register or head register records a move of `database` out of `source_pool`.
@@ -438,12 +449,16 @@ impl HeadAccess {
         let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else {
             return Ok(None);
         };
-        if named.provisioned.as_ref().is_some_and(|provisioned| matches!(provisioned.access, TenantAccess::Hidden)) {
+        if matches!(named.access, Some(TenantAccess::Hidden)) {
             return Ok(None);
         }
-        let birth_key = rtdb_log::feed_key::at_birth(&named.feed_key, database);
+        let birth_key = rtdb_log::feed_key::at_birth(&named.birth.feed_key, database);
         let source = Pool::new(source_pool);
-        let left = match self.registers.control_records().name(&source, &named.name).await? {
+        let source_name = match named.birth.name.as_deref() {
+            Some(name) => self.registers.control_records().name(&source, name).await?,
+            None => None,
+        };
+        let left = match source_name {
             Some(observed) if matches!(observed.value, NameRecord::Moved { db: moved, .. } if moved == db) => true,
             _ => match self.logs.of(&source) {
                 Ok(pool_log) => match pool_log.database(database).head().await {

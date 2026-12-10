@@ -2094,8 +2094,8 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     assert_eq!(frame, birth.frame);
     frame.verify(&witness, witness.genesis.base).unwrap();
 
-    let attached = node.acts().attach(child, &DatabaseName::parse("child").unwrap()).await.unwrap();
-    assert!(matches!(attached, LifecycleOutcome::Forked { child: attached_child, .. } if attached_child == child));
+    let attached = node.acts().attach(child, Some(&DatabaseName::parse("child").unwrap())).await.unwrap();
+    assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
     let session = node.session(child).await.unwrap();
     session.execute(
         "INSERT INTO docs (_id, v) VALUES (X('000770617469656e7469642d7374617274'), 'changed'), (X('7a'), 'child only')",
@@ -2282,8 +2282,8 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let opening = node.storage().record_keys().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
-    let attached = node.acts().attach(child, &DatabaseName::parse("filtered").unwrap()).await.unwrap();
-    assert!(matches!(attached, LifecycleOutcome::Forked { child: attached_child, .. } if attached_child == child));
+    let attached = node.acts().attach(child, Some(&DatabaseName::parse("filtered").unwrap())).await.unwrap();
+    assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
     assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
 
     let end_child = Db(uuid::Uuid::new_v4());

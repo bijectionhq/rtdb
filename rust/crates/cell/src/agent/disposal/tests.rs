@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
-use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
+use crate::records::{ForkDisposition, ForkPublication, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
@@ -100,7 +100,11 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
         registers.control_records().index_name(&cell, db, location, name).await.unwrap();
         registers.control_records().put_name(location, name, None, &NameRecord::bound(db)).await.unwrap();
         registers.control_records().put_fork_disposition(location, db, None, &ForkDisposition::Attached {
-            binding: ForkName { name: name.into(), principals: BTreeSet::from(["user".into()]) }, writer_epoch: 1,
+            binding: ForkPublication {
+                name: Some(name.into()), principals: BTreeSet::from(["user".into()]),
+                owner: crate::records::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+            },
+            writer_epoch: 1,
         }).await.unwrap();
         let marker = DueMarker::of_db(location.clone(), 50, DueKind::Sweep, db);
         registers.timers().arm(&marker, "node").await.unwrap();

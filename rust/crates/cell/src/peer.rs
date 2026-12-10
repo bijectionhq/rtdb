@@ -132,7 +132,7 @@ pub enum Request {
     /// The client front forwards the chain and the key proved on its TLS connection.
     RetirePool { pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest },
     /// A node requests a route claim for its certified pool.
-    ClaimRoute { name: String, db: Db, vacant: bool },
+    ClaimRoute { name: Option<String>, db: Db, vacant: bool },
     /// A node completes a declared loss's route succession in its certified pool.
     SucceedRoute { name: String, lost: Db, successor: Db },
     /// The control process wakes a node's trust-root follower after publishing the cell's grant root set `version`.

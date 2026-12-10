@@ -81,7 +81,7 @@ impl LifecycleActs {
             LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at } => {
                 self.prepare_fork(child, PreparedFork { parent, cut, evidence, filter, feed_key, window, expires_at }).await
             }
-            LifecycleAct::Attach { name, db } => self.attach(db, &name).await,
+            LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,
             LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
             LifecycleAct::Restore { db, target_position, keep_as, window, retry_digest, .. } => {
@@ -153,13 +153,16 @@ impl LifecycleActs {
         claim: IdClaim,
     ) -> Result<Born> {
         let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
+        let name = named.name.as_deref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::NAME_TRANSITION, "A named birth requires a name")
+        })?;
         if claim == IdClaim::Genesis {
-            self.claim_genesis_birth(db, &named).await?;
+            self.claim_genesis_birth(db, name, &named).await?;
         }
         // A first claim is born only where nothing ever used the id, unless the name already binds it: the
         // create was decided, and only its answer was lost.
         if claim == IdClaim::First
-            && self.records.name(&self.pool, &named.name).await?.and_then(|observed| observed.value.serving()) != Some(db)
+            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db)
         {
             self.heads.require_unclaimed(db).await?;
         }
@@ -175,13 +178,13 @@ impl LifecycleActs {
         {
             let bound = self.records.binding(&self.cell, db).await?;
             if bound.as_ref().is_none_or(|bound| {
-                bound.name != named.name || bound.class != named.class || bound.fork_source != named.fork_source
+                bound.birth.name != named.name || bound.birth.class != named.class || bound.birth.fork_source != named.fork_source
             }) {
                 return Err(birth_conflict(db));
             }
         }
         if takes_name {
-            self.records.bind_name(&self.cell, &self.pool, &named.name, db, RouteClaim::Claim).await?;
+            self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
         self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
@@ -189,9 +192,9 @@ impl LifecycleActs {
         Ok(born)
     }
 
-    async fn claim_genesis_birth(&self, db: Db, named: &NamedRecord) -> Result<()> {
+    async fn claim_genesis_birth(&self, db: Db, name: &str, named: &NamedRecord) -> Result<()> {
         let declaration = GenesisDatabase {
-            name: DatabaseName::parse(&named.name)?,
+            name: DatabaseName::parse(name)?,
             database_id: db,
             pool: self.pool.clone(),
         };
@@ -316,7 +319,8 @@ impl LifecycleActs {
         let named = NamedRecord {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(ForkSource { parent, cut }),
-            ..NamedRecord::new(child.to_string())
+            fork_reservation_pool: Some(self.pool.clone()),
+            ..NamedRecord::at_birth(None)
         };
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}
@@ -324,6 +328,7 @@ impl LifecycleActs {
                 let bound = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
                 if bound.as_ref().is_none_or(|bound| {
                     bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
+                        || bound.fork_reservation_pool != named.fork_reservation_pool
                 }) {
                     return Err(birth_conflict(child));
                 }
@@ -341,10 +346,8 @@ impl LifecycleActs {
         })
     }
 
-    /// Second phase of a two-phase fork: binds `name` to the prepared fork `db` under `db`'s turn, claiming
-    /// its route, after checking that discard does not own it and that `db` has not ended; if `db` ended
-    /// before its name bound, unbinds it and refuses.
-    pub async fn attach(&self, db: Db, name: &DatabaseName) -> Result<LifecycleOutcome> {
+    /// Publishes the prepared fork with a database route and, if supplied, a name binding.
+    pub async fn attach(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
         let attached = {
             let tenancy = self.residency.tenancy(db);
             let _turn = tenancy.lock_turn().await;
@@ -354,7 +357,7 @@ impl LifecycleActs {
         attached
     }
 
-    async fn attach_under_turn(&self, db: Db, name: &DatabaseName) -> Result<LifecycleOutcome> {
+    async fn attach_under_turn(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
         if self.records.fork_disposition(&self.pool, db).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
@@ -366,11 +369,17 @@ impl LifecycleActs {
         if before.standing.is_ended() {
             return Err(ended(db));
         }
-        self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, RouteClaim::Claim).await?;
+        if let Some(name) = name {
+            self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, RouteClaim::Claim).await?;
+        } else {
+            self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;
+        }
         let after = self.heads.head_view(db).await?;
         if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
-            self.records.drop_name(&self.pool, name.as_str(), db).await?;
-            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}: the fork ended before its name bound; retry")));
+            if let Some(name) = name {
+                self.records.drop_name(&self.pool, name.as_str(), db).await?;
+            }
+            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
         }
         let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();
         self.heads.run_hygiene(db).await?;
@@ -424,7 +433,8 @@ impl LifecycleActs {
         let named = NamedRecord {
             feed_key: expected_feed_key.clone(),
             fork_source: Some(expected_source),
-            ..NamedRecord::new(child.to_string())
+            fork_reservation_pool: Some(self.pool.clone()),
+            ..NamedRecord::at_birth(None)
         };
         match self.records.create_named(&self.cell, child, &named).await? {
             CasOutcome::Applied(_) => {}
@@ -432,6 +442,7 @@ impl LifecycleActs {
                 let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
                 if recorded.as_ref().is_none_or(|record| {
                     record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
+                        || record.fork_reservation_pool != named.fork_reservation_pool
                 }) {
                     return Err(conflict());
                 }
@@ -953,8 +964,8 @@ impl LifecycleActs {
 
     async fn end_unbound_locked(&self, db: Db, tenancy: &Tenancy) -> Result<bool> {
         if let Some(named) = self.records.named(&self.cell, db).await?.map(|observed| observed.value) {
-            if !named.name.is_empty()
-                && self.records.name(&self.pool, &named.name).await?.and_then(|observed| observed.value.serving()) == Some(db)
+            if let Some(name) = named.name.as_deref()
+                && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
             {
                 return Ok(false);
             }

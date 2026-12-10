@@ -45,13 +45,26 @@ impl PoolWatch {
     pub(in crate::cell::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
     ) -> Result<FeedInterval> {
+        let key = node.access.published_birth_feed_key(db).await?;
+        self.confirm_key(node, principal, db, labels, key)
+    }
+
+    pub(in crate::cell::heads::route) async fn confirm_fork_opening(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
+    ) -> Result<()> {
+        let key = node.access.birth_feed_key(db).await?;
+        self.confirm_key(node, principal, db, &LabelCoverage::All, key).map(drop)
+    }
+
+    fn confirm_key(
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Option<Vec<u8>>,
+    ) -> Result<FeedInterval> {
         let forbidden = || denied("The capability does not admit this database");
         let capability = principal.capability().ok_or_else(forbidden)?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
             return Err(forbidden());
         }
-        let key = node.access.birth_feed_key(db).await?.ok_or_else(forbidden)?;
-        let interval = database_interval(key);
+        let interval = database_interval(key.ok_or_else(forbidden)?);
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
             birth_key: &interval.start,

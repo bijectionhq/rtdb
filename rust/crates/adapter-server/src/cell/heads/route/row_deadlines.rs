@@ -136,7 +136,7 @@ impl BoundHeads {
         for armed in page.deadlines {
             let database = armed.db.0;
             if !birth_keys.contains_key(&database) {
-                let key = self.heads.access.birth_feed_key(database).await.map_err(|error| refusal(&error))?;
+                let key = self.heads.access.published_birth_feed_key(database).await.map_err(|error| refusal(&error))?;
                 birth_keys.insert(database, key);
             }
             let Some(birth_key) = birth_keys[&database].as_deref() else { continue };
@@ -197,7 +197,7 @@ impl BoundHeads {
                 // Read authority for the due's table is the same feed right as for an exact selection.
                 let db = due.db;
                 if let Some(&known) = self.readable.get(&db) { return Ok(known); }
-                let birth_key = self.access.birth_feed_key(db.0).await?;
+                let birth_key = self.access.published_birth_feed_key(db.0).await?;
                 let reads = match birth_key.as_deref() {
                     Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
                     None => false,

@@ -131,6 +131,10 @@ Control settles the selected partition's previous page, rechecks each exact data
 Every entry settles its database route or closure projection before the page is archived, and a repeated settlement cannot overwrite a later intent.
 The optional name binding uses `route-name/<cell>/<hash-prefix>/<name>`.
 The binding reserves a name across pools and resolves only to a database ID.
+A prepared fork holds its signed birth and reservation without a route.
+Attach claims that reservation for its original principal and retry key, then publishes one route for the child.
+Attach installs a name binding only if the caller supplied a name.
+A capability authorizes an unnamed database by its ID and immutable birth feed key.
 The feed can read the last committed page from the bounds and resume at any entry within a page.
 The snapshot uses the position before that page until it is archived.
 Retention drops a page after its last position falls below the committed floor.

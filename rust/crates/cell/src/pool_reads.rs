@@ -97,14 +97,16 @@ impl PoolReads {
         Ok(handle)
     }
 
-    /// The access a provisioned tenant database grants: `Hidden` once its name no longer serves it in this pool.
+    /// Principal grants apply only while the published database is placed in this pool.
     pub async fn tenant_access(&self, db: Db) -> Result<Option<TenantAccess>> {
         let records = self.registers.control_records();
-        let Some(named) = records.binding(&self.cell, db).await? else { return Ok(None); };
-        let Some(provisioned) = named.provisioned else { return Ok(None); };
-        let bound = records.name(&self.pool, &named.name).await?
-            .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
-        Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
+        let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(None); };
+        let Some(access) = binding.access else { return Ok(None); };
+        let bound = match binding.birth.name.as_deref() {
+            Some(name) => records.name(&self.pool, name).await?.and_then(|name| NameRecord::serving(&name.value)) == Some(db),
+            None => records.read_route(&self.cell, db).await?.is_some_and(|route| route.value.pool == self.pool),
+        };
+        Ok(Some(if bound { access } else { TenantAccess::Hidden }))
     }
 }
 

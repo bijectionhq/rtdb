@@ -218,7 +218,7 @@ pub(crate) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
 pub(crate) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
     reserved_uuid(&request.child_database_id)?;
     retry_key(&request.fork_retry_key)?;
-    require(!request.name.is_empty(), "adapter attach requires a route name")
+    require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
 }
 
 pub(crate) fn attached(attached: &proto::Created, request: &proto::AttachRequest) -> Result<(), Status> {

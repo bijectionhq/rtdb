@@ -62,7 +62,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "terminal replay checks pool scope and dispatches without a receipt": "pub\\s+async\\s+fn\\s+read\\(&self,\\s+caller:\\s+&CallerScope,\\s+request:\\s+LifecycleReadRequest\\)\\s+->\\s+Result<LifecycleReadAnswer>\\s+\\{[\\s\\S]*?if\\s+!caller\\.admits_pool\\(&pool\\)\\s+\\{[\\s\\S]*?if\\s+!self\\.authorizer\\.admits\\(caller\\.principal\\(\\),\\s+&name,\\s+LifecycleVerb::Read\\)\\.await\\?\\s+\\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool,\\s+read\\)\\.await"
+        "terminal replay checks pool scope and dispatches without a receipt": "pub\\s+async\\s+fn\\s+read\\(&self,\\s+caller:\\s+&CallerScope,\\s+request:\\s+LifecycleReadRequest\\)\\s+->\\s+Result<LifecycleReadAnswer>\\s+\\{[\\s\\S]*?if\\s+!caller\\.admits_pool\\(&pool\\)\\s+\\{[\\s\\S]*?if\\s+!self\\.authorizer\\.admits\\(caller\\.principal\\(\\),\\s+LifecycleTarget::Name\\(&name\\),\\s+LifecycleVerb::Read\\)\\.await\\?\\s+\\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool,\\s+read\\)\\.await"
       }
     },
     {

@@ -243,13 +243,14 @@ impl NodePoolDueWork {
 
     async fn member_pool(&self, member: Db) -> Result<Pool> {
         let records = self.registers.control_records();
+        if let Some(route) = records.read_route(&self.cell, member).await? {
+            return Ok(route.value.pool);
+        }
         if let Some(binding) = records.binding(&self.cell, member).await? {
-            if let Some(route) = records.read_route(&self.cell, member).await?
-                && records.name(&route.value.pool, &binding.name).await?.and_then(|name| name.value.serving()) == Some(member)
-            {
-                return Ok(route.value.pool);
+            if let Some(pool) = binding.birth.fork_reservation_pool {
+                return Ok(pool);
             }
-            if let Some(provisioned) = binding.provisioned {
+            if let Some(provisioned) = binding.birth.provisioned {
                 return Ok(provisioned.pool);
             }
         }

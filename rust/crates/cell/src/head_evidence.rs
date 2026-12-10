@@ -155,7 +155,7 @@ pub async fn parked(
 
 pub struct Binding {
     pub db: Db,
-    pub name: String,
+    pub name: Option<String>,
     pub pool: rtdb_store::register::Pool,
     /// RTDB's route generation of the route that named `pool`.
     pub route_generation: crate::records::RouteGeneration,
@@ -192,45 +192,49 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
 }
 
 pub async fn binding(
-    registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
+    registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     binding_for(registers, cell, db, |access| access.admits(user), may_read).await
 }
 
 pub(crate) async fn binding_for(
     registers: &Registers, cell: &Cell, db: Db, admits: impl FnOnce(&TenantAccess) -> bool,
-    may_read: impl FnOnce(&str) -> bool,
+    may_read: impl FnOnce(Option<&str>) -> bool,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-    let Some(named) = registers.control_records().binding(cell, db).await? else {
+    let records = registers.control_records();
+    let Some(crate::records::DatabaseBinding { birth: named, access }) = records.binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
-    if let Some(provisioned) = &named.provisioned {
-        if matches!(provisioned.access, TenantAccess::Hidden) {
+    if let Some(access) = &access {
+        if matches!(access, TenantAccess::Hidden) {
             return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
         }
-        if !admits(&provisioned.access) {
+        if !admits(access) {
             return Ok(Err(BindingRefusal::Unauthorized));
         }
     }
-    if !may_read(&named.name) {
+    if !may_read(named.name.as_deref()) {
         return Ok(Err(BindingRefusal::Unauthorized));
     }
-    let records = registers.control_records();
     let Some(route) = records.read_route(cell, db).await? else {
-        let current_name = match records.read_named_route(cell, &named.name).await? {
-            Some(route) => records.name(&route.value.pool, &named.name).await?.map(|name| name.value),
+        let current_name = match named.name.as_deref() {
+            Some(name) => match records.read_named_route(cell, name).await? {
+                Some(route) => records.name(&route.value.pool, name).await?.map(|name| name.value),
+                None => None,
+            },
             None => None,
         };
         return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), current_name))));
     };
     let (pool, route_generation) = (route.value.pool, route.value.generation);
-    let state = registers.control_records().name(&pool, &named.name).await?.map(|observed| observed.value);
-    if matches!(state, Some(NameRecord::Moved { .. })) {
-        // The route still names a pool whose name already says Moved: a route repair is pending.
-        return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{}'s route does not name its pool yet; retry", named.name)));
-    }
-    if state.as_ref().and_then(NameRecord::serving) != Some(db) {
-        return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
+    if let Some(name) = named.name.as_deref() {
+        let state = records.name(&pool, name).await?.map(|observed| observed.value);
+        if matches!(state, Some(NameRecord::Moved { .. })) {
+            return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry")));
+        }
+        if state.as_ref().and_then(NameRecord::serving) != Some(db) {
+            return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
+        }
     }
     Ok(Ok(Binding { db, name: named.name, pool, route_generation, feed_key: named.feed_key }))
 }

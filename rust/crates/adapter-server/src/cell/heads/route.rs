@@ -117,8 +117,8 @@ impl NodeHeads {
         let db = uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))?;
         Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
-            Some(expected) => expected == name,
-            None => principal.authorize_right(name, Right::Read).is_ok(),
+            Some(expected) => name == Some(expected),
+            None => name.is_some_and(|name| principal.authorize_right(name, Right::Read).is_ok()),
         }).await?.map_err(|failure| match failure {
             BindingRefusal::Gone(gone) => super::name_gone(gone),
             BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
@@ -141,7 +141,7 @@ impl BoundHeads {
     async fn fork_filter_pool(&self, child: &[u8], id: uuid::Uuid) -> Reply<String> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-            watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+            watch.confirm_fork_opening(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
             Ok(watch.serving_pool().to_owned())
         } else {
             self.heads.resolve(&self.principal, child, None).await.map_err(|error| refusal(&error))?
@@ -284,7 +284,9 @@ impl BoundHeads {
         } else {
             let principal = &self.principal;
             let user = principal.user_id();
-            match self.heads.access.route(db, |access| access.admits(user), |name| principal.authorize_right(name, Right::Read).is_ok())
+            match self.heads.access.route(db, |access| access.admits(user), |name| {
+                name.is_some_and(|name| principal.authorize_right(name, Right::Read).is_ok())
+            })
                 .await.map_err(|error| refusal(&error))?
             {
                 Ok((_, route)) => route,

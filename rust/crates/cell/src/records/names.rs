@@ -85,10 +85,17 @@ impl ControlRecords {
 
     pub async fn claim_route(&self, cell: &Cell, name: &str, pool: &Pool, db: Db, vacant: bool) -> Result<()> {
         if let Some(control) = &self.route_control {
-            return control.claim_route(name, db, vacant).await;
+            return control.claim_route(Some(name), db, vacant).await;
         }
         self.bind_route_name(cell, pool, name, db, NameAuthority::Local { vacant }).await?;
         Ok(())
+    }
+
+    pub(crate) async fn publish_unnamed_route(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+        if let Some(control) = &self.route_control {
+            return control.claim_route(None, db, true).await;
+        }
+        self.claim_database_route(cell, pool, db).await.map(drop)
     }
 
     /// The route exists independently of a name.
@@ -392,12 +399,15 @@ impl ControlRecords {
     /// Where `db`, which no longer lives in `here`, lives now. A route that still names `here` is a move between its
     /// source's end and its route write: refused `MOVE_IN_FLIGHT`, retried shortly.
     pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db) -> Result<Departure> {
-        let Some(named) = self.binding(cell, db).await? else { return Ok(Departure::Gone) };
+        let Some(binding) = self.binding(cell, db).await? else { return Ok(Departure::Gone) };
         let Some(route) = self.read_route(cell, db).await? else { return Ok(Departure::Gone) };
         if route.value.pool == *here {
             return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{db} is moving out of {here}; retry")));
         }
-        let bound = self.name(&route.value.pool, &named.name).await?.and_then(|observed| observed.value.serving());
+        let Some(name) = binding.birth.name.as_deref() else {
+            return Ok(Departure::Moved(route.value));
+        };
+        let bound = self.name(&route.value.pool, name).await?.and_then(|observed| observed.value.serving());
         Ok(if bound == Some(db) { Departure::Moved(route.value) } else { Departure::Gone })
     }
 }

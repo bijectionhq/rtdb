@@ -87,9 +87,9 @@ impl LifecycleApi {
     }
 
     async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
-        if let Some(named) = self.desk.records().named(self.desk.cell(), db).await?
-            && !named.value.name.is_empty()
-            && let Ok(parsed) = DatabaseName::parse(&named.value.name)
+        if let Some(binding) = self.desk.records().binding(self.desk.cell(), db).await?
+            && let Some(name) = binding.birth.name.as_deref()
+            && let Ok(parsed) = DatabaseName::parse(name)
         {
             return Ok(parsed);
         }
@@ -307,7 +307,7 @@ impl LifecycleApi {
             }
             Request::Attach(req) => {
                 let child = chosen_id(&req.child_database_id).map_err(|e| refusal(&e))?;
-                let name = DatabaseName::parse(&req.name).map_err(|e| refusal(&e))?;
+                let name = req.name.as_deref().map(DatabaseName::parse).transpose().map_err(|e| refusal(&e))?;
                 let (now, reservation_receipt) = self.receipt_key(caller, &req.fork_retry_key);
                 let principals: BTreeSet<String> = req.grants.iter().cloned().collect();
                 let cell_req = LifecycleRequest::Attach {

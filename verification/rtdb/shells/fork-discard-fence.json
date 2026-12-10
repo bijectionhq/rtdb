@@ -22,7 +22,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "a discard runs only for the matching reservation feed key and source": "let\\s+expected_feed_key\\s*=\\s*rtdb_log::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);\\s*let\\s+expected_source\\s*=\\s*ForkSource\\s*\\{\\s*parent:\\s*target\\.parent,\\s*cut:\\s*target\\.cut\\s*\\};[\\s\\S]*?if\\s+recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\|\\s*\\{\\s*record\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\|\\|\\s*record\\.fork_source\\s*!=\\s*Some\\(expected_source\\)\\s*\\}\\)\\s*\\{\\s*return\\s+Err\\(conflict\\(\\)\\);\\s*\\}"
+        "a discard runs only for the matching reservation feed key and source": "let\\s+expected_feed_key\\s*=\\s*rtdb_log::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);\\s*let\\s+expected_source\\s*=\\s*ForkSource\\s*\\{\\s*parent:\\s*target\\.parent,\\s*cut:\\s*target\\.cut\\s*\\};[\\s\\S]*?if\\s+recorded\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\|\\s*\\{\\s*record\\.feed_key\\s*!=\\s*expected_feed_key\\s*\\|\\|\\s*record\\.fork_source\\s*!=\\s*Some\\(expected_source\\)\\s*\\|\\|\\s*record\\.fork_reservation_pool != named\\.fork_reservation_pool\\s*\\}\\)\\s*\\{\\s*return\\s+Err\\(conflict\\(\\)\\);\\s*\\}"
       }
     },
     {

@@ -199,7 +199,7 @@ impl ControlFamily {
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
             Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
-            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
+            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 8),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
@@ -215,7 +215,7 @@ impl ControlFamily {
             Self::FiredRowDues => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
             Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
-            Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),
+            Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 2),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
@@ -420,7 +420,7 @@ impl RetryId {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
-    pub name: String,
+    pub name: Option<String>,
     pub feed_key: Vec<u8>,
     /// The class the database was created with, fixed at birth.
     #[serde(default, skip_serializing_if = "DatabaseClass::is_data")]
@@ -432,6 +432,9 @@ pub struct NamedRecord {
     pub provisioned: Option<Provisioned>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_source: Option<ForkSource>,
+    /// The pool that owns the two-phase fork's publication and discard decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_reservation_pool: Option<Pool>,
     /// For a loss successor, the lost database whose `loss` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub succeeds: Option<Db>,
@@ -439,16 +442,27 @@ pub struct NamedRecord {
 
 impl NamedRecord {
     pub fn new(name: impl Into<String>) -> Self {
+        Self::at_birth(Some(name.into()))
+    }
+
+    pub fn at_birth(name: Option<String>) -> Self {
         Self {
-            name: name.into(),
+            name,
             feed_key: Vec::new(),
             class: DatabaseClass::Data,
             loss: None,
             provisioned: None,
             fork_source: None,
+            fork_reservation_pool: None,
             succeeds: None,
         }
     }
+}
+
+/// Birth metadata together with its effective publication state and principal grants.
+pub struct DatabaseBinding {
+    pub birth: NamedRecord,
+    pub access: Option<TenantAccess>,
 }
 
 /// The class a database is created with, recorded immutably in its [`NamedRecord`].
@@ -484,15 +498,15 @@ pub struct Provisioned {
     pub request: String,
     pub pool: Pool,
     pub access: TenantAccess,
-    pub is_fork: bool,
 }
 
 /// A reserved fork's first attachment in the pool named in its reservation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ForkName {
-    pub name: String,
+pub struct ForkPublication {
+    pub name: Option<String>,
     pub principals: BTreeSet<String>,
+    pub owner: ReceiptKey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,8 +571,8 @@ pub enum ForkDiscardFence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForkDisposition {
-    Attaching { binding: ForkName },
-    Attached { binding: ForkName, writer_epoch: u64 },
+    Attaching { binding: ForkPublication },
+    Attached { binding: ForkPublication, writer_epoch: u64 },
     Discarding { order: ForkDiscard, fence: Option<ForkDiscardFence> },
     Discarded { order: ForkDiscard, fence: ForkDiscardFence },
 }
@@ -1490,24 +1504,21 @@ impl ControlRecords {
         self.class(cell, db).await?.require_rebuildable(db)
     }
 
-    pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<NamedRecord>> {
+    pub async fn binding(&self, cell: &Cell, db: Db) -> Result<Option<DatabaseBinding>> {
         let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else {
             return Ok(None);
         };
-        if let Some(reservation) = named.provisioned.as_mut()
-            && reservation.is_fork
-            && reservation.access == TenantAccess::Hidden
-            && let Some(disposition) = self.fork_disposition(&reservation.pool, db).await?
-        {
-            match disposition.value {
-                ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => {
+        let mut access = named.provisioned.as_ref().map(|reservation| reservation.access.clone());
+        if let Some(pool) = named.fork_reservation_pool.as_ref() {
+            match self.fork_disposition(pool, db).await?.map(|disposition| disposition.value) {
+                Some(ForkDisposition::Attached { binding, .. }) => {
                     named.name = binding.name;
-                    reservation.access = TenantAccess::Granted { principals: binding.principals };
+                    access = Some(TenantAccess::Granted { principals: binding.principals });
                 }
-                ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {}
+                _ => access = Some(TenantAccess::Hidden),
             }
         }
-        Ok(Some(named))
+        Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
     pub fn fork_disposition_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
@@ -1532,8 +1543,8 @@ impl ControlRecords {
         Ok(self
             .binding(cell, db)
             .await?
-            .and_then(|named| named.provisioned)
-            .is_none_or(|provisioned| provisioned.access.admits(principal)))
+            .and_then(|binding| binding.access)
+            .is_none_or(|access| access.admits(principal)))
     }
 
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
@@ -1546,7 +1557,9 @@ impl ControlRecords {
     }
 
     async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<CasOutcome> {
-        rtdb_store::register::check_component(&record.name)?;
+        if let Some(name) = &record.name {
+            rtdb_store::register::check_component(name)?;
+        }
         let key = self.named_key(cell, db)?;
         let mut record = record.clone();
         if record.feed_key.is_empty() {

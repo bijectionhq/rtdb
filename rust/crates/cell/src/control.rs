@@ -161,8 +161,9 @@ impl ControlLifecycleClient {
         }
     }
 
-    pub(crate) async fn claim_route(&self, name: &str, db: Db, vacant: bool) -> Result<()> {
-        match self.ask(name, peer::Request::ClaimRoute { name: name.to_owned(), db, vacant }).await? {
+    pub(crate) async fn claim_route(&self, name: Option<&str>, db: Db, vacant: bool) -> Result<()> {
+        let key = db.to_string();
+        match self.ask(&key, peer::Request::ClaimRoute { name: name.map(str::to_owned), db, vacant }).await? {
             Answer::Done => Ok(()),
             other => Err(unexpected_control_answer(&other)),
         }
@@ -859,10 +860,21 @@ impl ControlHandler {
             .await
     }
 
-    async fn claim_route(&self, peer: Certified, name: String, db: Db, vacant: bool) -> Result<()> {
+    async fn claim_route(&self, peer: Certified, name: Option<String>, db: Db, vacant: bool) -> Result<()> {
         let pool = Pool::new(peer.scope.pool());
         let records = self.plane.desk.records();
         self.plane.require_live_node(&peer, &pool).await?;
+        let Some(name) = name else {
+            use crate::records::ForkDisposition;
+            let disposition = records.fork_disposition(&pool, db).await?;
+            if !disposition.is_some_and(|disposition| match disposition.value {
+                ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => binding.name.is_none(),
+                ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => false,
+            }) {
+                return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "No unnamed fork publication belongs to this pool and database"));
+            }
+            return records.publish_unnamed_route(self.plane.desk.cell(), &pool, db).await;
+        };
         DatabaseName::parse(&name)?;
         let binding = records.name(&pool, &name).await?;
         if binding.as_ref().and_then(|bound| bound.value.serving()).is_some_and(|bound| bound != db) {

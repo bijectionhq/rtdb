@@ -1107,7 +1107,7 @@ mod tests {
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
         );
         assert_eq!(*trace.events.lock(), vec![format!("birth:{db}"), "exact:v1".into(), "hygiene".into()]);
-        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
+        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().birth.name.as_deref(), Some("orders"));
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
         let route = records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
         assert_eq!((route.pool, route.database), (Pool::new("p1"), db), "a birth claims the name's route");
@@ -1196,7 +1196,7 @@ mod tests {
             ],
             "the born writer binds the source under the database's id and parks before the name binds"
         );
-        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
+        assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().birth.name.as_deref(), Some("orders"));
         assert!(matches!(&trace.births.lock()[0].1, BirthPlan::Created { census, .. } if *census == CensusRegister::ungrouped()));
         assert!(residency.get(db).is_none());
     }
@@ -1290,7 +1290,7 @@ mod tests {
             vec![format!("birth:{kept}"), "exact:v1".into(), "hygiene".into(), "cover:v5".into(), "restore:v5:@6".into(), "exact:v5".into(), "hygiene".into()]
         );
         let bound = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
-        assert_eq!(bound.fork_source.map(|source| (source.parent, source.cut.position)), Some((parent, 10)));
+        assert_eq!(bound.birth.fork_source.map(|source| (source.parent, source.cut.position)), Some((parent, 10)));
         assert_eq!(records.name(&Pool::new("p1"), "orders-before").await.unwrap().unwrap().value.serving(), Some(kept));
         assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
 
@@ -1525,7 +1525,7 @@ mod tests {
         assert_eq!(events[0], "quiet");
         assert_eq!(events[1], format!("birth:{successor}"));
         assert!(events.iter().position(|event| event == "lost:v5") > events.iter().position(|event| *event == format!("birth:{successor}")));
-        assert_eq!(records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().succeeds, Some(lost));
+        assert_eq!(records.binding(&Cell::new("c1"), successor).await.unwrap().unwrap().birth.succeeds, Some(lost));
         assert_eq!(
             records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
             Some(successor),

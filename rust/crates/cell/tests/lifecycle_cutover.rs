@@ -17,7 +17,7 @@ use rtdb_cell::lifecycle::acts::{
 };
 use rtdb_cell::lifecycle::desk::{
     AccessAuthorizer, ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
-    LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LifecycleVerb, TerminalReplay,
+    LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LifecycleTarget, LifecycleVerb, TerminalReplay,
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell::lifecycle::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
@@ -43,7 +43,7 @@ struct AllowAll;
 
 #[async_trait]
 impl AccessAuthorizer for AllowAll {
-    async fn admits(&self, _p: &str, _n: &DatabaseName, _v: LifecycleVerb) -> Result<bool> {
+    async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> {
         Ok(true)
     }
 }
@@ -359,7 +359,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let attach_bob_key = ReceiptKey { issued_at_millis: 1_010, principal: "bob".into(), key: "att-bob".into() };
     let attach_req = LifecycleRequest::Attach {
         child,
-        name: DatabaseName::parse("orders-fork").unwrap(),
+        name: Some(DatabaseName::parse("orders-fork").unwrap()),
         pool: Pool::new("p1"),
         reservation_receipt: fork_key.clone(),
         principals: BTreeSet::from(["alice".to_string()]),
@@ -388,12 +388,56 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let attach_key_3 = ReceiptKey { issued_at_millis: 1_040, principal: "alice".into(), key: "att-3".into() };
     let conflict_attach = LifecycleRequest::Attach {
         child,
-        name: DatabaseName::parse("other-name").unwrap(),
+        name: Some(DatabaseName::parse("other-name").unwrap()),
         pool: Pool::new("p1"),
         reservation_receipt: fork_key,
         principals: BTreeSet::from(["alice".to_string()]),
     };
     assert_eq!(desk.admit(&caller, &attach_key_3, 1_040, conflict_attach).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
+}
+
+#[tokio::test]
+async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation() {
+    let (records, _, _, dispatcher, desk) = harness();
+    let cell = Cell::new("c1");
+    let pool = Pool::new("p1");
+    let parent = Db(Uuid::from_u128(110));
+    let child = Db(Uuid::from_u128(111));
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
+    let request = LifecycleRequest::PrepareFork {
+        parent: DatabaseName::parse("orders").unwrap(), parent_db: parent, child, pool: pool.clone(),
+        cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: b"seal".to_vec(),
+        filter: None, feed_key: b"opaque-birth-key".to_vec(), history_window: None, expires_at: 9_000,
+    };
+    desk.admit(&caller, &fork, 1_000, request).await.unwrap();
+    assert!(records.read_route(&cell, child).await.unwrap().is_none());
+    assert_eq!(records.binding(&cell, child).await.unwrap().unwrap().access, Some(rtdb_database::attached::TenantAccess::Hidden));
+
+    let retry = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "attach".into() };
+    let attach = LifecycleRequest::Attach {
+        child, name: None, pool: pool.clone(), reservation_receipt: fork.clone(), principals: BTreeSet::new(),
+    };
+    let outcome = desk.admit(&caller, &retry, 1_030, attach.clone()).await.unwrap();
+    assert!(matches!(outcome, LifecycleOutcome::Created { database, .. } if database == child));
+    let after_attach = dispatcher.dispatches.lock().len();
+    assert_eq!(desk.admit(&caller, &retry, 1_031, attach).await.unwrap(), outcome);
+    assert_eq!(dispatcher.dispatches.lock().len(), after_attach);
+    let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
+    assert_eq!(route.position, rtdb_cell::records::RoutePosition(1));
+    assert_eq!(route.database, child);
+    let binding = records.binding(&cell, child).await.unwrap().unwrap();
+    assert_eq!(binding.birth.name, None);
+    assert_eq!(binding.birth.feed_key, b"opaque-birth-key");
+    assert!(records.read_named_route(&cell, &child.to_string()).await.unwrap().is_none());
+
+    let other = ReceiptKey { principal: "bob".into(), key: "attach".into(), ..retry };
+    let other_fork = ReceiptKey { principal: "bob".into(), ..fork };
+    let other_caller = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
+    let forged = LifecycleRequest::Attach {
+        child, name: None, pool, reservation_receipt: other_fork, principals: BTreeSet::new(),
+    };
+    assert_eq!(desk.admit(&other_caller, &other, 1_031, forged).await.unwrap_err().code, rtdb_cell::errors::RETRY_CONFLICT);
 }
 
 #[tokio::test]
@@ -424,7 +468,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let child = Db(Uuid::from_u128(202));
     heads.insert_live(child, 1, 5, 1);
     *heads.end_on_second_head_view.lock() = Some(child);
-    let err = acts.attach(child, &DatabaseName::parse("ephemeral").unwrap()).await.unwrap_err();
+    let err = acts.attach(child, Some(&DatabaseName::parse("ephemeral").unwrap())).await.unwrap_err();
     assert_eq!(err.code.name, "rtdb.multi/lifecycle-conflict");
     assert_eq!(records.name(&Pool::new("p1"), "ephemeral").await.unwrap().unwrap().value.serving(), None);
 }
@@ -1081,7 +1125,7 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
             fork_db,
             &NamedRecord {
                 fork_source: Some(ForkSource { parent: parent_db, cut: TerminalCut { position: 10, time_micros: None } }),
-                ..NamedRecord::new("")
+                ..NamedRecord::at_birth(None)
             },
         )
         .await
