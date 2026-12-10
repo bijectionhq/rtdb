@@ -46,8 +46,13 @@ It compares projected row values and continuation keys, counts or finished group
 Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).
 `BoundedAdd.expires` is absolute (`rtdb.data.v1.BoundedAdd.expires_at_micros`) and admitted only in a table with a lifetime: a row the add creates takes it, and a live row keeps the later of its own and the add's, so an expiry only rises.
 `BoundedAdd.units_on_create` supplies the erasure units of a counter created from zero, subject to ordinary unit closure, while an update preserves the live row's units.
+To mint a protected counter with its unit's lifetime, supply its units and absolute expiry in the same add.
 A group of conditional adds judges each bound at the same predecessor and composes deltas to distinct columns of the same row.
 The members that create one row must agree on its erasure units.
+The receipt attributes the condition's committed deltas to `Applied.condition_adds` by group index, and the selected arm's deltas to `Applied.adds` by mutation index.
+A false condition contributes no deltas to that receipt.
+Retained receipts replay the recorded results at the original cut.
+Receipts recorded before the condition-result field was introduced retain their original contents.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.
 Whole-row unit membership covers every application column, so the admitted fold is an ungrouped count over explicitly selected places or families.

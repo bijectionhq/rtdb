@@ -396,6 +396,7 @@ message AdapterEvidence {
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
+    repeated AddResult condition_adds = 7;
   }
   oneof kind {
     Applied applied = 1;
@@ -1224,6 +1225,7 @@ message SubmitFrame {
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
+    repeated AddResult condition_adds = 7;
   }
   // The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
   // refused index_building (wave 46 I5).

@@ -349,6 +349,47 @@ fn a_counter_group_keeps_every_delta_on_the_same_row() {
 }
 
 #[test]
+fn conditional_add_receipts_keep_the_group_and_selected_arm_separate() {
+    let subject = b"subject".to_vec();
+    let mint = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, Some(160)) };
+    let other = BoundedAdd {
+        id: b"other".to_vec(), units_on_create: [b"another".to_vec()].into(), ..counter(0, Some(210))
+    };
+    let fallback = BoundedAdd { id: b"fallback".to_vec(), ..counter(3, None) };
+    let request = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![mint.clone(), other]).unwrap()),
+            on_false: vec![Mutation::Add(fallback)],
+        }),
+        ..submit(vec![Mutation::Add(counter(2, None))])
+    };
+    let Resolution::Append(batch) = decide(&with_lifetime(), &request).unwrap() else { panic!("append") };
+    let frame = SubmitFrame::from_batch(batch).encode().unwrap();
+    let evidence = SubmitFrame::decode(&frame).unwrap();
+    let BatchOutcome::Writes { writes, .. } = evidence.outcome() else { panic!("writes") };
+    let Write::Put { row: created, .. } = &writes[0] else { panic!("the first condition add mints a row") };
+    assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([subject]), Some(160)));
+    let Write::Put { row: created, .. } = &writes[1] else { panic!("the zero delta also mints its row") };
+    assert_eq!((created.units.clone(), created.expires), (BTreeSet::from([b"another".to_vec()]), Some(210)));
+    let digest = rtdb_typed::submit::batch_digest(&frame);
+    let receipt = evidence.retained_receipt(evidence.head(), digest).unwrap();
+    let RetainedReceipt::Comparable { recorded: Recorded::Applied { branch, condition_adds, adds, .. }, .. } =
+        receipt else { panic!("applied receipt") };
+    assert_eq!(branch, Branch::Primary);
+    assert_eq!(condition_adds, [
+        AddResult { mutation_ordinal: 0, effective_delta: 1 },
+        AddResult { mutation_ordinal: 1, effective_delta: 0 },
+    ]);
+    assert_eq!(adds, [AddResult { mutation_ordinal: 0, effective_delta: 2 }]);
+
+    let BatchOutcome::Writes { branch, condition_adds, adds, .. } =
+        outcome(&holding(counter_row(10, None)), &request) else { panic!("fallback writes") };
+    assert_eq!(branch, Branch::Alternative);
+    assert!(condition_adds.is_empty());
+    assert_eq!(adds, [AddResult { mutation_ordinal: 0, effective_delta: 3 }]);
+}
+
+#[test]
 fn an_add_onto_an_expired_unswept_row_starts_from_zero_on_a_fresh_row() {
     let row = added(&holding(counter_row(4, Some(110))), counter(1, Some(200)));
     assert_eq!(row.columns, BTreeMap::from([("balance".to_owned(), Value::Int64(1))]), "nothing of the expired row survives");
@@ -1009,8 +1050,8 @@ fn a_sweep_decides_and_replays_alike() {
     };
     let first = decide(page.clone());
     let second = decide(page.iter().cloned().rev().collect());
-    let frame = first.encode_frame().unwrap();
-    assert_eq!(frame, second.encode_frame().unwrap());
+    let frame = SubmitFrame::from_batch(first.clone()).encode().unwrap();
+    assert_eq!(frame, SubmitFrame::from_batch(second.clone()).encode().unwrap());
     assert_eq!(SubmitFrame::decode(&frame).unwrap().outcome(), first.outcome());
     assert_ne!(Submit::sweep(DATABASE_ID.bytes(), 5, page.clone()).retry_key, Submit::sweep(DATABASE_ID.bytes(), 6, page).retry_key);
 }
@@ -1053,7 +1094,7 @@ fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadlin
         valid: DeleteValidTime::Interval(ValidTime { from: 115, to: Some(150) }),
     }]);
     assert_eq!(cancelled[0].armed.event_id.as_u128(), 42);
-    assert_eq!(super::SubmitFrame::decode(&batch.encode_frame().unwrap()).unwrap().outcome(), batch.outcome());
+    assert_eq!(super::SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     assert_eq!(decide(&view, &submit(vec![retract, arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
 }
 
@@ -1095,7 +1136,7 @@ fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them
         table: table(), key: key.clone(), valid: DeleteValidTime::Interval(ValidTime { from, to: Some(to) }),
     }));
     assert!(cancelled.is_empty());
-    assert_eq!(SubmitFrame::decode(&batch.encode_frame().unwrap()).unwrap().outcome(), batch.outcome());
+    assert_eq!(SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     let only_gap = submit(vec![Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
         from: Some(Instant::At(110)), to: Some(Instant::At(135)),
@@ -1215,7 +1256,7 @@ fn a_decision_with_cancellations_is_deterministic_and_its_retry_replays_them() {
     let batch = submit(vec![delete]);
     let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
     assert_eq!(first, second);
-    let frame = first.at_log_position(Version(6)).unwrap().encode_frame().unwrap();
+    let frame = SubmitFrame::from_batch(first.at_log_position(Version(6)).unwrap()).encode().unwrap();
     let decoded = SubmitFrame::decode(&frame).unwrap();
     let rtdb_typed::submit::Evidence::Applied { cancelled, .. } = decoded.evidence(rtdb_typed::submit::batch_digest(&frame)) else { panic!("applied") };
     assert_eq!(cancelled.len(), 2, "the recorded receipt, which a retry replays, lists the cancellations");

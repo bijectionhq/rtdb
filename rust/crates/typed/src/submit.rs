@@ -436,6 +436,14 @@ impl Submit {
         }))
     }
 
+    /// The condition's adds run only on the primary arm.
+    pub fn selected_adds(&self, branch: Branch) -> &[BoundedAdd] {
+        match (branch, self.alternative.as_ref().map(|alternative| &alternative.condition)) {
+            (Branch::Primary, Some(Condition::Adds(group))) => group.adds(),
+            _ => &[],
+        }
+    }
+
     /// Every typed table the submission names, its registry included where it defines or drops one.
     pub fn tables(&self) -> BTreeSet<TableName> {
         let mut tables = BTreeSet::new();
@@ -629,10 +637,10 @@ pub enum Refusal {
     ErasedAggregateField,
 }
 
-/// The effect of one bounded add of the selected arm.
+/// The effect of one bounded add of the selected arm or of a successful condition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AddResult {
-    /// Zero-based index into the selected arm's operations.
+    /// Zero-based index into the operations of the selected arm or the adds of the condition, as named by the receipt.
     pub mutation_ordinal: u32,
     pub effective_delta: i64,
 }
@@ -660,6 +668,7 @@ pub enum Recorded {
         branch: Branch,
         batch_digest: Digest,
         adds: Vec<AddResult>,
+        condition_adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
@@ -763,6 +772,7 @@ pub enum Evidence {
         branch: Branch,
         batch_digest: Digest,
         adds: Vec<AddResult>,
+        condition_adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
@@ -778,8 +788,9 @@ impl Evidence {
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { head, branch, batch_digest, adds, row_deadlines, cancelled, erasures } => Some(Recorded::Applied {
+            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures } => Some(Recorded::Applied {
                 head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+                condition_adds: condition_adds.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
@@ -791,8 +802,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, row_deadlines, cancelled, erasures } =>
-                Self::Applied { head, branch, batch_digest, adds, row_deadlines, cancelled, erasures },
+            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures } =>
+                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

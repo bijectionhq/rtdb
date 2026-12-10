@@ -7,16 +7,44 @@ use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide};
 use crate::family::{proto, typed};
 use crate::system_time::{self, TimeReq};
 
-impl PreparedBatch {
+/// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
+#[must_use]
+#[derive(Debug)]
+pub struct SubmitFrame {
+    predecessor: Head,
+    position: Version,
+    time: Timestamp,
+    observed: Timestamp,
+    principal: Digest,
+    retry_key: Vec<u8>,
+    fingerprint: Digest,
+    outcome: BatchOutcome,
+}
+
+impl SubmitFrame {
+    pub(crate) fn from_batch(batch: PreparedBatch) -> Self {
+        Self {
+            predecessor: batch.predecessor(),
+            position: batch.position(),
+            time: batch.time(),
+            observed: batch.observed(),
+            principal: *batch.principal(),
+            retry_key: batch.retry_key().to_vec(),
+            fingerprint: *batch.fingerprint(),
+            outcome: batch.into_outcome(),
+        }
+    }
+
     /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
-    pub fn encode_frame(&self) -> Result<Vec<u8>> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         use proto::submit_frame::{Outcome, Staged, Writes};
         let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
         let outcome = match &self.outcome {
-            BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures } => Outcome::Writes(Writes {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures } => Outcome::Writes(Writes {
                 branch: Some(typed::branch(*branch)),
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
+                condition_adds: condition_adds.iter().map(typed::add_result).collect(),
                 row_deadlines: row_deadlines.iter().map(typed::row_deadline).collect(),
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
                 cancelled: cancelled.iter().map(typed::row_deadline_cancelled).collect(),
@@ -43,14 +71,7 @@ impl PreparedBatch {
             outcome: Some(outcome),
         }.encode_to_vec())
     }
-}
 
-/// A durable Submit payload. The log binds its predecessor and payload to the writer's ordered cut.
-#[must_use]
-#[derive(Debug)]
-pub struct SubmitFrame(PreparedBatch);
-
-impl SubmitFrame {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         use proto::submit_frame::Outcome;
         let frame = proto::SubmitFrame::decode(bytes).map_err(|_| invalid_frame())?;
@@ -79,6 +100,8 @@ impl SubmitFrame {
                 let branch = typed::branch_of(applied.branch).map_err(|_| invalid_frame())?;
                 let writes = applied.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
                 let adds = applied.adds.into_iter().map(typed::add_result_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
+                let condition_adds = applied.condition_adds.into_iter().map(typed::add_result_of)
+                    .collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
                 let row_deadlines = applied.row_deadlines.into_iter().map(typed::row_deadline_of).collect::<Result<Vec<_>>>()
                     .map_err(|_| invalid_frame())?;
                 let erasures = applied.erasures.into_iter().map(|id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))
@@ -90,6 +113,8 @@ impl SubmitFrame {
                 if writes.is_empty() && (row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() || adds.iter().any(|add| add.effective_delta != 0))
                     || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || erasures.windows(2).any(|ids| ids[0] >= ids[1])
+                    || !condition_adds.is_empty() && (branch != rtdb_typed::submit::Branch::Primary || writes.is_empty())
+                    || condition_adds.iter().enumerate().any(|(index, add)| add.mutation_ordinal as usize != index)
                     || row_deadlines.windows(2).any(|edits| edits[0].mutation_ordinal >= edits[1].mutation_ordinal)
                     || row_deadlines.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
                     || !cancelled.is_empty() && writes.is_empty()
@@ -100,7 +125,7 @@ impl SubmitFrame {
                 {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures }
+                BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures }
             }
             Outcome::Refused(refusal) => {
                 let expected =
@@ -126,7 +151,7 @@ impl SubmitFrame {
                 BatchOutcome::Staged { writes, mutation }
             }
         };
-        Ok(Self(PreparedBatch {
+        Ok(Self {
             predecessor,
             position: Version(position),
             time,
@@ -135,37 +160,42 @@ impl SubmitFrame {
             retry_key,
             fingerprint: digest(frame.fingerprint)?,
             outcome,
-        }))
+        })
     }
 
     pub fn predecessor(&self) -> Head {
-        self.0.predecessor()
+        self.predecessor
     }
 
     pub fn head(&self) -> Head {
         Head {
             cut: LogCut {
                 log: self.predecessor().cut.log,
-                through: self.0.position(),
+                through: self.position,
             },
-            time: Some(self.0.time()),
+            time: Some(self.time),
         }
     }
 
+    pub(crate) fn time(&self) -> Timestamp {
+        self.time
+    }
+
     pub fn observed(&self) -> Timestamp {
-        self.0.observed()
+        self.observed
     }
 
     pub fn fingerprint(&self) -> &Digest {
-        self.0.fingerprint()
+        &self.fingerprint
     }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { branch, adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
+            BatchOutcome::Writes { branch, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
                 branch: *branch, batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
+                condition_adds: condition_adds.clone(),
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
@@ -174,15 +204,15 @@ impl SubmitFrame {
     }
 
     pub fn principal(&self) -> &Digest {
-        self.0.principal()
+        &self.principal
     }
 
     pub fn retry_key(&self) -> &[u8] {
-        self.0.retry_key()
+        &self.retry_key
     }
 
     pub fn outcome(&self) -> &BatchOutcome {
-        self.0.outcome()
+        &self.outcome
     }
 
     /// Reconstruct the receipt at the original applied cut using the verified outer log record's digest.
@@ -196,7 +226,7 @@ impl SubmitFrame {
         }
         let recorded = self.evidence(frame_digest).recorded(applied_head).ok_or_else(invalid_frame)?;
         Ok(RetainedReceipt::Comparable {
-            fingerprint: *self.0.fingerprint(),
+            fingerprint: self.fingerprint,
             recorded,
         })
     }
@@ -245,6 +275,7 @@ mod tests {
                 branch: Some(typed::branch(Branch::Primary)),
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
+                condition_adds: Vec::new(),
                 row_deadlines: Vec::new(),
                 erasures: Vec::new(),
                 cancelled: Vec::new(),
@@ -294,7 +325,7 @@ mod tests {
         let frame = SubmitFrame::decode(&bytes).unwrap();
         let BatchOutcome::Writes { writes: decoded, .. } = frame.outcome() else { panic!("applied writes") };
         assert_eq!(decoded, &writes);
-        assert_eq!(frame.0.encode_frame().unwrap(), bytes, "a frame has one encoding");
+        assert_eq!(frame.encode().unwrap(), bytes, "a frame has one encoding");
         let Evidence::Applied { batch_digest, .. } = frame.evidence(rtdb_typed::submit::batch_digest(&bytes)) else { panic!("applied") };
         assert_eq!(batch_digest, rtdb_typed::submit::batch_digest(&bytes));
     }
@@ -318,7 +349,7 @@ mod tests {
         let bytes = stage(&writes).encode_to_vec();
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert_eq!(frame.outcome(), &BatchOutcome::Staged { writes, mutation: 2 });
-        assert_eq!(frame.0.encode_frame().unwrap(), bytes);
+        assert_eq!(frame.encode().unwrap(), bytes);
         assert_eq!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)), Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }));
         for invalid in [
             stage(&[]),
@@ -348,7 +379,7 @@ mod tests {
         let frame = SubmitFrame::decode(&bytes).unwrap();
         let Evidence::Applied { cancelled: reported, .. } = frame.evidence(rtdb_typed::submit::batch_digest(&bytes)) else { panic!("applied") };
         assert_eq!(reported, vec![cancelled(0, 1), cancelled(0, 2)]);
-        assert_eq!(frame.0.encode_frame().unwrap(), bytes, "a frame has one encoding");
+        assert_eq!(frame.encode().unwrap(), bytes, "a frame has one encoding");
         for invalid in [vec![cancelled(1, 1), cancelled(0, 2)], vec![cancelled(0, 0)], vec![cancelled(0, 1), cancelled(0, 1)]] {
             assert_eq!(SubmitFrame::decode(&with(invalid)).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
         }

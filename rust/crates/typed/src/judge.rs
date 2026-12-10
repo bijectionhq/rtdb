@@ -18,6 +18,7 @@ pub enum BatchOutcome {
         branch: Branch,
         writes: Vec<Write>,
         adds: Vec<AddResult>,
+        condition_adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
         /// The row deadlines its removals cancelled, in the order of the removals.
         cancelled: Vec<RowDeadlineCancelled>,
@@ -678,7 +679,8 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 }
 
 fn materialize<'v, V: Predecessor>(
-    judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation], identity: BatchIdentity<'_>,
+    judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
+    condition_adds: Vec<AddResult>, identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
     let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
@@ -879,7 +881,7 @@ fn materialize<'v, V: Predecessor>(
     }
     let folded = folded_expiry(judged, &overlay, &writes)?;
     writes.extend(folded);
-    Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
+    Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
 }
 
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.
@@ -1027,11 +1029,16 @@ impl SubmitJudge {
         if writes.is_empty() && ops.is_empty() {
             return Ok(Resolution::Validated { head, branch });
         }
+        let condition_adds = submit.selected_adds(branch).iter().enumerate().map(|(index, add)| {
+            let mutation_ordinal = u32::try_from(index).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
+            Ok(AddResult { mutation_ordinal, effective_delta: add.delta })
+        }).collect::<Result<Vec<_>, Refusal>>()?;
         let outcome = materialize(
             &judged,
             branch,
             writes,
             ops,
+            condition_adds,
             BatchIdentity {
                 fingerprint: &fingerprint,
                 time,

@@ -544,9 +544,13 @@ rule ApplyBoundedAdd {
     -- live row's expiry becomes the later of its own and the add's, so an expiry only ever rises and a row with no
     -- expiry keeps none.
     -- A row created by an add carries the add's creation units through the ordinary unit-closure check.
+    -- One add can mint a counter with both creation units and the absolute expiry supplied for those units.
     -- An add to a live row preserves its existing units.
     -- All members of an add condition use one predecessor, and successful deltas to distinct cells of a row compose.
     -- Add condition members that create one row agree on the new row's units.
+    -- A successful condition records each effective delta by group index, including zero.
+    -- The selected arm records its own effective deltas by mutation index.
+    -- A false condition contributes no add result, and replay returns the original results.
     when: TypedSubmitJudged(submit)
     requires: submit.add_out_of_bounds and submit.overflow == refuse
     ensures:

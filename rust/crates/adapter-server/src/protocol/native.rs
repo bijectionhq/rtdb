@@ -28,12 +28,17 @@ impl From<Status> for DataSubmitError {
 
 /// Convert the outcome of an already applied record or a retained receipt of `database`.
 pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitResult {
+    let add_result = |add: tx::AddResult| proto::AddResult {
+        mutation_ordinal: add.mutation_ordinal,
+        effective_delta: add.effective_delta,
+    };
     match recorded {
         tx::Recorded::Applied {
             head,
             branch,
             batch_digest,
             adds,
+            condition_adds,
             row_deadlines,
             cancelled,
             erasures,
@@ -43,10 +48,8 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
-            adds: adds.into_iter().map(|add| proto::AddResult {
-                mutation_ordinal: add.mutation_ordinal,
-                effective_delta: add.effective_delta,
-            }).collect(),
+            adds: adds.into_iter().map(add_result).collect(),
+            condition_adds: condition_adds.into_iter().map(add_result).collect(),
             erasures: erasures.into_iter().map(|erasure| Bytes::copy_from_slice(&erasure)).collect(),
             row_deadlines: row_deadlines.into_iter().map(|edit| proto::RowDeadlineEdited {
                 mutation_ordinal: edit.mutation_ordinal,

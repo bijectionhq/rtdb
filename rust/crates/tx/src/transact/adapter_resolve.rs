@@ -1312,7 +1312,8 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let batch = batch.at_log_position(Version(position)).ok_or_else(||
         Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
-    let frame = batch.encode_frame()?;
+    let batch = SubmitFrame::from_batch(batch);
+    let frame = batch.encode()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
@@ -1548,7 +1549,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, adds: added, row_deadlines, cancelled, erasures } => {
+        BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures } => {
             let page = submit.sweep_entries();
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),
@@ -1587,6 +1588,12 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     (None, _) => true,
                 };
                 if !allowed { return Err(invalid_record()); }
+            }
+            let condition = submit.selected_adds(*branch);
+            if !condition_adds.is_empty() && (condition_adds.len() != condition.len()
+                || condition_adds.iter().zip(condition).any(|(result, spec)| result.effective_delta != spec.delta))
+            {
+                return Err(invalid_record());
             }
             let mut adds = added.iter();
             let mut erased = erasures.iter();

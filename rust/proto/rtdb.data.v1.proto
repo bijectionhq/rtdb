@@ -770,6 +770,9 @@ message Applied {
   // at the first removal of its row, in mutation order. A retained retry
   // returns the original list.
   repeated RowDeadlineCancelled cancelled_deadlines = 9;
+  // One result per add in the successful condition, by index in BoundedAddGroup.adds.
+  // A fallback or a guard condition contributes no results here.
+  repeated AddResult condition_adds = 10;
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
@@ -785,7 +788,8 @@ message RowDeadlineCancelled {
 }
 
 message AddResult {
-  // Zero-based index into mutations, or into on_false if took_alternative.
+  // For Applied.adds, zero-based index into mutations or on_false as selected.
+  // For Applied.condition_adds, zero-based index into BoundedAddGroup.adds.
   uint32 mutation_ordinal = 1;
   sint64 effective_delta = 2;
 }

@@ -171,10 +171,11 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, cancelled, erasures, .. } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
             adds: adds.iter().map(add_result).collect(),
+            condition_adds: condition_adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
             erasures: erasures.iter().map(|id| id.to_vec()).collect(),
             cancelled: cancelled.iter().map(row_deadline_cancelled).collect(),
@@ -202,6 +203,7 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
             branch: branch_of(applied.branch)?,
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
             adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
+            condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
             row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
             cancelled: applied.cancelled.into_iter().map(row_deadline_cancelled_of).collect::<Result<_>>()?,
             erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
@@ -508,8 +510,9 @@ mod tests {
         let original = record(Vec::new(), Metadata::default()).receipt;
         let applied = Evidence::Applied {
             head: super::evidence_head(original.basis, original.system_time),
-            branch: Branch::Alternative, batch_digest: [3; 32],
+            branch: Branch::Primary, batch_digest: [3; 32],
             adds: vec![AddResult { mutation_ordinal: 1, effective_delta: -4 }],
+            condition_adds: vec![AddResult { mutation_ordinal: 0, effective_delta: 2 }],
             row_deadlines: vec![RowDeadlineEdited {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
