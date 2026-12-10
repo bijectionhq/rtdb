@@ -1,0 +1,66 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36)": "let epoch_eligible = !defined\\.def\\.valid_time;",
+        "a placed owner republishes an erased place's epochs only where it holds the place (SHARD-v2 ix-stats, R36)": "if !meta\\.shard_placement\\(\\)\\.is_absent\\(\\) && rows\\.is_empty\\(\\) && !held\\.contains\\(&\\(table, place\\.clone\\(\\)\\)\\) \\{ continue; \\}"
+      },
+      "forbid": {
+        "text epoch publication is never gated on the database being unplaced (SHARD-v2 ix-stats, R36)": "epoch_eligible = [^;]*shard_placement",
+        "an erase republishes the replacement epochs on a placed owner too (SHARD-v2 ix-stats, R36)": "if places\\.is_empty\\(\\) \\|\\| !meta\\.shard_placement\\(\\)\\.is_absent\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "forbid": {
+        "an owner's prefetch reads the history its epochs bootstrap from, placed or not (SHARD-v2 ix-stats, R36)": "(?s)fn epoch_bootstrap_reads(?:(?!\\n    \\}\\n).)*?is_absent",
+        "an owner's prefetch reads the definitions an erase's republish needs, placed or not (SHARD-v2 ix-stats, R36)": "let erase_statistics = self\\.head\\.meta\\.shard_placement\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/ranked.rs"
+      ],
+      "require": {
+        "a place's statistics are read from the owner the cut routed it to, at the cut's version (SHARD-v2 ix-stats, R36)": "self\\.cut\\.part\\(\\*shard\\)\\.map\\(PinnedShard::head\\)",
+        "an owner's partitions are admitted and summed by the one function a single database's read uses (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\), head\\.cut\\(\\)\\.system_time, limit,\\s*\\)\\?",
+        "one partition budget spans every owner of the read (SHARD-v2 ix-stats, R36)": "let mut budget = PartitionBudget::new\\(access, places\\.len\\(\\)\\)\\?;(?s:.*?)self\\.text_statistics\\(key, place, terms, access, budget\\.remaining\\(\\)\\)\\?",
+        "each place charges the epochs it admitted to the read's budget (SHARD-v2 ix-stats, R36)": "budget\\.spend\\(&local\\.epochs\\);",
+        "a sealed witness records each owner part's label-epoch observation (SHARD-v2 ix-guard, R26; R36)": "published\\.iter\\(\\)\\.map\\(OwnerStatistics::observation\\)\\.collect\\(\\)"
+      },
+      "forbid": {
+        "the shard layer never reads a label or sums epochs itself (SHARD-v2 ix-stats, R36)": "text_statistics_label|text_statistics_term|\\.select\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/text/epochs.rs"
+      ],
+      "require": {
+        "a reader whose admitted labels exceed the cap over the read's places reads the exact summary (SHARD-v2 ix-stats, R36)": "if per_place\\.saturating_mul\\(places\\) > remaining \\{ return Err\\(PartitionLimit\\); \\}",
+        "a place's admitted epochs are charged against the whole read's cap (SHARD-v2 ix-stats, R36)": "self\\.remaining = self\\.remaining\\.saturating_sub\\(epochs\\.len\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "a head's published statistics are the admitted label partitions at the cut, within the read's remaining cap (SHARD-v2 ix-stats, R36)": "epochs\\.select\\(at, system_time\\.0, allowed, &terms, limit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "a single database's read sums through the same function as an owner of a pinned cut (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, erasures, key, place, terms, access, cut\\.basis\\.version\\(\\), cut\\.system_time, limit,\\s*\\)"
+      }
+    }
+  ]
+}

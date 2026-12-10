@@ -360,3 +360,226 @@ async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_ow
     assert!(matches!(judge(on_home, all_on_one).await, LiveWitness::Stable { .. }),
         "a part reports only the places its shard owns at the cut");
 }
+
+// ---- SHARD-v2 ix-stats (R36): label epochs are published by their owner and summed across owners under one cut ----
+
+fn docs_table() -> TableName { TableName::new("app", "docs").unwrap() }
+
+fn docs_definition() -> TableDef {
+    TableDef {
+        table: docs_table(),
+        columns: vec![ColumnDef { name: "text".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: vec![IndexDef {
+            name: "text".to_owned(),
+            kind: IndexKind::Text { column: "text".to_owned(), analyzer: Default::default(), filter_fields: Vec::new() },
+        }],
+        valid_time: false,
+        expires: false,
+    }
+}
+
+fn put_doc(place: &[u8], id: &[u8], text: &str) -> adapter::Mutation {
+    adapter::Mutation::Put {
+        table: docs_table(),
+        row: adapter::PutRow {
+            id: id.to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            columns: [("text".to_owned(), adapter::Term::Value(Value::Utf8(text.to_owned())))].into(),
+        },
+    }
+}
+
+fn generation_in(head: &HeadState, table: &TableName) -> u64 {
+    head.meta.definition_at(&table.table_ref(), head.cut().system_time).map_or(0, |definition| definition.generation)
+}
+
+/// A placed owner applying a typed text write publishes, in its own head, the label epochs of the place the write changed, on
+/// every apply, and a fold of the same frames (an exact read, a follower, a replay) derives the epochs the leader did. Before
+/// R36 a placed database published none, so every ranked read across owners summed exact sections. (A typed row lies at home
+/// until typed places are placed, so the owner applying here is home; the derive is the one every owner applies through.)
+#[tokio::test]
+async fn an_apply_on_a_placed_owner_publishes_its_place_s_label_epochs_and_a_fold_derives_the_same() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    home.catch_up().await.unwrap();
+    assert!(!home.head().meta.shard_placement().is_absent(), "the database is placed");
+
+    let define = typed(&home, 1, vec![adapter::Mutation::Define(docs_definition())]);
+    let reply = home.run(std::slice::from_ref(&define)).await;
+    let _ = version(&reply[0]);
+    let key = section_key(&docs_definition(), "text", generation_in(home.head(), &docs_table())).unwrap();
+    assert!(home.head().meta.text_epochs(&key, b"home").is_none(), "no document, no epoch");
+
+    let mut through = Vec::new();
+    for (retry, text) in [(2u8, "fox"), (3u8, "red fox")] {
+        let request = typed(&home, retry, vec![put_doc(b"home", &[retry], text)]);
+        let reply = home.run(std::slice::from_ref(&request)).await;
+        let at = Version(version(&reply[0]));
+        let epochs = home.head().meta.text_epochs(&key, b"home").expect("the owner publishes the place's epochs on apply");
+        assert_eq!(epochs.through(), at, "each apply advances the place's epochs to its own version");
+        assert!(epochs.select(at, 0, Some([None]), &[], 1).unwrap().is_some(), "the unlabelled partition is admitted at the cut");
+        through.push(at);
+    }
+    assert!(through[0] < through[1]);
+
+    let frames = committed_frames(&database);
+    let mut state = empty_state(&database);
+    fold_exact(&mut state, &buffers_of(&database), &frames, &[], through[1], ShardId::HOME).await.unwrap();
+    let folded = state.head().meta.text_epochs(&key, b"home").expect("a fold derives the same epochs");
+    assert_eq!(folded.through(), through[1]);
+}
+
+/// The owners' label epochs of one two-owner database: home owns `home`, shard 1 owns `alpha`, and each holds the epochs of
+/// its own place under the labels `1` (the reader's), `2` and the hidden label `9`.
+struct Owners {
+    database: Database,
+    home: ShardWriter,
+    one: ShardWriter,
+    at: Version,
+    key: rtdb_typed::index::section::SectionKey,
+}
+
+fn label_of(head: &HeadState, label: u8) -> [u8; 32] { head.snapshot().lineage_keys().text_statistics_label(&[label]) }
+
+/// A place's epoch set at version 1 holding `held` (label, documents), then, where `changed` names a version and a label, the
+/// next epoch that label publishes at that version, outside its drift box.
+fn epochs_of(head: &HeadState, held: &[(u8, i128)], changed: Option<(Version, u8)>) -> rtdb_typed::text::epochs::PlaceEpochs {
+    use rtdb_typed::text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
+
+    let corpora = held.iter().map(|(label, documents)| (
+        Some(label_of(head, *label)), CorpusDelta { documents: *documents, length: documents * 10, frequencies: Default::default() },
+    )).collect();
+    let epochs = PlaceEpochs::from_corpora(Version(1), None, corpora).unwrap();
+    let Some((at, label)) = changed else { return epochs };
+    let delta = PartitionDelta {
+        corpus: CorpusDelta { documents: 1_000, length: 10_000, frequencies: Default::default() }, expiries: Default::default(),
+    };
+    epochs.apply(at, 0, std::collections::BTreeMap::from([(Some(label_of(head, label)), delta)]), Version(0)).unwrap()
+}
+
+fn install(writer: &mut ShardWriter, key: &rtdb_typed::index::section::SectionKey, place: &[u8], epochs: rtdb_typed::text::epochs::PlaceEpochs) {
+    let head = writer.head().clone();
+    let mut meta = head.meta.as_ref().clone();
+    meta.install_text_epochs(key.clone(), place.to_vec(), epochs);
+    writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
+}
+
+impl Owners {
+    async fn open() -> Self {
+        let database = Database::new();
+        database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+        let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+        let at = write_parts(&mut home).await;
+        let mut one = database.writer(ShardId(1), 1).await;
+        one.catch_up().await.unwrap();
+        let key = section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap();
+        let held = epochs_of(home.head(), &[(1, 40), (9, 100)], None);
+        install(&mut home, &key, b"home", held);
+        let held = epochs_of(one.head(), &[(1, 30), (2, 20), (9, 50)], None);
+        install(&mut one, &key, b"alpha", held);
+        Self { database, home, one, at, key }
+    }
+
+    async fn cut(&self, at: Version) -> crate::multi::shard::RankedCut {
+        let places = BTreeSet::from([b"alpha".to_vec(), b"home".to_vec()]);
+        let source = SectionSource::new(buffers_of(&self.database), MemoryBudget::new(1 << 24));
+        let reads = reads_of(&self.database, [self.home.reader(), self.one.reader()]);
+        reads.ranked_cut(&places, ranked_places, at, &source, &self.key, &(Vec::new(), Vec::new())).await.unwrap()
+    }
+}
+
+fn labels(held: impl IntoIterator<Item = u8>) -> BTreeSet<Vec<u8>> { held.into_iter().map(|label| vec![label]).collect() }
+
+/// SHARD-v2 ix-stats (R36): under one pinned cut a read sums the admitted label partitions of every owner of its places,
+/// each from its owner's pinned head, and never a label the reader is not cleared for. The 64 place-label epochs a read may
+/// admit are counted across owners: 32 admitted labels over two places is within the cap whichever owner holds which place,
+/// and 33 is past it though neither owner alone holds more than 33.
+#[tokio::test]
+async fn a_read_across_two_owners_sums_the_admitted_label_epochs_under_one_cut_and_the_cap_counts_across_owners() {
+    use rtdb_value::labels::RowAccess;
+
+    let owners = Owners::open().await;
+    let cut = owners.cut(owners.at).await;
+    let documents = |published: &[crate::multi::shard::OwnerStatistics]| -> i128 {
+        published.iter().map(|owner| owner.published.statistics.documents).sum()
+    };
+
+    let admitted = labels([1, 2]);
+    let published = cut.published_statistics(&owners.key, &[], RowAccess::Labels(&admitted)).unwrap().unwrap();
+    assert_eq!(published.iter().map(|owner| (owner.shard, owner.place.clone())).collect::<Vec<_>>(),
+        [(ShardId::HOME, b"home".to_vec()), (ShardId(1), b"alpha".to_vec())], "each place's statistics come from its owner at the cut");
+    assert_eq!(documents(&published), 40 + 30 + 20, "the admitted labels of both owners sum, and the hidden label of neither does");
+    assert_eq!(published.iter().map(|owner| owner.published.epochs.len()).sum::<usize>(), 4, "two admitted labels at each of two places");
+
+    let everything = cut.published_statistics(&owners.key, &[], RowAccess::All).unwrap().unwrap();
+    assert_eq!(documents(&everything), 40 + 100 + 30 + 20 + 50, "an ungoverned reader sums every label");
+    assert!(cut.published_statistics(&owners.key, &[], RowAccess::Hidden).unwrap().is_none(), "a hidden table has no published sum");
+
+    let within = labels(1..=32);
+    let at_the_cap = cut.published_statistics(&owners.key, &[], RowAccess::Labels(&within)).unwrap().unwrap();
+    assert_eq!(at_the_cap.iter().map(|owner| owner.published.epochs.len()).sum::<usize>(), 64, "32 labels at each of two owners fill the cap exactly");
+    let past = labels(1..=33);
+    assert!(cut.published_statistics(&owners.key, &[], RowAccess::Labels(&past)).is_err(),
+        "33 labels over two places is past the cap, though neither owner alone holds more than 33");
+    assert!(cut.text_statistics(&owners.key, b"alpha", &[], RowAccess::Labels(&within), 31).is_err(),
+        "an owner admits only what the whole read has left of its cap");
+    assert!(cut.text_statistics(&owners.key, b"alpha", &[], RowAccess::Labels(&within), 32).unwrap().is_some());
+}
+
+/// SHARD-v2 ix-guard (R26) with ix-stats (R36): a sealed witness records the label-epoch observation of each owner part, and
+/// is invalidated when an admitted label's epoch changes on either owner, or an admitted label first publishes there; a
+/// label the reader is not admitted to changes nothing.
+#[tokio::test]
+async fn a_witness_is_invalidated_by_an_admitted_label_epoch_change_on_either_owner() {
+    use rtdb_tx::transact::LiveWitness;
+    use rtdb_typed::{filter::ValidSelect, index::witness::Footprint, witness::{DerivedFootprint, WitnessEvidence, WitnessSelection}};
+    use rtdb_value::labels::{ReaderScope, RowAccess};
+
+    async fn judged(changes: &[(&str, u8)]) -> LiveWitness {
+        let mut owners = Owners::open().await;
+        let cut = owners.home.head().cut();
+        let (alpha, here) = (b"alpha".to_vec(), b"home".to_vec());
+        let admitted = labels([1, 2]);
+        let observed = {
+            let ranked = owners.cut(owners.at).await;
+            let published = ranked.published_statistics(&owners.key, &[], RowAccess::Labels(&admitted)).unwrap().unwrap();
+            let observed = crate::multi::shard::observed_epochs(&published);
+            assert_eq!(observed.len(), 2, "one observation per owner's place");
+            observed
+        };
+        let footprint = DerivedFootprint::new(
+            std::collections::BTreeMap::from([(owners.key.clone(), BTreeSet::from([alpha.clone(), here.clone()]))]),
+            Footprint::keys(Vec::new()),
+        ).with_text_epochs(observed);
+        let selection = WitnessSelection {
+            table: parts_table(), places: BTreeSet::from([alpha, here]), families: BTreeSet::new(), valid: ValidSelect::All,
+        };
+        let incarnation = owners.home.head().meta.incarnation_at(cut.basis.position());
+        let witness = WitnessEvidence::new(cut, incarnation, &ReaderScope::Unrestricted, selection, footprint, Timestamp(1));
+
+        // A later commit, at which the owners publish the changed epochs.
+        let request = typed(&owners.home, 4, vec![put_at(b"home", b"r1", b"c")]);
+        let reply = owners.home.run(std::slice::from_ref(&request)).await;
+        let later = Version(version(&reply[0]));
+        owners.one.catch_up().await.unwrap();
+        for (place, label) in changes {
+            let at_home = *place == "home";
+            let held: &[(u8, i128)] = if at_home { &[(1, 40), (9, 100)] } else { &[(1, 30), (2, 20), (9, 50)] };
+            let writer = if at_home { &mut owners.home } else { &mut owners.one };
+            let next = epochs_of(writer.head(), held, Some((later, *label)));
+            install(writer, &owners.key, place.as_bytes(), next);
+        }
+        let places = BTreeSet::from([ONE, Place::Home]);
+        let source = SectionSource::new(buffers_of(&owners.database), MemoryBudget::new(1 << 24));
+        let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
+        let pinned = reads.pin_cut_for(&places, later).await.unwrap();
+        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, Timestamp(1), ranked_places).await.unwrap()
+    }
+
+    assert!(matches!(judged(&[]).await, LiveWitness::Stable { .. }), "no label epoch changed on either owner");
+    assert!(matches!(judged(&[("alpha", 1)]).await, LiveWitness::Invalidated), "an admitted label changed on shard 1");
+    assert!(matches!(judged(&[("home", 1)]).await, LiveWitness::Invalidated), "an admitted label changed on home");
+    assert!(matches!(judged(&[("home", 2)]).await, LiveWitness::Invalidated), "an admitted label first published on home");
+    assert!(matches!(judged(&[("alpha", 9)]).await, LiveWitness::Stable { .. }), "a hidden label changed on shard 1");
+    assert!(matches!(judged(&[("home", 9)]).await, LiveWitness::Stable { .. }), "a hidden label changed on home");
+}

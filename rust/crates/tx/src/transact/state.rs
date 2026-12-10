@@ -232,8 +232,7 @@ impl TransactState {
             };
             keys.extend(iid.map(|iid| ReadKey::Point { table: table.clone(), iid }));
         }
-        let erase_statistics = self.head.meta.shard_placement().is_absent()
-            && tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
+        let erase_statistics = tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
         if !keys.is_empty() || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
             router_reads(snapshot, &mut keys);
@@ -265,7 +264,6 @@ impl TransactState {
         use rtdb_typed::{derive::index_targets, index::projection::Kind, model::TableName};
         use rtdb_value::place::split_key;
 
-        if !self.head.meta.shard_placement().is_absent() { return Ok(BTreeSet::new()); }
         let registry = cells::definitions();
         let mut definitions = derive::registry_definitions(
             reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events.first().cloned()).collect(),

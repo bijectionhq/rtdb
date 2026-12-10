@@ -646,8 +646,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
-            "captured.text_statistics(&key, source.place, &terms, access, remaining)?",
-            ("captured.text_statistics(&key, source.place, &terms, RowAccess::All, remaining)?",),
+            "captured.text_statistics(&key, source.place, &terms, access, budget.remaining())?",
+            ("captured.text_statistics(&key, source.place, &terms, RowAccess::All, budget.remaining())?",),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",
@@ -692,8 +692,8 @@ class ShellTests(unittest.TestCase):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(
             shell, "a restricted corpus selects only readable label digests",
-            "epochs.select(cut.basis.version(), cut.system_time.0, allowed, &terms, limit)",
-            ("epochs.select(cut.basis.version(), cut.system_time.0, None, &terms, limit)",),
+            "epochs.select(at, system_time.0, allowed, &terms, limit)",
+            ("epochs.select(at, system_time.0, None, &terms, limit)",),
         )
         self.check_rejected_replacements(
             shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",
@@ -6470,6 +6470,74 @@ class ShellTests(unittest.TestCase):
             ("                if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? { continue; }\n"
              "                dues.push(due);\n                if dues.len() >= limit {",),
         )
+
+    def test_each_owner_publishes_its_label_epochs_and_a_read_sums_the_admitted_ones_across_owners_under_one_cap(self):
+        shell = "shard-text-epochs"
+        r36 = "SHARD-v2 ix-stats, R36"
+        placed = "meta.shard_placement().is_absent()"
+        for law, original, mutants in (
+            (f"each owner publishes the label epochs of the places it holds in its own head on apply, placed or not ({r36})",
+             "let epoch_eligible = !defined.def.valid_time;",
+             (f"let epoch_eligible = !defined.def.valid_time && {placed};", "let epoch_eligible = false;")),
+            (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
+             "if !meta.shard_placement().is_absent() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
+             ("", "if false { continue; }", "if !meta.shard_placement().is_absent() && rows.is_empty() { continue; }")),
+            (f"a place's statistics are read from the owner the cut routed it to, at the cut's version ({r36})",
+             "self.cut.part(*shard).map(PinnedShard::head)",
+             ("self.cut.part(ShardId::HOME).map(PinnedShard::head)",)),
+            (f"an owner's partitions are admitted and summed by the one function a single database's read uses ({r36})",
+             "head, &erasures, key, place, terms, access, self.cut.version(), head.cut().system_time, limit,",
+             ("head, &erasures, key, place, terms, RowAccess::All, self.cut.version(), head.cut().system_time, limit,",
+              "head, &erasures, key, place, terms, access, self.cut.version(), head.cut().system_time, usize::MAX,",
+              "head, &erasures, key, place, terms, access, Version(u64::MAX), head.cut().system_time, limit,")),
+            (f"one partition budget spans every owner of the read ({r36})",
+             "let mut budget = PartitionBudget::new(access, places.len())?;",
+             ("let mut budget = PartitionBudget::new(access, 1)?;",
+              "let mut budget = PartitionBudget { remaining: 64 };")),
+            (f"one partition budget spans every owner of the read ({r36})",
+             "self.text_statistics(key, place, terms, access, budget.remaining())?",
+             ("self.text_statistics(key, place, terms, access, 64)?",)),
+            (f"each place charges the epochs it admitted to the read's budget ({r36})",
+             "budget.spend(&local.epochs);", ("",)),
+            (f"a sealed witness records each owner part's label-epoch observation (SHARD-v2 ix-guard, R26; R36)",
+             "published.iter().map(OwnerStatistics::observation).collect()",
+             ("published.iter().take(1).map(OwnerStatistics::observation).collect()",)),
+            (f"a reader whose admitted labels exceed the cap over the read's places reads the exact summary ({r36})",
+             "if per_place.saturating_mul(places) > remaining { return Err(PartitionLimit); }",
+             ("if per_place > remaining { return Err(PartitionLimit); }", "")),
+            (f"a place's admitted epochs are charged against the whole read's cap ({r36})",
+             "self.remaining = self.remaining.saturating_sub(epochs.len());",
+             ("self.remaining = self.remaining.saturating_sub(0);", "")),
+            (f"a head's published statistics are the admitted label partitions at the cut, within the read's remaining cap ({r36})",
+             "epochs.select(at, system_time.0, allowed, &terms, limit)",
+             ("epochs.select(at, system_time.0, None::<[Option<[u8; 32]>; 0]>, &terms, limit)",
+              "epochs.select(at, system_time.0, allowed, &terms, usize::MAX)")),
+            (f"a single database's read sums through the same function as an owner of a pinned cut ({r36})",
+             "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,",
+             ("head, erasures, key, place, terms, RowAccess::All, cut.basis.version(), cut.system_time, limit,",
+              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, usize::MAX,")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            (f"text epoch publication is never gated on the database being unplaced ({r36})",
+             "let epoch_eligible = !defined.def.valid_time;",
+             (f"let epoch_eligible = !defined.def.valid_time && {placed};",)),
+            (f"an erase republishes the replacement epochs on a placed owner too ({r36})",
+             "if places.is_empty() { return Ok(()); }",
+             (f"if places.is_empty() || !{placed} {{ return Ok(()); }}",)),
+            (f"an owner's prefetch reads the history its epochs bootstrap from, placed or not ({r36})",
+             "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",
+             (f"        if !self.head.{placed} {{ return Ok(BTreeSet::new()); }}\n"
+              "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
+            (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
+             "let erase_statistics = tx.effects.iter()",
+             (f"let erase_statistics = self.head.{placed}\n            && tx.effects.iter()",)),
+            (f"the shard layer never reads a label or sums epochs itself ({r36})",
+             "let erasures = rtdb_fold_persisted::read::masks(head);",
+             ("let erasures = rtdb_fold_persisted::read::masks(head);\n        let _ = head.snapshot().lineage_keys().text_statistics_label(&[]);",
+              "let erasures = rtdb_fold_persisted::read::masks(head);\n        let _ = head.meta.text_epochs(key, place).map(|epochs| epochs.select(self.cut.version(), 0, None::<[Option<[u8; 32]>; 0]>, &[], limit));")),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
 
     def test_a_hold_is_decided_only_where_home_owns_its_source_place_at_the_grant(self):
         shell = "shard-holder-reads"

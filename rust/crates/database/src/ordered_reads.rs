@@ -126,24 +126,9 @@ pub(crate) fn text_statistics(
     head: &HeadState, erasures: &LineageErasures, cut: Cut, key: &SectionKey, place: &[u8], terms: &[&[u8]],
     access: rtdb_value::labels::RowAccess<'_>, limit: usize,
 ) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
-    use rtdb_value::labels::RowAccess;
-
-    if !head.meta.admits_text_statistics(&key.table, erasures) {
-        return Ok(None);
-    }
-    let visibility = head.meta.visibility_at(&key.table, cut.system_time).map(|held| held.column.as_str());
-    let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
-        return Ok(None);
-    };
-    let lineage = head.snapshot().lineage_keys();
-    let terms: Vec<_> = terms.iter().map(|term| lineage.text_statistics_term(&key.identity, place, term)).collect();
-    let allowed = match access {
-        RowAccess::All => None,
-        RowAccess::Labels(labels) => Some(labels.iter().filter(|label| !label.is_empty())
-            .map(|label| Some(lineage.text_statistics_label(label)))),
-        RowAccess::Hidden => return Ok(None),
-    };
-    epochs.select(cut.basis.version(), cut.system_time.0, allowed, &terms, limit)
+    rtdb_fold_persisted::read::published_text_statistics(
+        head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,
+    )
 }
 
 /// Lineage erase observations for one table on the held head.

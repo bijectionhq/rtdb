@@ -231,7 +231,8 @@ pub fn derive_write(
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
         let generation = meta.table(table).map_or(0, |definition| definition.generation);
-        let epoch_eligible = !defined.def.valid_time && meta.shard_placement().is_absent();
+        // Each owner publishes the epochs of the places it holds in its own head, placed or not (SHARD-v2 ix-stats, R36).
+        let epoch_eligible = !defined.def.valid_time;
         let visibility = meta.visibility(table).cloned();
 
         let mut indexes: Vec<_> = index_targets(defined, generation).collect();
@@ -319,15 +320,19 @@ pub(crate) fn republish_erased_corpora(
     use std::collections::BTreeSet;
 
     let mut places = BTreeSet::new();
+    let mut held = BTreeSet::new();
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
         if let Some((table, place)) = erased_epoch_place(effect) {
+            if meta.moved_text_epochs(|at| at == place.as_slice()).iter().any(|(key, _, _)| &key.table == table) {
+                held.insert((table, place.clone()));
+            }
             meta.clear_text_place_epochs(table, &place);
             places.insert((table, place));
         } else if let Some(table) = effect.written_table() {
             meta.clear_text_epochs(table);
         }
     }
-    if places.is_empty() || !meta.shard_placement().is_absent() { return Ok(()); }
+    if places.is_empty() { return Ok(()); }
 
     let snapshot = base.snapshot();
     let cut = meta.head();
@@ -354,6 +359,9 @@ pub(crate) fn republish_erased_corpora(
             .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
         if targets.peek().is_none() { continue; }
         let rows = place_after_erase(table, &place, write, snapshot, histories)?;
+        // A placed owner republishes only a place it holds: one it had epochs for or still has rows at. An erase decided
+        // over a place another owner holds publishes nothing here (SHARD-v2 ix-stats, R36).
+        if !meta.shard_placement().is_absent() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }
         for target in targets {
             let epoch = place_corpus(defined, &target, &place, cut, rows.values().cloned(), &erasures, snapshot, visibility.as_ref())?;
             meta.install_text_epochs(target.key, place.clone(), epoch);

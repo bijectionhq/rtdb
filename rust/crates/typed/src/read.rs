@@ -44,7 +44,7 @@ use crate::{
         VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     seek::{self as index, Index, ReadSeek},
-    text::{Document, Hit, TextRead, epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit, PublishedStatistics}},
+    text::{Document, Hit, TextRead, epochs::{PartitionBudget, PartitionLimit, PublishedStatistics}},
     witness::DerivedFootprint,
 };
 
@@ -1068,17 +1068,13 @@ async fn text_answer<S: SectionSource>(
     {
         let terms: Vec<_> = text.terms().collect();
         (|| {
-            let mut remaining = MAX_STATISTICS_PARTITIONS;
-            if let RowAccess::Labels(labels) = access {
-                let per_place = labels.iter().filter(|label| !label.is_empty()).count();
-                if per_place.saturating_mul(sources.len()) > remaining { return Err(PartitionLimit); }
-            }
+            let mut budget = PartitionBudget::new(access, sources.len())?;
             let mut published = Vec::new();
             for source in &sources {
-                let Some(local) = captured.text_statistics(&key, source.place, &terms, access, remaining)? else {
+                let Some(local) = captured.text_statistics(&key, source.place, &terms, access, budget.remaining())? else {
                     return Ok(None);
                 };
-                remaining -= local.epochs.len();
+                budget.spend(&local.epochs);
                 published.push(((key.clone(), source.place.to_vec()), local));
             }
             Ok(Some(published))

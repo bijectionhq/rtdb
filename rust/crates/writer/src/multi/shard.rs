@@ -106,7 +106,7 @@ pub use read::{
     fresh_across, retired_below,
 };
 pub use pinned::{PinnedCut, PinnedShard};
-pub use ranked::RankedCut;
+pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use read_pins::{ReadPin, ReadPins};
 pub use index_read::{IndexSections, SectionSource};
 pub use rtdb_fold_persisted::history::PlacementChange;

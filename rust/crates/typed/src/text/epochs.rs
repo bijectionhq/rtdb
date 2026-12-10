@@ -16,6 +16,31 @@ pub const MAX_STATISTICS_PARTITIONS: usize = 64;
 #[derive(Clone, Copy, Debug)]
 pub struct PartitionLimit;
 
+/// The place-label epochs a whole read may admit: [`MAX_STATISTICS_PARTITIONS`] across every place and every owner of the
+/// read, never per place or per owner (SHARD-v2 ix-stats, R36). One budget is opened per read and spent in place order, so
+/// a read of one database and a read across owners under one pinned cut admit the same partitions.
+#[derive(Clone, Copy, Debug)]
+pub struct PartitionBudget { remaining: usize }
+
+impl PartitionBudget {
+    /// The budget of a read of `places` places for a reader `access` admits: a reader with more admitted labels than the
+    /// budget holds for its places is already past the cap and reads the exact summary.
+    pub fn new(access: rtdb_value::labels::RowAccess<'_>, places: usize) -> std::result::Result<Self, PartitionLimit> {
+        let remaining = MAX_STATISTICS_PARTITIONS;
+        if let rtdb_value::labels::RowAccess::Labels(labels) = access {
+            let per_place = labels.iter().filter(|label| !label.is_empty()).count();
+            if per_place.saturating_mul(places) > remaining { return Err(PartitionLimit); }
+        }
+        Ok(Self { remaining })
+    }
+
+    /// The place-label epochs a place's summing may still admit.
+    pub fn remaining(&self) -> usize { self.remaining }
+
+    /// Charges the epochs one place's summing admitted.
+    pub fn spend(&mut self, epochs: &EpochSelection) { self.remaining = self.remaining.saturating_sub(epochs.len()); }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpochSelection {
     all: bool,

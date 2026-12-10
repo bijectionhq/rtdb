@@ -146,6 +146,36 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
     Arc::clone(root.snapshot().lineage_erasures())
 }
 
+/// The published text statistics of `place` under `key` at the cut `(at, system_time)` that `head` holds, summed over the
+/// visibility labels `access` admits (SHARD-v2 ix-stats, R36): the one function a single database's read and a pinned
+/// cut's owner both sum through, so an owner's partitions are admitted by the same code at any N. `None` where the head
+/// holds no statistics for the place at that cut (a masked ancestor, a different visibility declaration, a due expiry, or
+/// a reader the table hides it from), and the reader falls back to the exact summary. `limit` bounds the place-label
+/// epochs this call may admit; the caller subtracts what it used from the whole read's budget.
+pub fn published_text_statistics(
+    head: &HeadState, erasures: &LineageErasures, key: &rtdb_typed::index::section::SectionKey, place: &[u8],
+    terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version, system_time: Timestamp, limit: usize,
+) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
+    use rtdb_value::labels::RowAccess;
+
+    if !head.meta.admits_text_statistics(&key.table, erasures) {
+        return Ok(None);
+    }
+    let visibility = head.meta.visibility_at(&key.table, system_time).map(|held| held.column.as_str());
+    let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
+        return Ok(None);
+    };
+    let lineage = head.snapshot().lineage_keys();
+    let terms: Vec<_> = terms.iter().map(|term| lineage.text_statistics_term(&key.identity, place, term)).collect();
+    let allowed = match access {
+        RowAccess::All => None,
+        RowAccess::Labels(labels) => Some(labels.iter().filter(|label| !label.is_empty())
+            .map(|label| Some(lineage.text_statistics_label(label)))),
+        RowAccess::Hidden => return Ok(None),
+    };
+    epochs.select(at, system_time.0, allowed, &terms, limit)
+}
+
 impl Read {
     pub fn cut(&self) -> Cut { self.cut }
 

@@ -151,7 +151,10 @@ impl DerivedFootprint {
         }] }
     }
 
-    pub(crate) fn with_text_epochs(mut self, epochs: TextEpochs) -> Self {
+    /// This footprint recording the label epochs a read summed, per section and place (SHARD-v2 ix-guard, R26). A read
+    /// across owners records each owner part's observation (`rtdb_writer`'s `observed_epochs`); the witness is judged
+    /// against the owner of each place at the judging cut, so a change of any observed label epoch on any owner invalidates it.
+    pub fn with_text_epochs(mut self, epochs: TextEpochs) -> Self {
         self.projections[0].epochs = Arc::new(epochs);
         self
     }
