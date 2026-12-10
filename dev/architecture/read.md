@@ -140,6 +140,8 @@ The unchanged judge folds the admitted owner parts into one version line at the 
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
 The typed adapter codec preserves `Answer.recorded_answer` as opaque bytes that callers can pass into `Guard.answer`.
+The recorded answer dependency keeps signed candidate ranges and their clocks.
+Live subscription summary inputs may contain grouped values and are kept on the live witness path.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.

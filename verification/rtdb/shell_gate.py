@@ -17156,6 +17156,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_answer_ranges_omit_live_summary_values(self):
+        for law, original in (
+            ("answer guards retain candidate ranges without the live summary values", ".into_answer_ranges()"),
+            ("answer range projection drops summary values and retains original keys and clocks",
+             "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, ("",))
+
     def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
         shell = "answer-guard"
         for law, original, replacement in (

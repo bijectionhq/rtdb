@@ -9,7 +9,15 @@
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
+        "answer guards retain candidate ranges without the live summary values": "(?s)pub fn capture.*?WitnessEvidence::new\\(\\s*cut, incarnation, scope, WitnessSelection::from\\(&query\\.predicate\\), footprint\\.into_answer_ranges\\(\\), cut\\.system_time,",
+
         "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?!query\\.predicate\\.every_place\\(\\).*?Shape::Rows \\{ \\.\\. \\} => query\\.section_after\\.as_ref\\(\\)\\.is_none_or\\(\\|cursor\\| \\{\\s*query\\.staged\\.is_empty\\(\\) && matches!\\(cursor\\.position, SectionPosition::Rows \\{ \\.\\. \\}\\).*?=> query\\.section_after\\.is_none\\(\\).*?Self::can_record\\(query\\) && selectors\\.all\\(\\|\\(family, membership\\)\\| \\{\\s*dependencies\\.next\\(\\)\\.is_some_and\\(\\|dependency\\| dependency\\.section\\.table == membership\\.registry\\.table\\.table_ref\\(\\)\\s*&& dependency\\.place == membership\\.registry\\.place\\s*&& family == dependency\\.family\\.as_slice\\(\\)\\s*&& membership\\.selector\\.key_range\\(&membership\\.registry\\.place\\)\\.as_ref\\(\\)\\.is_ok_and\\(\\|range\\| range == &dependency\\.range\\).*?membership_valid\\(membership\\.registry, captured\\)\\.section_window\\(\\) == window\\)\\)\\s*\\}\\) && dependencies\\.next\\(\\)\\.is_none\\(\\).*?if !Self::admits_dependency\\(query, &footprint, cut\\.system_time\\) \\{ return Ok\\(None\\); \\}.*?if self\\.query\\.predicate\\.has_membership\\(\\) \\|\\| matches!\\(self\\.query\\.shape, Shape::Total \\{ \\.\\. \\}\\) \\{ return Ok\\(None\\); \\}.*?pub fn decode.*?if !Self::admits_dependency\\(&answer\\.query, answer\\.witness\\.footprint\\(\\), answer\\.witness\\.cut\\(\\)\\.system_time\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/index/src/witness.rs"],
+      "require": {
+        "answer range projection drops summary values and retains original keys and clocks": "(?s)pub fn into_answer_ranges\\(mut self\\) -> Self \\{\\s*for projection in &mut self\\.projections \\{\\s*if let Sections::Summary\\(section, _\\) = projection\\.sections\\.as_ref\\(\\) \\{\\s*projection\\.sections = Arc::new\\(Sections::OrderedRanges\\(section\\.clone\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*self\\s*\\}"
       }
     },
     {

@@ -88,7 +88,9 @@ impl RecordedAnswer {
         }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
-        let witness = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint, cut.system_time);
+        let witness = WitnessEvidence::new(
+            cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint.into_answer_ranges(), cut.system_time,
+        );
         Ok(Some(Self { witness, query: query.clone(), digest }))
     }
 

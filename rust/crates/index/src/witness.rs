@@ -330,6 +330,17 @@ impl<A: Clone> DerivedFootprint<A> {
         })
     }
 
+    /// An answer guard compares a digest after a candidate change. It needs the ranges and clocks,
+    /// while live summary inputs belong to the separate subscription witness.
+    pub fn into_answer_ranges(mut self) -> Self {
+        for projection in &mut self.projections {
+            if let Sections::Summary(section, _) = projection.sections.as_ref() {
+                projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));
+            }
+        }
+        self
+    }
+
     pub fn with_total_time(mut self, total_time: TotalTime) -> Self {
         self.total_time = Some(total_time);
         self
@@ -637,6 +648,24 @@ mod tests {
     use super::*;
     use crate::projection::VersionId;
     use rtdb_value::id::TableRef;
+
+    #[test]
+    fn answer_dependency_keeps_the_summary_ranges_without_the_summary_values() {
+        let section = SectionKey { table: TableRef::new("app", "data"), identity: [8; 32], generation: 3 };
+        let interval = prefix_range(ordered_place(b"data"));
+        let clock = TotalTime { frame: TotalFrame { live_at: Timestamp(13), moving_valid_time: false }, recheck_at: Some(Timestamp(42)) };
+        let original = DerivedFootprint::summary(section.clone(), vec![interval.clone()], b"private input".to_vec())
+            .with_total_time(clock);
+        let held = original.clone().into_answer_ranges();
+        assert_eq!(held.total_time(), Some(clock));
+        assert_eq!(original.summary_section(), Some(&section));
+        assert!(held.summary_section().is_none());
+        let mut ranges = Vec::new();
+        held.visit_ranges(|section, range| ranges.push((section.clone(), range.clone())));
+        assert_eq!(ranges, vec![(section, interval)]);
+        let encoded = witness_encoding().serialize(&held).unwrap();
+        assert!(!encoded.windows(b"private input".len()).any(|bytes| bytes == b"private input"));
+    }
 
     #[test]
     fn membership_owner_discovery_uses_the_pinned_cut_valid_window_and_range() {

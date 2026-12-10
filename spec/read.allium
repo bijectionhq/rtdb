@@ -184,6 +184,8 @@ entity TypedRead {
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.
     -- Encoding and decoding a typed answer preserves its opaque recorded-answer seal for use in an ordered guard.
+    -- The recorded answer compares its digest after a candidate change and retains the signed ranges and clocks of the observation.
+    -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
