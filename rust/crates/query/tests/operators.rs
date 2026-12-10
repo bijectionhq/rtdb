@@ -55,7 +55,7 @@ async fn direct_query_uses_the_argument_type_to_open_an_undeclared_field() {
     }).unwrap());
     let context = query_context(Default::default());
     let prepared = PreparedQuery::new(relation).unwrap();
-    assert_eq!(prepared.result_schema(&context).unwrap().schema().fields()[0].data_type, LogicalType::Null);
+    assert_eq!(prepared.result_schema(context.binding()).unwrap().schema().fields()[0].data_type, LogicalType::Null);
     let mut cursor = prepared.execute(context, vec![Value::I64(7)]).await.unwrap();
     assert_eq!(cursor.schema().fields()[0].data_type, scalar(ScalarType::I64));
     assert_eq!(cursor.runtime_schema(), cursor.schema());
@@ -649,7 +649,7 @@ async fn filtered_array_and_vec_aggregate_groups_promote_output_nullability() {
         let context = query_context(QueryOptions { batch_rows: 1, ..Default::default() });
         let prepared = PreparedQuery::new(relation).unwrap();
         let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
-        assert_eq!(cursor.schema(), prepared.result_schema(&context).unwrap().schema());
+        assert_eq!(cursor.schema(), prepared.result_schema(context.binding()).unwrap().schema());
         assert!(!cursor.schema().fields()[1].data_type.nullable());
         assert!(cursor.runtime_schema().fields()[1].data_type.nullable());
         for key in [1, 2] {

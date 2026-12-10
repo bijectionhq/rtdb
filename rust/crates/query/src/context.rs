@@ -634,6 +634,29 @@ impl QueryTracing {
     pub fn query_tracer(&self) -> Option<&Arc<dyn rtdb_observe::Tracer>> { self.tracer.as_ref().filter(|tracer| tracer.query_enabled()) }
 }
 
+/// Catalog and resources that SQL preparation can use without starting execution.
+#[derive(Clone, Copy)]
+pub struct QueryBinding<'a> {
+    pub catalog: &'a CatalogSnapshot,
+    pub memory: &'a Arc<MemoryBudget>,
+    pub timezone: &'a str,
+    pub generate_series_end_exclusive: bool,
+    cancellation: &'a CancellationToken,
+    owner_cancellation: &'a CancellationToken,
+    tracer: Option<&'a Arc<dyn rtdb_observe::Tracer>>,
+    parent: Option<rtdb_observe::SpanContext>,
+}
+
+impl QueryBinding<'_> {
+    pub fn check_cancelled(self) -> Result<()> {
+        check_cancellation(self.cancellation, self.owner_cancellation)
+    }
+
+    pub fn start_preparation_span(self, name: &'static str) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
+        self.tracer?.start(self.parent, name, &[])
+    }
+}
+
 /// The ports a host's statements execute with, fixed when the host is assembled and stated when a context is built
 /// (Pass J §3.1, I07-06): a context never gains or swaps one afterwards.
 #[derive(Clone)]
@@ -802,8 +825,13 @@ impl QueryContext {
         self
     }
 
-    pub fn start_preparation_span(&self, name: &'static str) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
-        self.tracing.query_tracer()?.start(self.tracing.parent, name, &[])
+    pub fn binding(&self) -> QueryBinding<'_> {
+        QueryBinding {
+            catalog: &self.catalog, memory: &self.memory, timezone: &self.timezone,
+            generate_series_end_exclusive: self.options.generate_series_end_exclusive,
+            cancellation: &self.cancellation, owner_cancellation: &self.owner_cancellation,
+            tracer: self.tracing.query_tracer(), parent: self.tracing.parent,
+        }
     }
 
 
@@ -931,8 +959,7 @@ impl QueryContext {
     pub fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { self.host.monotonic.as_deref() }
 
     pub fn check_cancelled(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() || self.owner_cancellation.is_cancelled() { return Err(cancelled()); }
-        Ok(())
+        check_cancellation(&self.cancellation, &self.owner_cancellation)
     }
     /// Checks for cancellation at the first of every 1024 indices: reading a token takes its lock, which per row adds up.
     pub fn check_cancelled_at(&self, index: usize) -> Result<()> {
@@ -969,6 +996,11 @@ impl rtdb_query_operators::keys::KeyWork for QueryContext {
         -> Result<Option<bool>> {
         rtdb_lang::sql_eq_in_timezone(left, right, &self.timezone, scope)
     }
+}
+
+fn check_cancellation(cancellation: &CancellationToken, owner: &CancellationToken) -> Result<()> {
+    if cancellation.is_cancelled() || owner.is_cancelled() { return Err(cancelled()); }
+    Ok(())
 }
 
 pub(crate) fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Query execution was cancelled") }

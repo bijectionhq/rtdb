@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
+use rtdb_query::{PreparedQuery, QueryBinding, QueryContext, QueryCursor};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::values::{SqlArguments, TxOp};
@@ -122,13 +122,14 @@ impl PreparedSql {
         source: &str, context: &Arc<QueryContext>, mut options: PrepareOptions,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
+        let context = context.binding();
         let source_reservation = admit_source(source, context, &mut options)?;
-        with_read_syntax(source, context, plans, || one_statement(source, &context.memory), |parsed| {
+        with_read_syntax(source, context, plans, || one_statement(source, context.memory), |parsed| {
             match parsed {
                 Ok(parsed) => deep(source, || Self::prepare_parsed(parsed, context, options, &[], false, false, source_reservation, plans)),
                 Err(error) => {
                     drop(source_reservation);
-                    Err(statement_syntax_error(source, error, &context.memory))
+                    Err(statement_syntax_error(source, error, context.memory))
                 }
             }
         })
@@ -153,9 +154,10 @@ impl PreparedSql {
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
+        let context = context.binding();
         let parse = || {
-            let syntax = rtdb_sql::parse_syntax_in(source, &context.memory)?;
-            exactly_one_statement(syntax.resolve_in(&context.memory)?)
+            let syntax = rtdb_sql::parse_syntax_in(source, context.memory)?;
+            exactly_one_statement(syntax.resolve_in(context.memory)?)
         };
         with_read_syntax(source, context, plans, parse, |parsed| {
             Self::prepare_typed_parsed(parsed?, context, search_path, parameter_hints, resolve_result_schema, plans)
@@ -169,7 +171,8 @@ impl PreparedSql {
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
     ) -> Result<Self> {
-        let parsed = exactly_one_statement(syntax.resolve_in(&context.memory)?)?;
+        let context = context.binding();
+        let parsed = exactly_one_statement(syntax.resolve_in(context.memory)?)?;
         Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, None)
     }
 
@@ -181,13 +184,14 @@ impl PreparedSql {
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
-        let parsed = syntax.resolve_in(&context.memory)?;
+        let context = context.binding();
+        let parsed = syntax.resolve_in(context.memory)?;
         Self::prepare_typed_parsed(parsed, context, search_path, parameter_hints, resolve_result_schema, plans)
     }
 
     fn prepare_typed_parsed(
         parsed: ParsedStatement<'_>,
-        context: &Arc<QueryContext>,
+        context: QueryBinding<'_>,
         search_path: Vec<String>,
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
@@ -201,7 +205,7 @@ impl PreparedSql {
 
     fn prepare_typed_parsed_at(
         parsed: ParsedStatement<'_>,
-        context: &Arc<QueryContext>,
+        context: QueryBinding<'_>,
         search_path: Vec<String>,
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
@@ -234,7 +238,7 @@ impl PreparedSql {
     }
 
     fn prepare_parsed(
-        parsed: ParsedStatement<'_>, context: &Arc<QueryContext>, mut options: PrepareOptions, untyped: &[usize],
+        parsed: ParsedStatement<'_>, context: QueryBinding<'_>, mut options: PrepareOptions, untyped: &[usize],
         resolve_result_schema: bool, dml_notices: bool, source_reservation: Arc<MemoryReservation>, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
         let source = parsed.source();
@@ -252,7 +256,7 @@ impl PreparedSql {
         let result = match parsed.kind() {
             StatementKind::Dml => {
                 let returning = if dml_notices || parsed.has_returning() {
-                    let prepared = parsed.bind(&context.catalog, &options)?;
+                    let prepared = parsed.bind(context.catalog, &options)?;
                     notices = prepared.notices;
                     for (index, ty) in prepared.parameter_types {
                         if index < count && !options.parameter_types.contains_key(&index) { parameters[index] = ty; }
@@ -277,11 +281,11 @@ impl PreparedSql {
                         (shared.query.clone(), shared.parameter_types.clone(), Some(KeptPlan::Shared(Arc::downgrade(&shared))))
                     }
                     None => {
-                        let recording = RecordingCatalog::new(&context.catalog);
+                        let recording = RecordingCatalog::new(context.catalog);
                         let prepared = bind_read(context, || parsed.bind(&recording, &options))?;
                         let inferred = prepared.parameter_types.clone();
                         notices = prepared.notices.clone();
-                        let query = optimize_read(prepared, context, &context.memory)?;
+                        let query = optimize_read(prepared, context, context.memory)?;
                         let kept = recording.finish().map(|lookups| KeptPlan::Own { lookups: Arc::new(lookups), query: query.clone() });
                         (query, inferred, kept)
                     }
@@ -298,7 +302,7 @@ impl PreparedSql {
                 cached = kept.map(|plan| CachedPlan { options: options.clone(), plan });
                 result
             }
-            StatementKind::Session => return Err(session_statement(source, &options, &context.memory)),
+            StatementKind::Session => return Err(session_statement(source, &options, context.memory)),
         };
         for index in untyped { options.parameter_types.remove(index); }
         let source = source.to_owned();
@@ -342,7 +346,7 @@ impl PreparedSql {
 
     /// Returns the current Arrow signature from supplied physical parameter fields without opening vectors.
     pub fn result_schema(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
-        deep(self.source(), || self.bind(context, argument_types, false))?.result_schema(context)
+        deep(self.source(), || self.bind(context, argument_types, false))?.result_schema(context.binding())
     }
 
     pub async fn open_query(&self, context: Arc<QueryContext>, arguments: Vec<Value>) -> Result<QueryCursor> {
@@ -622,19 +626,20 @@ impl PreparedSql {
     }
 
     pub(crate) fn bind(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
+        let context = context.binding();
         context.check_cancelled()?;
         if self.is_dml() { return Err(kind_error()); }
         if argument_types.len() != self.parameter_count() { return Err(parameter_error("Parameter field count differs from the prepared statement")); }
         let mut span = context.start_preparation_span("rtdb.query.prepare.rebind");
         if let Some(span) = span.as_mut() { span.attribute("rebind.execution", TraceValue::Boolean(execution)); }
         let cached = self.data.plan.lock().as_ref()
-            .filter(|plan| self.binds_to(&plan.options, &context.timezone, argument_types, execution))
+            .filter(|plan| self.binds_to(&plan.options, context.timezone, argument_types, execution))
             .and_then(|plan| plan.plan.acquire());
         if let Some(cached) = cached && let Some(query) = cached.reuse(context)? {
             if let Some(span) = span.as_mut() { span.attribute("rebind.path", TraceValue::Text("statement")); }
             return Ok(query);
         }
-        let options = self.bound_options(&context.timezone, argument_types, execution);
+        let options = self.bound_options(context.timezone, argument_types, execution);
         let source = self.source();
         let plans = self.shared_plans.upgrade();
         let syntax = std::cell::OnceCell::new();
@@ -656,25 +661,25 @@ impl PreparedSql {
                 let path = if replanned { "shared_replan" } else { "shared_hit" };
                 span.attribute("rebind.path", TraceValue::Text(path));
             }
-            let query = shared.query.recharged(&context.memory)?;
+            let query = shared.query.recharged(context.memory)?;
             *self.data.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Shared(Arc::downgrade(&shared)) });
             return Ok(query);
         }
         if let Some(span) = span.as_mut() { span.attribute("rebind.path", TraceValue::Text("local")); }
         let budget = self.data._reservation.budget();
         let plan_in = |memory: &Arc<MemoryBudget>| {
-            let recording = RecordingCatalog::new(&context.catalog);
+            let recording = RecordingCatalog::new(context.catalog);
             let prepared = prepare(&recording, memory)?;
             let query = optimize_read(prepared, context, memory)?;
             Ok::<_, Anomaly>((query, recording.finish()))
         };
         let (kept, lookups) = match plan_in(budget) {
-            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && !Arc::ptr_eq(budget, &context.memory) => {
-                return Ok(plan_in(&context.memory)?.0);
+            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && !Arc::ptr_eq(budget, context.memory) => {
+                return Ok(plan_in(context.memory)?.0);
             }
             result => result?,
         };
-        let query = kept.recharged(&context.memory)?;
+        let query = kept.recharged(context.memory)?;
         if let Some(lookups) = lookups {
             *self.data.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Own { lookups: Arc::new(lookups), query: kept } });
         }
@@ -728,25 +733,25 @@ impl KeptPlan<Weak<SharedPlan>> {
 }
 
 impl KeptPlan<Arc<SharedPlan>> {
-    fn reuse(&self, context: &QueryContext) -> Result<Option<PreparedQuery>> {
+    fn reuse(&self, context: QueryBinding<'_>) -> Result<Option<PreparedQuery>> {
         let (lookups, query) = match self {
             Self::Own { lookups, query } => (lookups, query),
             Self::Shared(plan) => (&plan.lookups, &plan.query),
         };
-        if !lookups.replay(&context.catalog)? || !query.join_statistics_match(&context.catalog)? { return Ok(None); }
-        query.recharged(&context.memory).map(Some)
+        if !lookups.replay(context.catalog)? || !query.join_statistics_match(context.catalog)? { return Ok(None); }
+        query.recharged(context.memory).map(Some)
     }
 }
 
 fn with_read_syntax<'input, T>(
-    source: &'input str, context: &QueryContext, plans: Option<&Arc<SharedPlans>>,
+    source: &'input str, context: QueryBinding<'_>, plans: Option<&Arc<SharedPlans>>,
     parse: impl FnOnce() -> Result<ParsedStatement<'input>>,
     prepare: impl for<'a> FnOnce(Result<ParsedStatement<'a>>) -> Result<T>,
 ) -> Result<T> {
     let parse = || parse_read(context, parse);
     let Some(plans) = plans else { return prepare(parse()); };
     if let Some(syntax) = plans.read_syntax(source) {
-        return prepare(Ok(syntax.parsed_in(&context.memory)));
+        return prepare(Ok(syntax.parsed_in(context.memory)));
     }
     let parsed = parse();
     let candidate = parsed.as_ref().ok().filter(|parsed| plans.can_keep_read_syntax(parsed)).cloned();
@@ -755,26 +760,26 @@ fn with_read_syntax<'input, T>(
     Ok(prepared)
 }
 
-fn parse_read<T>(context: &QueryContext, parse: impl FnOnce() -> Result<T>) -> Result<T> {
+fn parse_read<T>(context: QueryBinding<'_>, parse: impl FnOnce() -> Result<T>) -> Result<T> {
     let _span = context.start_preparation_span("rtdb.query.prepare.parse");
     parse()
 }
 
-fn bind_read(context: &QueryContext, bind: impl FnOnce() -> Result<PreparedStatement>) -> Result<PreparedStatement> {
+fn bind_read(context: QueryBinding<'_>, bind: impl FnOnce() -> Result<PreparedStatement>) -> Result<PreparedStatement> {
     let _span = context.start_preparation_span("rtdb.query.prepare.bind");
     bind()
 }
 
-fn optimize_read(prepared: PreparedStatement, context: &QueryContext, memory: &Arc<MemoryBudget>) -> Result<PreparedQuery> {
+fn optimize_read(prepared: PreparedStatement, context: QueryBinding<'_>, memory: &Arc<MemoryBudget>) -> Result<PreparedQuery> {
     let _span = context.start_preparation_span("rtdb.query.prepare.plan");
-    PreparedQuery::from_prepared_in(prepared, &context.catalog, memory)
+    PreparedQuery::from_prepared_in(prepared, context.catalog, memory)
 }
 
 /// The node's shared plan for `source`, planning it into the node's cache on a miss.
 /// Returns `Ok(None)` when no cache is present, the statement is not a sharable query, or the plan exceeds the cache's
 /// per-entry budget; every other planning error propagates directly so the caller does not plan a failing query twice.
 fn shared_plan(
-    source: &str, context: &QueryContext, options: &PrepareOptions, plans: Option<&SharedPlans>,
+    source: &str, context: QueryBinding<'_>, options: &PrepareOptions, plans: Option<&SharedPlans>,
     prepare: impl FnOnce(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
 ) -> Result<Option<Arc<SharedPlan>>> {
     let Some(plans) = plans else { return Ok(None); };
@@ -784,7 +789,7 @@ fn shared_plan(
         source: source.to_owned(), search_path: search_path.clone(), parameter_types: parameter_types.clone(),
         timezone: default_timezone.clone(), generate_series_end_exclusive: *generate_series_end_exclusive,
     };
-    if let Some(shared) = plans.get(&key, &context.catalog)? { return Ok(Some(shared)); }
+    if let Some(shared) = plans.get(&key, context.catalog)? { return Ok(Some(shared)); }
     let (lookups, query, inferred, notices) = match plan_for_sharing(source, context, &plans.entry_budget(), prepare) {
         Ok(Some(plan)) => plan,
         Ok(None) => return Ok(None),
@@ -797,10 +802,10 @@ fn shared_plan(
 type SharablePlan = (Arc<CatalogLookups>, PreparedQuery, std::collections::BTreeMap<usize, LogicalType>, Vec<SqlNotice>);
 
 fn plan_for_sharing(
-    _source: &str, context: &QueryContext, budget: &Arc<MemoryBudget>,
+    _source: &str, context: QueryBinding<'_>, budget: &Arc<MemoryBudget>,
     prepare: impl FnOnce(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
 ) -> Result<Option<SharablePlan>> {
-    let recording = RecordingCatalog::new(&context.catalog);
+    let recording = RecordingCatalog::new(context.catalog);
     let mut prepared = prepare(&recording, budget)?;
     if !matches!(&prepared.statement, Statement::Query(_)) { return Ok(None); }
     let inferred = prepared.parameter_types.clone();
@@ -809,10 +814,10 @@ fn plan_for_sharing(
     Ok(recording.finish().map(|lookups| (Arc::new(lookups), query, inferred, notices)))
 }
 
-fn admit_source(source: &str, context: &QueryContext, options: &mut PrepareOptions) -> Result<Arc<MemoryReservation>> {
+fn admit_source(source: &str, context: QueryBinding<'_>, options: &mut PrepareOptions) -> Result<Arc<MemoryReservation>> {
     context.check_cancelled()?;
-    options.default_timezone = context.timezone.clone();
-    options.generate_series_end_exclusive = context.options.generate_series_end_exclusive;
+    options.default_timezone = context.timezone.to_owned();
+    options.generate_series_end_exclusive = context.generate_series_end_exclusive;
     context.memory.reserve(source.len().checked_add(256).ok_or_else(size_error)?)
 }
 

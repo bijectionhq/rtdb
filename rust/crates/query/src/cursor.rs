@@ -13,7 +13,7 @@ use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 use rtdb_value::claim::ClaimFootprint;
 
-use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
+use crate::{QueryBinding, QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::{CompiledQuery, Fact};
@@ -169,20 +169,20 @@ impl PreparedQuery {
         keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(&context.catalog.default_database))
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.
-    pub fn result_schema(&self, context: &QueryContext) -> Result<Arc<RuntimeSchema>> {
-        self.emit_result_schema(context, &[])
+    pub fn result_schema(&self, binding: QueryBinding<'_>) -> Result<Arc<RuntimeSchema>> {
+        self.emit_result_schema(binding, &[])
     }
     /// This plan compiled for `parameters`, kept with the plan where its charge has a keeper.
     fn emit(&self, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
         self.compiled.emit(&self.physical, parameters, memory, mode)
     }
-    fn emit_result_schema(&self, context: &QueryContext, parameter_fields: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
-        context.check_cancelled()?;
-        let emitted = self.emit(parameter_fields, &context.memory, EmissionMode::ArrowFields)?;
+    fn emit_result_schema(&self, binding: QueryBinding<'_>, parameter_fields: &[LogicalType]) -> Result<Arc<RuntimeSchema>> {
+        binding.check_cancelled()?;
+        let emitted = self.emit(parameter_fields, binding.memory, EmissionMode::ArrowFields)?;
         match &self.output {
             QueryOutput::Rows => Ok(emitted.output()),
-            QueryOutput::Plan(plan) => RuntimeSchema::fixed(&plan.schema, &context.memory),
-            QueryOutput::Analyze(schema) => RuntimeSchema::fixed(schema, &context.memory),
+            QueryOutput::Plan(plan) => RuntimeSchema::fixed(&plan.schema, binding.memory),
+            QueryOutput::Analyze(schema) => RuntimeSchema::fixed(schema, binding.memory),
         }
     }
     /// Opens referenced materializations before returning; ANALYZE consumes and closes the query first.
@@ -262,7 +262,7 @@ impl PreparedQuery {
         let operator = if context.tracing.query_tracer().is_some() {
             context.operator_scope()
         } else { Arc::clone(&context) };
-        let schema = self.emit_result_schema(&operator, types)?;
+        let schema = self.emit_result_schema(operator.binding(), types)?;
         let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
         let logical = runtime_schema.schema();
         let memory = &operator.memory;
@@ -331,7 +331,7 @@ impl PreparedQuery {
             bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))?).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
-        let schema = self.emit_result_schema(&context, &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
+        let schema = self.emit_result_schema(context.binding(), &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         self.open_bound(context, schema, text, fill_row_batches, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
@@ -354,7 +354,7 @@ impl PreparedQuery {
         let context = context.open_statement(&dependencies(self.relation())).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
         self.check_dependencies(&context)?;
-        let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
+        let schema = self.emit_result_schema(context.binding(), &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, text, fill_row_batches, |_| Ok(parameters)).await
@@ -1122,12 +1122,38 @@ mod tests {
         let context = |memory: &Arc<MemoryBudget>| QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_value::timestamp::Timestamp(10), "UTC",
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new());
         let (first_memory, second_memory) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
-        let first = kept.recharged(&first_memory)?.result_schema(&*context(&first_memory)?)?;
-        let second = kept.recharged(&second_memory)?.result_schema(&*context(&second_memory)?)?;
+        let first = kept.recharged(&first_memory)?.result_schema(context(&first_memory)?.binding())?;
+        let second = kept.recharged(&second_memory)?.result_schema(context(&second_memory)?.binding())?;
         assert!(Arc::ptr_eq(&first, &second));
-        let unkept = PreparedQuery::new(parameter_values()?)?.result_schema(&*context(&first_memory)?)?;
+        let unkept = PreparedQuery::new(parameter_values()?)?.result_schema(context(&first_memory)?.binding())?;
         assert_eq!(first.schema(), unkept.schema());
         assert_eq!(second_memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn result_schema_binding_observes_request_and_owner_cancellation() -> Result<()> {
+        let query = PreparedQuery::new(parameter_values()?)?;
+        for cancel_owner in [false, true] {
+            let request = tokio_util::sync::CancellationToken::new();
+            let owner = tokio_util::sync::CancellationToken::new();
+            let memory = MemoryBudget::new(1 << 20);
+            let context = QueryContext::hosted(
+                empty_catalog()?,
+                crate::QueryHost::detached(),
+                crate::Observation::unobserved(),
+                crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(10), "UTC"),
+                Arc::clone(&memory),
+                crate::QueryOptions::default(),
+                &request,
+                &owner,
+            )?;
+            let binding = context.binding();
+            if cancel_owner { owner.cancel(); } else { request.cancel(); }
+            let error = query.result_schema(binding).err().expect("cancelled binding");
+            assert_eq!(error.code.name, "rtdb.query-operators/query-cancelled");
+            assert_eq!(memory.peak_bytes(), 0);
+        }
         Ok(())
     }
 

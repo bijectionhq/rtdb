@@ -28,7 +28,7 @@ mod query_cpu;
 
 pub use side_indexes::SideIndexes;
 mod entity_history;
-pub use context::{CatalogSnapshot, DatabaseSnapshot, MemoryDatabase, Observation, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
+pub use context::{CatalogSnapshot, DatabaseSnapshot, MemoryDatabase, Observation, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings};
 pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;

@@ -959,7 +959,7 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     let raw = rtdb_sql::prepare_in(source, &reached.catalog, &rebound_options, &probe).unwrap();
     let plan = rtdb_query::PreparedQuery::from_prepared(raw, &probe).unwrap();
     let plan_bytes = probe.used_bytes();
-    let schema = plan.result_schema(&reached).unwrap();
+    let schema = plan.result_schema(reached.binding()).unwrap();
     let schema_bytes = probe.used_bytes() - plan_bytes;
     drop((schema, plan));
     assert_eq!(probe.used_bytes(), 0);
