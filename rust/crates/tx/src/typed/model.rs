@@ -270,7 +270,12 @@ pub enum IndexKind {
         filter_fields: Vec<String>,
     },
     /// Cosine distance over one fixed-width vector column.
-    Vector { column: String, filter_fields: Vec<String>, recall: Option<F64> },
+    Vector {
+        column: String,
+        #[serde(default)]
+        filter_fields: Vec<String>,
+        recall: Option<F64>,
+    },
     /// Distance and containment over one `Point` column.
     Spatial { column: String },
     /// An ordered projection over group fields with a count and integer sums.
@@ -564,6 +569,12 @@ pub fn held_table() -> TableDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vector_declaration_in_the_existing_registry_defaults_its_new_options() {
+        let kind: IndexKind = serde_json::from_str(r#"{"Vector":{"column":"embedding"}}"#).unwrap();
+        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None });
+    }
 
     #[test]
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {

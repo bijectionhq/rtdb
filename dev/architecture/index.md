@@ -8,7 +8,7 @@ One index model serves ordered, text, spatial and vector indexes, for the typed 
 Each index is a place-partitioned derived ordered structure whose entries are a deterministic function of one row version.
 The four kinds differ only in key, payload, group bound and residual check.
 
-- A `Projection` carries an index's full identity: its `Kind` (columns, analyzer, dimensions), its filter fields, its partition fields and its summed columns.
+- A `Projection` carries an index's full identity: its `Kind` (columns and analyzer), its filter fields, its partition fields and its summed columns.
   `Projection::identity` digests it; a vector read's recall is a default outside the identity.
 - `Projection::derive` maps one `RowImage` (place, id, `VersionId`, fields) to its entries.
   An entry's key is the ordered place, the partition values, the kind's key and the ordered id (`rtdb_format::index_key`); its payload carries the filter fields' ordered values and the kind's residual input.
@@ -93,6 +93,7 @@ The cursor pins the cut and section generation and binds the candidate ranking b
 The section and head purge surfaces cover text, including erased tokens in retraction keys.
 
 Typed vector reads use version-exact signed sections for the flat generation, with the column's width fixed by the table generation.
+Existing registry declarations with no vector options open with empty filter coverage and use the standard recall target.
 The vector filter fields are part of the projection identity and the covered conjuncts run on the entry payload before a point read.
 The read applies valid time, expiry, erasure, staged edits and row visibility, and computes cosine distance for eligible vectors.
 The default mode requests approximate service at the declaration's recall target (0.95 when unset), with exact service for a small filtered population.

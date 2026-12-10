@@ -115,6 +115,7 @@ rule RankTextAtCut {
 
 rule RankFlatVectorsAtCut {
     -- I3 and OWNER-27-1: the mode defaults to approximate at the declaration's target, or 0.95 when omitted.
+    -- An existing vector declaration without options opens with empty covered filter fields and the standard recall target.
     -- The declaration's default recall is outside the projection identity.
     -- Flat entries at the pinned cut derive from eligible vector versions and carry declared filter fields, valid slices, expiry and a one-bit code.
     -- Signed retractions, erasure, staged edits and the row visibility policy apply before exact rescoring.
