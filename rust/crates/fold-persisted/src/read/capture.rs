@@ -141,6 +141,30 @@ impl Partition {
             }
         }
     }
+
+    pub fn read(&self) -> &Read {
+        &self.read
+    }
+
+    pub fn snapshot(&self) -> &Snapshot {
+        self.read.snapshot()
+    }
+
+    pub fn into_snapshot(self) -> Snapshot {
+        self.read.into_snapshot()
+    }
+
+    pub fn share(&self) -> &PartitionShare {
+        &self.share
+    }
+
+    pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
+        Ok(Self {
+            read: self.read.with_system_time_cap(cap)?,
+            share: self.share,
+            pin: self.pin,
+        })
+    }
 }
 
 /// What shows that one owner still holds the history of the cut a pinned read reads (SHARD-v2 ix-cut): the writer crate's
@@ -185,30 +209,6 @@ impl CapturePins {
     pub fn of(&self, shard: ShardId) -> PartitionPin {
         self.owners.get(&shard)
             .map_or(PartitionPin::Missing(shard), |held| PartitionPin::Owner(OwnerPin { shard, cut: self.cut, held: Arc::clone(held) }))
-    }
-}
-
-    pub fn read(&self) -> &Read {
-        &self.read
-    }
-
-    pub fn snapshot(&self) -> &Snapshot {
-        self.read.snapshot()
-    }
-
-    pub fn into_snapshot(self) -> Snapshot {
-        self.read.into_snapshot()
-    }
-
-    pub fn share(&self) -> &PartitionShare {
-        &self.share
-    }
-
-    pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
-        Ok(Self {
-            read: self.read.with_system_time_cap(cap)?,
-            share: self.share,
-        })
     }
 }
 
@@ -697,8 +697,10 @@ mod tests {
         let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
         let part = partition_of(&head, pins.of(ShardId(1)));
         part.require_pinned(&table).unwrap();
+        let capped = part.with_system_time_cap(Some(head.cut().system_time)).unwrap();
+        capped.require_pinned(&table).unwrap();
         lease.0.store(false, std::sync::atomic::Ordering::Release);
-        assert!(part.require_pinned(&table).is_err(), "an expired pin refuses");
+        assert!(capped.require_pinned(&table).is_err());
         let absent = partition_of(&head, pins.of(ShardId(2)));
         assert!(matches!(absent.pin, PartitionPin::Missing(ShardId(2))), "an owner the read holds no pin of is missing evidence");
         assert!(absent.require_pinned(&table).is_err());

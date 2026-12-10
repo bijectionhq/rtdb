@@ -7356,6 +7356,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
+    def test_placed_sql_activation_requires_pinned_capture_even_with_complete_coverage(self):
+        law = "a covered placed SQL declaration refuses activation while pinned capture is unavailable (wave 46 I5/I9)"
+        for original, mutants in (
+            ("if placed_activation {", ("if false {",)),
+            ("!view.head.snapshot().placement(table).is_home()", ("false",)),
+            ("Effect::Place { table: placed, placement } if placed == table && !placement.is_home()", (
+                "Effect::Place { .. } if false",
+            )),
+        ):
+            self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
+
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):
         shell = "sql-pinned-capture"
         v = "SHARD-v2 ix-cut"
@@ -7375,6 +7386,8 @@ class ShellTests(unittest.TestCase):
              "owner.held.require_held()", ("Ok(())",)),
             (f"an owner part never reads above the cut its pin holds ({v})",
              "if self.read.cut().basis.position() > owner.cut.basis.position() {", ("if false {",)),
+            (f"a SQL system-time cap keeps the partition's owner pin ({v})",
+             "pin: self.pin,", ("pin: PartitionPin::Whole,",)),
             (f"a side-index scan of a partition requires the partition's owner pin before it reads sections ({v})",
              "partition.require_pinned(&scan.table.name.table)?;", ("", "partition.require_pinned(&scan.table.name.table).ok();")),
             (f"an owner's pin is held only while the cut's lease and the part's both are ({v})",

@@ -458,8 +458,11 @@ rule RefuseDefineWhileBuilding {
 -- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
 -- An uncovered projection is staged for backfill without applying the release's other changes.
 -- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.
--- A SQL declaration on a placed table stages as global metadata every owner folds, and activates when every present owner's signed sections cover it.
+-- A SQL declaration on a placed table stages as global metadata every owner folds.
+-- Activation requires complete section coverage and pinned admission of declarations, statistics and routers across all owners.
+-- Activation refuses a placed SQL declaration while the pinned owner read path is unavailable, including for an empty table.
 -- A scan of a placed table's SQL sections reads every owner under the one pinned capture its read was admitted with, and refuses an owner whose pin is missing or expired.
+-- Lowering the system-time cap keeps that capture's owner pins.
 
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
