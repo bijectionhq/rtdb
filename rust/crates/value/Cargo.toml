@@ -11,9 +11,6 @@ default = []
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64", "dep:half"]
 
 [dependencies]
-aes-siv = "0.7"
-hmac = "0.12"
-zeroize.workspace = true
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }

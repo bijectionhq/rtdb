@@ -14,7 +14,6 @@ use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, BusyKind, IncorrectKind, Kind, Overload},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
-    read_token::{AnswerReadToken, DerivedReadToken, TokenPayload, TokenSealer},
     row_deadline::{RowAddress, Slots},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
@@ -44,6 +43,7 @@ use rtdb_index::{
     footprint::{Effect, Use},
     kept_total::KeptTotalIdentity,
     projection::VersionId,
+    read_token::{AnswerReadToken, DerivedReadToken, TokenPayload, TokenSealer},
     section::{IndexDelta, Section, SectionKey},
     witness::{SummaryClock, WitnessEvidence},
 };

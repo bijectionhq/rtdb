@@ -178,7 +178,7 @@ impl GuardedWrite {
                         adapter.witnesses.insert(sealed.clone(), opened);
                     }
                     Guard::Answer { sealed } if !adapter.answers.contains_key(sealed) => {
-                        let opened = tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>(database, keys, sealed).await
+                        let opened = tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>(database, keys, sealed).await
                             .and_then(|evidence| rtdb_typed::recorded_answer::RecordedAnswer::decode(&evidence));
                         adapter.answers.insert(sealed.clone(), opened);
                     }

@@ -5,7 +5,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bincode::Options;
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
-use rtdb_value::read_token::{DerivedReadToken, TokenPayload};
+use crate::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 

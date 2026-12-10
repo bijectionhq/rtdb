@@ -12543,7 +12543,7 @@ class ShellTests(unittest.TestCase):
         shell = "answer-guard"
         for law, original, replacement in (
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
-             "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>(database, keys, sealed).await",
+             "tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>(database, keys, sealed).await",
              "Ok(sealed)"),
             ("a stable signed dependency skips re-evaluation",
              "if first.is_none() && expiry.is_none_or(|expiry| time < expiry) && !answer.staged_expired_at(time, access, label) {",

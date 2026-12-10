@@ -4,12 +4,15 @@ use std::borrow::Cow;
 use bincode::Options;
 use rtdb_value::{
     coord::TimedCut, error::Result, hash::Digest, labels::{ReaderScope, RowAccess},
-    read_token::{AnswerReadToken, TokenPayload}, timestamp::Timestamp,
+    timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_index::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
+use rtdb_index::{
+    read_token::{AnswerReadToken, TokenPayload},
+    witness::{DerivedFootprint, WitnessEvidence, witness_encoding},
+};
 use crate::filter::WitnessSelection;
 use crate::{
     filter::Keyset,

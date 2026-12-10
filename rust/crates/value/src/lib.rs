@@ -55,6 +55,5 @@ pub mod utf8;
 #[cfg(feature = "arrow")]
 pub mod value;
 pub mod zone;
-pub mod read_token;
 pub mod unit_digest;
 pub mod row_deadline;

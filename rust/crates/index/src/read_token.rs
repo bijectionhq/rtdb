@@ -4,7 +4,7 @@ use aes_siv::{KeyInit, siv::Aes256Siv};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::error::{Anomaly, IncorrectKind, Kind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 const FORMAT: &[u8] = b"RTDBT\x03";
 const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
@@ -176,6 +176,30 @@ mod tests {
         let mut relabeled = bytes;
         relabeled[HEADER_BYTES - 32..HEADER_BYTES].copy_from_slice(&Sha256::digest(Second::PURPOSE.as_bytes()));
         assert!(sealer.open::<Second>(3, &key, &relabeled).is_err());
+    }
+
+    #[test]
+    fn index_read_tokens_keep_their_distinct_envelope_purposes() {
+        fn header<P: TokenPayload>(sealer: &TokenSealer, purpose: &str) -> Vec<u8> {
+            let sealed = sealer.seal::<P>(3, &[2; 32], b"body").unwrap().into_bytes();
+            let purpose_digest: [u8; 32] = Sha256::digest(purpose.as_bytes()).into();
+            let expected = [
+                b"RTDBT\x03".as_slice(),
+                &[1; 16],
+                &3_u64.to_be_bytes(),
+                &purpose_digest,
+            ].concat();
+            assert!(sealed.starts_with(&expected));
+            sealed
+        }
+
+        let sealer = TokenSealer::new([1; 16]);
+        let derived = header::<DerivedReadToken>(&sealer, "rtdb.read/derived-witness/v1");
+        let answer = header::<AnswerReadToken>(&sealer, "rtdb.read/answer/v1");
+        let cursor = header::<SectionCursorToken>(&sealer, "rtdb.read/section-cursor/v1");
+        assert!(sealer.open::<DerivedReadToken>(3, &[2; 32], &answer).is_err());
+        assert!(sealer.open::<AnswerReadToken>(3, &[2; 32], &cursor).is_err());
+        assert!(sealer.open::<SectionCursorToken>(3, &[2; 32], &derived).is_err());
     }
 
     #[test]

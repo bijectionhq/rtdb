@@ -24,7 +24,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
 use rtdb_index::section::IndexDelta;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::read_token::TokenPayload;
+use rtdb_index::read_token::TokenPayload;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{
     coord::TimedCut,
@@ -446,7 +446,7 @@ pub fn witness_commits(
         event.position.is_none_or(|position| u64::try_from(position.transaction.0)
             .map_or(true, |at| at <= after.basis.position()))
     }) {
-        return Err(rtdb_value::read_token::DerivedReadToken::invalid());
+        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     }
     let sections: std::collections::BTreeSet<_> = footprint.sections().collect();
     let indexes: Vec<_> = index_targets(defined, generation).filter(|target| sections.contains(&target.key)).collect();

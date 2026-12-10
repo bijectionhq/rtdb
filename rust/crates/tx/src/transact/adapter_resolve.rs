@@ -738,8 +738,8 @@ pub async fn witness_part(
         })
     }).await?;
     part.ok_or_else(|| {
-        use rtdb_value::read_token::TokenPayload;
-        rtdb_value::read_token::DerivedReadToken::invalid()
+        use rtdb_index::read_token::TokenPayload;
+        rtdb_index::read_token::DerivedReadToken::invalid()
     })
 }
 
@@ -753,8 +753,8 @@ pub fn judge_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     if witness.cut().basis.position() > through.0 {
-        use rtdb_value::read_token::TokenPayload;
-        return Err(rtdb_value::read_token::DerivedReadToken::invalid());
+        use rtdb_index::read_token::TokenPayload;
+        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     }
     if parts.iter().any(|part| part.conflict.is_some()) {
         return Ok(super::LiveWitness::Invalidated);
@@ -811,8 +811,8 @@ pub async fn live_witness(
         })
     }).await?;
     let Some(part) = part else {
-        use rtdb_value::read_token::TokenPayload;
-        return Err(rtdb_value::read_token::DerivedReadToken::invalid());
+        use rtdb_index::read_token::TokenPayload;
+        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     };
     judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)
 }

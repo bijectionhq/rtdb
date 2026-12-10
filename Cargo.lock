@@ -4981,14 +4981,17 @@ dependencies = [
 name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
+ "aes-siv",
  "arrow-buffer",
  "bincode",
+ "hmac 0.12.1",
  "imbl",
  "rtdb-geometry",
  "rtdb-text",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
+ "zeroize",
 ]
 
 [[package]]
@@ -5004,6 +5007,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-effects",
+ "rtdb-index",
  "rtdb-reclaim",
  "rtdb-seal",
  "rtdb-value",
@@ -5987,6 +5991,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-format",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
@@ -6011,14 +6016,12 @@ dependencies = [
 name = "rtdb-value"
 version = "0.1.0"
 dependencies = [
- "aes-siv",
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
  "base64 0.22.1",
  "bigdecimal",
  "half",
- "hmac 0.12.1",
  "indexmap 2.14.2",
  "num-bigint",
  "num-rational",
@@ -6029,7 +6032,6 @@ dependencies = [
  "sha2 0.10.9",
  "unicode-normalization",
  "uuid",
- "zeroize",
 ]
 
 [[package]]

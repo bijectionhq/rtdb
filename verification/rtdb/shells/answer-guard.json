@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
-        "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::recorded_answer::RecordedAnswer::decode\\(&evidence\\)\\)"
+        "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::recorded_answer::RecordedAnswer::decode\\(&evidence\\)\\)"
       }
     },
     {
