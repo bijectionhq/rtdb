@@ -51,7 +51,7 @@ pub use verb::Verb;
 pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,
 };
-pub use retention::{FeedHoldRequest, admit_read_floor};
+pub use retention::admit_read_floor;
 pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,
     status_from_external, status_from_refusal, status_with_metadata,

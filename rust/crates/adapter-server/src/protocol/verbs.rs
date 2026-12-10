@@ -18,10 +18,10 @@ use tonic::Status;
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::{coord::{DatabaseId, WriterEpoch}, history_pin::FeedHoldRequest};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, FeedHoldRequest, RefusalEffect, Verb,
+    APPEND_ENVELOPE, RefusalEffect, Verb,
     interests::{Admission, InterestId, InterestIndex, Target},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,

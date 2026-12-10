@@ -17,7 +17,7 @@ use crate::protocol::pages::{
     typed_read_page,
 };
 use crate::protocol::{
-    ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedHoldRequest, FeedPage, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit,
@@ -26,7 +26,7 @@ use crate::protocol::{
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
-use sha2::{Digest, Sha256};
+use rtdb_value::history_pin::{FeedHoldRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
@@ -897,7 +897,7 @@ impl WriteCall {
     /// principal and the client's hold id, so that a retry names the same pin.
     pub(crate) async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
         self.bound_scope().await?;
-        let name = feed_pin_name(&self.principal, request.client_id);
+        let name = principal_pin_name(&self.principal, request.client_id);
         let recorded = self.lifecycle()
             .hold_feed(name, request.after.0, request.until, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
@@ -911,7 +911,7 @@ impl WriteCall {
     /// Releases the caller's hold. An absent hold succeeds.
     pub(crate) async fn unhold(&self, hold_id: u64) -> Outcome<()> {
         self.bound_scope().await?;
-        let name = feed_pin_name(&self.principal, hold_id);
+        let name = principal_pin_name(&self.principal, hold_id);
         self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
@@ -931,16 +931,11 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant
 }
 
 
-fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
-    let mut name = Sha256::new();
-    name.update(b"rtdb.adapter.v1.hold\0");
+fn principal_pin_name(principal: &Principal, hold_id: u64) -> String {
     match principal.user_id() {
-        Some(user) => name.update(user.as_bytes()),
-        None => name.update(principal.receipt_namespace().as_bytes()),
+        Some(user) => feed_pin_name(user.as_bytes(), hold_id),
+        None => feed_pin_name(principal.receipt_namespace().as_bytes(), hold_id),
     }
-    name.update(b"\0");
-    name.update(hold_id.to_be_bytes());
-    name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above

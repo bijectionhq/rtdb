@@ -34,6 +34,7 @@ use crate::{
     witness::{WitnessEvidence, WitnessSelection},
 };
 
+mod retention;
 mod source;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
@@ -57,7 +58,7 @@ pub struct MemoryDatabase {
     id: [u8; 16],
     key: [u8; 32],
     head: u64,
-    birth: u64,
+    retention: retention::Retention,
     root: bool,
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
@@ -119,7 +120,7 @@ impl MemoryDatabase {
     ) -> Self {
         let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new() })]);
         Self {
-            id, key, head: birth, birth, root, state, history, erasures,
+            id, key, head: birth, retention: retention::Retention::at(birth), root, state, history, erasures,
             receipts: BTreeMap::new(), restores: Vec::new(), erase_receipts: BTreeMap::new(), dropped: false,
         }
     }
@@ -134,10 +135,21 @@ impl MemoryDatabase {
         Head { cut: LogCut { log: LogId::of(DatabaseId(self.id)), through: Version(position) }, time }
     }
 
-    fn retained(&self, position: u64) -> Result<&State> {
+    fn require_live(&self) -> Result<()> {
         if self.dropped {
             let kind = Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound);
             return Err(Anomaly::from_code(kind.code(), "The memory database is dropped"));
+        }
+        Ok(())
+    }
+
+    fn retained(&self, position: u64) -> Result<&State> {
+        self.require_live()?;
+        if position < self.retention.floor {
+            use rtdb_value::error::{Code, CUT_RETIRED, NotFoundKind};
+            let code = Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));
+            return Err(Anomaly::from_code(code, "The read cut is below the floor in force")
+                .with_context("position", position.into()).with_context("floor", self.retention.floor.into()));
         }
         if let Some(&(cap, marker)) = self.restores.iter().rev().find(|&&(cap, marker)| cap < position && position < marker) {
             return Err(Anomaly::cut_undone(self.id, marker, cap, self.history.get(&cap).and_then(|entry| entry.state.time).map(|time| time.0)));
@@ -155,7 +167,9 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(kind.code(), "A fork requires a distinct database identity"));
         }
         let state = Arc::clone(&self.history[&at].state);
-        Ok(Self::born(id, token_key, at, false, state, Arc::clone(&self.erasures)))
+        let mut child = Self::born(id, token_key, at, false, state, Arc::clone(&self.erasures));
+        self.retention.fork(at, &mut child.retention);
+        Ok(child)
     }
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
@@ -173,6 +187,7 @@ impl MemoryDatabase {
 
     pub fn drop_database(&mut self) {
         self.dropped = true;
+        self.retention = retention::Retention::default();
         self.state = Arc::default();
         self.history.clear();
         self.receipts.clear();
@@ -257,6 +272,12 @@ impl MemoryDatabase {
             let kind = Kind::Incorrect(IncorrectKind::Invalid);
             Anomaly::from_code(kind.code(), "The new memory cut must advance both position and time")
         })
+    }
+
+    fn publish_control(&mut self, position: u64, time: Timestamp) {
+        let mut state = self.state.as_ref().clone();
+        state.time = Some(time);
+        self.publish(position, state, IndexDelta::new(), BTreeMap::new());
     }
 
     fn publish(&mut self, position: u64, state: State, delta: IndexDelta, changes: BTreeMap<TableName, TableChanges>) {
@@ -577,7 +598,7 @@ impl Predecessor for PredecessorView<'_> {
             .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
     }
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
-        if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.birth) }); }
+        if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
         self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).map(|(_, _, changes)| changes).ok_or(ChangeError::Unavailable)
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
@@ -657,6 +678,59 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn memory_reclaim_stops_at_live_hold_until_release() {
+        use rtdb_value::{error::NotFoundKind, history_pin::FeedHoldRequest};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first fox", b"one")]);
+        let held = db.cut();
+        apply(&mut db, 3, vec![put(1, "second fox", b"one")]);
+
+        let hold = FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10) };
+        let recorded = db.hold_feed(hold, b"reader", Timestamp(4)).unwrap();
+        assert!(recorded.basis.position() > held.basis.position());
+        assert_eq!(db.hold_feed(FeedHoldRequest { until: Timestamp(15), ..hold }, b"reader", Timestamp(5)).unwrap(), recorded);
+        assert_eq!(db.hold_feed(hold, b"reader", Timestamp(6)).unwrap(), recorded);
+        assert_eq!(db.cut().system_time, Timestamp(5));
+
+        apply(&mut db, 20, vec![put(2, "third fox", b"two")]);
+        db.witness_time(Timestamp(14));
+        assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
+        assert_eq!(hits(&db, Some(held.basis.position())).len(), 1);
+        db.unhold_feed(7, b"another reader", Timestamp(21)).unwrap();
+        assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
+
+        db.unhold_feed(7, b"reader", Timestamp(21)).unwrap();
+        let latest = db.cut();
+        assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
+        let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22))).err().unwrap();
+        assert_eq!(retired.kind, Kind::NotFound(NotFoundKind::CutRetired));
+    }
+
+    #[test]
+    fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
+        use rtdb_value::history_pin::FeedHoldRequest;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let after = db.cut();
+        apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+        let birth = db.cut();
+        let child = db.fork([2; 16], birth.basis.position(), [8; 32]).unwrap();
+        db.hold_feed(FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4) },
+            b"reader", Timestamp(3)).unwrap();
+        let head = db.cut();
+
+        assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), after);
+        db.witness_time(Timestamp(4));
+        db.witness_time(Timestamp(3));
+        assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), birth);
+        drop(child);
+        assert_eq!(db.reclaim(Version(head.basis.position())).unwrap(), head);
     }
 
     #[test]

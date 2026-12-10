@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{error::{Anomaly, Code, IncorrectKind, Kind, Overload, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+use crate::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Overload, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
@@ -63,4 +63,25 @@ pub fn fold_pin(name: &str, pin: HeldPin, held: Option<HeldPin>, count: usize, l
             "the database's pin quota is full; retry once a pin is released or expires")),
         None => Ok(pin),
     }
+}
+
+/// The typed data-plane hold request, before binding it to an authenticated principal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeedHoldRequest {
+    pub database: DatabaseId,
+    pub client_id: u64,
+    pub after: Version,
+    pub until: Timestamp,
+}
+
+/// The history register name of a client's hold under its authenticated principal.
+pub fn feed_pin_name(principal: &[u8], hold_id: u64) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut name = Sha256::new();
+    name.update(b"rtdb.adapter.v1.hold\0");
+    name.update(principal);
+    name.update(b"\0");
+    name.update(hold_id.to_be_bytes());
+    name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }

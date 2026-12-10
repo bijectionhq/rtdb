@@ -1,40 +1,12 @@
-use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeMap;
 
 use rtdb_database::history::{ReadFloorRefusal, check_read_floor};
-use rtdb_value::{coord::{DatabaseId, HistoryFloor, Version}, id::TableRef, timestamp::Timestamp};
-use tonic::Status;
+use rtdb_value::{coord::{HistoryFloor}, id::TableRef, timestamp::Timestamp};
 
 use crate::protocol::{
     Outcome,
-    proto::{Cut, Empty, HoldRequest, ReadRequest, refusal},
+    proto::{Cut, Empty, ReadRequest, refusal},
 };
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FeedHoldRequest {
-    pub database: DatabaseId,
-    pub client_id: u64,
-    pub after: Version,
-    pub until: Timestamp,
-}
-
-impl TryFrom<HoldRequest> for FeedHoldRequest {
-    type Error = Status;
-
-    fn try_from(request: HoldRequest) -> Result<Self, Self::Error> {
-        let database = DatabaseId::from_slice(&request.database_id)
-            .ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))?;
-        let until = request
-            .until_micros
-            .ok_or_else(|| invalid_request_status("missing adapter hold expiry"))?;
-        Ok(Self {
-            database,
-            client_id: request.hold_id,
-            after: Version(request.after),
-            until: Timestamp(until),
-        })
-    }
-}
 
 /// Check the read cut against the complete floor map at its authenticated
 /// admission head. An unavailable floor map refuses reads that select tables.
@@ -94,29 +66,6 @@ mod tests {
             }],
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn adapter_feed_hold_requires_a_database_id_and_deadline() {
-        let mut request = HoldRequest::default();
-        assert_eq!(
-            FeedHoldRequest::try_from(request.clone())
-                .unwrap_err()
-                .message(),
-            "adapter database id must be 16 bytes"
-        );
-        request.database_id = bytes::Bytes::from_static(&[5; 16]);
-        assert_eq!(
-            FeedHoldRequest::try_from(request.clone())
-                .unwrap_err()
-                .message(),
-            "missing adapter hold expiry"
-        );
-        request.until_micros = Some(-1);
-        assert_eq!(
-            FeedHoldRequest::try_from(request).unwrap().until,
-            Timestamp(-1)
-        );
     }
 
     #[test]

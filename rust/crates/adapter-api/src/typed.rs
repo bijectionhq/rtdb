@@ -14,6 +14,7 @@ use tonic::Status;
 use crate::{data::v1 as proto, status::invalid_request_status};
 
 pub mod rows;
+mod retention;
 mod answer;
 mod encode;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, sealed_answer_to_wire};

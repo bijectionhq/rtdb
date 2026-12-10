@@ -197,6 +197,8 @@ entity ReplayCursor {
 
 entity FeedHold {
     -- A hold (rtdb.data.v1 Hold, a client's Pin { after }): one named history pin on the one database it names, logged as its own control record, never as part of a submit.
+    -- The embedded database records the same principal-scoped hold, renewal and release on its own cut line and takes witnessed time from its caller.
+    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live holds and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking it refuses BasisRetired when after is below the restorable floor or past the head: a client that reads at cut c and then holds { after: c } learns from the hold's answer whether c was still held, and its recorded cut is the hold's own record, after c.
     -- It holds until the folded keeper-witnessed lower bound on now reaches until, never by a node's clock; a repeat at the same after renews to a later until, and the same hold id at another after refuses HoldConflict.
