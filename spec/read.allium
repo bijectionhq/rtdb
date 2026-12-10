@@ -369,8 +369,9 @@ entity FollowedRead {
     -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
     -- once that head is at or above min_cut, and never below it.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
-    -- Bounded admission reads the restorable floor and family closure in force now, independent of the replica's applied cut.
-    -- AtLeast and Exact refuse a bound below that floor; a granted capture uses the member's current durable masks.
+    -- Bounded admission reads the active head register and durable family closure before waiting for replica apply.
+    -- AtLeast and Exact refuse CutRetired when the requested bound or selected cut is below the observed floor, including when the follower has yet to fold a raise its writer already answered.
+    -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
     -- A follower that has not applied the read's cut within the read's bounded wait refuses BasisAhead, to be retried.
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on

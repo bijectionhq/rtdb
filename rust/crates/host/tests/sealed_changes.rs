@@ -392,6 +392,60 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 }
 
 #[tokio::test]
+async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
+    use rtdb_cell::database_handle::{DatabaseHandle, ReadConsistency};
+    use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
+    use tokio_util::sync::CancellationToken;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let db = Db(Uuid::from_u128(31));
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let submit = |retry: u8, ops| adapter::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+        retry_key: vec![retry; 16],
+        guards: vec![],
+        ops,
+        alternative: None,
+        within: None,
+    };
+    let (older, _) = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    clock.store(200, Ordering::SeqCst);
+    let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"u")]),
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.park().await.unwrap();
+    drop(writer);
+
+    let follower = Arc::new(DatabaseHandle::follow(cell.reader(db.0).await).await.unwrap());
+    let stale = follower.follower_head().unwrap().cut();
+    let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let below = older.basis.position();
+    let query = rtdb_cell_api::protocol::typed_wire::query(&count_at(db, below).queries[0]).unwrap();
+    let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
+    let bounded = |at, min_cut| {
+        let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
+        attachment.adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &cancellation)
+    };
+    assert!(bounded(Some(below), None).await.is_ok());
+    assert!(bounded(None, Some(below)).await.is_ok());
+
+    let writer = cell.writer(db.0, 2).await;
+    let raised = writer.raise_floor(newer.basis.position()).await.unwrap();
+    assert!(raised.floor.position > below);
+    assert_eq!(follower.follower_head().unwrap().cut(), stale);
+    for (at, min_cut) in [(Some(below), None), (None, Some(below))] {
+        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::CUT_RETIRED);
+    }
+}
+
+#[tokio::test]
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_cell::database_handle::{DatabaseHandle, ReadConsistency, read_progress::InflightBasis};
     use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};

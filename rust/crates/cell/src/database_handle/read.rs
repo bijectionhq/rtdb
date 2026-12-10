@@ -58,10 +58,13 @@ pub struct ReadAdmission {
 }
 
 impl ReadAdmission {
+    /// The floor read from the live head register by [`DatabaseHandle::admit_replica_read`].
+    pub fn floor_in_force(&self) -> Option<u64> { self.floor }
+
     pub fn require_cut(&self, position: u64) -> Result<()> {
-        if self.floor.is_some_and(|floor| position < floor) {
+        if let Some(floor) = self.floor.filter(|floor| position < *floor) {
             return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The read cut is below the floor in force")
-                .with_context("position", position.into()));
+                .with_context("position", position.into()).with_context("floor", floor.into()));
         }
         Ok(())
     }
@@ -98,12 +101,16 @@ impl ReplicaRead {
 }
 
 impl DatabaseHandle {
-    /// Admits a non-fresh read against the floor and family closure in force now. The returned masks include the
-    /// member's durable resolution even when the captured replica has not folded it. A member still owing a
-    /// resolution cannot supply its own exact masks, so its read is refused retryably.
+    /// The shared admission for historical and followed reads. It takes the floor from the live head register
+    /// before a bounded read waits for apply, and checks both its requested and selected cuts against that floor.
+    /// The capture uses the member's current durable family masks, even before its replica folds them.
+    /// A member still owing a resolution refuses retryably.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
-        let floor = self.writes.read_floor_in_force().await?;
         let masks = self.writes.read_masks().await?;
+        let floor = self.writes.read_floor_in_force().await?;
+        if self.follows() && floor.is_none() {
+            return Err(follower_unavailable());
+        }
         let admitted = ReadAdmission { floor, masks };
         if let Some(position) = requested {
             admitted.require_cut(position)?;

@@ -216,10 +216,14 @@ impl MultiFollower {
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let head = self.follower_head()?;
+                let admission = self.serving.handle.admit_replica_read(Some(basis.position())).await?;
+                let head = admission.mask(&self.follower_head()?);
                 let placement = head.shard_placement();
                 if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
-                    let parts = self.serving.handle.follower_shard_heads().await?;
+                    let mut parts = self.serving.handle.follower_shard_heads().await?;
+                    for part in &mut parts {
+                        part.head = admission.mask(&part.head);
+                    }
                     return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis)).await.map(drop);
                 }
                 rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
