@@ -1057,3 +1057,40 @@ async fn a_cross_shard_write_with_a_family_closed_unit_is_a_refuse_everywhere() 
     }
     assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await, "no shard wrote its row");
 }
+
+/// SHARD-v2 R1 for X2: a cross-shard decision at version `v` reads every other shard at `v - 1`. Once a raise folded
+/// (home's gating global, acknowledged by every shard), a decision whose `v - 1` lies below the floor is refused
+/// CutRetired, not answered from retired history, and one whose `v - 1` is the floor reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it_reads() {
+    use crate::multi::shard::writer::PeerContext;
+
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let registry = Arc::new(Registry::default());
+    for writer in &writers {
+        registry.0.lock().unwrap().insert(writer.shard(), writer.reader());
+    }
+    let below = writers[0].transact(&[delete(b"one", Place::Home)]).await.remove(0).unwrap().basis.position();
+    let floor = writers[0].transact(&[delete(b"two", Place::Home)]).await.remove(0).unwrap().basis.position();
+    assert!(below < floor);
+    let time = writers[0].head().cut().system_time;
+    let raise = rtdb_history::Entry::new(vec![
+        rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(floor), time: time.0 })
+            .unwrap().into_untyped(),
+    ]).unwrap();
+    database.home.begin_global_sections(raise).await.unwrap().commit().await.unwrap();
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+    }
+
+    let peers = registry as Arc<dyn PeerReads>;
+    let port = database.port(ShardId(1)).await;
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
+    let decision = |before: u64| PeerContext {
+        own: ShardId(1), peers: &peers, port: &port, before: Version(before), time: Some(Timestamp(time.0 + 1)),
+        memory: MemoryBudget::new(1 << 20),
+    };
+    let refused = decision(below).state_at(ShardId::HOME, &buffers).await.err().expect("a read of retired history is refused");
+    assert_eq!(refused.code.name, crate::errors::CUT_RETIRED.name);
+    decision(floor).state_at(ShardId::HOME, &buffers).await.unwrap_or_else(|error| panic!("a read at the floor is answered: {error:?}"));
+}

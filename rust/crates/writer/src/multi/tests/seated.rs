@@ -3407,3 +3407,40 @@ async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
     assert_eq!((clamp.shard, clamp.at, raised.raised_to), (Some(1), at.0, at.0));
     drop(pin);
 }
+
+/// SHARD-v2 R1 at every read path of a shard: after a raise folded on the idle shard 1, a read below the floor is refused
+/// CutRetired through the shard's reader, the reads of every shard, and a pinned cut, and a read at the floor or above it
+/// is answered, a fresh read included.
+#[tokio::test]
+async fn every_read_path_of_an_idle_shard_refuses_below_the_raised_floor_and_answers_at_it() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
+    let high = writer.shard_transact(&placed_put(3, 3, "high", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let (below, floor) = (Version(low.basis.position()), Version(high.basis.position()));
+
+    writer.raise_floor(floor.0).await.unwrap();
+    let reads = writer.sharded().unwrap().reads();
+    let one = reads.readers.get(&ShardId(1)).unwrap();
+    let shard_one = std::collections::BTreeSet::from([ShardId(1)]);
+
+    assert_eq!(one.require_not_retired(below).unwrap_err().code.name, crate::errors::CUT_RETIRED.name);
+    assert_eq!(reads.require_not_retired(below).unwrap_err().code.name, crate::errors::CUT_RETIRED.name);
+    assert_eq!(reads.pin_cut(&shard_one, below).await.unwrap_err().code.name, crate::errors::CUT_RETIRED.name);
+    one.require_not_retired(floor).unwrap();
+    reads.require_not_retired(floor).unwrap();
+    reads.require_not_retired(Version(floor.0 + 1)).unwrap();
+    drop(reads.pin_cut(&shard_one, floor).await.unwrap());
+    let fresh = reads.fresh(&shard_one, None).await.unwrap();
+    assert!(fresh.version >= floor, "a fresh read answers at or above the floor");
+}

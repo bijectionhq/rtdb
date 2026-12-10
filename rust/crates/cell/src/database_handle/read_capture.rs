@@ -93,6 +93,11 @@ impl CapturedHead {
         self.0.catalog().fold().read_floor()
     }
 
+    /// The history floor raise this head folded, if any (`RaiseFloor`): its position and the time of its batch.
+    pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
+        self.0.meta.raised_floor()
+    }
+
     pub fn has_label_history(&self) -> bool {
         self.0.meta.has_visibility_history()
     }

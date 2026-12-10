@@ -119,6 +119,8 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
         }
         ReadPoint::Head | ReadPoint::Linearizable => fresh.version.0,
     };
+    // SHARD-v2 R1: every read at a version below the floor in force is refused CutRetired, as a pinned cut is.
+    reads.require_not_retired(rtdb_value::coord::Version(version))?;
     cuts_at(heads, storage, version, version, selector).await
 }
 
@@ -172,7 +174,15 @@ pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, se
             latest.min(complete)
         }
     };
+    rtdb_writer::shard::retired_below(follower_floor_in_force(&heads), rtdb_value::coord::Version(version))?;
     cuts_at(heads, storage, version, complete, selector).await
+}
+
+/// The history floor in force now as a follower knows it (SHARD-v2 A13, R1): the highest raise any shard's head the
+/// follower folded holds. The one function every shard follower read path takes "the floor in force now" from
+/// ([`complete_cuts`]); `rt-raise-2`'s follower mechanism replaces its body, and no caller changes.
+pub fn follower_floor_in_force(heads: &[(ShardId, CapturedHead)]) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
+    heads.iter().filter_map(|(_, head)| head.raised_floor()).max_by_key(|raised| raised.position)
 }
 
 fn incomplete(complete: u64) -> Anomaly {

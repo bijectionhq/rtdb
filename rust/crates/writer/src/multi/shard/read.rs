@@ -254,6 +254,10 @@ impl ShardReader {
         self.progress.head().and_then(|head| head.meta.raised_floor())
     }
 
+    /// Refuses [`crate::errors::CUT_RETIRED`] a read of this shard's published state at `at` below the floor it folded
+    /// ([`ShardReader::raised_floor`]): the check of a read that goes to one shard's reader and holds no [`ShardReads`].
+    pub fn require_not_retired(&self, at: Version) -> Result<()> { retired_below(self.raised_floor(), at) }
+
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
     /// Mark.
@@ -457,14 +461,7 @@ impl ShardReads {
     /// Refuses [`crate::errors::CUT_RETIRED`] a read at the version `at` below the history floor in force now
     /// ([`ShardReads::floor_in_force`]): an exact or pinned read of a version a raise retired, whatever state the shard
     /// it reads had folded at `at`.
-    pub fn require_not_retired(&self, at: Version) -> Result<()> {
-        match self.floor_in_force() {
-            Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,
-                "A read below the history floor is refused: the history below it is retired")
-                .with_context("floor", raised.position.into())),
-            _ => Ok(()),
-        }
-    }
+    pub fn require_not_retired(&self, at: Version) -> Result<()> { retired_below(self.floor_in_force(), at) }
 
     /// A fresh read of `shards` ([`fresh_across`]): the version every one answers at, and the state each published once
     /// it was complete through it. One shard is its own fresh read, which never waits on another. A shard no writer
@@ -473,11 +470,24 @@ impl ShardReads {
         let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
             .collect::<Result<Vec<ShardReader>>>()?;
         let version = fresh_across(&readers, basis).await?;
+        self.require_not_retired(version)?;
         let heads = readers.iter().map(|reader| {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
             Ok(ShardHead { shard: reader.shard(), head })
         }).collect::<Result<Vec<ShardHead>>>()?;
         Ok(FreshRead { version, heads })
+    }
+}
+
+/// SHARD-v2 R1 at every shard: a read at the version `at` is refused [`crate::errors::CUT_RETIRED`] when it lies below the
+/// history floor `floor`, the raise in force. A read at the floor is answered, as the unsharded read at its floor is.
+/// The one rule every read path of a shard applies, live, sealed, exact or a follower's.
+pub fn retired_below(floor: Option<rtdb_fold_persisted::history::RaisedFloor>, at: Version) -> Result<()> {
+    match floor {
+        Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,
+            "A read below the history floor is refused: the history below it is retired")
+            .with_context("floor", raised.position.into())),
+        _ => Ok(()),
     }
 }
 
@@ -489,6 +499,15 @@ pub(super) fn not_running(shard: ShardId) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_below_the_raised_floor_is_refused_cut_retired_and_a_read_at_it_is_answered() {
+        let raised = rtdb_fold_persisted::history::RaisedFloor { position: 7, time: Timestamp(70) };
+        assert_eq!(retired_below(Some(raised), Version(6)).unwrap_err().code.name, crate::errors::CUT_RETIRED.name);
+        retired_below(Some(raised), Version(7)).unwrap();
+        retired_below(Some(raised), Version(8)).unwrap();
+        retired_below(None, Version(0)).unwrap();
+    }
 
     #[test]
     fn a_pin_holds_the_shard_s_floor_at_its_lowest_version_until_every_pin_there_drops() {

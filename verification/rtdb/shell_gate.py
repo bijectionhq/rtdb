@@ -3160,6 +3160,50 @@ class ShellTests(unittest.TestCase):
             'Code::new("rtdb.shard/floor-unacked", Kind::Busy(BusyKind::Busy))',
             ('Code::new("rtdb.shard/floor-unacked", Kind::Fault(FaultKind::Internal))',))
 
+    def test_every_read_path_of_a_shard_refuses_below_the_history_floor(self):
+        shell = "floor-reads"
+        self.check_rejected_replacements(
+            shell, "a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1)",
+            "Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,",
+            ("Some(raised) if at.0 <= raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,",
+             "Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_UNDONE,"))
+        self.check_rejected_replacements(
+            shell, "the reads of every shard and one shard's reader take their floor through the one rule (SHARD-v2 R1)",
+            "retired_below(self.raised_floor(), at) }",
+            ("Ok(()) }",))
+        self.check_rejected_replacements(
+            shell, "the reads of every shard and one shard's reader take their floor through the one rule (SHARD-v2 R1)",
+            "retired_below(self.floor_in_force(), at) }",
+            ("Ok(()) }",))
+        self.check_rejected_replacements(
+            shell, "a fresh read of shards answers at a version at or above the floor in force (SHARD-v2 R1)",
+            "self.require_not_retired(version)?;\n        let heads = readers.iter()",
+            ("let heads = readers.iter()",))
+        self.check_rejected_replacements(
+            shell, "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)",
+            "reader.require_not_retired(self.before)?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)",
+            "retired_below(head.meta.raised_floor(), self.before)?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "a coordinator refuses a decision whose v-1 lies below the floor it folded (SHARD-v2 R1, X2)",
+            "retired_below(head.meta.raised_floor(), peers.before)?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)",
+            "reads.require_not_retired(rtdb_value::coord::Version(version))?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "a follower's read across shards is refused CutRetired below the floor it knows, taken from the one follower seam (SHARD-v2 R1)",
+            "rtdb_writer::shard::retired_below(follower_floor_in_force(&heads), rtdb_value::coord::Version(version))?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "the follower's floor in force now is the highest raise any folded shard head holds, the seam rt-raise-2 replaces (SHARD-v2 A13)",
+            ".max_by_key(|raised| raised.position)",
+            (".min_by_key(|raised| raised.position)",))
+
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
         home = "writer_history_floor: history_floor,"

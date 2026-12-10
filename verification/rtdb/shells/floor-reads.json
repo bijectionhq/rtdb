@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1)": "Some\\(raised\\)\\s+if\\s+at\\.0\\s+<\\s+raised\\.position\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,",
+        "the reads of every shard and one shard's reader take their floor through the one rule (SHARD-v2 R1)": "fn\\s+require_not_retired\\(&self,\\s+at:\\s+Version\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+retired_below\\(self\\.raised_floor\\(\\),\\s+at\\)\\s+\\}[\\s\\S]*?fn\\s+require_not_retired\\(&self,\\s+at:\\s+Version\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+retired_below\\(self\\.floor_in_force\\(\\),\\s+at\\)\\s+\\}",
+        "a fresh read of shards answers at a version at or above the floor in force (SHARD-v2 R1)": "let\\s+version\\s+=\\s+fresh_across\\(&readers,\\s+basis\\)\\.await\\?;\\s+self\\.require_not_retired\\(version\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)": "reader\\.require_not_retired\\(self\\.before\\)\\?;[\\s\\S]*?retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+self\\.before\\)\\?;",
+        "a coordinator refuses a decision whose v-1 lies below the floor it folded (SHARD-v2 R1, X2)": "retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+peers\\.before\\)\\?;\\s+let\\s+cut\\s+=\\s+head\\.cut\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/sharded_read.rs"
+      ],
+      "require": {
+        "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",
+        "a follower's read across shards is refused CutRetired below the floor it knows, taken from the one follower seam (SHARD-v2 R1)": "retired_below\\(follower_floor_in_force\\(&heads\\),\\s+rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+complete,\\s+selector\\)",
+        "the follower's floor in force now is the highest raise any folded shard head holds, the seam rt-raise-2 replaces (SHARD-v2 A13)": "heads\\.iter\\(\\)\\.filter_map\\(\\|\\(_,\\s+head\\)\\|\\s+head\\.raised_floor\\(\\)\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\)"
+      }
+    }
+  ]
+}

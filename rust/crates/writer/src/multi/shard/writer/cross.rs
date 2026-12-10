@@ -44,7 +44,7 @@ use super::super::super::writer::{FEATURES, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
 use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
-use super::super::read::{READ_PATIENCE, ShardReader};
+use super::super::read::{READ_PATIENCE, ShardReader, retired_below};
 use super::super::xacts::XactEnd;
 use super::entry::{Kind, Ready};
 use super::{READMISSIONS, ShardWriter, home_only, row_places, stream_record};
@@ -73,14 +73,14 @@ pub trait PeerReads: Send + Sync {
 }
 
 /// The peer reads of one decision at version `before + 1`: every shard other than `own` read exactly at `before`.
-pub(super) struct PeerContext<'a> {
-    pub(super) own: ShardId,
-    pub(super) peers: &'a Arc<dyn PeerReads>,
-    pub(super) port: &'a Arc<dyn ShardPort>,
-    pub(super) before: Version,
+pub(in crate::multi::shard) struct PeerContext<'a> {
+    pub(in crate::multi::shard) own: ShardId,
+    pub(in crate::multi::shard) peers: &'a Arc<dyn PeerReads>,
+    pub(in crate::multi::shard) port: &'a Arc<dyn ShardPort>,
+    pub(in crate::multi::shard) before: Version,
     /// The decision's granted time: every version at or below `before` took an earlier one (V1).
-    pub(super) time: Option<Timestamp>,
-    pub(super) memory: Arc<MemoryBudget>,
+    pub(in crate::multi::shard) time: Option<Timestamp>,
+    pub(in crate::multi::shard) memory: Arc<MemoryBudget>,
 }
 
 impl PeerContext<'_> {
@@ -88,8 +88,12 @@ impl PeerContext<'_> {
     /// `before` (V5), its writer's published head plus the frames of its stream home forwards above that head, a share
     /// folding at its slot. Where the head lies above `before`, it is read by MVCC at `before`, under the decision's
     /// time. The writer's own grant requests are not waited on: a participant's writer may be waiting on this very slot.
-    async fn state_at(&self, shard: ShardId, buffers: &Arc<BufferPool>) -> Result<(TransactState, Cut)> {
+    ///
+    /// A decision whose `before` lies below the history floor the participant folded is refused
+    /// [`crate::errors::CUT_RETIRED`] (SHARD-v2 R1): never answered from retired history, before or after the wait.
+    pub(in crate::multi::shard) async fn state_at(&self, shard: ShardId, buffers: &Arc<BufferPool>) -> Result<(TransactState, Cut)> {
         let reader = self.peers.peer(shard).ok_or_else(|| not_running(shard))?;
+        reader.require_not_retired(self.before)?;
         let complete = async {
             let mut pause = FIRST_PAUSE;
             // X2: home's Mark through `before`, then its completeness answer, as a participant on another machine is
@@ -107,6 +111,7 @@ impl PeerContext<'_> {
         })??;
         for _ in 0..HEAD_RACES {
             let head = reader.head().ok_or_else(|| not_running(shard))?;
+            retired_below(head.meta.raised_floor(), self.before)?;
             let after = Version(head.cut().basis.position());
             let forwarded = self.port.forwarded(shard, after, Version(u64::MAX)).await?;
             // The writer trims what home forwards only above a head it published first: an unchanged head means every
@@ -184,6 +189,8 @@ pub(super) async fn resolve_across(
         return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
     };
     let head = pipeline.read_head(request)?;
+    // The coordinator folded every raise below its grant (A13): a decision whose `v - 1` lies below the floor is refused.
+    retired_below(head.meta.raised_floor(), peers.before)?;
     let cut = head.cut();
     let mut keys = pipeline.read_keys(request, None);
     let mut reads: Option<ReadSet> = None;

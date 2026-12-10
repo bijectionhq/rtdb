@@ -57,6 +57,8 @@ mod entry;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::PeerReads;
+#[cfg(test)]
+pub(in crate::multi::shard) use cross::PeerContext;
 pub use entry::ShardRequest;
 use entry::{Kind, Ready};
 
