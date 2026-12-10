@@ -11,6 +11,10 @@
 //! - past what is free, every other owner's headroom is folded back at the same cut, and the batch writes every block it moved;
 //! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`].
 //!
+//! A bound on a governed table is an R45 constraint over the labels its scope fixes (every label, where its scope fixes none): a
+//! batch that moves one its writer's clearance does not dominate is refused [`Refusal::ConstraintAboveWriter`] before any bound is
+//! judged, so it learns nothing of whether a spend fits.
+//!
 //! A row the judge needs and the predecessor has not read answers [`Refusal::BoundUnread`]: the resolver reads it and judges the
 //! whole batch again at the same cut, so the outcome is the one serial execution gives. A refund or a credit is never refused.
 //!
@@ -24,7 +28,7 @@ use rtdb_budget::escrow::bound::{self as ledger, BlockRow, BoundRow, Judged};
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
-    model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
+    model::{IndexKind, PLACE, Row, TableDef, TableName, TotalBound, Value},
     submit::{Predecessor, Refusal, Write},
 };
 
@@ -78,9 +82,32 @@ impl From<Refusal> for Unread {
     fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
 }
 
+/// The domain an R45 constraint covers, which its writer's clearance must dominate (SHARD-v2 R59, R45): for a bound on a governed
+/// table, the label its scope fixes, or every label where the scope holds no label column.
+struct Domain {
+    governed: bool,
+    label: Option<Vec<u8>>,
+}
+
+impl Domain {
+    /// The domain of a bound over `scope`, judged on a table whose label column is `column` (`None`: an ungoverned table), for a
+    /// row of its scope group.
+    fn of(column: Option<&str>, scope: &[String], row: &Row) -> Self {
+        let label = column.filter(|column| scope.iter().any(|scoped| scoped == column)).and_then(|column| match column {
+            PLACE => Some(row.place.clone()),
+            column => match row.columns.get(column) {
+                Some(Value::Binary(label)) => Some(label.clone()),
+                _ => None,
+            },
+        }).filter(|label| !label.is_empty());
+        Self { governed: column.is_some(), label }
+    }
+}
+
 /// What one bound holds at the cut as the judge has read and moved it.
 struct Held {
     max: u64,
+    domain: Domain,
     /// Each owner's signed net change of the bound in this batch.
     spends: BTreeMap<u64, i128>,
     parent: Option<BoundRow>,
@@ -90,8 +117,8 @@ struct Held {
 }
 
 impl Held {
-    fn new(max: u64) -> Self {
-        Self { max, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false, moved: BTreeSet::new() }
+    fn new(max: u64, domain: Domain) -> Self {
+        Self { max, domain, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false, moved: BTreeSet::new() }
     }
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
@@ -168,13 +195,19 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         };
         let after = overlay.stored(table, key)?;
         let owner = view.view.bound_owner(table, key);
+        let label = overlay.label_column(table);
         for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
             for (row, sign) in [(before.as_ref(), -1i128), (after.as_ref(), 1)] {
                 let Some(row) = row else { continue };
-                let entry = held.entry(BoundKey::of(table, total.index, total.bound, row)).or_insert_with(|| Held::new(total.bound.max));
+                let entry = held.entry(BoundKey::of(table, total.index, total.bound, row))
+                    .or_insert_with(|| Held::new(total.bound.max, Domain::of(label, &total.bound.scope, row)));
                 *entry.spends.entry(owner).or_insert(0) += sign * quantity(total.bound, row);
             }
         }
+    }
+    // R45: every bound the batch moves is cleared before any is judged, so no fit/full bit reaches a writer it is above.
+    for state in held.values().filter(|state| state.spends.values().any(|delta| *delta != 0)) {
+        view.visibility.require(state.domain.governed, state.domain.label.as_deref()).map_err(|_| Refusal::ConstraintAboveWriter)?;
     }
     let mut unread = Vec::new();
     for (key, state) in &mut held {

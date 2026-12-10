@@ -157,6 +157,8 @@ rule CommitTransaction {
 -- The batch is refused CapacityExceeded only after that reclaim, so the refusal holds exactly when the bounded quantity plus the change exceeds the maximum; refunds and credits are never refused.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
 -- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
+-- A bound on a governed table is an R45 constraint like the others: its domain is the label its scope fixes, or every label where its scope holds no label column.
+-- Every bound a batch moves is cleared against the writer before any is judged, so a writer whose clearance does not dominate it is refused ConstraintAboveWriter and never learns whether the spend fits.
 
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.

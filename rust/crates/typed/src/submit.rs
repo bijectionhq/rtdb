@@ -656,6 +656,11 @@ pub enum Refusal {
     /// A write would take a declared total above its bound's maximum (SHARD-v2 R59, R45): judged at the commit, only after every
     /// other owner's headroom was folded back at one cut. It discloses the one fit/full bit and nothing of the total.
     CapacityExceeded,
+    /// A write moves a bound its writer's clearance does not dominate (SHARD-v2 R59, R45): a bound on a governed table is a constraint
+    /// over the labels its scope fixes, every label where its scope fixes none. Judged before any bound is, so the writer learns
+    /// nothing of whether the spend fits. An admission refusal, answered without a record, as [`Self::ProtectedRowUnreadable`] is.
+    #[serde(skip)]
+    ConstraintAboveWriter,
     /// Not an answer: the judge needs the bound rows at these storage keys, which the predecessor has not read. The resolver reads
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
@@ -665,7 +670,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
         match self {
-            Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
+            Self::At { .. } | Self::ProtectedRowUnreadable | Self::ConstraintAboveWriter | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
         }
     }

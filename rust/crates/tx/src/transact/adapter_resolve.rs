@@ -1509,6 +1509,8 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
+        // A bound above the writer's clearance (SHARD-v2 R59, R45) answers as every other R45 constraint does, before any fit is judged.
+        Err(Refusal::ConstraintAboveWriter) => return Err(super::candidate::constraint_above_writer()),
         Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
     };
     let batch = match resolution {

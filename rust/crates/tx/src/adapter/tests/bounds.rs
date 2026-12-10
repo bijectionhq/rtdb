@@ -217,3 +217,55 @@ fn no_submission_defines_or_writes_the_bound_tables() {
     assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(bound::bound_blocks_table())])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 });
 }
+
+/// `seats` governed by its `tenant` label (SHARD-v2 R59, R45), its bound over `scope`: `tenant` fixes one label per bound, none spans
+/// every label. Full: two rows at tenant `low`, the bound at 2.
+fn governed(scope: &[&str]) -> View {
+    let mut def = bounded(2, "");
+    def.columns.push(ColumnDef { name: "tenant".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    let bound = TotalBound { sum: String::new(), max: 2, scope: scope.iter().map(|name| (*name).to_owned()).collect() };
+    def.indexes[0].kind = IndexKind::Total {
+        group_by: vec!["tenant".to_owned()], sums: vec!["amount".to_owned()], keeps_erased: false,
+        overflow: Default::default(), on_expire: Default::default(), bound: Some(bound.clone()),
+    };
+    let tenant = |mut row: Row| {
+        row.columns.insert("tenant".to_owned(), Value::Binary(b"low".to_vec()));
+        row
+    };
+    let rows = [tenant(seat(b"a", 1)), tenant(seat(b"b", 1))];
+    let mut view = View { definitions: [(seats(), Defined::fresh(def))].into(), ..View::default() };
+    view.label_columns.insert(seats(), "tenant".to_owned());
+    for row in &rows {
+        view.rows.insert((seats(), row.key()), vec![row.clone()]);
+    }
+    let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]);
+    with_parent(&mut view, &key, &BoundRow { max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
+    with_block(&mut view, &key, 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
+    view
+}
+
+fn put_tenant_seat(id: &[u8]) -> Mutation {
+    let Mutation::Put { table, mut row } = put_seat(id, 1) else { unreachable!("a put") };
+    row.columns.insert("tenant".to_owned(), Term::Value(Value::Binary(b"low".to_vec())));
+    Mutation::Put { table, row }
+}
+
+fn judge_as(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, ops: Vec<Mutation>) -> Result<Resolution, Refusal> {
+    let at = rtdb_value::timestamp::Timestamp(NOW);
+    rtdb_typed::judge::SubmitJudge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
+}
+
+#[test]
+fn a_bound_above_the_writers_clearance_refuses_constraint_above_writer_before_its_fit_is_judged() {
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+    let cleared = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision();
+    let spans = governed(&[]);
+    assert_eq!(judge_as(&spans, &cleared(b"low"), vec![put_tenant_seat(b"c")]).unwrap_err(), Refusal::ConstraintAboveWriter,
+        "a bound over every label is above a writer cleared for one: refused before the full bound could answer CapacityExceeded");
+    assert_eq!(decide(&spans, &submit(vec![put_tenant_seat(b"c")])).unwrap_err(), Refusal::CapacityExceeded, "an unrestricted writer learns the fit");
+    let fixed = governed(&["tenant"]);
+    assert_eq!(judge_as(&fixed, &cleared(b"low"), vec![put_tenant_seat(b"c")]).unwrap_err(), Refusal::CapacityExceeded,
+        "a bound whose scope fixes the writer's own label is within its clearance");
+    assert_eq!(judge_as(&fixed, &cleared(b"high"), vec![put_tenant_seat(b"c")]).unwrap_err(), Refusal::ConstraintAboveWriter,
+        "a bound at another label is above the writer");
+}

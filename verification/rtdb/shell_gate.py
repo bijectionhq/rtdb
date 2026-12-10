@@ -8592,7 +8592,8 @@ class ShellTests(unittest.TestCase):
              "if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }",
              "cause"),
             ("an already located or protected-row refusal keeps its original disclosure",
-             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,", "Self::At { .. } | Self::BoundUnread { .. } => self,"),
+             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::ConstraintAboveWriter | Self::BoundUnread { .. } => self,",
+             "Self::At { .. } | Self::ConstraintAboveWriter | Self::BoundUnread { .. } => self,"),
             ("the public submission reply carries the refusal site alongside the existing reason",
              "refusal_site = site.map(|site| site as i32);", "refusal_site = None;"),
             ("a counter created from zero starts with its supplied erasure units",
@@ -10001,6 +10002,28 @@ class ShellTests(unittest.TestCase):
              "|| *table == deadlines || *table == parents;", ("|| *table == deadlines;",)),
             ("a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)",
              "return Ok(Decided::Missed(owners));", ("return Ok(Decided::Answered(Err(error.clone())));",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_bound_on_a_governed_table_is_cleared_as_an_r45_constraint_before_its_fit_is_judged(self):
+        shell = "bound-judge"
+        domain = "a bound on a governed table covers the label its scope fixes, and every label where its scope fixes none (SHARD-v2 R59, R45)"
+        for law, original, mutants in (
+            ("a bound above its writer's clearance is refused ConstraintAboveWriter before any bound is judged, so no fit/full bit reaches it (SHARD-v2 R59, R45)",
+             "view.visibility.require(state.domain.governed, state.domain.label.as_deref()).map_err(|_| Refusal::ConstraintAboveWriter)?;",
+             ("let _ = view.visibility.require(state.domain.governed, state.domain.label.as_deref());",
+              "view.visibility.require(false, state.domain.label.as_deref()).map_err(|_| Refusal::ConstraintAboveWriter)?;",
+              "view.visibility.require(state.domain.governed, state.domain.label.as_deref()).map_err(|_| Refusal::CapacityExceeded)?;")),
+            (domain, "let label = column.filter(|column| scope.iter().any(|scoped| scoped == column))", ("let label = column",)),
+            (domain, "Self { governed: column.is_some(), label }", ("Self { governed: false, label }",)),
+            ("a bound above the writer answers as every other R45 constraint does (SHARD-v2 R59, R45)",
+             "Err(Refusal::ConstraintAboveWriter) => return Err(super::candidate::constraint_above_writer()),",
+             ("Err(Refusal::ConstraintAboveWriter) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),",)),
+            ("a bound above the writer reaches data.v1 as Refusal.constraint_above_writer (SHARD-v2 R59, R45)",
+             "tx::Refusal::ConstraintAboveWriter => Reason::ConstraintAboveWriter(Empty {}),",
+             ("tx::Refusal::ConstraintAboveWriter => Reason::CapacityExceeded(Empty {}),",)),
+            ("a refusal for a bound above the writer is an admission refusal, never recorded (SHARD-v2 R59, R45)",
+             "| Refusal::ConstraintAboveWriter | Refusal::BoundUnread { .. } => {", ("| Refusal::BoundUnread { .. } => {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
