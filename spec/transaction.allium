@@ -558,9 +558,12 @@ entity BoundedRetraction {
 
 rule ApplyBoundedRetract {
     -- Resolve the half-open valid-time interval at the assigned commit time.
-    -- A retract writes a tombstone only when an authorized live slice of the row in the selected arm overlaps its interval.
+    -- Read the row's slices from the ordered predecessor with earlier writes of the selected arm overlaid.
+    -- Write a tombstone for each intersection with an authorized slice live at commit.
+    -- Gaps and expired slices receive no tombstone.
+    -- If the selected arm has no writes or operation results, the request validates at the predecessor.
     -- The tombstone preserves the surviving slices and earlier system cuts.
-    -- An interval covering the commit instant ends the removed row's predecessor deadlines.
+    -- A tombstone covering the commit instant ends the removed row's predecessor deadlines.
     -- A deadline edit in the batch sees the resulting row at the commit instant.
     when: BoundedRetractionJudged(retract)
     ensures:

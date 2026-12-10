@@ -614,6 +614,14 @@ impl ValidTime {
     pub fn overlaps(&self, other: &Self) -> bool {
         self.to.is_none_or(|to| other.from < to) && other.to.is_none_or(|to| self.from < to)
     }
+
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let to = match (self.to, other.to) {
+            (Some(left), Some(right)) => Some(left.min(right)),
+            (left, right) => left.or(right),
+        };
+        Self::new(self.from.max(other.from), to)
+    }
 }
 
 /// Whether a row expiring at `expires` (`None`: never) is live at `at` ([`Row::live_at`]).

@@ -67,9 +67,10 @@ Compaction's horizon rewrite reclaims the versions the sweep supersedes once the
 A put or add whose resulting row is already expired at the commit refuses `Expired` (`rtdb.data.v1.Refusal.Expired`, `ConflictKind::Expired`, `ERROR_KIND_CONFLICT_EXPIRED`), and inside `Condition::Adds` the same case is false; `Submit.within` bounds a late write to its window.
 A row-deadline set or move arms only a row present at the commit, in the batch's own overlay at its commit time: a row the batch puts or adds to counts, and one never put, one the batch removes (in either order) or one expired then refuses the batch `RowAbsent` (`rtdb.data.v1.Refusal.RowAbsent`, `ConflictKind::RowAbsent`, `ERROR_KIND_CONFLICT_ROW_ABSENT`).
 `Mutation.retract` names one placed row and a half-open valid-time interval with literal or commit-relative bounds.
-The judge resolves the bounds at ordering and writes a tombstone over the interval when it intersects the row's authorized live slices in the selected arm.
-The tombstone preserves the outer slices with their original data and units, as well as history at cuts preceding the retract.
-A retract covering the commit instant cancels the ordered predecessor's armed deadlines and records those before-images in the normal cancellation receipt.
+The judge resolves the bounds at ordering and intersects them with the row's authorized live slices at the ordered predecessor, overlaid with earlier writes of the selected arm.
+The resulting tombstones preserve gaps, expired slices, surviving portions with their original data and units, and history at cuts preceding the retract.
+A tombstone covering the commit instant cancels the ordered predecessor's armed deadlines and records those before-images in the normal cancellation receipt.
+A selected arm with no writes or recorded operation results validates at the predecessor.
 For a Program-generation guard, submit an `Unchanged` guard on the exact catalog row by table, place and `_id`, with valid time `All` and the cut at which the Program generation was pinned.
 A change to that catalog record uses the ordinary assertion conflict and its guard ordinal.
 `rtdb_tx::publication` encodes an immutable typed part with no independent time or receipt key.

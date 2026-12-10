@@ -1553,7 +1553,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                         ops.iter().any(|op| match op {
                             adapter::Mutation::Retract { table: target, place, id, from, to } => target == table
                                 && rtdb_value::place::row_key(place, id) == *key
-                                && adapter::Instant::retract_interval(*from, *to, receipt.system_time) == Some(*valid),
+                                && adapter::Instant::retract_interval(*from, *to, receipt.system_time)
+                                    .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
                             _ => false,
                         })
                     }

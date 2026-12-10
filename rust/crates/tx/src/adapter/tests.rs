@@ -17,6 +17,7 @@ use rtdb_typed::{
     },
 };
 use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
+use super::SubmitFrame;
 
 
 
@@ -1068,6 +1069,38 @@ fn a_retract_outside_the_commit_instant_keeps_the_rows_deadlines() {
         else { panic!("writes") };
     assert_eq!(writes.len(), 1);
     assert!(cancelled.is_empty());
+}
+
+#[test]
+fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them() {
+    let mut view = holding_deadlines(&[b"a"]);
+    let def = &mut view.definitions.get_mut(&table()).unwrap().def;
+    def.valid_time = true;
+    def.expires = true;
+    let key = row_key(b"home", b"a");
+    let rows = view.rows.get_mut(&(table(), key.clone())).unwrap();
+    let original = rows.pop().unwrap();
+    rows.extend([
+        Row { valid: ValidTime { from: 135, to: Some(170) }, ..original.clone() },
+        Row { valid: ValidTime { from: 110, to: Some(130) }, expires: Some(120), ..original.clone() },
+        Row { valid: ValidTime { from: 90, to: Some(110) }, ..original },
+    ]);
+    let request = submit(vec![Mutation::Retract {
+        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        from: Some(Instant::At(100)), to: Some(Instant::CommitTime { plus_micros: 30 }),
+    }]);
+    let Resolution::Append(batch) = decide(&view, &request).unwrap() else { panic!("append") };
+    let BatchOutcome::Writes { writes, cancelled, .. } = batch.outcome() else { panic!("writes") };
+    assert_eq!(writes, &[(100, 110), (135, 150)].map(|(from, to)| Write::Delete {
+        table: table(), key: key.clone(), valid: DeleteValidTime::Interval(ValidTime { from, to: Some(to) }),
+    }));
+    assert!(cancelled.is_empty());
+    assert_eq!(SubmitFrame::decode(&batch.encode_frame().unwrap()).unwrap().outcome(), batch.outcome());
+    let only_gap = submit(vec![Mutation::Retract {
+        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        from: Some(Instant::At(110)), to: Some(Instant::At(135)),
+    }]);
+    assert!(matches!(decide(&view, &only_gap), Ok(Resolution::Validated { branch: Branch::Primary, .. })));
 }
 
 #[test]

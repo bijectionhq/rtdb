@@ -798,16 +798,18 @@ fn materialize<'v, V: Predecessor>(
                 }
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
                 let key = row_key(place, id);
-                let mut overlaps = false;
+                let mut intervals = BTreeSet::new();
                 for row in overlay.slices(table, &key)?.iter()
-                    .filter(|row| row.live_at(identity.time.0) && row.valid.overlaps(&valid))
+                    .filter(|row| row.live_at(identity.time.0))
                 {
-                    judged.require_label(overlay.label_column(table), row)?;
-                    overlaps = true;
+                    if let Some(overlap) = row.valid.intersection(valid) {
+                        judged.require_label(overlay.label_column(table), row)?;
+                        intervals.insert(overlap);
+                    }
                 }
-                if overlaps {
-                    emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::Interval(valid) });
-                }
+                emitted.extend(intervals.into_iter().map(|valid| Write::Delete {
+                    table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid),
+                }));
             }
             Mutation::Add(add) => {
                 let def = overlay.defined(&add.table)?;
@@ -1036,6 +1038,11 @@ impl SubmitJudge {
                 position,
             },
         )?;
+        if let BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
+            && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
+        {
+            return Ok(Resolution::Validated { head, branch });
+        }
         Ok(Resolution::Append(PreparedBatch {
             predecessor: head,
             position,
