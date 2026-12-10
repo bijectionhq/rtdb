@@ -132,6 +132,7 @@ rule CarrySectionsThroughFlushAndMerge {
     -- with it; a filtered fork's birth file carries the sections derived from its rows alone.
     -- Stage 5: a merge carries its inputs' sections, merged and netted at or below its horizon, split by output: each
     -- entry goes with the output holding the event that wrote it, so a file's section holds exactly its own rows' entries.
+    -- A surviving total slice asserted by a later commit follows the event that split it.
     -- The head sections and the live files' sections together hold every entry.
     when: SectionsPublished(state, carried)
 

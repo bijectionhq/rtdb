@@ -183,8 +183,9 @@ impl Written {
 }
 
 /// Which of a merge's outputs (`written`, in publication order; `None` where the merge writes one output and tracks
-/// nothing) carries `entry`: the output holding the event that wrote it. An assertion was written by its own version; a
-/// retraction by the first event (lowest ordinal) of its row at its system time. An entry whose writing event the merge
+/// nothing) carries `entry`: the output holding the event that wrote it. An original assertion follows its version.
+/// A retraction or a surviving slice asserted in a later commit follows the row at that commit's system time.
+/// An entry whose writing event the merge
 /// did not keep (one an erase in the same row hid, whose version every read masks) goes with the row's newest kept
 /// event, and with the last output, the current one, where the merge kept none of the row.
 pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize {
@@ -193,8 +194,10 @@ pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize
     let iid = Iid(entry.version.iid);
     let version = (entry.version.system_from, entry.version.ordinal);
     let writer = match entry.sign {
-        Sign::Plus => held(written, |output| output.events.contains(&(iid, version.0, version.1)).then_some(version)).next(),
-        Sign::Minus => held(written, |output| output.first_at(iid, entry.time).map(|ordinal| (entry.time, ordinal)))
+        Sign::Plus if entry.time == version.0 => {
+            held(written, |output| output.events.contains(&(iid, version.0, version.1)).then_some(version)).next()
+        }
+        Sign::Plus | Sign::Minus => held(written, |output| output.first_at(iid, entry.time).map(|ordinal| (entry.time, ordinal)))
             .min_by_key(|(order, _)| *order),
     };
     writer.or_else(|| held(written, |output| output.newest(iid)).max_by_key(|(order, _)| *order))
@@ -234,6 +237,7 @@ mod tests {
         let outputs = [written(&[(1, 10, 0)]), written(&[(1, 20, 0), (2, 30, 0)])];
         assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs), 0, "an assertion goes with its version");
         assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &outputs), 1, "a retraction goes with the event that ended it");
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Plus), &outputs), 1, "a surviving fragment goes with the event that split its slice");
         assert_eq!(carrier(&entry(1, 20, 20, Sign::Plus), &outputs), 1);
         assert_eq!(carrier(&entry(2, 5, 5, Sign::Plus), &outputs), 1, "an entry whose event was not kept goes with its row's newest");
         assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs), 1, "a row the merge kept none of goes with the last output");

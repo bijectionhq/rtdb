@@ -51,7 +51,9 @@ The writer derives them at apply from the row it writes and the before-image it 
   An `erased: true` total whose contributions have no surviving versions still belongs to the caller's counter-row protocol.
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
-  A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output: each entry goes with the output holding the event that wrote it (an assertion with its own version, a retraction with its row's first event at its system time), so every file's section holds exactly the entries its own rows wrote.
+  A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output.
+  An original assertion follows its version.
+  A retraction or an assertion of a surviving slice in a later commit follows its row's first event at that commit's system time.
   An entry whose writing event the merge dropped (a version an erase in its row hid, which every read masks) goes with its row's newest kept event, or with the current output where the merge kept none of the row.
   Where an input's section of an index is missing or damaged, no output carries one of that index, and reads derive each output's again.
 - A file's section is a pure function of the file's rows and their rows' retained history (`SectionDerivation`, implemented by the typed store as `TypedDerivation` over `derive_file`): each event applies in commit order over the versions before it, and only the file's own events emit, at their own position and system time.
