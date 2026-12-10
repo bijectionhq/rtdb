@@ -136,6 +136,12 @@ impl Sharded {
         let request = ground.directory().prepare_publish_across(
             &holdings, id, manifest, tail.as_ref(), within, visibility.clone(), home.snapshot(),
         ).await?;
+        // R56 seam: a Publish that erases by unit carries the erase as its `Xact.scoped`, under a scoped grant home has not yet
+        // granted any coordinator; it is refused before any owner is held.
+        if !crate::staging::scoped_erase_units(&request).is_empty() {
+            return Err(Anomaly::from_code(crate::errors::PUBLISH_SCOPED_ERASE,
+                "A Publish that erases by unit carries a scoped erase, which no coordinator is granted yet"));
+        }
         // The pages of every owner's settlement are opened by the share that installs them: their keyring is published first.
         ground.pages.finish().await?;
         // The owners the decision involves: every owner its rows land at, and every owner that settles. A publication all of

@@ -34,6 +34,10 @@ pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(
 /// A system `Xact` (SHARD-v2 R59) answered what the escrow's judge never answers a movement of bounds: neither applied, validated
 /// nor refused for capacity.
 pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", Kind::Fault(FaultKind::Internal));
+/// A Publish whose decision erases by unit (SHARD-v2 R37, R56 §5.1): its `Xact` must carry the erase as `Xact.scoped`
+/// (`ScopedErase { units, plan, resolves }`), under the plan home's write-ahead `ScopedGrant` freezes (K4, K5), which no
+/// coordinator is granted yet. Refused before any owner is held, and lifted where the scoped grant is driven.
+pub const PUBLISH_SCOPED_ERASE: Code = Code::new("rtdb.shard/publish-scoped-erase", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The shard runtime was started twice.
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported(UnsupportedKind::Unsupported));

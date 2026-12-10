@@ -6729,6 +6729,11 @@ class ShellTests(unittest.TestCase):
              "Some(held) if held != part => return Err(moved()),", ("Some(held) if held.digest == [0; 32] => return Err(moved()),",)),
             ("a Publish across owners binds the whole manifest of every holding (SHARD-v2 R37)",
              "if whole.is_empty() || manifest(&whole) != expected { return Err(moved()); }", ("if whole.is_empty() { return Err(moved()); }",)),
+            ("a Publish that erases by unit is refused before any owner is held until its Xact carries the scoped erase (SHARD-v2 R56 §5.1)",
+             "if !crate::staging::scoped_erase_units(&request).is_empty() {", ("if false {",)),
+            ("a Publish's scoped erase names the units of both arms (SHARD-v2 R56 §5.1)",
+             "let arms = submit.ops.iter().chain(submit.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));",
+             ("let arms = submit.ops.iter();",)),
             ("a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)",
              "if !self.is_sharded() && self.options.shards.get() != 1 {", ("if self.options.shards.get() != 1 {",)),
         ):

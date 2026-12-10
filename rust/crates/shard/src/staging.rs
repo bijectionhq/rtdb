@@ -55,6 +55,19 @@ pub(crate) fn judge_owner_settlement(head: &HeadState, settlement: &OwnerSettlem
     Ok(())
 }
 
+/// The units a Publish's decision would close by an erase by unit, by digest, in either arm (SHARD-v2 R56 §5.1): what its
+/// `Xact` carries as `Xact.scoped` once the coordinator is granted a scoped erase. Staged parts never carry an erase (a Stage
+/// refuses one), so only the Publish's terminal part can. Empty for every Publish today's runtime commits.
+pub(crate) fn scoped_erase_units(request: &rtdb_tx::transact::GuardedWrite) -> Vec<[u8; 32]> {
+    let Some((_, submit)) = request.adapter_submit() else { return Vec::new() };
+    let arms = submit.ops.iter().chain(submit.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));
+    let units: BTreeSet<[u8; 32]> = arms.filter_map(|op| match op {
+        rtdb_typed::submit::Mutation::Erase(erase) => Some(erase.units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0)),
+        _ => None,
+    }).flatten().collect();
+    units.into_iter().collect()
+}
+
 /// The staging-root edits among `sections`, a control frame of a shard's own stream (SHARD-v2 R37).
 pub(crate) fn staging_sections(sections: &rtdb_history::Entry) -> impl Iterator<Item = &rtdb_history::Section> {
     sections.sections().iter().filter(|section| section.family() == <StagingRootEdit as Schema>::NAME)
@@ -77,6 +90,19 @@ mod tests {
 
     fn span(start: u64, last: u64) -> PartCell {
         PartCell::range(rtdb_value::cell::CellRange::new(start, Some(last + 1)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_publish_names_the_units_its_terminal_erase_closes_and_nothing_else() {
+        use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
+        let submit = |ops: Vec<Mutation>| rtdb_tx::transact::GuardedWrite::adapter([1; 32], Submit {
+            database_id: [2; 32], retry_key: vec![3; 16], guards: Vec::new(), ops, alternative: None, within: None,
+        });
+        assert!(scoped_erase_units(&submit(Vec::new())).is_empty());
+        let erase = Mutation::Erase(EraseUnits { units: [b"u".to_vec(), b"v".to_vec()].into(), permit: [7; 32], hold: None });
+        let units = scoped_erase_units(&submit(vec![erase]));
+        assert_eq!(units.len(), 2);
+        assert!(units.contains(&rtdb_value::unit_digest::UnitDigest::of(b"u").0));
     }
 
     #[test]

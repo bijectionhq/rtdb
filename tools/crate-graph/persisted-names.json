@@ -1579,6 +1579,7 @@
    "rtdb.shard/place-split",
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",
+   "rtdb.shard/publish-scoped-erase",
    "rtdb.shard/read-empty",
    "rtdb.shard/readmit",
    "rtdb.shard/root-unlisted",

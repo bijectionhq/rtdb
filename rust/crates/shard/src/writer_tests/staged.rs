@@ -96,3 +96,20 @@ async fn an_abandonment_across_owners_releases_every_owner_s_parts_once() {
     assert!(writer.stage_publication_part(admission, id, PartKey { cell: inside(), name: vec![2] }, None, empty()).await.is_err(),
         "a late Stage of the abandoned key is refused at every owner");
 }
+
+/// SHARD-v2 R56 seam: a Publish whose terminal part erases by unit carries a scoped erase no coordinator is granted yet; it is
+/// refused before any owner is held, and every owner keeps its parts. Guessed fixture: the terminal part's erase op.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_that_erases_by_unit_waits_for_the_scoped_grant_and_settles_nothing() {
+    use rtdb_typed::submit::{EraseUnits, Mutation};
+    let cell = Cell::new();
+    let (writer, admission, id) = two_shards(&cell).await;
+    let staged = writer.stage_publication_part(admission, id.clone(), PartKey { cell: outside(), name: vec![1] }, None, empty()).await.unwrap();
+    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None });
+    let tail = Part::new(Vec::new(), vec![erase], None).unwrap();
+    let refused = writer.publish_publication(
+        admission, id, staged.manifest, Some(tail), None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly,
+    ).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PUBLISH_SCOPED_ERASE);
+    assert!(charged(&writer, ShardId::HOME).await > 0, "the staged part is kept");
+}
