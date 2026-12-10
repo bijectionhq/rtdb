@@ -1,5 +1,5 @@
 -- allium: 3
--- The SQL row-local search scalar and its per-owner side-index acceleration.
+-- The SQL row-local search scalar and signed search sections.
 -- Wave 46 I4 removes caller-supplied statistics.
 -- The admitted corpus and ranking of the typed index are specified by index.allium.
 
@@ -14,7 +14,6 @@ enum StatisticsMode {
 enum DeclineReason {
     not_covered
     over_budget
-    damaged
 }
 
 value SearchDefinition {
@@ -38,22 +37,16 @@ value SearchResultRow {
 
 entity SearchIndex {
     definition: SearchDefinition
-    owner_view: catalog/OwnerView
-    artefact_ready: Boolean
-    erased_since_build: Boolean
+    table_generation: Integer
+    projection_identity: Bytes
     last_decline: DeclineReason?
-
-    invariant RebuildOnlyStructuresReportBuilding {
-        -- A term directory cannot retract one entity's contribution; after an erase it reports building until rebuilt.
-        -- Exact ranking never needs it: its scores come from their arguments.
-        erased_since_build implies not artefact_ready
-    }
 }
 
 -- MATCH, SEARCH_SCORE and term inspection parse the same grammar at SQL evaluation.
 -- BM25 scores each distinct concrete token referenced in positive polarity and sums its contribution once.
--- The SQL side index evaluates covered exact conjunctions and phrases from posting positions under the same grammar.
--- Other grammar shapes use scalar evaluation.
+-- A signed term intersection nominates candidates for conjunctions and phrases.
+-- The SQL scalar validates each candidate against the full grammar.
+-- A signed document section includes rows whose score is zero or null.
 
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
 -- Capacity refusal is reported as OverBudget and the partition uses the exact route.
@@ -68,40 +61,19 @@ entity SearchIndex {
 ---- Rules
 
 rule DefineSearchIndex {
-    -- Declaring a search index records its definition and generation in the captured catalog.
+    -- The admitted catalog exposes the declaration once activated.
     when: SearchIndexDefined(idx, def)
     requires: def.generation > 0
 
     ensures:
         idx.definition = def
-        idx.artefact_ready = false
-        idx.erased_since_build = false
-}
-
-rule PublishSearchArtefact {
-    -- A search artefact becomes ready only for the exact current OwnerView with no intervening erase.
-    when: SearchArtefactPublished(idx, view)
-    requires: view == idx.owner_view and not idx.erased_since_build
-
-    ensures:
-        idx.artefact_ready = true
-}
-
-rule EraseInvalidatesSearchArtefact {
-    when: SearchTableErased(idx, next_view)
-    requires: next_view != idx.owner_view
-
-    ensures:
-        idx.owner_view = next_view
-        idx.artefact_ready = false
-        idx.erased_since_build = true
 }
 
 rule SearchCandidatesNarrowExactResolution {
-    -- Candidate-superset instance of read.CandidatesNarrowResolution: every visible matching row at the cut
-    -- is in the candidate set when covered, and uncovered or damaged partitions decline to exact scan.
+    -- Each visible match has a nominated IID at the admitted cut.
+    -- The shared section read authenticates or repairs its files and applies the version erase mask.
     when: SearchScanExecuted(idx, snapshot, candidates, visible_matches, results)
-    requires: (idx.artefact_ready implies (for iid in visible_matches: candidates.contains(iid)))
+    requires: (for iid in visible_matches: candidates.contains(iid))
         and (for iid in visible_matches: not snapshot.erased_iids.contains(iid))
 
     ensures:
@@ -109,9 +81,9 @@ rule SearchCandidatesNarrowExactResolution {
             results[i].score >= results[i + 1].score
 }
 
-rule DeclineUncoveredOrDamagedPartition {
+rule DeclineUnsupportedSearchShape {
     when: SearchPartitionDeclined(idx, reason)
-    requires: reason == not_covered or reason == over_budget or reason == damaged
+    requires: reason == not_covered or reason == over_budget
 
     ensures:
         idx.last_decline = reason

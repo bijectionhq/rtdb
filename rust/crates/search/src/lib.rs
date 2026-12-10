@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 
-//! Bitemporal full-text search: per-owner Format 17 packed `CowTree` search files and passive side-index ports.
-//! Behavioural spec: `dev/doc/fts.allium`.
+//! Bitemporal SQL search claims over signed document and term sections.
+//! Behavioural spec: `spec/search.allium`.
 
 pub mod file;
 #[allow(dead_code)]

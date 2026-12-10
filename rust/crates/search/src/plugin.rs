@@ -2,19 +2,22 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy};
-use rtdb_fold_persisted::index::sql::SEARCH_KIND;
-use rtdb_format::{
-    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
-    event::PutText,
-};
+use rtdb_fold_persisted::index::sql::{SEARCH_KIND, captured_sections};
+use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
+use rtdb_typed::index::{
+    projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId},
+    section::{IndexRead, ScanDirection, SignedEntry},
+};
 use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics}, spec::SearchSpec};
 use rtdb_value::{
-    error::{Anomaly, BusyKind, Kind, Result},
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
-    order::{Direction, OrderBound, OrderKey, TotalF64},
+    index_key::{ordered_bytes, ordered_place, prefix_range},
+    order::{Direction, OrderBound, OrderKey, OwnedOrderKey, TotalF64},
+    time::TemporalBounds,
     value::Value,
 };
 
@@ -250,6 +253,29 @@ fn find_search_predicate<'a>(
 
 pub struct SearchReader;
 
+fn term_entries<'read, 'section>(
+    read: &'read IndexRead<'section>, term: &str, bounds: TemporalBounds, now: i64,
+) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
+    let mut prefix = ordered_place(b"");
+    prefix.push(TEXT_TERM);
+    ordered_bytes(term.as_bytes(), &mut prefix);
+    read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+}
+
+fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
+    let ([frequency, length, _, _], []) = entry.payload.as_chunks::<4>() else {
+        return Err(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL search section payload"));
+    };
+    Ok((u32::from_be_bytes(*frequency), u32::from_be_bytes(*length)))
+}
+
+fn check_cancellation(partition: &PartitionReadContext<'_>) -> Result<()> {
+    if partition.cancellation.is_cancelled() {
+        return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search read cancelled"));
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl IndexReader for SearchReader {
     fn kind(&self) -> KindId { SEARCH_KIND }
@@ -262,294 +288,93 @@ impl IndexReader for SearchReader {
     ) -> Result<ReadOutcome> {
         let spec = SearchSpec::decode(&declaration.spec)?;
         let payload = SearchClaimPayload::decode(&claim.payload)?;
-        let Some(col_idx) = declaration
-            .columns
-            .iter()
-            .position(|c| c == &payload.column)
-            .and_then(|idx| u16::try_from(idx).ok())
-        else {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        };
-        if partition.snapshot().trie_catalog().fork_capped() {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        }
+        let ordinal = declaration.columns.iter().position(|column| column == &payload.column)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
+        let text = partition.parameters.resolve_fixed_text(&payload.query)?;
+        let Ok(query) = Query::analyzed(spec.analyzer, text) else { return Ok(ReadOutcome::Decline(Decline::NotCovered)); };
+        if !query.supports_postings_intersection() { return Ok(ReadOutcome::Decline(Decline::NotCovered)); }
 
-        let query_text = partition.parameters.resolve_fixed_text(&payload.query)?;
-        let Ok(query) = Query::analyzed(spec.analyzer, query_text) else {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        };
-        if !query.supports_postings_intersection() {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        }
-
-        let ordered_scorer = match &claim.shape {
-            ClaimShape::Ordered { descending, nulls_first, .. } => {
-                let scorer = Arc::new(Scorer::new(query.clone(), Statistics::Unit));
-                let Some(rank_scorer) = scorer.for_ranking() else {
-                    return Ok(ReadOutcome::Decline(Decline::NotCovered));
-                };
-                Some((rank_scorer, Direction::new(*descending, *nulls_first)))
-            }
-            ClaimShape::Narrow => None,
-        };
-
-        if query.terms().is_empty() {
-            return match ordered_scorer {
-                None => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(
-                    CandidateIids::from_set(BTreeSet::new(), partition.memory)?,
-                ))),
-                Some(_) => Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(
-                    futures::stream::empty(),
-                )))),
-            };
-        }
-
-        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        };
-        let expected_digest = crate::file::spec_digest(&declaration.columns, &declaration.spec);
-        let tries = partition.snapshot().trie_catalog().current_tries(&declaration.table);
-
-        // Verify complete Format 17 + OwnerView coverage across every live trie of this partition.
-        let mut owners = Vec::with_capacity(tries.len());
-        for trie in tries {
-            let resolved_view = trie.owner_view();
-            let Some(record) = trie.artefacts.iter().find(|record| {
-                record.kind() == SEARCH_KIND.as_str()
-                    && record.typed_format_generation() == Some(SEARCH_FORMAT)
-                    && record.definition_version() == declaration.generation as i64
-                    && record.typed_owner_view() == resolved_view
-            }) else {
-                return Ok(ReadOutcome::Decline(Decline::NotCovered));
-            };
-            let object = trie.artefact_key(&table_entry.slug, record)?;
-            let receipt = match crate::file::SearchReceipt::decode(record.stats()) {
-                Ok(receipt) if receipt.spec_digest == expected_digest => receipt,
-                _ => return Ok(ReadOutcome::Decline(Decline::corrupt(&object))),
-            };
-            owners.push((object, receipt));
-        }
-
-        let mut narrow_iids: BTreeSet<Iid> = BTreeSet::new();
-        let mut ordered_bounds: BTreeMap<Iid, f64> = BTreeMap::new();
-        let mut candidate_charge = partition.memory.reserve(0)?;
-        let allocation = Arc::get_mut(&mut candidate_charge).expect("the reader owns the candidate reservation");
-        let mut charge_candidate = || allocation.grow_to(allocation.bytes().saturating_add(96));
-
-        for (object, receipt) in owners {
-            if partition.cancellation.is_cancelled() {
-                return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search read cancelled"));
-            }
-            let Some(root) = &receipt.root else {
-                continue;
-            };
-
-            // Read headers first to order intersection by ascending doc_freq (never a scorer input).
-            let mut headers = Vec::with_capacity(query.terms().len());
-            let mut missing_term = false;
-            for (term_idx, term) in query.terms().iter().enumerate() {
-                match crate::file::read_term_header(
-                    partition.storage,
-                    object.clone(),
-                    root,
-                    col_idx,
-                    term,
-                    partition.memory,
-                )
-                .await
-                {
-                    Ok(Some(header)) => headers.push((term_idx, term.as_str(), header)),
-                    Ok(None) => {
-                        missing_term = true;
-                        if ordered_scorer.is_none() {
-                            break;
-                        }
-                    }
-                    Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
-                }
-            }
-            if ordered_scorer.is_none() && missing_term {
-                continue;
-            }
-            headers.sort_by_key(|(_, _, header)| header.doc_freq);
-            let mut work_charge = partition.memory.reserve(0)?;
-            let work = Arc::get_mut(&mut work_charge).expect("the reader owns the posting reservation");
-            let map_bytes = match (&ordered_scorer, headers.first()) {
-                (None, Some((_, _, rarest))) => (rarest.doc_freq as usize).saturating_mul(
-                    96 + query.terms().len().saturating_mul(size_of::<Option<&crate::file::Posting>>()),
-                ),
-                (Some(_), _) => headers.iter().map(|(_, _, header)| header.doc_freq as usize)
-                    .fold(0usize, usize::saturating_add).saturating_mul(112),
-                _ => 0,
-            };
-            if work.grow_to(map_bytes).is_err() {
-                return Ok(ReadOutcome::Decline(Decline::OverBudget));
-            }
-
-            let mut loaded_terms: Vec<(usize, crate::file::TermPostings)> = Vec::with_capacity(headers.len());
-            for (term_idx, term, _) in headers {
-                match crate::file::read_term_postings(
-                    partition.storage,
-                    object.clone(),
-                    root,
-                    col_idx,
-                    term,
-                    partition.memory,
-                )
-                .await
-                {
-                    Ok(Some(postings)) => loaded_terms.push((term_idx, postings)),
-                    Ok(None) => {}
-                    Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
-                }
-            }
-
-            match &ordered_scorer {
-                None => {
-                    if loaded_terms.len() != query.terms().len() {
-                        continue;
-                    }
-                    // Group postings per IID across all terms for intersection & phrase verification.
-                    let mut by_iid: BTreeMap<Iid, Vec<Option<&crate::file::Posting>>> = BTreeMap::new();
-                    let (_, first_postings) = &loaded_terms[0];
-                    for posting in &first_postings.postings {
-                        if !crate::file::posting_meets_bounds(posting, partition.bounds) {
-                            continue;
-                        }
-                        let slots = by_iid
-                            .entry(posting.iid)
-                            .or_insert_with(|| vec![None; query.terms().len()]);
-                        slots[loaded_terms[0].0] = Some(posting);
-                    }
-                    for (term_idx, postings) in &loaded_terms[1..] {
-                        for posting in &postings.postings {
-                            if !crate::file::posting_meets_bounds(posting, partition.bounds) {
-                                continue;
-                            }
-                            if let Some(slots) = by_iid.get_mut(&posting.iid) {
-                                slots[*term_idx] = Some(posting);
-                            }
-                        }
-                    }
-                    for (iid, slots) in by_iid {
-                        let matched = query.matches_positioned(|term| {
-                            slots[term].map_or(&[], |posting| posting.positions.as_slice())
-                        });
-                        if matched && !narrow_iids.contains(&iid) {
-                            if charge_candidate().is_err() {
-                                return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                            }
-                            narrow_iids.insert(iid);
+        check_cancellation(partition)?;
+        let range = prefix_range(ordered_place(b""));
+        let held = captured_sections(
+            partition.partition.read(), partition.storage, partition.memory, declaration, ordinal, &range,
+        ).await?;
+        let read = held.read();
+        let now = partition.partition.read().cut().system_time.0;
+        let mut charge = partition.memory.reserve(0)?;
+        let allocation = Arc::get_mut(&mut charge).expect("the reader owns the posting reservation");
+        match &claim.shape {
+            ClaimShape::Narrow => {
+                let mut hits = BTreeMap::<VersionId, usize>::new();
+                for (offset, term) in query.terms().iter().enumerate() {
+                    for entry in term_entries(&read, term, partition.bounds, now) {
+                        check_cancellation(partition)?;
+                        if offset == 0 {
+                            allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                            hits.insert(entry.version, 1);
+                        } else if let Some(seen) = hits.get_mut(&entry.version).filter(|seen| **seen == offset) {
+                            *seen += 1;
                         }
                     }
                 }
-                Some((rank_scorer, _)) => {
-                    // For each IID, sum per-term read-time bounds from `(tf, stored_len)` across matched terms.
-                    let mut owner_bounds: BTreeMap<Iid, BTreeMap<usize, f64>> = BTreeMap::new();
-                    for (term_idx, postings) in &loaded_terms {
-                        for posting in &postings.postings {
-                            if !crate::file::posting_meets_bounds(posting, partition.bounds) {
-                                continue;
-                            }
-                            let bound = crate::file::term_bound(
-                                rank_scorer,
-                                *term_idx,
-                                posting.tf,
-                                posting.stored_len,
-                            );
-                            let entry = owner_bounds
-                                .entry(posting.iid)
-                                .or_default()
-                                .entry(*term_idx)
-                                .or_insert(0.0);
-                            if bound > *entry {
-                                *entry = bound;
-                            }
+                let iids = hits.into_iter().filter(|(_, hits)| *hits == query.terms().len())
+                    .map(|(version, _)| Iid(version.iid)).collect();
+                Ok(ReadOutcome::Answer(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?)))
+            }
+            ClaimShape::Ordered { descending: true, nulls_first, .. } => {
+                // SQL's scalar has the same row-local weights as the bound.
+                let scorer = Arc::new(Scorer::new(query, Statistics::Unit));
+                let Some(rank) = scorer.for_ranking() else { return Ok(ReadOutcome::Decline(Decline::NotCovered)); };
+                let direction = Direction::new(true, *nulls_first);
+                let mut scores = BTreeMap::<VersionId, f64>::new();
+                for (offset, term) in scorer.query().terms().iter().enumerate() {
+                    for entry in term_entries(&read, term, partition.bounds, now) {
+                        check_cancellation(partition)?;
+                        let (frequency, length) = term_counts(entry)?;
+                        let bound = rank.term_bound(offset, frequency, length);
+                        if !scores.contains_key(&entry.version) {
+                            allocation.grow_to(allocation.bytes().saturating_add(96))?;
                         }
-                    }
-                    for (iid, per_term) in owner_bounds {
-                        let sum: f64 = per_term.into_values().sum();
-                        if !ordered_bounds.contains_key(&iid) && charge_candidate().is_err() {
-                            return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                        }
-                        let entry = ordered_bounds.entry(iid).or_insert(0.0);
-                        if sum > *entry {
-                            *entry = sum;
-                        }
+                        *scores.entry(entry.version).or_default() += bound;
                     }
                 }
-            }
-        }
 
-        // Cover live segments in the captured snapshot.
-        for segment in partition.snapshot().iter_segments(&declaration.table) {
-            for (batch, start) in segment.batches_from(0) {
-                let col = batch.view().put_text_column(&payload.column);
-                for offset in start..batch.len() {
-                    if offset % 128 == 0 && partition.cancellation.is_cancelled() {
-                        return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search read cancelled"));
-                    }
-                    let (event, PutText::Utf8(text)) = col.read(offset)? else {
-                        continue;
-                    };
-                    let header = event.header();
-                    if header.valid_time.lower().0 >= partition.bounds.valid_time.upper().0
-                        || header.valid_time.upper().0 <= partition.bounds.valid_time.lower().0
-                        || header.system_from.0 >= partition.bounds.system_time.upper().0
-                    {
-                        continue;
-                    }
-                    match &ordered_scorer {
-                        None => {
-                            if query.matches_text(text) && !narrow_iids.contains(&header.iid) {
-                                if charge_candidate().is_err() {
-                                    return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                                }
-                                narrow_iids.insert(header.iid);
-                            }
-                        }
-                        Some((rank_scorer, _)) => {
-                            let score = rank_scorer.scorer().bm25_text(text);
-                            if score > 0.0 {
-                                let bound = score * (1.0 + 16.0 * f64::EPSILON);
-                                if !ordered_bounds.contains_key(&header.iid) && charge_candidate().is_err() {
-                                    return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                                }
-                                let entry = ordered_bounds.entry(header.iid).or_insert(0.0);
-                                if bound > *entry {
-                                    *entry = bound;
-                                }
-                            }
-                        }
+                let mut documents = ordered_place(b"");
+                documents.push(TEXT_DOCUMENT);
+                let mut leading = BTreeMap::<Iid, OwnedOrderKey>::new();
+                for document in read.entries_bitemporal(&prefix_range(documents), ScanDirection::Forward, partition.bounds, now) {
+                    check_cancellation(partition)?;
+                    let key = document_bound(
+                        scores.remove(&document.version).unwrap_or_default(),
+                        document.summary.length, *nulls_first,
+                    );
+                    let iid = Iid(document.version.iid);
+                    if let Some(prior) = leading.get_mut(&iid) {
+                        if direction.compare_key(&key, prior).is_lt() { *prior = key; }
+                    } else {
+                        allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                        leading.insert(iid, key);
                     }
                 }
-            }
-        }
 
-        match ordered_scorer {
-            None => match CandidateIids::from_set(narrow_iids, partition.memory) {
-                Ok(candidates) => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(candidates))),
-                Err(error) if error.kind == Kind::Busy(BusyKind::ResourceExhausted) => Ok(ReadOutcome::Decline(Decline::OverBudget)),
-                Err(error) => Err(error),
-            },
-            Some((_, direction)) => {
-                let mut entries: Vec<(TotalF64, Iid)> = ordered_bounds
-                    .into_iter()
-                    .map(|(iid, score)| (TotalF64::new(score), iid))
-                    .collect();
-                entries.sort_by(|(a_score, a_iid), (b_score, b_iid)| {
-                    b_score.cmp(a_score).then_with(|| a_iid.cmp(b_iid))
-                });
-                let stream = futures::stream::iter(entries.into_iter().map(move |(score, iid)| {
-                    let _funded = &candidate_charge;
-                    Ok(OrderedEntry {
-                        iid,
-                        bound: OrderBound::new(OrderKey::Float(score), Some(iid), direction),
-                    })
+                let mut entries: Vec<_> = leading.into_iter().collect();
+                entries.sort_by(|(left_iid, left), (right_iid, right)| direction.compare_row(left, *left_iid, right, *right_iid));
+                let stream = futures::stream::iter(entries.into_iter().map(move |(iid, key)| {
+                    let _held = &charge;
+                    Ok(OrderedEntry { iid, bound: OrderBound::new(key, Some(iid), direction) })
                 }));
                 Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(stream))))
             }
+            ClaimShape::Ordered { .. } => Err(Anomaly::from_code(crate::errors::INVALID_CLAIM, "Search bounds require descending scores")),
         }
+    }
+}
+
+fn document_bound(score: f64, length: i64, nulls_first: bool) -> OwnedOrderKey {
+    if length == 0 && nulls_first {
+        OrderKey::Null
+    } else {
+        OrderKey::Float(TotalF64::new(score))
     }
 }
 
@@ -603,6 +428,48 @@ mod tests {
     use super::*;
     use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
     use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+
+    #[test]
+    fn signed_postings_retract_an_old_version_and_zero_scores_keep_a_sound_bound() {
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_typed::index::section::{EraseMask, Section};
+        use rtdb_value::{position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
+
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "docs"),
+            name: "by_body".into(),
+            kind: SEARCH_KIND,
+            columns: vec!["body".into()],
+            partition_columns: vec![],
+            generation: 1,
+            spec: SearchSpec::named("simple", true).unwrap().encode(),
+        };
+        let targets = rtdb_fold_persisted::index::sql::targets(&declaration, 0).unwrap();
+        let put = |at, text: &str| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([1; 16]),
+            system_from: Timestamp(10 * at),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(text.into()))])),
+            recency: None,
+        };
+        let events = [put(1, "fox fox dog"), put(2, "")];
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], 0).unwrap();
+        let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
+        let mask = EraseMask::default();
+        let read = IndexRead::new(&sections, 2, &mask);
+        let at = |time| TemporalBounds {
+            system_time: Interval::from_micros(time, time + 1).unwrap(),
+            valid_time: Interval::ALL,
+        };
+        assert_eq!(term_entries(&read, "fox", at(10), 20).map(|entry| term_counts(entry).unwrap()).collect::<Vec<_>>(), [(2, 3)]);
+        assert!(term_entries(&read, "fox", at(20), 20).next().is_none());
+        assert_eq!(document_bound(0.0, 0, true), OrderKey::Null);
+        assert_eq!(document_bound(0.0, 0, false), OrderKey::Float(TotalF64::new(0.0)));
+    }
 
     fn body_field() -> Field {
         Field {

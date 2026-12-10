@@ -5574,6 +5574,7 @@ dependencies = [
  "rtdb-seal",
  "rtdb-sql",
  "rtdb-text",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "sha2 0.10.9",
