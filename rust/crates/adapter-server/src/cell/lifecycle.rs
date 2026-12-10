@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ enum Request {
     Fork(DecodedFork),
     DiscardFork(DecodedFork),
     Attach(DecodedAttach),
-    Restore(proto::RestoreRequest),
+    Restore(DecodedRestore),
     BindSource(DecodedBindSource),
     UnbindSource(DecodedUnbindSource),
     SealTerminal(proto::SealTerminalRequest),
@@ -218,7 +218,7 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
+    pub(crate) async fn restore(&self, request: DecodedRestore) -> Reply<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
             _ => Err(unavailable()),

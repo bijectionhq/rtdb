@@ -20,7 +20,7 @@ use tonic::Status;
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
-    DecodedReadSuspension, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource, PlacementDecodeError,
+    DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
@@ -1348,8 +1348,8 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
             }
             (database, result)
         }
-        Err(PlacementDecodeError::Malformed(status)) => return Err(status),
-        Err(PlacementDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Create, &error))),
+        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
+        Err(LifecycleDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Create, &error))),
     };
     let outcome = match result {
         Ok(created) => Outcome::Created(created),
@@ -1426,8 +1426,8 @@ pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> 
             }
             (child, result)
         }
-        Err(PlacementDecodeError::Malformed(status)) => return Err(status),
-        Err(PlacementDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Attach, &error))),
+        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
+        Err(LifecycleDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Attach, &error))),
     };
     let outcome = match result {
         Ok(attached) => Outcome::Attached(attached),
@@ -1440,18 +1440,23 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
     use proto::restore_reply::Outcome;
     let verb = Verb::Restore;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::restore(&request)?;
-    let keeps = request.keep_undone.is_some();
-    let scope = request.scope.clone().expect("validated scope");
-    let to = request.to.clone().expect("validated cut");
-    let outcome = match backend.restore(request).await {
-        Ok(done) => {
-            lifecycle::restore_done(&done, &scope, &to, keeps).map_err(post)?;
-            Outcome::Restored(done)
+    let (database, result) = match DecodedRestore::try_from(request) {
+        Ok(decoded) => {
+            let (scope, target, keeps) = (decoded.scope, decoded.target, decoded.keep_name.is_some());
+            let result = backend.restore(decoded).await;
+            if let Ok(done) = &result {
+                lifecycle::restore_done(done, scope, target, keeps).map_err(post)?;
+            }
+            (scope.database_id.0, result)
         }
+        Err(LifecycleDecodeError::Malformed(status)) => return Err(status),
+        Err(LifecycleDecodeError::Invalid { database, error }) => (database.0, Err(backend.refuse_decoding(LifecycleVerb::Restore, &error))),
+    };
+    let outcome = match result {
+        Ok(done) => Outcome::Restored(done),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
-    Ok(proto::RestoreReply { database_id: scope.database_id, outcome: Some(outcome) })
+    Ok(proto::RestoreReply { database_id: Bytes::copy_from_slice(database.as_bytes()), outcome: Some(outcome) })
 }
 
 pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTerminalRequest) -> Result<proto::SealTerminalReply, Status> {

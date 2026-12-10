@@ -17,11 +17,9 @@ pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(Conflic
 pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// The pool refused a feature it does not support; the `feature` context names it.
 pub const POOL_UNSUPPORTED: Code = Code::new("rtdb.multi/pool-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
-pub const RESTORE_CUT: Code = Code::new("rtdb.multi/restore-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_RECEIPT: Code = Code::new("rtdb.multi/restore-receipt", Kind::Fault(FaultKind::Internal));
 pub const RETRY_KEY_REUSED: Code = Code::new("rtdb.multi/retry-key-reused", Kind::Conflict(ConflictKind::KeyConflict));
 pub const ROOT_ADMIN: Code = Code::new("rtdb.cell-api/root-admin", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const SERVING_SCOPE: Code = Code::new("rtdb.multi/serving-scope", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SOURCE_CURSOR: Code = Code::new("rtdb.multi/source-cursor", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SOURCE_SPEC: Code = Code::new("rtdb.multi/source-spec", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SUBSCRIPTION_CURSOR: Code = Code::new("rtdb.adapter/subscription-cursor", Kind::Incorrect(IncorrectKind::Invalid));

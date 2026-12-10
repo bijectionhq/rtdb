@@ -1054,7 +1054,6 @@
    "rtdb.multi/seat",
    "rtdb.multi/seat-epoch",
    "rtdb.multi/seat-refused",
-   "rtdb.multi/serving-scope",
    "rtdb.multi/session-identity",
    "rtdb.multi/session-outcome",
    "rtdb.multi/session-redacted",
@@ -12300,6 +12299,12 @@
     "error.code rtdb.multi/database-class"
    ],
    "reason": "Pass N \u00a73.3: Cell.Create decodes the wire database class once before dispatch; the duplicate domain decoder and its unreachable error code are retired."
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/serving-scope"
+   ],
+   "reason": "Pass N \u00a73.3: Cell.Restore decodes its serving scope and same-database target before dispatch; the duplicate scope decoder and its unreachable error code are retired."
   }
  ]
 }

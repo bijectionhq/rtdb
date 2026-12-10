@@ -19,6 +19,8 @@ Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_d
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
 It retains the invitation while the head is Hot or suspended, wakes a Cold serving database, and settles an invitation for an ended database.
 Restore re-arms inspection from the restored head.
+Cell.Restore decodes the serving scope, same-database target, retry key and optional kept name before lifecycle dispatch.
+The adapter checks the returned predecessor scope and signed rewind evidence against that admission.
 
 ## Pool membership as a log
 

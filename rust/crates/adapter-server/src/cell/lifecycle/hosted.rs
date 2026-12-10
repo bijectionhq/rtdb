@@ -290,21 +290,15 @@ impl LifecycleApi {
                 }
             }
             Request::Restore(req) => {
-                let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
-                let to = restore_target(&req).map_err(|e| refusal(&e))?;
-                let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
-                let keep_as = req
-                    .keep_undone
-                    .as_ref()
-                    .map(|keep| Ok::<_, Anomaly>((DatabaseName::parse(&keep.keep_as)?, Db(uuid::Uuid::new_v4()))))
-                    .transpose()
-                    .map_err(|e| refusal(&e))?;
+                let db = req.scope.database_id;
+                let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
+                let keep_as = req.keep_name.map(|name| (name, Db(uuid::Uuid::new_v4())));
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::Restore {
                     name,
                     pool: self.pool.clone(),
-                    db: scope.database_id,
-                    target_position: to.position,
+                    db,
+                    target_position: req.target.position,
                     keep_as,
                     history_window: None,
                 };
@@ -724,30 +718,10 @@ fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retr
     ForkDiscard { reservation, decision }
 }
 
-fn restore_target(request: &proto::RestoreRequest) -> Result<TerminalCut> {
-    let scope = request.scope.as_ref().ok_or_else(missing_scope)?;
-    let to = request
-        .to
-        .as_ref()
-        .filter(|to| to.database_id == scope.database_id)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT, "Restore requires a cut of the scoped database"))?;
-    Ok(TerminalCut { position: to.position, time_micros: to.time_micros })
-}
-
 fn database_id(bytes: &[u8]) -> Result<Db> {
     uuid::Uuid::from_slice(bytes)
         .map(Db)
         .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))
-}
-
-fn missing_scope() -> Anomaly {
-    Anomaly::from_code(crate::errors::SERVING_SCOPE, "A scoped request names its database and writer epoch")
-}
-
-fn scope_ref(scope: Option<&proto::ScopeRef>) -> Result<ScopeRef> {
-    let scope = scope.ok_or_else(missing_scope)?;
-    let database_id = database_id(&scope.database_id).map_err(|_| missing_scope())?;
-    Ok(ScopeRef { database_id, writer_epoch: scope.writer_epoch })
 }
 
 fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -> proto::TerminalSplit {

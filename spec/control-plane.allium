@@ -619,6 +619,8 @@ rule ResumeDatabaseWithCas {
 }
 
 rule RestoreDatabaseAdvancesWriterEpoch {
+    -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
+    -- The adapter checks the returned rewind evidence against the admitted scope and target.
     -- Restore cites log's segment fence over pass C's writer epoch and handoff, and rewinds row deadlines above cap to re-fire with a new event id.
     -- A slot rekeyed by restore carries the original arming identity and the restore marker that rekeyed it.
     -- A later restore preserves that event only where the marker survives, and preserves its pending fire only where the fire survives too.

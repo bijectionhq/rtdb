@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
-use rtdb_cell::records::Db;
+use rtdb_cell::records::{Db, ScopeRef};
 use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
+use rtdb_value::coord::TerminalCut;
 use tonic::Status;
 
 use crate::protocol::{
@@ -180,17 +181,6 @@ pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option
     Ok(())
 }
 
-pub(crate) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
-    let scope = scope(request.scope.as_ref())?;
-    let cut = request.to.as_ref().ok_or_else(|| invalid_request_status("adapter restore requires an exact cut"))?;
-    require(cut.database_id == scope.database_id, "adapter restore's cut must name the scoped database")?;
-    retry_key(&request.retry_key)?;
-    require(
-        request.keep_undone.as_ref().is_none_or(|keep| !keep.keep_as.is_empty()),
-        "adapter restore keeps the undone head under a name",
-    )
-}
-
 /// A receipt answers the scope asked, under the retry key asked when one was, and fixes its fence cut in the scope's
 /// database with an exact seal that verifies with nothing else: its genesis inlined, signed under that genesis's segment
 /// key, of the batch holding the cut. Only a fence at position zero, which no batch holds, carries none.
@@ -237,8 +227,8 @@ pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> 
     custody_seal(sealed, at)
 }
 
-pub(crate) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, to: &proto::Cut, keeps: bool) -> Result<(), Status> {
-    let database_id = scope.database_id.as_ref();
+pub(crate) fn restore_done(done: &proto::RestoreDone, scope: ScopeRef, to: TerminalCut, keeps: bool) -> Result<(), Status> {
+    let database_id = scope.database_id.0.as_bytes().as_slice();
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
     let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
@@ -292,7 +282,7 @@ pub(crate) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
         (false, None) => true,
         _ => false,
     };
-    if predecessor == scope && placement && marked && kept {
+    if predecessor.writer_epoch == scope.writer_epoch && placement && marked && kept {
         Ok(())
     } else {
         Err(internal("adapter restore returned invalid scopes or cut evidence"))
@@ -302,6 +292,7 @@ pub(crate) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
 #[cfg(test)]
 mod restore_tests {
     use super::*;
+    use crate::cell::decode::{DecodedRestore, LifecycleDecodeError};
 
     #[test]
     fn legacy_restore_by_time_without_a_scope_is_refused() {
@@ -313,7 +304,8 @@ mod restore_tests {
         legacy.extend_from_slice(&[2; 16]);
         legacy.extend_from_slice(&[0x18, 20]);
         let request = proto::RestoreRequest::decode(legacy.as_slice()).unwrap();
-        assert_eq!(restore(&request).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert!(matches!(DecodedRestore::try_from(request), Err(LifecycleDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
     }
 
     #[test]
@@ -321,21 +313,27 @@ mod restore_tests {
         let database_id: bytes::Bytes = vec![1; 16].into();
         let reference = proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 };
         let to = proto::Cut { database_id, position: 0, time_micros: None };
+        let asked = DecodedRestore::try_from(proto::RestoreRequest {
+            scope: Some(reference.clone()),
+            to: Some(to.clone()),
+            retry_key: vec![8; 16].into(),
+            keep_undone: None,
+        }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
-        assert!(restore_done(&done, &reference, &to, false).is_ok());
-        assert!(restore_done(&done, &reference, &to, true).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, true).is_err());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
-        assert!(restore_done(&done, &reference, &to, false).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
             surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None,
         });
-        assert!(restore_done(&done, &reference, &to, false).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
-        assert!(restore_done(&done, &reference, &to, false).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
         use logkeeper_contract::{CellId, DbId, Lsn, PoolId, Predecessor, Signer, chain_base, chain_link};
         let signer = Signer::generate();
@@ -354,13 +352,13 @@ mod restore_tests {
                 certificate: None,
             }),
         });
-        assert!(restore_done(&done, &reference, &to, false).is_ok());
-        let other_cut = proto::Cut { position: 1, ..to.clone() };
-        assert!(restore_done(&done, &reference, &other_cut, false).is_err());
-        let other_epoch = proto::ScopeRef { writer_epoch: 6, ..reference.clone() };
-        assert!(restore_done(&done, &other_epoch, &to, false).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false).is_ok());
+        let other_cut = TerminalCut { position: 1, ..asked.target };
+        assert!(restore_done(&done, asked.scope, other_cut, false).is_err());
+        let other_epoch = ScopeRef { writer_epoch: 6, ..asked.scope };
+        assert!(restore_done(&done, other_epoch, asked.target, false).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 9;
-        assert!(restore_done(&done, &reference, &to, false).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
     }
 }
 

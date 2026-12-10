@@ -155,16 +155,16 @@ pub(crate) struct DecodedCreate {
 }
 
 #[derive(Debug)]
-pub(crate) enum PlacementDecodeError {
+pub(crate) enum LifecycleDecodeError {
     Malformed(Status),
     Invalid { database: Db, error: Anomaly },
 }
 
 impl TryFrom<proto::CreateRequest> for DecodedCreate {
-    type Error = PlacementDecodeError;
+    type Error = LifecycleDecodeError;
 
     fn try_from(request: proto::CreateRequest) -> Result<Self, Self::Error> {
-        use PlacementDecodeError::{Invalid, Malformed};
+        use LifecycleDecodeError::{Invalid, Malformed};
         let database = crate::protocol::verbs::lifecycle::reserved_uuid(&request.database_id).map_err(Malformed)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
@@ -323,10 +323,10 @@ fn fork_filter(entries: &[proto::ForkFilterEntry]) -> rtdb_value::error::Result<
 }
 
 impl TryFrom<proto::AttachRequest> for DecodedAttach {
-    type Error = PlacementDecodeError;
+    type Error = LifecycleDecodeError;
 
     fn try_from(request: proto::AttachRequest) -> Result<Self, Self::Error> {
-        use PlacementDecodeError::{Invalid, Malformed};
+        use LifecycleDecodeError::{Invalid, Malformed};
         let child = crate::protocol::verbs::lifecycle::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
         retry_key(&request.fork_retry_key).map_err(Malformed)?;
         require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
@@ -359,6 +359,40 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
             proto::refusal::LimitKind::CallerLabelBytes, bound as u64, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
         Ok(Self { scope, retry_key: request.retry_key, caller_label: request.caller_label })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedRestore {
+    pub(crate) scope: ScopeRef,
+    pub(crate) target: TerminalCut,
+    pub(crate) keep_name: Option<DatabaseName>,
+    pub(super) retry_key: Bytes,
+}
+
+impl TryFrom<proto::RestoreRequest> for DecodedRestore {
+    type Error = LifecycleDecodeError;
+
+    fn try_from(request: proto::RestoreRequest) -> Result<Self, Self::Error> {
+        use LifecycleDecodeError::{Invalid, Malformed};
+        let scope = decode_scope(request.scope.as_ref()).map_err(Malformed)?;
+        let to = request.to.ok_or_else(|| Malformed(invalid_request_status("adapter restore requires an exact cut")))?;
+        require(to.database_id.as_ref() == scope.database_id.0.as_bytes(), "adapter restore's cut must name the scoped database")
+            .map_err(Malformed)?;
+        retry_key(&request.retry_key).map_err(Malformed)?;
+        let keep_name = match request.keep_undone {
+            None => None,
+            Some(keep) => {
+                require(!keep.keep_as.is_empty(), "adapter restore keeps the undone head under a name").map_err(Malformed)?;
+                Some(DatabaseName::parse(&keep.keep_as).map_err(|error| Invalid { database: scope.database_id, error })?)
+            }
+        };
+        Ok(Self {
+            scope,
+            target: TerminalCut { position: to.position, time_micros: to.time_micros },
+            keep_name,
+            retry_key: request.retry_key,
+        })
     }
 }
 
@@ -563,10 +597,10 @@ mod tests {
 
         request.source.as_mut().unwrap().mapper = Bytes::from_static(b"{");
         assert!(matches!(DecodedCreate::try_from(request.clone()),
-            Err(PlacementDecodeError::Invalid { database: id, error })
+            Err(LifecycleDecodeError::Invalid { database: id, error })
                 if id == database && error.code == crate::errors::SOURCE_SPEC));
         request.class = -1;
-        assert!(matches!(DecodedCreate::try_from(request), Err(PlacementDecodeError::Malformed(status))
+        assert!(matches!(DecodedCreate::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
     }
 
@@ -591,9 +625,9 @@ mod tests {
         assert_eq!(named.name.unwrap().as_str(), "orders");
         request.name = Some("wrong/name".into());
         assert!(matches!(DecodedAttach::try_from(request.clone()),
-            Err(PlacementDecodeError::Invalid { database: id, .. }) if id == database));
+            Err(LifecycleDecodeError::Invalid { database: id, .. }) if id == database));
         request.name = Some(String::new());
-        assert!(matches!(DecodedAttach::try_from(request), Err(PlacementDecodeError::Malformed(status))
+        assert!(matches!(DecodedAttach::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
     }
 
@@ -668,6 +702,30 @@ mod tests {
         assert_eq!(decoded.caller_label, label);
         request.scope.as_mut().unwrap().writer_epoch = 0;
         assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn restore_decodes_the_scoped_target_and_optional_kept_name() {
+        let database_id = Bytes::from_static(&[5; 16]);
+        let mut request = proto::RestoreRequest {
+            scope: Some(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 }),
+            to: Some(proto::Cut { database_id: database_id.clone(), position: 11, time_micros: Some(50) }),
+            retry_key: Bytes::from_static(&[6; 24]),
+            keep_undone: Some(proto::KeepUndone { keep_as: "orders-before-rewind".into() }),
+        };
+        let decoded = DecodedRestore::try_from(request.clone()).unwrap();
+        let database = Db(uuid::Uuid::from_bytes([5; 16]));
+        assert_eq!(decoded.scope, ScopeRef { database_id: database, writer_epoch: 7 });
+        assert_eq!(decoded.target, TerminalCut { position: 11, time_micros: Some(50) });
+        assert_eq!(decoded.keep_name.unwrap().as_str(), "orders-before-rewind");
+        assert_eq!(decoded.retry_key, request.retry_key);
+
+        request.keep_undone = Some(proto::KeepUndone { keep_as: "invalid/name".into() });
+        assert!(matches!(DecodedRestore::try_from(request.clone()),
+            Err(LifecycleDecodeError::Invalid { database: id, .. }) if id == database));
+        request.to.as_mut().unwrap().database_id = Bytes::from_static(&[4; 16]);
+        assert!(matches!(DecodedRestore::try_from(request), Err(LifecycleDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
     }
 
     #[test]

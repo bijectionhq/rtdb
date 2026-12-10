@@ -229,10 +229,3 @@ pub(crate) fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, da
         .filter(|reference| reference.database_id.as_ref() == database)
         .ok_or_else(|| internal("adapter reply omitted the database's serving scope"))
 }
-
-pub(crate) fn scope(scope: Option<&proto::ScopeRef>) -> Result<&proto::ScopeRef, Status> {
-    let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
-    database(&scope.database_id)?;
-    require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
-    Ok(scope)
-}
