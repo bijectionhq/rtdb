@@ -505,6 +505,9 @@ rule DescribeStages {
 
 -- An incomplete live section is re-derived from the segment's events and their retained row histories before a section read nets entries.
 -- Read-time reconstruction leaves activation coverage incomplete until complete sections are published.
+-- A paged section aggregate combines each fragment once at the same pinned cut.
+-- Group measures combine by group key and measure position, skipping null sum and extrema contributions.
+-- Integer sums carry their wide subtotals across pages and return null if the final sum is outside Int64.
 -- A captured SQL read derives its transaction-local overlay against the same retained history.
 -- Its active declaration and table incarnation come from the admitted cut.
 -- Each SQL claim selects signed ranges under the canonical place keys that its admitted partition serves.

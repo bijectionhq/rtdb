@@ -13,6 +13,7 @@ use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod aggregate;
 mod ranked;
 mod section;
 mod fuse;
@@ -20,6 +21,7 @@ mod spatial;
 mod staged;
 mod vector;
 
+pub use aggregate::{AggregateMerger, MergedAggregate};
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
 pub use section::{SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FusedHit, TextProbe, VectorProbe};
@@ -106,7 +108,9 @@ pub struct GroupFragment {
 }
 
 impl GroupFragment {
-    pub(crate) fn into_group(self) -> Group {
+    /// Finalize a complete group, returning null for an integer sum outside the Int64 range.
+    /// Use [`AggregateMerger`] when the group can have contributions on multiple pages.
+    pub fn into_group(self) -> Group {
         Group {
             key: self.key,
             measures: self.measures.into_iter().map(|measure| match measure {
