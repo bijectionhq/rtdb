@@ -637,7 +637,6 @@ impl LocalFiles for FsBlobStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_blob::{Register, RegisterState, SwapOutcome};
 
     #[tokio::test]
     async fn open_refuses_missing_directory_and_sweeps_stale_stages() {
@@ -658,7 +657,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn spaces_registers_staging_and_retirement_work_end_to_end() {
+    async fn spaces_staging_and_retirement_work_end_to_end() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = FsConfig::new(dir.path());
         let root = StorageRoot::parse("cell-a").unwrap();
@@ -686,18 +685,6 @@ mod tests {
         let token2 = spaces.immutable.stage(&staged_key, StagePayload::Bytes(Bytes::from_static(b"xyz"))).await.unwrap();
         spaces.immutable.complete_staged(&token2, sha256(b"xyz"), 3).await.unwrap();
         assert!(spaces.immutable.completed(&token2).await.unwrap().is_some());
-
-        let reg = Register::new(spaces.registers);
-        let rkey = ObjectKey::new("head").unwrap();
-        assert_eq!(reg.read(&rkey, &ctx).await.unwrap(), RegisterState::Absent);
-        let SwapOutcome::Swapped(t1) = reg.create(&rkey, Bytes::from_static(b"v1")).await.unwrap() else {
-            panic!("expected created");
-        };
-        let SwapOutcome::Swapped(t2) = reg.swap(&rkey, &t1, Bytes::from_static(b"v2")).await.unwrap() else {
-            panic!("expected swapped");
-        };
-        assert!(!reg.remove(&rkey, &t1).await.unwrap());
-        assert!(reg.remove(&rkey, &t2).await.unwrap());
 
         assert_eq!(retirement.erase_unit(&key).await.unwrap(), EraseOutcome::Settled);
         assert!(matches!(units.read(&key, None, &ctx).await, Err(Error::MissingObject(_))));

@@ -14,7 +14,6 @@ pub mod profile;
 pub mod publish;
 pub mod read_lease;
 pub mod read_reservation;
-pub mod register;
 pub mod spaces;
 pub mod store;
 
@@ -38,7 +37,6 @@ pub use profile::{
 pub use publish::{Published, publish, publish_file, publish_staged};
 pub use read_lease::ReadLease;
 pub use read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes, reserve_read};
-pub use register::{Register, RegisterState, SwapOutcome};
 pub use spaces::{
     IMMUTABLE_SPACE_PREFIX, ImmutableSpace, OpenedProvider, ProviderSpaces, REGISTER_SPACE_PREFIX,
     RegisterSpace, RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
