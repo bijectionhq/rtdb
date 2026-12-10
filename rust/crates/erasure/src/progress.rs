@@ -13,8 +13,10 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::kernel::{KeyringId, LineageId};
 use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_fold_core::index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, id::Iid};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -47,6 +49,8 @@ pub enum EraseProgress {
     /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
     /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
     RecoveryInStep { keyrings: [u8; 32] },
+    /// The place owner confirmed a router's retirement after replacing its sections and purging its model.
+    RouterRetired(RouterRetirement),
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -71,9 +75,20 @@ pub struct EraseEvidence {
     pub keyrings: BTreeSet<KeyringId>,
     /// The keyring sets, by [`Self::keyrings_digest`], whose recovery-region copies a pass found in step.
     pub recovery_in_step: BTreeSet<[u8; 32]>,
+    /// Router retirements committed by the place owners and witnessed after their physical purge.
+    pub router_retirements: BTreeSet<RouterRetirement>,
 }
 
 impl EraseEvidence {
+    /// The retirement facts for every model the erase named in the specified owner's ledger.
+    pub fn retired_routers(
+        &self, owns: impl Fn([u8; 16]) -> bool, erased_at: Version, models: impl IntoIterator<Item = Iid>,
+    ) -> Option<BTreeSet<RouterRetirement>> {
+        models.into_iter().map(|model| self.router_retirements.iter().find(|retirement| {
+            owns(retirement.database) && retirement.model == model && retirement.retired_at > erased_at
+        }).copied()).collect()
+    }
+
     /// Whether every landing recorded without a witness was judged since.
     pub fn landings_judged(&self) -> bool {
         self.landed.is_subset(&self.judged)
@@ -225,6 +240,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Settled { at_micros } => out.settled = out.settled.max(at_micros),
                 EraseProgress::Keyring { lineage, keyring } => { out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring }); }
                 EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
+                EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
             }
         }
         Ok(out)
@@ -271,7 +287,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Landed { landing } => { landed.insert(landing); }
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
-                | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. } => {}
+                | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
+                | EraseProgress::RouterRetired(_) => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())
@@ -339,6 +356,27 @@ mod tests {
         let uploads = UploadTag::erase_job(Arc::clone(units) as Arc<UnitStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)
+    }
+
+    #[test]
+    fn a_router_surface_requires_a_retirement_from_the_owner_after_the_erase_for_every_model() {
+        let owner = [1; 16];
+        let left = Iid([3; 16]);
+        let right = Iid([4; 16]);
+        let good_left = RouterRetirement { database: owner, model: left, retired_at: Version(21) };
+        let good_right = RouterRetirement { database: owner, model: right, retired_at: Version(24) };
+        let mut evidence = EraseEvidence {
+            router_retirements: BTreeSet::from([
+                good_left,
+                RouterRetirement { database: [2; 16], ..good_right },
+                RouterRetirement { retired_at: Version(20), ..good_right },
+            ]),
+            ..Default::default()
+        };
+        let settled = |evidence: &EraseEvidence| evidence.retired_routers(|db| db == owner, Version(20), [left, right]);
+        assert_eq!(settled(&evidence), None);
+        evidence.router_retirements.insert(good_right);
+        assert_eq!(settled(&evidence), Some(BTreeSet::from([good_left, good_right])));
     }
 
     #[test]

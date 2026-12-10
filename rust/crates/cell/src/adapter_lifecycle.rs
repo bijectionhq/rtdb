@@ -35,6 +35,8 @@ pub enum StoreSurface {
     IndexSections,
     /// In-memory head index sections: the erase mask hides the erased versions' entries from the erase cut on.
     IndexHead,
+    /// Learned router generations whose training units the erase closed.
+    IndexRouters,
 }
 
 /// What became of one surface's copies.

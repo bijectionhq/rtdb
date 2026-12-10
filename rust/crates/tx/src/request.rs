@@ -88,6 +88,7 @@ impl Request {
             Self::Source(_) => RequestKind::Source,
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) => RequestKind::Erasure,
+            Self::Router(router) if matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
             Self::Router(_) => RequestKind::Write,
         }
     }

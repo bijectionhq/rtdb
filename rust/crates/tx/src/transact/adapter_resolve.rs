@@ -819,9 +819,13 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let (outcome, Decided { metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.execute_adapter(&lower(writes, &closed_units(submit, *branch)?, position)?, &request.key)?;
+            let closed = closed_units(submit, *branch)?;
+            then.execute_adapter(&lower(writes, &closed, position)?, &request.key)?;
             then.check_constraints()?;
-            (Outcome::Then, then.into_decided())
+            let mut decided = then.into_decided();
+            let digests = closed.iter().map(|unit| erased_units::UnitDigest::of(unit).0).collect();
+            decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
+            (Outcome::Then, decided)
         }
         // A stage commits its table's definition alone, and the request is refused around it.
         BatchOutcome::Staged { writes, .. } => {

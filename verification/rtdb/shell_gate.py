@@ -2376,9 +2376,16 @@ class ShellTests(unittest.TestCase):
              "\n            || shards.iter().any(|shard| !evidence.covered.contains_key(shard))\n        {\n            return Ok(ErasureState::Pending",
              "\n        {\n            return Ok(ErasureState::Pending"),
             ("a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)",
-             ".map(|entry| entry.shards()).unwrap_or_default();", ".map(|_| Vec::<uuid::Uuid>::new()).unwrap_or_default();"),
+             "let shards = entry.shards();\n        if !evidence.covered.contains_key(member)",
+             "let shards = Vec::<uuid::Uuid>::new();\n        if !evidence.covered.contains_key(member)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+        self.check_rejected_replacements(
+            "erased-units", "a root's erase by unit is purged only once every live family member purged its resolution (R5c)",
+            "family_purged(&site, &family, &mut routers).await?",
+            ("Some(Vec::new())",),
+        )
 
     def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
         shell = "erase-shards"
@@ -8215,6 +8222,10 @@ class ShellTests(unittest.TestCase):
             # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
             ("effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))",
              "effect_commits_beyond_erasure(effect)"),
+            # A router state write is erase work only when it taints the very model this record erases.
+            ("taint && matched", "taint"),
+            ("taint && matched", "matched"),
+            (".filter(|effect| !router_taint(effect))", ".filter(|_| true)"),
             # An undecodable request would not fail closed.
             ("let request = tx.canonical_request().and_then(|request| request.decode().ok());",
              "let request = tx.canonical_request().and_then(|request| request.decode().ok()).or_else(|| Some(GuardedWrite::default()));"),

@@ -6,7 +6,7 @@
 //! commits with its release only when that coverage is complete, and activates the generation at its own position.
 //! A committed schema therefore never names an uncovered index, no read mixes generations, and nothing is `Building`.
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 use serde::{Deserialize, Serialize};
 
 use super::projection::Kind;
@@ -107,6 +107,15 @@ pub enum RouterGenerationState {
 pub struct RouterGeneration {
     id: RouterGenerationId,
     state: RouterGenerationState,
+}
+
+/// A place owner's durable retirement of a model row named by an erase ledger.
+/// The witness names the storage id and commit version without carrying learned values or units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct RouterRetirement {
+    pub database: [u8; 16],
+    pub model: Iid,
+    pub retired_at: Version,
 }
 
 impl RouterGeneration {

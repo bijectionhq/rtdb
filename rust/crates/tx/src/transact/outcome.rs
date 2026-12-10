@@ -71,6 +71,16 @@ impl TransactionRecord {
 }
 
 impl ResolvedTransact {
+    pub(crate) fn is_router_retirement(&self) -> bool {
+        use crate::typed::routers::{decode_generation, router_generations_table, router_namespace};
+        use rtdb_fold_core::index::generation::RouterGenerationState;
+
+        self.receipt_namespace == Some(router_namespace()) && self.validate_admission().is_ok()
+            && matches!(self.effects.as_slice(), [Effect::Put { table, cells, .. }]
+                if *table == router_generations_table() && decode_generation(cells).is_ok_and(|generation|
+                    matches!(generation.state(), RouterGenerationState::Retired { .. })))
+    }
+
     pub(super) fn validate_admission(&self) -> Result<()> {
         if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
             return super::decide::source::validate_admission(self);

@@ -1,5 +1,6 @@
 use logkeeper_contract::{Head, Refusal};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
+use rtdb_fold_core::index::generation::RouterRetirement;
 use rtdb_store::register::{Db, Pool};
 use rtdb_writer::DatabaseOpener;
 
@@ -143,6 +144,9 @@ impl DatabaseHandle {
         {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         }
+        let Some(mut routers) = retired_routers(&site, site.database, position, &entry, &evidence).await? else {
+            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
+        };
         let mut databases: Vec<uuid::Uuid> = std::iter::once(site.database)
             .chain(evidence.covered.keys().copied().filter(|db| *db != site.database))
             .collect();
@@ -155,34 +159,40 @@ impl DatabaseHandle {
         }
         // The erase is purged only once every member's resolution is purged in turn, its log puncture logged, and every
         // such member is a database the receipt names.
-        let Some(members) = family_purged(&site, &family).await? else {
+        let Some(members) = family_purged(&site, &family, &mut routers).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
         logged += members.iter().filter(|(_, logged)| *logged).count() as u64;
         for (member, _) in members {
             if !databases.contains(&member) { databases.push(member); }
         }
-        let reach = PurgeReach { issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time), observed };
+        let reach = PurgeReach { issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time), observed, routers: &routers };
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(&evidence, &reach) })
     }
 }
 
 /// Each member of `family`, with whether its log carries the puncture of its resolution, once every one resolved the
 /// erase and its own erase job purged that resolution in every region; `None` while one has not.
-async fn family_purged(site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<u64>)]) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
+async fn family_purged(
+    site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<u64>)], routers: &mut std::collections::BTreeSet<RouterRetirement>,
+) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
     let store = site.store.as_ref();
     let mut members = Vec::new();
     for (member, resolved) in family {
         let Some(at) = *resolved else { return Ok(None) };
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(store, &site.domain).evidence(*member, at).await?;
         // The member's resolution reached every shard's database too (SHARD-v2 R5c): it is purged once each is.
-        let shards = rtdb_fold_persisted::ledger::erase_ledger::written_entry(store, &site.domain, *member, at).await?
-            .map(|entry| entry.shards()).unwrap_or_default();
+        let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(store, &site.domain, *member, at).await? else {
+            return Ok(None);
+        };
+        let shards = entry.shards();
         if !evidence.covered.contains_key(member) || !evidence.recovery_settled()
             || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
         {
             return Ok(None);
         }
+        let Some(retired) = retired_routers(site, *member, at, &entry, &evidence).await? else { return Ok(None) };
+        routers.extend(retired);
         let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(at);
         members.push((*member, logged));
         for shard in shards {
@@ -191,6 +201,20 @@ async fn family_purged(site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Opt
         }
     }
     Ok(Some(members))
+}
+
+async fn retired_routers(
+    site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, position: u64,
+    entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &rtdb_erasure::progress::EraseEvidence,
+) -> Result<Option<std::collections::BTreeSet<RouterRetirement>>> {
+    let models = rtdb_tx::typed::routers::router_models_table();
+    if !entry.tables.iter().any(|(table, _)| *table == models) { return Ok(Some(Default::default())); }
+    let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(site.store.as_ref(), &site.domain, issuer, position).await?;
+    let models = subjects.reach(&models).unwrap_or_default();
+    Ok(evidence.retired_routers(
+        |database| database == *issuer.as_bytes() || entry.shards.contains(&database),
+        rtdb_value::coord::Version(position), models.into_keys(),
+    ))
 }
 
 /// What the status read found beside the erase job's records.
@@ -206,6 +230,7 @@ struct PurgeReach<'a> {
     backups: u64,
     /// The time of the read.
     observed: Timestamp,
+    routers: &'a std::collections::BTreeSet<RouterRetirement>,
 }
 
 /// The receipt evidence of a covered erase, from the job's records and the read. Every digest is domain-separated
@@ -243,7 +268,7 @@ fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &Purg
         ];
         SurfaceLine { surface, state, deleted, punctured, digest: digest("surface", &mut counts.into_iter()), settled }
     };
-    let surfaces = vec![
+    let mut surfaces = vec![
         line(StoreSurface::Pages, Some(SurfaceState::Deleted), evidence.patched, 0, settled),
         line(StoreSurface::Log, log_done.then_some(SurfaceState::Punctured), 0, logged, Some(reach.observed)),
         line(StoreSurface::Objects, objects_done.then_some(SurfaceState::Punctured), 0, evidence.punctured, settled),
@@ -257,6 +282,13 @@ fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &Purg
         line(StoreSurface::IndexSections, Some(SurfaceState::Deleted), evidence.index_sections, 0, settled),
         line(StoreSurface::IndexHead, Some(SurfaceState::Deleted), 0, 0, Some(reach.observed)),
     ];
+    if !reach.routers.is_empty() {
+        let mut routers = line(StoreSurface::IndexRouters, Some(SurfaceState::Deleted), reach.routers.len() as u64, 0, Some(reach.observed));
+        routers.digest = digest("index-routers", &mut std::iter::once(routers.digest.to_vec()).chain(reach.routers.iter().map(|retirement| {
+            [retirement.database.as_slice(), retirement.model.as_bytes(), &retirement.retired_at.0.to_be_bytes()].concat()
+        })));
+        surfaces.push(routers);
+    }
     // The key posture binds both regions: the serving region's landings and their judgement, and the keyring set
     // whose recovery-region copies the job found holding the punctures.
     let key_posture = digest("keys", &mut names(&evidence.landed).into_iter()

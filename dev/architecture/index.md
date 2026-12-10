@@ -83,6 +83,11 @@ The writer derives them at apply from the row it writes and the before-image it 
 The model and the typed store's ordered indexes are cut over: the logged `table$ix$name` tables, `IndexWrite`, and the `SEEKABLE` marker are gone, and an evolving definition that adds or changes an ordered index is refused until a staged generation backfills it.
 - Erasure (stage 7): `Patcher::patch_file` rewrites every section beside the file it patches without the entries and retractions naming an erased version, in the same patch; the metadata patch's replacement carries the file's whole section set (`LineageSuccessors::follow` takes it), and the replaced section objects are punctured with the file's derived objects.
   The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` accounts for retired learned router state.
+  An erase by unit taints each affected router and adds its model version to the ordinary erase ledger in the same transaction.
+  The page patch and log punctures apply to that model row as to every erased version.
+  Once the erase audit and regional punctures settle, the unsharded place owner commits retirement and the erase job records `RouterRetirement` evidence.
+  Every model named by the erase must have evidence from its place owner after the erase cut before the receipt settles.
+  The router surface binds the model storage ids, owner databases and retirement cuts into its digest.
 
 Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy (`IndexDef.text_analyzer`, default `simple`).
 They can declare ordered scalar filter fields (`IndexDef.text_filter_fields`), which enter the projection identity and the posting payload.

@@ -6973,6 +6973,7 @@
    "EraseProgress::Keyring",
    "EraseProgress::Landed",
    "EraseProgress::RecoveryInStep",
+   "EraseProgress::RouterRetired",
    "EraseProgress::Settled",
    "EraseProgress::Swept",
    "EventOp::Delete",

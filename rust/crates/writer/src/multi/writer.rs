@@ -45,7 +45,8 @@ use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
-use rtdb_tx::typed::routers::RouterCommit;
+use rtdb_fold_core::index::generation::{RouterGenerationState, RouterRetirement};
+use rtdb_tx::typed::routers::{RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
@@ -85,6 +86,7 @@ enum Submission {
     Ingest(Box<IngestBatch>, Reply<Ingested>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<RouterCommit>, reply: Reply<Receipt> },
+    RetireRouters { erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>> },
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -716,6 +718,13 @@ impl WriterHandle {
         self.request(|reply| Submission::Router { writer_epoch, planned, request: Box::new(request), reply }).await
     }
 
+    /// Commits retirement for the router models the completed erase audit named.
+    pub async fn retire_erased_routers(
+        &self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<RouterRetirement>> {
+        self.request(|reply| Submission::RetireRouters { erased_at, models, reply }).await
+    }
+
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
@@ -1243,6 +1252,11 @@ impl Writer {
                 }
                 Submission::Router { writer_epoch, planned, request, reply } => {
                     let result = Box::pin(database.writes().apply_router(writer_epoch, &planned, *request)).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::RetireRouters { erased_at, models, reply } => {
+                    let result = Box::pin(database.writes().retire_erased_routers(erased_at, models)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2113,12 +2127,79 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
+    async fn retire_erased_routers(
+        &mut self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<RouterRetirement>> {
+        if self.database.sharded().is_some() { return Err(no_writer()); }
+        self.database.refresh_for_write().await?;
+        let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };
+        let authority = self.database.authority()?;
+        self.database.flush_writer().log_punctures(authority).await?;
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        let head = self.database.head();
+        let model_table = router_models_table();
+        let table = router_generations_table();
+        let mut admission = self.database.write_view().reserve_unpublished([&table].into_iter(), 0)?;
+        let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);
+        let stored = prefetch(&head, &self.database.buffers, &keys, head.cut(), &mut admission).await?;
+        let mut relevant = BTreeMap::new();
+        for (_, events) in stored.range(&table, &[], &[])? {
+            let Some(rtdb_format::event::StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
+            let generation = decode_generation(cells)?;
+            let model = head.snapshot().iids(&model_table).of(&router_row_id(generation.id())?);
+            if models.contains(&model) { relevant.insert(model, generation); }
+        }
+        drop((stored, admission));
+        if relevant.len() != models.len() {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
+        }
+        let mut retired = BTreeSet::new();
+        for (model, generation) in relevant {
+            let retired_at = match generation.state() {
+                RouterGenerationState::Retired { retired_at } if retired_at > erased_at => {
+                    self.require_router_purge(erased_at, model).await?;
+                    retired_at
+                }
+                _ => {
+                    let request = RouterCommit {
+                        basis: self.database.head().cut().basis,
+                        change: RouterChange::Retire { id: generation.id().clone(), erased_at },
+                    };
+                    let mark = self.database.erasure_reader.mark();
+                    Version(self.apply_router(epoch.0, &mark, request).await?.basis.position())
+                }
+            };
+            retired.insert(RouterRetirement { database: self.database.database_id(), model, retired_at });
+        }
+        Ok(retired)
+    }
+
     async fn apply_router(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
     ) -> Result<Receipt> {
+        if let RouterChange::Retire { id, erased_at } = &request.change {
+            let table = router_models_table();
+            let model = self.database.head().snapshot().iids(&table).of(&router_row_id(id)?);
+            self.require_router_purge(*erased_at, model).await?;
+        }
         let result = Box::pin(self.apply_router_once(writer_epoch, planned, request)).await;
         if result.is_err() { Box::pin(self.recover_after_failure()).await; }
         result
+    }
+
+    async fn require_router_purge(&self, erased_at: Version, model: rtdb_value::id::Iid) -> Result<()> {
+        use rtdb_fold_persisted::ledger::erase_ledger;
+        let database = self.database.options.database;
+        let domain = &self.database.options.domain;
+        let store = self.database.store.as_ref();
+        let (_, subjects) = erase_ledger::subjects(store, domain, database, erased_at.0).await?;
+        let unlogged = erase_ledger::unlogged_punctures(store, domain, database, database).await?;
+        if !subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model))
+            || unlogged.contains(&erased_at.0)
+        {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
+        }
+        Ok(())
     }
 
     async fn apply_router_once(
@@ -2128,11 +2209,11 @@ impl Writes<'_> {
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         if self.database.sharded().is_some() { return Err(no_writer()); }
         self.database.erasure_work().hold_family_closure().await?;
-        self.database.require_admitted(RequestKind::Write)?;
         let view = self.database.write_view();
         view.require_available_for_admission()?;
         let key = request.retry()?;
         let kernel = Request::Router(request);
+        self.database.require_admitted(kernel.kind())?;
         let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?)?;
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;

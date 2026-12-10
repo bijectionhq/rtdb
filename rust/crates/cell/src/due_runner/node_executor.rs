@@ -246,17 +246,76 @@ impl NodePoolDueWork {
             })
             .collect()
     }
+
+    /// Once the existing erase pass has audited the model rows, commit their lifecycle retirement on the place owner.
+    async fn retire_routers(&self, db: Db) -> Result<()> {
+        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+        use rtdb_fold_persisted::ledger::erase_ledger;
+        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
+        use rtdb_value::coord::Version;
+
+        let opener = self.databases.opener();
+        let store = opener.store();
+        let domain = opener.domain_name();
+        let progress = EraseProgressRecords::new(store.as_ref(), domain);
+        let model_table = rtdb_tx::typed::routers::router_models_table();
+        for position in erase_ledger::listed(store.as_ref(), domain, db.0).await? {
+            let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, db.0, position).await? else { continue };
+            if !entry.shards.is_empty() || !entry.tables.iter().any(|(table, _)| *table == model_table) { continue; }
+            let (_, subjects) = erase_ledger::subjects(store.as_ref(), domain, db.0, position).await?;
+            let models = subjects.reach(&model_table).unwrap_or_default();
+            let evidence = progress.evidence(db.0, position).await?;
+            let at = Version(position);
+            if evidence.retired_routers(|owner| owner == *db.0.as_bytes(), at, models.keys().copied()).is_some() {
+                continue;
+            }
+            if !evidence.covered.contains_key(&db.0) || !evidence.landings_judged() || !evidence.recovery_settled() {
+                return Err(router_retirement_pending());
+            }
+            let mut seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
+            if seated.is_none() {
+                let _ = self.acts.wake(db, false, SeatKind::Erasure).await?;
+                seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
+            }
+            let seated = seated.ok_or_else(router_retirement_pending)?;
+            let result = async {
+                let writer = seated.writer.writer();
+                let head = writer.confirmed_head().await?;
+                let retired = writer.retire_erased_routers(at, models.into_keys().collect()).await?;
+                let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
+                let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), db.0, position));
+                let progress = EraseProgressRecords::new(&marking, domain);
+                for witness in retired {
+                    progress.write(db.0, position, &EraseProgress::RouterRetired(witness)).await?;
+                }
+                keys.publish().await
+            }.await;
+            if seated.transient_erase() {
+                let parking = self.acts.park(db).await;
+                result?;
+                parking?;
+            } else {
+                result?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn family_resolution_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED, "A live fork-family member still owes its ordered erase resolution")
 }
 
+fn router_retirement_pending() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
+}
+
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await
+        self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await?;
+        self.retire_routers(db).await
     }
 
     async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()> {

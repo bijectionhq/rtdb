@@ -277,6 +277,17 @@ rule ActivateStagedGeneration {
 
     ensures:
         state.active_identity = identity
+
+rule SettleRouterPurge {
+    -- I3 and I8 require a retirement from the place owner for every model named by the unit erase.
+    -- The erase adds the model version to the ordinary erase subjects and taints the generation in the same commit.
+    -- The model leaves the data pages and log under the ordinary erase audit and punctures.
+    -- The receipt binds model identities and their retirement versions.
+    when: RouterPurgeSettled(erase, models, retired_models)
+
+    ensures:
+        for model in models:
+            retired_models.contains(model)
 }
 
 ---- Invariants

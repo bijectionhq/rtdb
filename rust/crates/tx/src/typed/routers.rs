@@ -24,7 +24,7 @@ pub enum RouterChange {
     Stage { scope: RouterScope, training: RouterTraining },
     Activate { id: RouterGenerationId, coverage: Coverage },
     Taint { id: RouterGenerationId },
-    Retire { id: RouterGenerationId },
+    Retire { id: RouterGenerationId, erased_at: Version },
 }
 
 /// A change prepared against held data, backfill, and erasure state at `basis`.
@@ -38,7 +38,7 @@ impl RouterCommit {
     pub fn target(&self) -> Option<&RouterGenerationId> {
         match &self.change {
             RouterChange::Stage { .. } => None,
-            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id } => Some(id),
+            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => Some(id),
         }
     }
 
@@ -64,8 +64,9 @@ impl RouterCommit {
                 digest.update([2]);
                 digest.update(router_key(id)?.as_bytes());
             }
-            RouterChange::Retire { id } => {
+            RouterChange::Retire { id, erased_at } => {
                 digest.update([3]);
+                digest.update(erased_at.0.to_be_bytes());
                 digest.update(router_key(id)?.as_bytes());
             }
         }

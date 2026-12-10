@@ -819,6 +819,7 @@ pub(crate) fn purge_receipt(
             rtdb_cell::StoreSurface::Derived => proto::PurgeSurface::Derived,
             rtdb_cell::StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
             rtdb_cell::StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
+            rtdb_cell::StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
         } as i32,
         status: Some(match line.state {
             rtdb_cell::SurfaceState::Pending => Status::Pending(proto::Empty {}),
@@ -1401,6 +1402,7 @@ mod tests {
                 line(StoreSurface::Derived, SurfaceState::Deleted, 1, 0),
                 line(StoreSurface::IndexSections, SurfaceState::Deleted, 2, 0),
                 line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0),
+                line(StoreSurface::IndexRouters, SurfaceState::Deleted, 1, 0),
             ],
             key_posture: [5; 32],
             databases: vec![root, child],
@@ -1413,10 +1415,10 @@ mod tests {
         let surfaces: Vec<_> = receipt.surfaces.iter().map(|line| line.surface).collect();
         assert_eq!(surfaces, [proto::PurgeSurface::Pages, proto::PurgeSurface::Log, proto::PurgeSurface::Objects,
             proto::PurgeSurface::Backups, proto::PurgeSurface::Derived, proto::PurgeSurface::IndexSections,
-            proto::PurgeSurface::IndexHead].map(|surface| surface as i32));
+            proto::PurgeSurface::IndexHead, proto::PurgeSurface::IndexRouters].map(|surface| surface as i32));
         assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32));
         let settled: Vec<_> = receipt.surfaces.iter().map(|line| line.settled_micros).collect();
-        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650), Some(650), Some(650)], "a pending surface has not settled");
+        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650), Some(650), Some(650), Some(650)], "a pending surface has not settled");
         assert_eq!(receipt.surfaces[3].deleted_count, 2, "the backups line counts the pins the erase reached");
         assert!(matches!(receipt.surfaces[0].status, Some(proto::surface_purge::Status::Deleted(_))));
         assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));

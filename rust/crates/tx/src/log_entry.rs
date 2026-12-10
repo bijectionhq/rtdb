@@ -427,8 +427,22 @@ pub(crate) fn erasure_derived_tables(
 /// change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
 /// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
 pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::GuardedWrite>, effects: &[Effect]) -> bool {
+    use crate::typed::routers::{decode_generation, router_generations_table, router_models_table};
+    use rtdb_fold_core::index::generation::RouterGenerationState;
     let derived = request.and_then(|request| erasure_derived_tables(request, effects)).unwrap_or_default();
-    effects.iter().any(|effect| {
+    let models = effects.iter().filter_map(|effect| match effect {
+        Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
+        _ => None,
+    }).collect::<std::collections::BTreeSet<_>>();
+    let router_taint = |effect: &Effect| match effect {
+        Effect::Put { table, cells, .. } if !models.is_empty() && *table == router_generations_table() => {
+            let taint = decode_generation(cells).is_ok_and(|generation| matches!(generation.state(), RouterGenerationState::Tainted { .. }));
+            let matched = cells.get("_id").and_then(|id| id.entity_id().ok()).is_some_and(|id| models.contains(&id));
+            taint && matched
+        }
+        _ => false,
+    };
+    effects.iter().filter(|effect| !router_taint(effect)).any(|effect| {
         effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))
     })
 }
@@ -443,6 +457,7 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     if !tx.effects().iter().any(effect_commits_beyond_erasure) {
         return false;
     }
+    if tx.is_router_retirement() { return false; }
     let request = tx.canonical_request().and_then(|request| request.decode().ok());
     effects_commit_beyond_erasure(request.as_ref(), tx.effects())
 }
@@ -526,6 +541,28 @@ mod tests {
     use rtdb_value::coord::Version;
 
     use super::*;
+
+    #[test]
+    fn only_a_router_taint_paired_with_its_models_erase_is_erasure_work() {
+        use crate::typed::routers::{generation_cells, router_generations_table, router_models_table, router_row_id};
+        use rtdb_fold_core::index::generation::{RouterGeneration, RouterScope};
+        use rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval};
+
+        let staged = RouterGeneration::staged(RouterScope {
+            table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 1, place: b"alpha".to_vec(),
+        }, Version(9));
+        let id = router_row_id(staged.id()).unwrap();
+        let row = |generation| Effect::Put {
+            table: router_generations_table(), valid: Interval::ALL, cells: generation_cells(generation).unwrap(),
+        };
+        let erase = |id| Effect::EraseVersions {
+            table: router_models_table(), id, iid: Iid([3; 16]), versions: Vec::new(), ends_visible: true,
+        };
+        let tainted = staged.clone().taint(Version(10)).unwrap();
+        assert!(!effects_commit_beyond_erasure(None, &[row(&tainted), erase(id.clone())]));
+        assert!(effects_commit_beyond_erasure(None, &[row(&staged), erase(id)]));
+        assert!(effects_commit_beyond_erasure(None, &[row(&tainted), erase(EntityId::String("unrelated".into()))]));
+    }
 
     /// `decode_copied` inverts `copied_frame` (SHARD-v1 §8 step 2, a stage-2 copied adopted tail): a bare record, a
     /// beacon, and an entry of sections (a transaction's `TxBatch`, a history window) each come back with their version.

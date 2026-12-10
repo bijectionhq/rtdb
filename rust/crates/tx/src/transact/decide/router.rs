@@ -87,12 +87,16 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
             }
             (generation.taint(at)?, None)
         }
-        RouterChange::Retire { id } => {
-            let history = view.reads.history(&router_models_table(), &router_row_id(id)?)?;
+        RouterChange::Retire { id, erased_at } => {
+            let history = view.reads.unmasked_history(&router_models_table(), &router_row_id(id)?, erasures)?;
             if db_writer::visible(&history, view.cut.system_time).is_some() {
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
             }
-            (generation.ok_or_else(invalid_router_record)?.retire(at)?, None)
+            let generation = generation.ok_or_else(invalid_router_record)?;
+            if generation.state() != (RouterGenerationState::Tainted { tainted_at: *erased_at }) {
+                return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The erase does not name this router's taint"));
+            }
+            (generation.retire(at)?, None)
         }
     };
     let key = request.retry()?;
@@ -113,4 +117,42 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
         adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })
+}
+
+/// Include each affected learned model in the same version-exact erase and taint its lifecycle row.
+pub(in crate::transact) fn erase_models(
+    view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Version,
+) -> Result<Vec<Effect>> {
+    if units.is_empty() { return Ok(Vec::new()); }
+    let table = router_models_table();
+    let generations = router_generations_table();
+    if !view.head.snapshot().contains_table(&table) && !view.head.catalog().tables().any(|known| *known == table) {
+        return Ok(Vec::new());
+    }
+    let erasures = view.head.snapshot().lineage_erasures();
+    let mut effects = Vec::new();
+    let mut missing = false;
+    for (_, events) in view.reads.range(&table, &[], &[])? {
+        for event in events {
+            let rtdb_format::event::StoredOperation::Put(model) = &event.operation else { continue };
+            let mark = rtdb_fold_core::erasure::EraseMark { time: event.system_from, ordinal: event.header().ordinal() };
+            if erasures.slot(&table, event.iid, mark.time, mark.ordinal).is_some()
+                || !training_units(model)?.any(|unit| units.contains(&unit))
+            {
+                continue;
+            }
+            let id = model.get("_id").ok_or_else(invalid_router_record)?.entity_id()?;
+            let history = match view.reads.history(&generations, &id) {
+                Err(error) if db_writer::needs_reads(&error) => { missing = true; continue; }
+                history => history?,
+            };
+            let lifecycle = db_writer::visible(&history, view.cut.system_time).and_then(|row| row.cells.as_ref())
+                .ok_or_else(invalid_router_record)?;
+            let tainted = decode_generation(lifecycle)?.taint(at)?;
+            effects.push(Effect::Put { table: generations.clone(), valid: Interval::ALL, cells: generation_cells(&tainted)? });
+            effects.push(Effect::EraseVersions { table: table.clone(), id, iid: event.iid, versions: vec![mark], ends_visible: true });
+        }
+    }
+    if missing { return Err(db_writer::need_reads()); }
+    Ok(effects)
 }

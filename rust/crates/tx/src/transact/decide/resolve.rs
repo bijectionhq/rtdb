@@ -3,6 +3,7 @@
 //! versions of the member's own history carrying one of the erase's units and owes the member's own ledger entry.
 
 use prost::Message as _;
+use rtdb_value::coord::Version;
 
 use crate::{family::proto, request::{FamilyResolution, resolution_namespace}};
 
@@ -49,7 +50,8 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let ops = super::super::adapter_resolve::resolution_ops(view, &resolution.erase.units, cut.system_time)?;
     candidate.execute_adapter(&ops, &key.key)?;
     candidate.resolve_family(&resolution.erase);
-    let Decided { metadata, effects } = candidate.into_decided();
+    let Decided { metadata, mut effects } = candidate.into_decided();
+    effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
     let receipt = Receipt {
         key: key.key.clone(),
         basis: cut.basis,
