@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, fmt};
 
 use crate::error::{Anomaly, AnomalyCategory};
+use crate::type_edn::TypeForm;
 use serde::{Serialize, Serializer, ser::{SerializeMap, SerializeSeq}};
 use serde_json::Value;
 

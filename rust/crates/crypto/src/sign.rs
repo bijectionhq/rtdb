@@ -209,7 +209,7 @@ pub(crate) fn p256_der_to_raw(signature: &[u8]) -> Option<[u8; 64]> {
             return None;
         }
         let magnitude = match bytes {
-            [0, magnitude @ [0x80..=0xff, ..]] => magnitude,
+            [0, magnitude @ ..] if magnitude.first().is_some_and(|byte| *byte >= 0x80) => magnitude,
             [1..=0x7f, ..] => bytes,
             _ => return None,
         };
