@@ -163,6 +163,19 @@ impl Section {
 
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 
+    /// The entry allocation and space for its lazy summaries when the section is held by a reader.
+    pub fn read_bytes(&self) -> u64 {
+        let structures = self.entries.capacity().saturating_mul(std::mem::size_of::<SignedEntry>())
+            .saturating_add(self.blocks.capacity().saturating_mul(std::mem::size_of::<OnceLock<SummaryBlock>>()));
+        self.entries.iter().fold(structures, |bytes, entry| {
+            let sums = entry.summary.sums.capacity().saturating_mul(std::mem::size_of::<i128>());
+            let prefixes = 2 * std::mem::size_of::<(u64, Summary)>() + std::mem::size_of::<(ValidSlice, i64, CutSummary)>();
+            bytes.saturating_add(entry.key.capacity()).saturating_add(entry.payload.capacity())
+                .saturating_add(sums.saturating_mul(3)).saturating_add(prefixes)
+                .saturating_add(4 * std::mem::size_of::<VersionId>())
+        }) as u64
+    }
+
     /// Adds the signed entries one commit wrote, merging them into key order.
     pub fn apply(&mut self, mut delta: Vec<SignedEntry>) {
         if delta.is_empty() { return; }

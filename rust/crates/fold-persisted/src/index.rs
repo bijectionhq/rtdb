@@ -22,7 +22,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 
-use crate::catalog::{CatalogTrie, PublishedObject};
+use crate::catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
 use rtdb_format::event::StoredEvent;
 use crate::snapshot::Snapshot;
@@ -91,14 +91,13 @@ pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -
 /// scoring phase read the same ones.
 #[derive(Clone, Debug)]
 pub struct IndexSections {
-    sections: Vec<Section>,
-    mask: EraseMask,
+    sections: Arc<[Section]>,
+    mask: Arc<EraseMask>,
     cut: u64,
+    _memory: Arc<Admission>,
 }
 
 impl IndexSections {
-    pub fn new(sections: Vec<Section>, mask: EraseMask, cut: u64) -> Self { Self { sections, mask, cut } }
-
     /// The read of these sections at their cut.
     pub fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.cut, &self.mask) }
 
@@ -214,17 +213,25 @@ pub struct Repair<'a> {
 pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
 ) -> Result<IndexSections> {
-    let mut sections: Vec<Section> = snapshot.live().head_sections(key).map(|head| head.within(range)).collect();
+    let mut memory = Admission::read(repair.memory)?;
+    let mut sections = Vec::new();
+    for head in snapshot.live().head_sections(key) {
+        let section = head.within(range);
+        memory.charge(section.read_bytes())?;
+        sections.push(section);
+    }
     for trie in snapshot.trie_entries(&key.table) {
         let Some(section) = file_section(snapshot, storage, trie, key, repair).await? else { continue };
-        sections.push(section.within(range));
+        let selected = section.within(range);
+        memory.charge(selected.read_bytes())?;
+        sections.push(selected);
     }
     let erased = snapshot.lineage_erasures();
     let mut mask = EraseMask::default();
     for section in &sections {
         mask.extend(section.entries().iter().map(|entry| entry.version).filter(|version| hidden(erased, &key.table, version)));
     }
-    Ok(IndexSections::new(sections, mask, cut))
+    Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: Arc::new(memory) })
 }
 
 /// The section of `key` `trie` holds in `snapshot`, `None` for a file whose rows all predate the key's generation: the

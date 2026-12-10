@@ -18,12 +18,10 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
-use rtdb_cell::database_handle::read_files::DatabaseFiles;
+use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use {
     rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
-
-use super::adapter_read::ADAPTER_READ_BYTES;
 
 /// The most positions one page inspects: a cursor further behind pages forward from it.
 pub const ADAPTER_CHANGE_WINDOW: u64 = 1 << 16;
@@ -71,7 +69,7 @@ pub struct ExpiredRestore {
     pub cap_time: Option<Timestamp>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { cap: u64, at: u64, cap_time: Option<Timestamp> },
@@ -81,7 +79,7 @@ pub enum AdapterChanges {
     Expired { floor: u64, floor_time: Option<Timestamp>, last_restore: Option<ExpiredRestore> },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
-    Touches { seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp> },
+    Touches { seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget> },
 }
 
 /// The touches the request selects, read at the head.
@@ -131,7 +129,8 @@ pub async fn read_adapter_changes_from_floor(
 
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
-    let set = storage.range_histories(head, current, table, ranges, ADAPTER_READ_BYTES).await?;
+    let mut budget = storage.read_budget()?;
+    let set = storage.range_histories(head, current, table, ranges, &mut budget).await?;
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
@@ -239,7 +238,7 @@ pub async fn read_adapter_changes_from_floor(
             entry.insert(time(at).await?);
         }
     }
-    Ok(AdapterChanges::Touches { seen, through, touches, times })
+    Ok(AdapterChanges::Touches { seen, through, touches, times, memory: Arc::new(budget) })
 }
 
 fn access_at<'a>(head: &CapturedHead, table: &TableRef, at: Timestamp, scope: &'a ReaderScope) -> RowAccess<'a> {

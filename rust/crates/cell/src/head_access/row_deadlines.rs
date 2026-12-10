@@ -427,7 +427,8 @@ async fn row_is_visible(
     let mut through = row.row_key.clone();
     through.push(0);
     let bounds = [(row.row_key.clone(), Some(through.clone()))];
-    let histories = storage.range_histories(head, current, &row.table, &bounds, ROW_DEADLINE_VISIBILITY_READ_BYTES).await?;
+    let mut budget = crate::database_handle::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
+    let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
     let masks = rtdb_fold_persisted::read::masks(head.fold());
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }

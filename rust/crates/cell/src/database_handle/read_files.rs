@@ -15,6 +15,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 /// The byte admission for one retained read.
+#[derive(Debug)]
 pub struct ReadBudget(pub(crate) Admission);
 
 impl ReadBudget {
@@ -25,6 +26,8 @@ impl ReadBudget {
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
         self.0.charge(bytes)
     }
+
+    pub fn limit_bytes(&self) -> u64 { self.0.reservation().budget().limit_bytes() as u64 }
 }
 
 /// The file capability of one captured placement.
@@ -61,6 +64,10 @@ impl DatabaseFiles {
         self.0.scan_byte_limit()
     }
 
+    pub fn read_budget(&self) -> Result<ReadBudget> {
+        Admission::read(self.0.read_memory()).map(ReadBudget)
+    }
+
     pub async fn point_histories(
         &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64,
     ) -> Result<PointHistories> {
@@ -69,12 +76,12 @@ impl DatabaseFiles {
     }
 
     pub async fn range_histories(
-        &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], bytes: u64,
+        &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], budget: &mut ReadBudget,
     ) -> Result<RangeHistories> {
         let keys = ranges.iter().map(|(lo, hi)| ReadKey::Range {
             table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default(),
         }).collect();
-        self.read_with_limit(head.fold(), &keys, cut, bytes).await.map(RangeHistories)
+        persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await.map(RangeHistories)
     }
 
     pub(crate) async fn read_with_limit(
@@ -132,6 +139,30 @@ pub struct PointHistories(ReadSet);
 impl PointHistories {
     pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.0.point(table, iid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_read_admissions_share_the_configured_memory_above_sixty_four_mib() {
+        let mib = 1 << 20;
+        let buffers = Arc::new(BufferPool::in_memory(96 * mib, rtdb_effects::system::monotonic()));
+        let files = DatabaseFiles::from(Arc::clone(&buffers));
+        let mut first = files.read_budget().unwrap();
+        let mut second = files.read_budget().unwrap();
+
+        assert_eq!(first.limit_bytes(), (96 * mib) as u64);
+        first.charge((65 * mib) as u64).unwrap();
+        assert!(second.charge((32 * mib) as u64).is_err());
+        assert_eq!(buffers.pool_retained_bytes(), 65 * mib);
+        drop(first);
+        second.charge((32 * mib) as u64).unwrap();
+        assert_eq!(buffers.pool_retained_bytes(), 32 * mib);
+        drop(second);
+        assert_eq!(buffers.pool_retained_bytes(), 0);
     }
 }
 

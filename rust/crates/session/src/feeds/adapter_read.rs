@@ -77,7 +77,7 @@ pub struct TypedAnswer {
 /// The answer of each query at one cut, with the census register in force there, and when asked for, the SHA-256 of
 /// the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
 /// `work` is read off the same view as the answers, for each table read.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub struct AdapterRows {
     pub cut: Cut,
     pub register: rtdb_format::census::CensusRegister,
@@ -85,10 +85,9 @@ pub struct AdapterRows {
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub work: BTreeMap<TableRef, AdapterWork>,
+    /// Holds the read's memory admission through response projection.
+    pub memory: Arc<ReadBudget>,
 }
-
-/// The bytes one adapter read may fetch before it refuses `Overloaded`.
-pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
 pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
 pub const INVALID_PREDICATE: &str = "rtdb.adapter/invalid-predicate";
@@ -138,7 +137,7 @@ pub(crate) async fn read_typed_at(
         .map(|query| Index::Places.of(&query.predicate.table)));
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
-    let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
+    let mut admission = storage.read_budget()?;
     let definitions = registered(&captured, &mut admission).await?;
     let mut plans = queries.iter().map(|query| {
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
@@ -377,7 +376,7 @@ pub(crate) async fn read_typed_at(
         };
         Ok(TypedAnswer { def: def.clone(), answer })
     }).collect::<Result<Vec<_>>>()?;
-    Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
+    Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work, memory: Arc::new(admission) })
 }
 
 fn is_section_query(query: &Query) -> bool { matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }) }
@@ -829,7 +828,7 @@ async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) ->
 pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Defined> {
     let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(head, storage, None).await?;
     let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([cells::definitions()])).await?;
-    let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
+    let mut admission = storage.read_budget()?;
     registered(&captured, &mut admission).await?.remove(table).ok_or_else(|| unknown_table(table))
 }
 

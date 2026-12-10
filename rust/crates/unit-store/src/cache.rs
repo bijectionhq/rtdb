@@ -147,6 +147,9 @@ impl BufferPool {
     pub fn scan_merge_gap(&self) -> u64 { self.scan_timing.merge_gap() }
     pub fn scan_byte_limit(&self) -> usize { self.memory.limit_bytes() }
 
+    /// The shared admission budget as charged by this pool's serving reads.
+    pub fn read_memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+
     /// Bytes charged to this pool, including decoded views and outstanding read leases.
     pub fn pool_retained_bytes(&self) -> usize { self.memory.used_bytes() }
 

@@ -77,6 +77,7 @@ pub async fn project_typed_changes<A>(
     let mut seen = u64::MAX;
     let mut through = u64::MAX;
     let mut touched = Vec::with_capacity(tables.len());
+    let mut touch_memory = Vec::new();
     let mut times = BTreeMap::new();
     for name in tables.keys() {
         let ranges = match read.interests.table_read(name) {
@@ -96,11 +97,12 @@ pub async fn project_typed_changes<A>(
                     let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
                     return Err(cursor_expired(floor, last_restore));
                 }
-                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times } => {
+                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times, memory } => {
                     seen = seen.min(table_seen);
                     through = through.min(table_through);
                     times.extend(table_times);
                     touched.push((name, scope, touches));
+                    touch_memory.push(memory);
                 }
             }
         }
@@ -242,7 +244,7 @@ pub fn typed_read_page(
 ) -> Outcome<proto::ReadPage> {
     let answers = read.answers.iter().map(answer_to_wire).collect::<Result<Vec<_>, _>>()
         .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-    let preparation = estimate.then(|| preparation(tables, &read.work));
+    let preparation = estimate.then(|| preparation(tables, &read.work, read.memory.limit_bytes()));
     let mut defined = std::collections::BTreeSet::new();
     let definitions = read.answers.iter()
         .filter(|answer| defined.insert(answer.def.table.clone()))
@@ -335,7 +337,7 @@ fn ranked_ipc(def: &rtdb_tx::typed::model::TableDef, page: &RankedPage<AdapterRo
 /// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
 /// queries name, so no figure counts a row at another place, and each query may return at most the versions its seeks
 /// decoded. Both the scan and the ordered figure are that seek: no read scans a table whole.
-fn preparation(queried: &[TableRef], work: &BTreeMap<TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
+fn preparation(queried: &[TableRef], work: &BTreeMap<TableRef, AdapterWork>, memory: u64) -> proto::PhysicalReadEstimate {
     use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
 
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
@@ -348,7 +350,6 @@ fn preparation(queried: &[TableRef], work: &BTreeMap<TableRef, AdapterWork>) -> 
     }
     let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
     let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
-    let memory = rtdb_session::feeds::ADAPTER_READ_BYTES;
     let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
     let sought = proto::PhysicalWork {
         blocks: bound(Bound::Exact(pages)),
@@ -428,7 +429,10 @@ mod tests {
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
             self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
-            Ok(AdapterChanges::Touches { seen: 0, through: 0, touches: Vec::new(), times: BTreeMap::from([(0, Timestamp(0))]) })
+            Ok(AdapterChanges::Touches {
+                seen: 0, through: 0, touches: Vec::new(), times: BTreeMap::from([(0, Timestamp(0))]),
+                memory: Arc::new(rtdb_cell::database_handle::read_files::ReadBudget::new(1024).unwrap()),
+            })
         }
     }
 
@@ -497,7 +501,10 @@ mod tests {
                 withheld: false,
                 latest_erasure: None,
             };
-            Ok(AdapterChanges::Touches { seen: 1, through: 1, touches: vec![touch], times: BTreeMap::from([(1, Timestamp(7))]) })
+            Ok(AdapterChanges::Touches {
+                seen: 1, through: 1, touches: vec![touch], times: BTreeMap::from([(1, Timestamp(7))]),
+                memory: Arc::new(rtdb_cell::database_handle::read_files::ReadBudget::new(1024).unwrap()),
+            })
         }
     }
 

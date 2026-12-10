@@ -106,6 +106,8 @@ entity TypedRead {
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked.
     -- A missing or damaged file section is derived again.
+    -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
+    -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.
     -- Statistics for scoring are independent of the row filter (index RankTextAtCut).
     -- A staged edit replaces the committed timeline at its selected key for this query alone.

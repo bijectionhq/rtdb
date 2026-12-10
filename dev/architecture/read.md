@@ -41,6 +41,9 @@ A ranked page contains at most 128 hits and carries the query's whole-place foot
 Internally a text page also carries its derived-key footprint in the exact section generations that served its selected places.
 The ranker centers its text stability box from the same signed statistics and certifies the candidate order through lookahead.
 The typed matcher selects the footprint's generations and places from an ordered commit before passing admitted entries to the shared matcher.
+The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
+Held row and change results retain their admission while the response is projected.
+Preparation evidence reports the configured memory bound.
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
