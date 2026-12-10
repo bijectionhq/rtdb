@@ -1645,8 +1645,6 @@ class ShellTests(unittest.TestCase):
             ("a purge is pending until every shard database confirmed the totals the erase kept (SHARD-v2 ix-guard, R28)",
              "retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };\n    if !carries_confirmed(entry, &evidence) {\n        return Ok(None);",
              ("retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };\n    if false && !carries_confirmed(entry, &evidence) {\n        return Ok(None);",)),
-            ("a family member's resolution is purged only once its shards confirmed their totals (SHARD-v2 ix-guard, R28)",
-             "if !carries_confirmed(entry, &evidence) { return Ok(None); }", ("if false { return Ok(None); }",)),
             ("the carry check asks every shard database the entry names",
              "evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_some()",
              ("evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_none()",)),
@@ -4406,9 +4404,9 @@ class ShellTests(unittest.TestCase):
             ("erase status opens only entries covered by the live mark",
              "Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),",
              ("Some(through) if through >= position => written_entry(store, &self.domain, issuer, position).await,",)),
-            ("each member counts only after its resolving entry is committed",
-             "site.committed_entry(member, at).await?.map(|entry| (at, entry.into_entry()))",
-             ("site.committed_entry(site.database, position).await?.map(|entry| (at, entry.into_entry()))",)),
+            ("a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)",
+             "let Some(committed) = site.committed_entry(site.database, later).await? else { continue };",
+             ("let Some(committed) = site.committed_entry(site.database, position).await? else { continue };",)),
             ("hosted erase status uses the configured marks",
              "Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,",
              ("Some(_) => rtdb_fold_persisted::ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,",)),
@@ -4422,12 +4420,12 @@ class ShellTests(unittest.TestCase):
         law = "the family mask is acknowledged from the issuer's marked entry independently of member purge"
         self.check_rejected_replacements("placed-erase-receipt", law, "let family_masked = true;", (
             "let family_masked = false;",
-            "let family_masked = purge_family(&site, position, &entry).await?.iter().all(|(_, entry)| entry.is_some());",
+            "let family_masked = settled(&site, position, &entry).await?.is_some();",
         ))
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
-            "let family = purge_family(site, position, entry).await?;",
-            ("let family = Vec::new();",),
+            "let Some(receipt) = family_receipt(site, position, entry, &evidence).await? else { return Ok(None) };",
+            ("let Some(receipt) = Some(Default::default()) else { return Ok(None) };",),
         )
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
@@ -4756,10 +4754,12 @@ class ShellTests(unittest.TestCase):
 
     def test_the_family_purge_receipt_covers_each_members_work_and_counts_each_log_once(self):
         shell = "erased-units"
-        work = "the family receipt includes every settled member's work and evidence"
+        work = "the family receipt includes the evidence of every position it settled from, and the work attributed to the erase (SHARD-v2 R53)"
         logs = "the family receipt counts a log once after every job's punctures are accounted for"
         for law, original, replacement in (
-            (work, "purge.include(member)?;", "let _ = member;"),
+            (work, "purge.include(MemberPurge::read(site, site.database, at, evidence).await?)?;", "let _ = (at, evidence);"),
+            (work, "purge.attribute(receipt.work);", ""),
+            (work, "self.progress.patched = work.patched;", "self.progress.patched += work.patched;"),
             (work, "self.progress.keyrings.extend(member.progress.keyrings);", ""),
             (work, "self.progress.audited.extend(member.progress.audited);", ""),
             (work, "self.landings_judged &= member.landings_judged;", "self.landings_judged |= member.landings_judged;"),
@@ -4805,8 +4805,8 @@ class ShellTests(unittest.TestCase):
              "self.kept_totals.iter().chain(&self.confirmed_kept_totals)",
              "self.kept_totals.iter()"),
             ("the receipt includes the owner confirmations from the sealed ledger",
-             "let family = purge_family(site, position, entry).await?;\n    kept_totals.extend(entry.receipt_kept_totals().cloned());",
-             "let family = purge_family(site, position, entry).await?;\n    kept_totals.extend(entry.kept_totals.iter().cloned());"),
+             "let mut kept_totals = evidence.kept_totals.clone();\n    kept_totals.extend(entry.receipt_kept_totals().cloned());",
+             "let mut kept_totals = evidence.kept_totals.clone();\n    kept_totals.extend(entry.kept_totals.iter().cloned());"),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
              "t_e: grant.time", "t_e: Timestamp(0)"),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
@@ -4856,7 +4856,7 @@ class ShellTests(unittest.TestCase):
             ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
              "if let Some(retired) = self.settled_retired_shards(retired.into_iter()).await? {", "if let Some(retired) = Some(BTreeMap::new()) {"),
             ("a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)",
-             "\n                    .chain(owners.retired.iter().copied()).collect();", ".collect();"),
+             "\n                    .chain(owners.retired.iter().copied()).chain(window_retired.iter().copied()).collect();", ".collect();"),
             ("the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)",
              "owners.extend(&meta.shard_placement().owner_databases());", "let _ = meta;"),
             ("the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)",
@@ -11234,6 +11234,44 @@ class ShellTests(unittest.TestCase):
             "    /// The router models the erase at `position` of `issuer` names",
             ("    async fn confirm_kept_totals(&self, db: Db) -> Result<()> { Ok(()) }\n    /// The router models the erase at `position` of `issuer` names",))
 
+    def test_a_purge_receipt_settles_from_durable_records_alone_and_attributes_a_rewrite_once_per_covered_erase(self):
+        shell = "purge-receipt"
+        attributed = "a receipt is attributed the erase's own position and each later one whose erase closes every unit it closes (SHARD-v2 R53)"
+        retired = "every retired database of the window is discharged only by its recorded disposal (SHARD-v2 R53)"
+        named = "every holding or clear database of the window is discharged by a completed attributed claim naming it, or by its disposal (SHARD-v2 R53)"
+        window = "the window is every database a claim at the erase names, a retired one being retired (SHARD-v2 R53)"
+        shredded = "the keys of the erase and of every position whose rewrite discharged it are shredded in both regions (SHARD-v2 R53)"
+        once = "a rewrite is attributed once per covered erase (SHARD-v2 R53)"
+        settles = "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)"
+        reads = "the receipt reads every later committed position that closes the erase's units, with its progress records (SHARD-v2 R53)"
+        for law, original, mutants in (
+            (attributed, "own.units.is_subset(later.units)", ("later.units.is_subset(own.units)", "true")),
+            (attributed, "**at == erase ||", ("",)),
+            (retired, "let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;", ("let end = disposed(database).unwrap_or(0);",)),
+            (named, "let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass);", ("let completed = |_: &&[u8; 16]| true;",)),
+            (named, ".ok_or(Owed::Rewrite { database: *database })?;", (".unwrap_or(Discharge::Disposed { end: 0 });",)),
+            (window, ".filter(|database| !retired.contains(*database)).copied().collect();", (".filter(|_| false).copied().collect();",)),
+            (window, "window.rewrite_claims.values().chain(window.rewrite_clear.values())", ("window.rewrite_claims.values().take(1).chain(window.rewrite_clear.values())",)),
+            (shredded, "if !positions[at].evidence.recovery_settled() { return Err(Owed::Shredding { position: *at }); }", ("if false { return Err(Owed::Shredding { position: *at }); }",)),
+            (shredded, "receipt.positions.insert(at);", ("let _ = at;",)),
+            (once, "receipt.passes.insert((at, pass));", ("let _ = pass;",)),
+            (once, "receipt.work = receipt.passes.iter()", ("receipt.work = receipt.passes.iter().chain(receipt.passes.iter())",)),
+            (once, "receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();", ("receipt.passes = BTreeSet::new();",)),
+            (settles, "let Some(receipt) = family_receipt(site, position, entry, &evidence).await? else { return Ok(None) };", ("let Some(receipt) = Some(Default::default()) else { return Ok(None) };",)),
+            (settles, "let receipt = if !entry.units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
+            (reads, "if !units.is_subset(&closes) { continue; }", ("if !closes.is_subset(&units) { continue; }",)),
+            (reads, "let Ok(receipt) = settle(position, &positions) else { return Ok(None) };", ("let Ok(receipt) = settle(position, &BTreeMap::new()) else { return Ok(None) };",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        never = "a receipt never reads a wake or a peer reply (SHARD-v2 R53)"
+        self.check_forbidden_replacements(shell, never, "    let Some(own) = positions.get(&erase) else { return Err(Owed::Unread) };", (
+            "    let Some(own) = positions.get(&erase) else { return Err(Owed::Unread) };\n    let _ = DueKind::ResolveFamily;",
+            "    let Some(own) = positions.get(&erase) else { return Err(Owed::Unread) };\n    let _ = crate::peer::Answer::Done;",
+        ))
+        self.check_forbidden_replacements(shell, never, "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();", (
+            "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n    let _ = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await?;",
+        ))
+
     def test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites(self):
         shell = "owner-mask-fence"
         for law, original, mutants in (
@@ -11279,12 +11317,37 @@ class ShellTests(unittest.TestCase):
              "if meta.kept_event_settled(event) {", ("if false {",)),
             ("a row expired at the cut is the expiry fold's, never an inherited mask's (SHARD-v2 R44)",
              "if !event.unexpired_at(time.0) {", ("if false {",)),
-            ("the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
-             "let has_claim = !claimed.is_empty();\n            if has_claim {",
-             ("let has_claim = !claimed.is_empty();\n            if false {",)),
-            ("the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
-             "owners.current.iter().chain(owners.retired.iter())", ("owners.current.iter()",)),
-            ("the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
+            ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
+             "let has_claim = !alone;\n            if has_claim {",
+             ("let has_claim = !alone;\n            if false {",)),
+            ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
+             "let window = self.claim_window(&members, &owners, &earlier, &entry.units).await?;",
+             ("let window = self.claim_window(&members, &owners, &BTreeSet::new(), &entry.units).await?;",
+              "let window = self.claim_window(&members, &owners, &earlier, &[]).await?;")),
+            ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
+             ".chain(claimed.rewrite_clear.values().flatten().copied()).collect();", (".collect();",)),
+            ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
+             "pass, owners: window.holding, clear: window.clear, retired: window.retired,",
+             ("pass, owners: window.holding, clear: window.clear, retired: BTreeSet::new(),",
+              "pass, owners: window.holding.union(&window.clear).copied().collect(), clear: BTreeSet::new(), retired: window.retired,")),
+            ("a window of the issuer alone claims nothing, so N = 1 writes no claim (SHARD-v2 R53)",
+             "&& owners.current.is_empty() && owners.retired.is_empty();", ("&& owners.current.is_empty();",)),
+            ("a window of the issuer alone claims nothing, so N = 1 writes no claim (SHARD-v2 R53)",
+             "let alone = members.iter().all(|member| member.database == issuer)", ("let alone = members.iter().any(|member| member.database == issuer)",)),
+            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+             "if self.may_hold_units(&member.catalog, units).await? {", ("if false {",)),
+            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+             "            .chain(earlier.iter().copied())\n", ("",)),
+            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+             "            .filter(|database| !rooted.contains(database))\n", ("",)),
+            ("the family window names each member holding or clear by its live files' unit sets, every current owner, and every retired or earlier-claimed database with no root here (SHARD-v2 R53)",
+             "if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await? {",
+             ("if rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await? {",)),
+            ("a retired database of the window settles only once its disposal is judged settled, and the pass records the disposal (SHARD-v2 R53)",
+             ".chain(window_retired.iter().copied()).collect();", (".collect();",)),
+            ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",
+             "progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;", ("",)),
+            ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
              "                marks.publish().await?;\n            }\n            let mut outcome", ("            }\n            let mut outcome",)),
             ("the pass's work record names the pass that claimed (SHARD-v2 R53)",
              "if let Some(swept) = outcome.swept(pass, has_claim) {",

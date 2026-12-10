@@ -180,8 +180,8 @@ entity EraseStatusAnswer {
     -- The backups line counts the pins live at the read that hold history from before the erase.
     -- The log line is punctured only once every database the erase reached carries the puncture in its log.
     -- The objects and backups lines are punctured only once every landing the job recorded has been judged.
-    -- The receipt lists the databases the erase reached, the issuing root first, and for an erase by unit every member of
-    -- its fork family that resolved it (rule FamilyEraseCompletesInTwoPhases).
+    -- The receipt lists the databases the erase reached, the issuing root first, and for an erase by unit every database
+    -- covered at a position it settled from (rule FamilyEraseCompletesInTwoPhases).
     -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
     -- It also carries the owner, table incarnation and projection of each kept total confirmed by a place owner.
@@ -352,16 +352,20 @@ rule FamilyEraseCompletesInTwoPhases {
     -- The pending answer reports family_masked once the issuer's live masking mark covers the erase entry.
     -- Each member must apply that mask or refuse admission, including before its own resolving entry is published.
     -- From then on no admitted read returns a version carrying the unit.
-    -- It answers purged, with its receipt, only once its own purge and each member's purge of its resolution are
-    -- complete: every member's erase job covered its resolution and the recovery region holds every puncture it made.
-    -- Until then, or past the legal deadline, it stays pending, so an unresolved or unpurged member shows as an
-    -- overdue pending erase, never as a receipt.
-    -- The receipt includes the physical work, audit evidence and keyrings of the issuer and every settled member job.
+    -- It answers purged, with its receipt, only once its family window is purged, read from durable records alone (SHARD-v2 R53): never a wake due, a peer's reply or a member's resolution.
+    -- Each purge pass records the window before its first rewrite: every member database and every owner database, current and retired, joined over the newest roots and placements of the family.
+    -- A database whose live data or derived files may hold one of the erase's units (each file's Bloom filter, then its exact unit set, fail-safe) is holding, one whose files hold none is clear, and one with no live root is retired.
+    -- Each holding or clear database is discharged by a completed rewrite claim attributed to the erase that names it, or by its recorded settled disposal; each retired database by its recorded settled disposal alone.
+    -- A claim is completed by its pass's work record, and attributed to the erase when it is recorded at the erase's position, or at a later position of the issuer whose erase closes every unit this one closes: one rewrite discharges several erases.
+    -- Every keyring punctured at the erase, and at each later position whose rewrite discharged it, is shredded in both regions.
+    -- Until then, or past the legal deadline, it stays pending, so an unrewritten or undisposed database shows as an overdue pending erase, never as a receipt.
+    -- The receipt names the positions it settled from, and its counts are the work of every pass attributed to the erase, each pass counted once.
+    -- It includes the audit evidence and keyrings of every position it settled from.
     -- The log line counts each distinct database only after all of its puncture obligations are accounted for.
-    -- A witnessed settlement time for the family is the latest witnessed settlement of all its jobs.
+    -- A witnessed settlement time for the family is the latest witnessed settlement of all its positions.
     when: FamilyEraseStatusRead(answer)
     ensures:
-        answer.purged = (answer.root_purged and answer.every_member_purged)
+        answer.purged = (answer.root_purged and answer.family_window_purged)
 }
 
 rule LedgerCarriesExactVersions {

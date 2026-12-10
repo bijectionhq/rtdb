@@ -407,6 +407,16 @@ pub enum ErasureIncident {
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
 }
 
+/// The family window one pass claims before its first rewrite (SHARD-v2 R53,
+/// [`crate::progress::EraseProgress::RewriteClaimed`]): the databases whose live files may hold one of the erase's units, those
+/// whose live files hold none, and those that hold no live root any more.
+#[derive(Debug, Default)]
+struct ClaimWindow {
+    holding: BTreeSet<[u8; 16]>,
+    clear: BTreeSet<[u8; 16]>,
+    retired: BTreeSet<[u8; 16]>,
+}
+
 /// How long before an erase's deadline work still owed to it raises an incident: a dropped database's unfinished
 /// disposal, [`ErasureIncident::DropUnreadableLate`], or a pass that fails,
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
@@ -614,6 +624,8 @@ impl Collector {
                 owners.extend(&meta.shard_placement().owner_databases());
             }
         }
+        // A window of the issuer alone, as at N = 1 with no fork, claims nothing: its own coverage is its receipt.
+        let alone = members.iter().all(|member| member.database == issuer) && owners.current.is_empty() && owners.retired.is_empty();
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
             let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat();
@@ -627,15 +639,23 @@ impl Collector {
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
             let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
-            // SHARD-v2 R53: the pass claims the rewrite of every owner database the family window's inventory names, durably,
-            // before its first destructive rewrite, and its work is recorded under the same pass: the receipt attributes each
-            // record to the owners its own claim named, whatever a retry or a later owner change does to the placement.
+            let mut window_retired: BTreeSet<Uuid> = BTreeSet::new();
+            // SHARD-v2 R53: the pass claims the rewrite of every database of the family window whose live files may hold one of
+            // the erase's units, and names those it found clear and those only a settled disposal discharges, durably, before its
+            // first destructive rewrite; its work is recorded under the same pass. The purge receipt settles from these records
+            // alone, whatever a retry or a later owner change does to the placement. A window of the issuer alone claims nothing.
             let pass = Uuid::new_v4().into_bytes();
-            let claimed: BTreeSet<[u8; 16]> = owners.current.iter().chain(owners.retired.iter()).map(|database| *database.as_bytes()).collect();
-            let has_claim = !claimed.is_empty();
+            let has_claim = !alone;
             if has_claim {
-                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                    .write(issuer, position, &crate::progress::EraseProgress::RewriteClaimed { pass, owners: claimed }).await?;
+                let claimed = progress.evidence(issuer, position).await?;
+                let earlier: BTreeSet<[u8; 16]> = claimed.claimed_owners().into_iter()
+                    .chain(claimed.rewrite_clear.values().flatten().copied()).collect();
+                let window = self.claim_window(&members, &owners, &earlier, &entry.units).await?;
+                window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
+                let claim = crate::progress::EraseProgress::RewriteClaimed {
+                    pass, owners: window.holding, clear: window.clear, retired: window.retired,
+                };
+                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &claim).await?;
                 marks.publish().await?;
             }
             let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
@@ -678,7 +698,7 @@ impl Collector {
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 let retired: BTreeSet<Uuid> = entry.shards().into_iter().filter(|shard| !placed.contains(shard))
-                    .chain(owners.retired.iter().copied()).collect();
+                    .chain(owners.retired.iter().copied()).chain(window_retired.iter().copied()).collect();
                 if let Some(retired) = self.settled_retired_shards(retired.into_iter()).await? {
                     // The purge receipt dates each settled surface from this record.
                     let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
@@ -718,6 +738,51 @@ impl Collector {
                 format!("Retired shard storage for {issuer}'s erases at {positions:?} has not settled")));
         }
         Ok(outcomes)
+    }
+
+    /// The family window of an erase closing `units`, read from durable state alone (SHARD-v2 R53): each database of `members`
+    /// holds one of them where a live file of its newest root may (the file's Bloom filter, then its exact unit set, fail-safe;
+    /// every file, for an erase that closes none), and is clear otherwise. A current owner database no member's root lists has
+    /// flushed no file, and its log flushes under the committed mask, so it is clear. A retired owner database, and a database
+    /// an `earlier` claim named that no longer has a root here (a member disposed since), holds no live root: only its settled
+    /// disposal discharges it.
+    async fn claim_window(
+        &self, members: &[plan::Member], owners: &rtdb_fold_persisted::history::OwnerDatabases, earlier: &BTreeSet<[u8; 16]>,
+        units: &[[u8; 32]],
+    ) -> Result<ClaimWindow> {
+        let mut window = ClaimWindow::default();
+        for member in members {
+            let database = *member.database.as_bytes();
+            if window.holding.contains(&database) || window.clear.contains(&database) { continue; }
+            if self.may_hold_units(&member.catalog, units).await? {
+                window.holding.insert(database);
+            } else {
+                window.clear.insert(database);
+            }
+        }
+        for database in owners.current.iter().map(|database| *database.as_bytes()) {
+            if !window.holding.contains(&database) { window.clear.insert(database); }
+        }
+        let rooted: BTreeSet<[u8; 16]> = window.holding.union(&window.clear).copied().collect();
+        window.retired = owners.retired.iter().map(|database| *database.as_bytes())
+            .chain(earlier.iter().copied())
+            .filter(|database| !rooted.contains(database))
+            .collect();
+        Ok(window)
+    }
+
+    /// Whether a live file of `catalog`'s root may hold one of `units`, by the removal pass's verdict
+    /// ([`rtdb_maintenance::unit_purge::may_hold_units`]); every root that holds a file may, for an erase that closes no unit.
+    async fn may_hold_units(&self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, units: &[[u8; 32]]) -> Result<bool> {
+        for table in catalog.tables() {
+            let tries = catalog.tries(table).await?;
+            for file in tries.descriptors() {
+                if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Persistent R1 disposal evidence covers a retired log only after its regional key leases have elapsed.

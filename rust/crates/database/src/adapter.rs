@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erasure::progress::EraseEvidence;
 use rtdb_index::generation::RouterRetirement;
@@ -26,9 +26,10 @@ struct Settled {
 }
 
 /// The receipt of the erase at `position` of the site's database, whose committed ledger entry is `entry`: `None` while any
-/// database it reached has not covered it, the recovery region holds a punctured key, a router or a carry is unconfirmed or a family
-/// member still owes its resolution. A database of shards holds rows of its own in each shard's database, which its erase job
-/// covers like any other database's: the erase is purged for it only once every shard's purge is done (SHARD-v2 R5c).
+/// database it reached has not covered it, the recovery region holds a punctured key, a router or a carry is unconfirmed or, for
+/// an originating erase by unit, its family window owes a rewrite, a disposal or a shredding (SHARD-v2 R53). A database of shards
+/// holds rows of its own in each shard's database, which its erase job covers like any other database's: the erase is purged for
+/// it only once every shard's purge is done (SHARD-v2 R5c).
 async fn settled(
     site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
 ) -> Result<Option<Settled>> {
@@ -40,17 +41,26 @@ async fn settled(
     {
         return Ok(None);
     }
-    let Some(mut routers) = retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };
+    let Some(routers) = retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };
     if !carries_confirmed(entry, &evidence) {
         return Ok(None);
     }
     let mut kept_totals = evidence.kept_totals.clone();
-    let family = purge_family(site, position, entry).await?;
     kept_totals.extend(entry.receipt_kept_totals().cloned());
-    let Some(members) = family_purged(site, &family, &mut routers, &mut kept_totals).await? else { return Ok(None) };
+    // SHARD-v2 R53: an originating erase by unit settles over its family window, every member and every owner database,
+    // current and retired, from durable records alone: no wake, no peer's reply and no member's resolution is read.
+    let receipt = if !entry.units.is_empty() && entry.resolves.is_empty() {
+        let Some(receipt) = family_receipt(site, position, entry, &evidence).await? else { return Ok(None) };
+        Some(receipt)
+    } else {
+        None
+    };
     let mut purge = MemberPurge::read(site, site.database, position, evidence).await?;
-    for member in members {
-        purge.include(member)?;
+    if let Some((receipt, later)) = receipt {
+        for (at, evidence) in later {
+            purge.include(MemberPurge::read(site, site.database, at, evidence).await?)?;
+        }
+        purge.attribute(receipt.work);
     }
     Ok(Some(Settled { routers, kept_totals, purge }))
 }
@@ -180,7 +190,7 @@ impl DatabaseHandle {
         let entry = committed.into_entry();
         let erased = Cut { basis: erased, system_time: entry.t_e };
         let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
-        // The issuer's committed entry is the family mask. Member resolutions still evidence physical purge.
+        // The issuer's committed entry is the family mask: every member's reads admit it without resolving the erase.
         let family_masked = true;
         let Some(Settled { routers, kept_totals, purge }) = settled(&site, position, &entry).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
@@ -204,52 +214,31 @@ impl DatabaseHandle {
     }
 }
 
-/// The committed member resolutions required by the existing physical purge receipt.
-async fn purge_family(
-    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
-) -> Result<Vec<(uuid::Uuid, Option<(u64, rtdb_fold_persisted::ledger::erase_ledger::Entry)>)>> {
-    let mut family = Vec::new();
-    if !entry.units.is_empty() && entry.resolves.is_empty() {
-        for (member, resolved) in rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(
-            site.store.as_ref(), &site.domain, site.database, position,
-        ).await? {
-            let resolved = match resolved {
-                Some(at) => site.committed_entry(member, at).await?.map(|entry| (at, entry.into_entry())),
-                None => None,
-            };
-            family.push((member, resolved));
-        }
+/// The family purge receipt of the originating erase by unit at `position` (SHARD-v2 R53,
+/// [`rtdb_erasure::receipt::settle`]), with the progress records of each later position it settled from; `None` while it owes
+/// anything. Read from durable records alone: the issuer's committed ledger entries at and after the erase, and their progress
+/// records. Only a later erase that closes every unit this one closes is read, since only its rewrite can discharge this one.
+async fn family_receipt(
+    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &EraseEvidence,
+) -> Result<Option<(rtdb_erasure::receipt::FamilyReceipt, Vec<(u64, EraseEvidence)>)>> {
+    use rtdb_erasure::receipt::{Position, settle};
+    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();
+    let mut read: BTreeMap<u64, (BTreeSet<[u8; 32]>, EraseEvidence)> = BTreeMap::new();
+    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(site.store.as_ref(), &site.domain, site.database).await?;
+    for later in listed.into_iter().filter(|later| *later > position) {
+        let Some(committed) = site.committed_entry(site.database, later).await? else { continue };
+        let closes: BTreeSet<[u8; 32]> = committed.into_entry().units.into_iter().collect();
+        if !units.is_subset(&closes) { continue; }
+        let progress = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain).evidence(site.database, later).await?;
+        read.insert(later, (closes, progress));
     }
-    Ok(family)
-}
-
-/// The physical receipt evidence from each member whose own resolution has purged in every region.
-/// Returns `None` while any member still owes its resolution, coverage or regional settlement.
-async fn family_purged(
-    site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<(u64, rtdb_fold_persisted::ledger::erase_ledger::Entry)>)],
-    routers: &mut std::collections::BTreeSet<RouterRetirement>,
-    kept_totals: &mut std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-) -> Result<Option<Vec<MemberPurge>>> {
-    let store = site.store.as_ref();
-    let mut members = Vec::new();
-    for (member, resolved) in family {
-        let Some((at, entry)) = resolved else { return Ok(None) };
-        let evidence = rtdb_erasure::progress::EraseProgressRecords::new(store, &site.domain).evidence(*member, *at).await?;
-        // The member's resolution reached every shard's database too (SHARD-v2 R5c): it is purged once each is.
-        let shards = entry.shards();
-        if !evidence.covered.contains_key(member) || !evidence.recovery_settled()
-            || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
-        {
-            return Ok(None);
-        }
-        let Some(retired) = retired_routers(site, *member, *at, entry, &evidence).await? else { return Ok(None) };
-        if !carries_confirmed(entry, &evidence) { return Ok(None); }
-        routers.extend(retired);
-        kept_totals.extend(evidence.kept_totals.iter().cloned());
-        kept_totals.extend(entry.receipt_kept_totals().cloned());
-        members.push(MemberPurge::read(site, *member, *at, evidence).await?);
-    }
-    Ok(Some(members))
+    let positions: BTreeMap<u64, Position<'_>> = std::iter::once((position, Position { units: &units, evidence }))
+        .chain(read.iter().map(|(at, (closes, progress))| (*at, Position { units: closes, evidence: progress })))
+        .collect();
+    let Ok(receipt) = settle(position, &positions) else { return Ok(None) };
+    let later = receipt.positions.iter().filter(|at| **at != position)
+        .filter_map(|at| read.get(at).map(|(_, progress)| (*at, progress.clone()))).collect();
+    Ok(Some((receipt, later)))
 }
 
 /// Transient receipt facts from independently settled erase jobs.
@@ -269,6 +258,15 @@ impl MemberPurge {
         }
         let landings_judged = progress.landings_judged();
         Ok(Self { progress, logs, landings_judged })
+    }
+
+    /// The receipt's surface counts are the work attributed to the erase, each pass counted once (SHARD-v2 R53): a rewrite at
+    /// a later position that discharged it counts here once, however many erases it discharged.
+    fn attribute(&mut self, work: rtdb_erasure::progress::RewriteWork) {
+        self.progress.patched = work.patched;
+        self.progress.punctured = work.punctured;
+        self.progress.sketch_pages = work.sketch_pages;
+        self.progress.index_sections = work.index_sections;
     }
 
     fn include(&mut self, member: Self) -> Result<()> {

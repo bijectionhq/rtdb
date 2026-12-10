@@ -184,6 +184,17 @@ async fn file_hit(
     Ok(confirmed(bloom, set.as_ref()))
 }
 
+/// Whether `file`, a data file with the derived files built over its trie, may hold one of `units` (SHARD-v2 §5.1 K11, R53), by
+/// the removal pass's own verdict ([`file_hit`]): its Bloom filter first, its exact set only on a hit, and a file whose filter
+/// hits and whose set is missing, damaged or never written may hold them (fail-safe). An erase's purge receipt reads its family
+/// window by it.
+pub async fn may_hold_units(
+    file: &rtdb_fold_persisted::catalog::proto::publication::File, units: &[[u8; 32]], store: &UnitStore, memory: &Arc<MemoryBudget>,
+) -> Result<bool> {
+    let due: Vec<Due> = units.iter().map(|unit| (*unit, Timestamp(0))).collect();
+    Ok(file_hit(file, &due, store, memory).await?.is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_fold_core::erasure::EraseInflight;

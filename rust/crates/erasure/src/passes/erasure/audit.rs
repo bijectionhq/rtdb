@@ -391,9 +391,11 @@ pub(super) async fn record_coverage(
     marking: &UnitStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>, retired: &BTreeMap<Uuid, u64>,
 ) -> Result<()> {
     let progress = EraseProgressRecords::new(marking, domain);
-    // The audited catalogs cover the adopted objects. The disposal receipt covers the original shard log.
+    // The audited catalogs cover the adopted objects. The disposal receipt covers the original shard log, and every file the
+    // database held is gone with it, which discharges it in the purge receipt (SHARD-v2 R53).
     for (database, through) in retired {
         progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *database.as_bytes(), through: *through }).await?;
+        progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;
     }
     for member in members.iter().filter(|member| reached.contains(&member.database)) {
         progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through }).await?;

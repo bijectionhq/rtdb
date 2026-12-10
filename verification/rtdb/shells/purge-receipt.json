@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erasure/src/receipt.rs"
+      ],
+      "require": {
+        "a receipt is attributed the erase's own position and each later one whose erase closes every unit it closes (SHARD-v2 R53)": "let attributed: Vec<\\(u64, &EraseEvidence\\)> = positions\\.range\\(erase\\.\\.\\)\\s*\\.filter\\(\\|\\(at, later\\)\\| \\*\\*at == erase \\|\\| \\(!own\\.units\\.is_empty\\(\\) && own\\.units\\.is_subset\\(later\\.units\\)\\)\\)",
+        "every retired database of the window is discharged only by its recorded disposal (SHARD-v2 R53)": "for database in retired \\{\\s*let end = disposed\\(database\\)\\.ok_or\\(Owed::Disposal \\{ database: \\*database \\}\\)\\?;",
+        "every holding or clear database of the window is discharged by a completed attributed claim naming it, or by its disposal (SHARD-v2 R53)": "for database in &named \\{\\s*let discharge = attributed\\.iter\\(\\)\\.find_map\\(\\|\\(at, evidence\\)\\| completed_claim\\(\\*at, evidence, database\\)\\)\\s*\\.or_else\\(\\|\\| disposed\\(database\\)\\.map\\(\\|end\\| Discharge::Disposed \\{ end \\}\\)\\)\\s*\\.ok_or\\(Owed::Rewrite \\{ database: \\*database \\}\\)\\?;[\\s\\S]*?fn completed_claim\\([\\s\\S]*?let completed = \\|pass: &&\\[u8; 16\\]\\| evidence\\.swept_by_pass\\.contains_key\\(\\*pass\\);\\s*let rewritten = evidence\\.rewrite_claims\\.iter\\(\\)\\.filter\\(\\|\\(pass, _\\)\\| completed\\(pass\\)\\)[\\s\\S]*?evidence\\.rewrite_clear\\.iter\\(\\)\\.filter\\(\\|\\(pass, _\\)\\| completed\\(pass\\)\\)",
+        "the window is every database a claim at the erase names, a retired one being retired (SHARD-v2 R53)": "let named: BTreeSet<\\[u8; 16\\]> = window\\.rewrite_claims\\.values\\(\\)\\.chain\\(window\\.rewrite_clear\\.values\\(\\)\\)\\.flatten\\(\\)\\s*\\.filter\\(\\|database\\| !retired\\.contains\\(\\*database\\)\\)\\.copied\\(\\)\\.collect\\(\\);",
+        "the keys of the erase and of every position whose rewrite discharged it are shredded in both regions (SHARD-v2 R53)": "receipt\\.positions\\.insert\\(at\\);[\\s\\S]*?for at in &receipt\\.positions \\{\\s*if !positions\\[at\\]\\.evidence\\.recovery_settled\\(\\) \\{ return Err\\(Owed::Shredding \\{ position: \\*at \\}\\); \\}\\s*\\}",
+        "a rewrite is attributed once per covered erase (SHARD-v2 R53)": "receipt\\.passes = window\\.swept_by_pass\\.keys\\(\\)\\.map\\(\\|pass\\| \\(erase, \\*pass\\)\\)\\.collect\\(\\);\\s*for discharge in receipt\\.discharged\\.values\\(\\) \\{\\s*if let Discharge::Rewritten \\{ at, pass \\} \\| Discharge::Clear \\{ at, pass \\} = \\*discharge \\{\\s*receipt\\.positions\\.insert\\(at\\);\\s*receipt\\.passes\\.insert\\(\\(at, pass\\)\\);\\s*\\}\\s*\\}[\\s\\S]*?receipt\\.work = receipt\\.passes\\.iter\\(\\)\\s*\\.filter_map\\(\\|\\(at, pass\\)\\| positions\\[at\\]\\.evidence\\.swept_by_pass\\.get\\(pass\\)\\.copied\\(\\)\\)\\s*\\.fold\\(RewriteWork::default\\(\\), RewriteWork::add\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "an originating erase by unit settles only through its family window's receipt (SHARD-v2 R53)": "let receipt = if !entry\\.units\\.is_empty\\(\\) && entry\\.resolves\\.is_empty\\(\\) \\{\\s*let Some\\(receipt\\) = family_receipt\\(site, position, entry, &evidence\\)\\.await\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?pub async fn purge_landed\\([\\s\\S]*?settled\\(site, position, &committed\\.into_entry\\(\\)\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?let Some\\(Settled \\{ routers, kept_totals, purge \\}\\) = settled\\(&site, position, &entry\\)\\.await\\? else \\{",
+        "the receipt reads every later committed position that closes the erase's units, with its progress records (SHARD-v2 R53)": "for later in listed\\.into_iter\\(\\)\\.filter\\(\\|later\\| \\*later > position\\) \\{[\\s\\S]*?if !units\\.is_subset\\(&closes\\) \\{ continue; \\}\\s*let progress = rtdb_erasure::progress::EraseProgressRecords::new\\(site\\.store\\.as_ref\\(\\), &site\\.domain\\)\\.evidence\\(site\\.database, later\\)\\.await\\?;\\s*read\\.insert\\(later, \\(closes, progress\\)\\);[\\s\\S]*?let Ok\\(receipt\\) = settle\\(position, &positions\\) else \\{ return Ok\\(None\\) \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/receipt.rs",
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "forbid": {
+        "a receipt never reads a wake or a peer reply (SHARD-v2 R53)": "\\b(?:DueMarker|DueKind|DuePurpose|ResolveFamily|resolve_family\\w*|family_resolutions|PoolWork|peer::|Answer::)\\b"
+      }
+    }
+  ]
+}

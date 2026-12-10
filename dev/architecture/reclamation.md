@@ -76,6 +76,8 @@ Inherited roots share each rewritten page leaf, and each metadata view receives 
 A section retraction can name an erased version held in an earlier segment, so the data filter never stands in for signed section inspection.
 If a shard named by the erase leaves placement, the purge needs both coverage of its adopted objects and its final log disposal receipt.
 The erase pass settles over the family's complete owner inventory (`ShardPlacement::owner_databases`), joined from the newest durable root of the issuer and of every member: each retired owner database not yet collected needs its final log disposal receipt too (SHARD-v2 R53), with no member woken and no resolution record read.
+Before its first rewrite each pass records its family window in its rewrite claim: the member and owner databases whose live files may hold one of the erase's units (Bloom filter, then exact unit set), those it found clear, and those with no live root, whose settled disposal it records once judged past its key leases.
+The hosted purge receipt (`rtdb_erasure::receipt::settle`, read by the database adapter) settles from those durable records alone: every holding or clear database named by a completed claim attributed to the erase, at its position or at a later one whose erase closes every unit it closes, or disposed; every retired one disposed; and every punctured keyring of those positions shredded in both regions. One rewrite discharges several erases and counts once in each receipt.
 When a rewrite claim finds no matching content and no lost pages, the pass records zero work under the claim.
 The pass publishes the counts for a landed swap before auditing or checking recovery-region settlement.
 Coverage and regional settlement still require their own evidence.

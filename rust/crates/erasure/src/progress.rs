@@ -57,11 +57,25 @@ pub enum EraseProgress {
     /// An owner database fenced its writes and flush against the committed family mask after applying the erase (SHARD-v2
     /// R52, R53), recorded by the owner's own writer, wherever it runs.
     OwnerFenced(OwnerFence),
-    /// The pass named `pass` claims the rewrite of `owners`, the owner databases of the erase's family window (the complete
-    /// inventory its durable placements name, current and retired), recorded and published before its first rewrite (SHARD-v2
-    /// R53). The pass's `Swept` record names the same `pass`, so the work it did is attributed to the owners it claimed, and a
-    /// claim without one is a rewrite that did not finish.
-    RewriteClaimed { pass: [u8; 16], owners: BTreeSet<[u8; 16]> },
+    /// The pass named `pass` claims the rewrite of `owners`, the databases of the erase's family window (every member's newest
+    /// root and the complete owner inventory its durable placements name) whose live files may hold one of the erase's units,
+    /// recorded and published before its first rewrite (SHARD-v2 R53). `clear` names the databases of the window whose live
+    /// files the pass found to hold none (the Bloom filter, then the exact set), and `retired` the databases of the window that
+    /// hold no live root any more, retired owner databases and disposed members, which only a settled disposal discharges.
+    /// The pass's `Swept` record names the same `pass`, so the work it did is attributed to the owners it claimed, and a claim
+    /// without one is a rewrite that did not finish. A claim recorded before the window was read names `owners` alone.
+    RewriteClaimed {
+        pass: [u8; 16],
+        owners: BTreeSet<[u8; 16]>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        clear: BTreeSet<[u8; 16]>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        retired: BTreeSet<[u8; 16]>,
+    },
+    /// The database `db` of the erase's family window holds no live root, and its settled disposal, judged past its regional key
+    /// leases by keeper time, ended its log at `end` (SHARD-v2 R53): every file it held is gone, which discharges it in the
+    /// purge receipt.
+    Disposed { db: [u8; 16], end: u64 },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -94,6 +108,13 @@ pub struct EraseEvidence {
     pub owner_fences: BTreeSet<OwnerFence>,
     /// The owners each pass claimed to rewrite, by the pass.
     pub rewrite_claims: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
+    /// The databases of the family window each pass's claim found to hold none of the erase's units in their live files, by
+    /// the pass.
+    pub rewrite_clear: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
+    /// The databases of the family window some claim found to hold no live root, which only a settled disposal discharges.
+    pub rewrite_retired: BTreeSet<[u8; 16]>,
+    /// The databases of the family window whose settled disposal a pass recorded, with the end of each one's log.
+    pub disposed: BTreeMap<[u8; 16], u64>,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -108,7 +129,7 @@ pub struct RewriteWork {
 }
 
 impl RewriteWork {
-    fn add(self, other: Self) -> Self {
+    pub(crate) fn add(self, other: Self) -> Self {
         Self {
             patched: self.patched.saturating_add(other.patched), punctured: self.punctured.saturating_add(other.punctured),
             sketch_pages: self.sketch_pages.saturating_add(other.sketch_pages), index_sections: self.index_sections.saturating_add(other.index_sections),
@@ -334,7 +355,12 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
                 EraseProgress::KeptTotal(total) => { out.kept_totals.insert(total); }
                 EraseProgress::OwnerFenced(fence) => { out.owner_fences.insert(fence); }
-                EraseProgress::RewriteClaimed { pass, owners } => { out.rewrite_claims.entry(pass).or_default().extend(owners); }
+                EraseProgress::RewriteClaimed { pass, owners, clear, retired } => {
+                    out.rewrite_claims.entry(pass).or_default().extend(owners);
+                    out.rewrite_clear.entry(pass).or_default().extend(clear);
+                    out.rewrite_retired.extend(retired);
+                }
+                EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
             }
         }
         Ok(out)
@@ -383,7 +409,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
-                | EraseProgress::KeptTotal(_) | EraseProgress::OwnerFenced(_) | EraseProgress::RewriteClaimed { .. } => {}
+                | EraseProgress::KeptTotal(_) | EraseProgress::OwnerFenced(_) | EraseProgress::RewriteClaimed { .. }
+                | EraseProgress::Disposed { .. } => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())
@@ -568,9 +595,9 @@ mod tests {
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
         let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0 };
         progress.write(issuer, 9, &EraseProgress::OwnerFenced(OwnerFence { database: one, erased_at: 9 })).await.unwrap();
-        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]) }).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([7; 16], 3)).await.unwrap();
-        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]) }).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([6; 16], 100)).await.unwrap();
         keys.publish().await.unwrap();
 
@@ -584,6 +611,38 @@ mod tests {
         let attributed = evidence.attributed_work();
         assert_eq!(attributed.len(), 1, "a work record whose pass claimed nothing is attributed to no one");
         assert_eq!(attributed[&members].patched, 3);
+    }
+
+    /// SHARD-v2 R53 (unrun): a claim's window, the databases it found clear and those only a disposal discharges, and each
+    /// recorded disposal read back as the receipt reads them; a claim recorded before the window was read decodes with an
+    /// empty one, and one with an empty window encodes as it did.
+    #[tokio::test]
+    async fn a_claims_window_and_a_settled_disposal_read_back_and_an_older_claim_decodes_without_a_window() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(6);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let claim = EraseProgress::RewriteClaimed {
+            pass: [7; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::from([[2; 16]]), retired: BTreeSet::from([[3; 16]]),
+        };
+        progress.write(issuer, 4, &claim).await.unwrap();
+        progress.write(issuer, 4, &EraseProgress::Disposed { db: [3; 16], end: 40 }).await.unwrap();
+        keys.publish().await.unwrap();
+        let evidence = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 4).await.unwrap();
+        assert_eq!(evidence.rewrite_claims, BTreeMap::from([([7; 16], BTreeSet::from([[1; 16]]))]));
+        assert_eq!(evidence.rewrite_clear, BTreeMap::from([([7; 16], BTreeSet::from([[2; 16]]))]));
+        assert_eq!(evidence.rewrite_retired, BTreeSet::from([[3; 16]]));
+        assert_eq!(evidence.disposed, BTreeMap::from([([3; 16], 40)]));
+
+        #[derive(Serialize)]
+        enum Older { RewriteClaimed { pass: [u8; 16], owners: BTreeSet<[u8; 16]> } }
+        let older = Older::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]) };
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&older, &mut bytes).unwrap();
+        let decoded: EraseProgress = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let windowless = EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new() };
+        assert_eq!(decoded, windowless);
+        assert_eq!(canonical_bytes(&windowless).unwrap().0, bytes, "an empty window adds nothing to the record");
     }
 
     #[tokio::test]

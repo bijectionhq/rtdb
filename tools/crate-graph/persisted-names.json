@@ -8173,6 +8173,7 @@
    "EntityId::Uuid",
    "EraseProgress::Audited",
    "EraseProgress::Covered",
+   "EraseProgress::Disposed",
    "EraseProgress::Judged",
    "EraseProgress::KeptTotal",
    "EraseProgress::Keyring",
