@@ -91,7 +91,9 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
                 identity: rtdb_fold_core::index::generation::router_section_identity(model_iid),
                 generation: id.scope.table_generation,
             };
-            if !rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty() {
+            if !view.head.unresident([&key.table]).is_empty()
+                || !rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty()
+            {
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The learned router's backfill is incomplete"));
             }
             (generation.ok_or_else(invalid_router_record)?.activate(at, *coverage)?, None)

@@ -53,6 +53,13 @@ pub struct RouterCommit {
 }
 
 impl RouterCommit {
+    pub fn scope(&self) -> &RouterScope {
+        match &self.change {
+            RouterChange::Stage { scope, .. } => scope,
+            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => &id.scope,
+        }
+    }
+
     pub fn target(&self) -> Option<&RouterGenerationId> {
         match &self.change {
             RouterChange::Stage { .. } => None,

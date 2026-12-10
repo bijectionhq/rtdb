@@ -48,6 +48,10 @@ The four kinds differ only in key, payload, group bound and residual check.
   `rtdb-tx::typed::derive` emits the staged model's signed entries for its place through the same apply and replay path as the flat entries.
   `RoutedDerivation` uses the committed model for section repair, retained-run backfill and pruning compaction.
   Activation checks for every live file's section in the held catalog as well as the owner's supplied coverage.
+  The normal maintenance pass calls `plan_router_maintenance` on a confirmed head, processes one place at a time, and submits each change through the fenced router transaction.
+  It samples up to 4,096 admitted version identities by deterministic hash priority from the signed flat section, reads those versions, and records their training-unit digests.
+  A model whose training data was erased no longer occupies the place's maintenance slot.
+  When coverage depends on a pending flush, the pass requests the existing flush policy and the paced backstop retries.
 - `IndexSurface` names the purge surfaces of an index (I8): segment sections, head sections, and for vectors the router generations.
 
 Derived entries are never logged.

@@ -56,6 +56,9 @@ pub trait JobWriter: Send + Sync {
 
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes.
     async fn publish_job(&self, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;
+
+    /// Advances a place's ordered router lifecycle from a fresh cut after section publications.
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()>;
 }
 
 /// `db_id` followed by its lineage chain through `ancestors`, nearest first, declared losses included, from the birth

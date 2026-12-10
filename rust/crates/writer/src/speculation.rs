@@ -403,7 +403,31 @@ impl SpeculativeHead {
         &mut self,
         request: &Request,
         reads: &ReadSet,
+        context: DecisionContext<'_>,
+    ) -> Result<SpeculationDecision> {
+        self.decide_kernel_with_head(request, reads, context, None)
+    }
+
+    /// Applies a router decision against the same speculative cut with its projection catalog leaf held.
+    pub(crate) fn decide_router_kernel(
+        &mut self,
+        request: &Request,
+        reads: &ReadSet,
+        context: DecisionContext<'_>,
+        resident: &HeadState,
+    ) -> Result<SpeculationDecision> {
+        if !matches!(request, Request::Router(_)) || self.cut != resident.cut() {
+            return Err(order_error("A router decision requires its resident speculative head"));
+        }
+        self.decide_kernel_with_head(request, reads, context, Some(resident))
+    }
+
+    fn decide_kernel_with_head(
+        &mut self,
+        request: &Request,
+        reads: &ReadSet,
         mut context: DecisionContext<'_>,
+        resident: Option<&HeadState>,
     ) -> Result<SpeculationDecision> {
         context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
 
@@ -447,7 +471,10 @@ impl SpeculativeHead {
         self.require_append_room()?;
         self.require_after_decided(context.frame.position.0)?;
         let frame = context.frame;
-        let head = self.speculative()?;
+        let head = match resident {
+            Some(resident) => resident.clone(),
+            None => self.speculative()?,
+        };
         let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
             Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),

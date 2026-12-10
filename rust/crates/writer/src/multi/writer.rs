@@ -753,6 +753,23 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
     async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
         WriterHandle::publish_job(self, record, planned).await
     }
+
+    async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()> {
+        use rtdb_tx::typed::router_maintenance::{RouterMaintenance, plan_router_maintenance};
+        if cancellation.is_cancelled() || self.sharded.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
+        let Role::Writer(epoch) = self.status().role else { return Ok(()) };
+        let (head, publisher) = self.planned_head().await?;
+        let action = plan_router_maintenance(&head, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
+        drop(head);
+        if cancellation.is_cancelled() { return Ok(()); }
+        match action {
+            Some(RouterMaintenance::AwaitingFlush) => self.flush().await.map(drop),
+            Some(RouterMaintenance::Commit(request)) => self.commit_router(epoch.0, publisher.planned, request).await.map(drop),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Passive: a builder's derived publications through a writer's pipeline, each planned against the erase ledgers as
@@ -2247,6 +2264,7 @@ impl Writes<'_> {
         let view = self.database.write_view();
         view.require_available_for_admission()?;
         let key = request.retry()?;
+        let scope_table = request.scope().table.clone();
         let kernel = Request::Router(request);
         self.database.require_admitted(kernel.kind())?;
         let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?)?;
@@ -2261,9 +2279,11 @@ impl Writes<'_> {
         let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
+        let missing = head.unresident([&scope_table]);
+        let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
         let decision = resolve_prefetched(
-            &mut writer.pipeline, head, &self.database.buffers, reads, &mut admission,
-            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+            &mut writer.pipeline, resident.clone(), &self.database.buffers, reads, &mut admission,
+            |pipeline, reads| into_tx_decision(pipeline.decide_router_kernel(&kernel, reads, context, &resident)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
         let write = match plan(decision, authority, stream)?.holding(admission) {

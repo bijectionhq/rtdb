@@ -8,7 +8,7 @@ use super::projection::VectorRouting;
 
 const MAGIC: &[u8] = b"RTDBROUTER\x01";
 const MIN_LEAF: usize = 64;
-const FLAT_POPULATION: usize = 256;
+pub const FLAT_POPULATION: usize = 256;
 const MAX_DEPTH: usize = 10;
 const MAX_DIMENSIONS: usize = 4096;
 const MAX_CALIBRATION_PROBES: usize = 16;

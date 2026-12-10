@@ -65,6 +65,11 @@ value PurgeLine {
 -- Every later write derives signed entries for the staged model from the same before-image and timeline as the flat section.
 -- Maintained files, repaired files and pruning merges derive that generation with the same model.
 -- Activation checks the file catalog for missing sections before recording the cutover.
+-- Maintenance samples the signed flat section's admitted versions by stable row-identity priority within one place.
+-- The sample has bounded memory and its input order does not change it.
+-- A place larger than 256 candidates can stage a model from its sample once the table's preceding rows have flushed.
+-- An existing staged generation advances first when its retained coverage is resident and complete.
+-- When an erase masks a trained model, the remaining rows are independently eligible for a new generation.
 
 ---- Rules
 

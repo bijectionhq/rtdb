@@ -74,14 +74,19 @@ impl JobDispatcher {
     /// One pass over `db_id`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
     /// it offers, dispatched and decided in turn. Reports the decision on each built job.
     pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
-        let Some(root) = db_writer.job_root().await else { return Ok(Vec::new()) };
+        let Some(root) = db_writer.job_root().await else {
+            db_writer.maintain_routers(cancellation).await?;
+            return Ok(Vec::new());
+        };
         if let Err(error) = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
         }
         let mut requests = self.jobs.compaction_requests(db_id, root).await?;
         requests.extend(self.jobs.artefact_requests(db_id, root, cancellation).await?);
         requests.extend(self.jobs.section_requests(db_id, root).await?);
-        self.publish_requests(db_writer, requests, cancellation).await
+        let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
+        db_writer.maintain_routers(cancellation).await?;
+        Ok(decisions)
     }
 
     /// Drives the complete-table rewrites owed by an explicit floor raise.
