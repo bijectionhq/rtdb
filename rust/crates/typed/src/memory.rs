@@ -1347,6 +1347,58 @@ mod tests {
     }
 
     #[test]
+    fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
+        use crate::{model::F64, query::SpatialArea};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+        def.indexes = vec![IndexDef {
+            name: "by_point".into(),
+            kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let point = |id, lon| {
+            let Mutation::Put { table, mut row } = put(id, "point", b"subject") else { unreachable!() };
+            row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![point(1, 0.0), point(2, 1.0), point(3, 2.0)]);
+        let scope = ReaderScope::Unrestricted;
+        let mut query = Query {
+            shape: Shape::Spatial {
+                index: "by_point".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+                project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None,
+            },
+            ..text()
+        };
+        let at = db.cut().basis.position();
+        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &scope, 1 << 20, Timestamp(2), None)).unwrap();
+        let first = read(&db, query.clone());
+        let Answer::Ranked(page) = &first.result.answers[0].answer else { panic!("expected a ranked page") };
+        assert_eq!((page.rows[0].0).0.id, vec![1]);
+        let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
+        *after = page.resume.clone();
+        assert!(after.is_some());
+        let second = read(&db, query);
+        let Answer::Ranked(page) = &second.result.answers[0].answer else { panic!("expected a ranked continuation page") };
+        assert_eq!((page.rows[0].0).0.id, vec![2]);
+        let seal = second.recorded_answers.into_iter().next().flatten().unwrap();
+        let judge = |db: &mut MemoryDatabase, time| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![Guard::Answer { sealed: seal.clone() }], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+
+        apply(&mut db, 3, vec![point(1, 0.0), point(2, 1.0), point(4, 3.0)]);
+        assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 5, vec![point(2, 1.5)]);
+        assert_eq!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
+    #[test]
     fn answer_guards_require_a_signed_membership_dependency() {
         use crate::filter::{Filter, IndexedMembership, MembershipSelector};
 

@@ -137,6 +137,8 @@ rule CommitTransaction {
 -- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.
 -- Expiry of an admitted staged addition can require re-evaluation without an intervening committed write.
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
+-- A spatial answer on a table with one visible version per row key records ordered projected rows, scores and the logical continuation position.
+-- Spatial continuation replay uses the prior cursor's score and row key as an exclusive bound at the ordered predecessor.
 -- A total authenticates its count and finished sums over the selected valid window.
 -- Its replay includes the signed contribution of the current group and the admitted carries at the predecessor.
 -- When the total selects an indexed place set, current cleared membership restricts both signed contributions and carries.

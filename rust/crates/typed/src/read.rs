@@ -883,7 +883,7 @@ async fn spatial_answer<S: SectionSource>(
     }
     ranges.sort_unstable();
     for row in additions {
-        if let Some(score) = probe.staged_score(row) {
+        if let Some(score) = probe.row_score(row) {
             if let Some(work) = &mut work {
                 work.examined(1, false);
                 work.ranked_candidates = work.ranked_candidates.saturating_add(1);
@@ -1618,7 +1618,7 @@ pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
     row_answer(query, def, rows_with_staged(query, committed, additions, staged_origin))
 }
 
-fn rows_with_staged<'r, R: 'r>(
+pub(crate) fn rows_with_staged<'r, R: 'r>(
     query: &Query, committed: impl Iterator<Item = (&'r Row, &'r R)>,
     additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R,
 ) -> impl Iterator<Item = (&'r Row, &'r R)> {

@@ -126,11 +126,22 @@ pub struct RankedWindow<'q, R> {
     cut: Cut,
     generation: [u8; 32],
     ranking: [u8; 32],
-    after: Option<&'q RankedPosition>,
+    after: Option<After<'q>>,
     project: &'q Projection,
     limit: usize,
     footprint: ReadFootprint,
     best: BinaryHeap<Scored<(Row, R)>>,
+}
+
+enum After<'q> {
+    Version(&'q RankedPosition),
+    Row(&'q RankedPosition),
+}
+
+impl<'q> After<'q> {
+    fn position(&self) -> &'q RankedPosition {
+        match *self { Self::Version(position) | Self::Row(position) => position }
+    }
 }
 
 impl<'q, R: Clone> RankedWindow<'q, R> {
@@ -144,16 +155,34 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         if after.is_some_and(|cursor| cursor.ranking != ranking) {
             return Err("The ranked cursor no longer names this query, staged overlay and ranking".into());
         }
-        Ok(Self {
-            order, cut, generation, ranking, after: after.map(|cursor| &cursor.position), project,
+        Ok(Self::at_position(order, cut, generation, ranking, after.map(|cursor| After::Version(&cursor.position)), project, limit, footprint))
+    }
+
+    /// Replays an authenticated spatial cursor on a table with one visible version per row key.
+    /// The logical boundary is the scored row, including when that row has since been replaced.
+    pub(super) fn replay_spatial(
+        cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
+    ) -> Self {
+        Self::at_position(
+            RankOrder::Ascending, cut, [0; 32], [0; 32], after.map(|cursor| After::Row(&cursor.position)), project, limit, footprint,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn at_position(
+        order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<After<'q>>,
+        project: &'q Projection, limit: u32, footprint: ReadFootprint,
+    ) -> Self {
+        Self {
+            order, cut, generation, ranking, after, project,
             limit: if limit == 0 { MAX_RANKED_HITS } else { (limit as usize).min(MAX_RANKED_HITS) },
             footprint, best: BinaryHeap::new(),
-        })
+        }
     }
 
     /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
     pub fn may_include(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
-        self.after.is_none_or(|after| !self.order.compare_prefix(score, id, place, after).is_lt())
+        self.after.as_ref().is_none_or(|after| !self.order.compare_prefix(score, id, place, after.position()).is_lt())
             && !self.beyond_page(score, id, place)
     }
 
@@ -175,7 +204,13 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     fn add_at(&mut self, row: &Row, extra: &R, score: F64, system_from: i64, ordinal: u64) {
         let compare = |position: &RankedPosition| self.order.compare_prefix(score, &row.id, &row.place, position)
             .then_with(|| self.order.compare_suffix(system_from, ordinal, row.valid.from, position));
-        if self.after.is_some_and(|after| !compare(after).is_gt())
+        if self.after.as_ref().is_some_and(|after| {
+            let order = match after {
+                After::Version(position) => compare(position),
+                After::Row(position) => self.order.compare_prefix(score, &row.id, &row.place, position),
+            };
+            !order.is_gt()
+        })
             || (self.best.len() > self.limit && self.best.peek().is_some_and(|worst| !compare(&worst.position).is_lt()))
         {
             return;

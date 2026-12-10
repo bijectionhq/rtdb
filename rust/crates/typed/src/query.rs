@@ -9,7 +9,7 @@ use rtdb_index::total::TotalFrame;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -274,6 +274,11 @@ impl Query {
         let Shape::Spatial { index, area, project, limit, after } = &self.shape else { unreachable!() };
         let ranking = self.ranked_digest(cut, project, *limit, (2u8, index, area, admission));
         RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
+    }
+
+    pub(crate) fn spatial_replay_window(&self, cut: Cut) -> RankedWindow<'_, ()> {
+        let Shape::Spatial { project, limit, after, .. } = &self.shape else { unreachable!() };
+        RankedWindow::replay_spatial(cut, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
     pub fn text_window<R: Clone>(

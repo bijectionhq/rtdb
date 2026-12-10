@@ -7,6 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- wr-order R38 spatial ranked page replay (unrun): `cargo test --locked -p rtdb-typed --lib a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R38 placed answer observations (unrun): `cargo test --locked -p rtdb-adapter-server --lib a_count_answer_from_two_owners_can_guard_a_later_submit`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R40 reservation lapse (unrun): `cargo test --locked -p rtdb-adapter-server --lib a_lapsed_reservation_is_expired_without_a_mutation_index`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R45 ordered pin membership (unrun): `cargo test --locked -p rtdb-history --lib the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness`, `cargo test --locked -p rtdb-fold-persisted --lib pin_`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).

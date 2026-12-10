@@ -21,9 +21,9 @@ use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
-    model::{Defined, IndexKind, OnExpire, Row, TableDef},
-    query::{AggregateFragment, Answer, Group, GroupFragment, Query, Shape},
-    read::{TypedAnswer, admitted_staged_rows, row_answer_with_staged},
+    model::{Defined, F64, IndexKind, OnExpire, Row, TableDef},
+    query::{AggregateFragment, Answer, Group, GroupFragment, Query, Shape, SpatialProbe},
+    read::{TypedAnswer, admitted_staged_rows, row_answer_with_staged, rows_with_staged},
 };
 
 /// Authenticated recipe and digest of a complete logical answer.
@@ -40,6 +40,7 @@ enum AnswerValue<'a> {
     Count(u64),
     Groups(Cow<'a, [Group]>),
     Total { count: u64, sums: &'a [i128] },
+    Spatial { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])> },
 }
 
 impl RecordedAnswer {
@@ -49,7 +50,7 @@ impl RecordedAnswer {
     pub fn can_record(query: &Query) -> bool {
         query.section_after.is_none() && !query.predicate.every_place()
             && match &query.shape {
-                Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } => true,
+                Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } | Shape::Spatial { .. } => true,
                 _ => false,
             }
     }
@@ -71,6 +72,9 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
+        if matches!(query.shape, Shape::Spatial { .. }) && (answer.def.valid_time || footprint.is_place_selection()) {
+            return Ok(None);
+        }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let witness = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint, cut.system_time);
@@ -100,9 +104,26 @@ impl RecordedAnswer {
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
         let rows = rows.filter(|row| row.live_at(time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column))));
+        if matches!(self.query.shape, Shape::Spatial { .. }) {
+            return self.agrees_spatial(def, rows, time, access, visibility);
+        }
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &());
         Ok(digest(&answer)? == Some(self.digest))
+    }
+
+    fn agrees_spatial<'a>(
+        &'a self, def: &TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        access: RowAccess<'a>, visibility: Option<&'a str>,
+    ) -> Result<bool> {
+        if def.valid_time { return Ok(false); }
+        let probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
+        let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
+        for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
+            if let Some(score) = probe.row_score(row) { window.add(row, &(), score); }
+        }
+        Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest))
     }
 
     /// Rebuild the same signed contribution over the selected current slices.
@@ -198,13 +219,14 @@ impl RecordedAnswer {
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
+    let projected = |row: &Row| {
+        let mut row = row.clone();
+        row.columns.retain(|_, value| !value.is_null());
+        row
+    };
     let value = match answer {
         Answer::Rows { rows, resume } => AnswerValue::Rows {
-            rows: rows.iter().map(|(row, _)| {
-                let mut row = row.clone();
-                row.columns.retain(|_, value| !value.is_null());
-                row
-            }).collect(),
+            rows: rows.iter().map(|(row, _)| projected(row)).collect(),
             resume,
         },
         Answer::Count(count) | Answer::SectionAggregate {
@@ -214,6 +236,13 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: None } =>
             AnswerValue::Groups(Cow::Owned(groups.iter().cloned().map(GroupFragment::into_group).collect())),
         Answer::Total { count, sums } => AnswerValue::Total { count: *count, sums },
+        Answer::Ranked(page) => AnswerValue::Spatial {
+            rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
+            resume: page.resume.as_ref().map(|cursor| {
+                let position = &cursor.position;
+                (position.score, position.id.as_slice(), position.place.as_slice())
+            }),
+        },
         _ => return Ok(None),
     };
     let bytes = witness_encoding().serialize(&value).map_err(|_| AnswerReadToken::invalid())?;

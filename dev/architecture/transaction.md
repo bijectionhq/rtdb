@@ -56,6 +56,8 @@ When an ordinary place or family read has no signed footprint or that footprint 
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
 The adapter also seals observations from a placed read at its pinned cut.
 The order point judges the owner witness parts together and re-evaluates flagged complete answers against the same predecessor.
+For spatial reads on tables without custom valid time, a guard replays the scored page at the assigned instant using the original logical cursor position.
+The comparison includes scores, projected rows and any logical resume position.
 The embedded ordering port derives reservation footprints from the common guards of a conflicting attempt.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.

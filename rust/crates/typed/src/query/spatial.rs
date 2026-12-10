@@ -87,7 +87,7 @@ impl<'a> SpatialProbe<'a> {
         Ok(())
     }
 
-    pub fn staged_score(&self, row: &Row) -> Option<F64> {
+    pub fn row_score(&self, row: &Row) -> Option<F64> {
         if !self.query.predicate.matches(row) { return None; }
         let Value::Point { lon, lat } = row.columns.get(self.column)? else { return None };
         self.area.score(lon.0, lat.0, None)

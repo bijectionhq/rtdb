@@ -47,6 +47,19 @@
       }
     },
     {
+      "paths": ["rust/crates/typed/src/recorded_answer.rs"],
+      "require": {
+        "spatial replay scores admitted rows after applying the staged overlay": "(?s)fn agrees_spatial.*?if def\\.valid_time \\{ return Ok\\(false\\); \\}.*?let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);.*?spatial_replay_window\\(self\\.witness\\.cut\\(\\)\\.basis\\);.*?rows_with_staged\\(&self\\.query, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\).*?probe\\.row_score\\(row\\).*?digest\\(&Answer::Ranked\\(window\\.finish\\(\\)\\)\\)\\? == Some\\(self\\.digest\\)",
+        "spatial observations compare logical positions and scores": "(?s)Answer::Ranked\\(page\\) => AnswerValue::Spatial \\{.*?\\(projected\\(row\\), \\*score\\).*?\\(position\\.score, position\\.id\\.as_slice\\(\\), position\\.place\\.as_slice\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/query/ranked.rs"],
+      "require": {
+        "a spatial answer replay excludes the same logical cursor row": "(?s)After::Version\\(position\\) => compare\\(position\\),\\s*After::Row\\(position\\) => self\\.order\\.compare_prefix\\(score, &row\\.id, &row\\.place, position\\),\\s*\\};\\s*!order\\.is_gt\\(\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-api/src/typed/answer.rs"],
       "require": {
         "the typed answer codec round trips the opaque recorded answer": "(?s)pub fn answer_to_wire.*?answer\\.recorded_answer\\.clone\\(\\)\\.unwrap_or_default\\(\\),.*?Ok\\(proto::Answer \\{\\s*answer: Some\\(wire\\),\\s*recorded_answer,.*?recorded_answer: \\(!wire\\.recorded_answer\\.is_empty\\(\\)\\)\\.then\\(\\|\\| wire\\.recorded_answer\\.clone\\(\\)\\),"
