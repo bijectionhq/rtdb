@@ -646,8 +646,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
-            "let published = if matches!(access, RowAccess::All) && query.staged.is_empty()",
-            ("let published = if query.staged.is_empty()",),
+            "captured.text_statistics(key, source.place, &terms, access, remaining)?",
+            ("captured.text_statistics(key, source.place, &terms, RowAccess::All, remaining)?",),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",
@@ -686,6 +686,29 @@ class ShellTests(unittest.TestCase):
             "text-statistics-epoch", "the authenticated root validates the epoch checkpoint at its own cut",
             'None => return Err(invalid("The admitted text statistics snapshot is absent")),',
             ("None => TextEpochs::default(),",),
+        )
+
+    def test_text_statistics_epoch_visibility_cannot_be_widened(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "a restricted corpus selects only readable label digests",
+            "epochs.select(self.cut.basis.version(), allowed, &terms, limit)",
+            ("epochs.select(self.cut.basis.version(), None, &terms, limit)",),
+        )
+        self.check_rejected_replacements(
+            shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",
+            "if !selected.all || selected.versions.contains_key(label) { return None; }",
+            ("if selected.versions.contains_key(label) { return None; }",),
+        )
+        self.check_rejected_replacements(
+            shell, "only touched partitions publish from a complete signed label delta",
+            "let epoch = match self.partitions.get(&label) {",
+            ("let epoch = match self.partitions.get(&None) {",),
+        )
+        self.check_rejected_replacements(
+            shell, "each sign uses the visibility of the version that produced it",
+            "partitions.entry(*label).or_default().push(entry);",
+            ("partitions.entry(None).or_default().push(entry);",),
         )
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):

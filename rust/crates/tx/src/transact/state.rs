@@ -293,9 +293,12 @@ impl TransactState {
             let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                 .or_else(|| self.head.meta.table(table));
             let generation = definition.map_or(0, |definition| definition.generation);
+            let visibility = rtdb_value::labels::Visibility::builtin(table)
+                .or_else(|| definition.and_then(|definition| definition.visibility.as_ref()))
+                .map(|visibility| visibility.column.as_str());
             if index_targets(defined, generation).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
-                    && (effect.is_erase() || self.head.meta.current_text_checkpoint(&target.key, &place).is_none())
+                    && (effect.is_erase() || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });

@@ -301,6 +301,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         places: BTreeSet::from([b"place".to_vec()]),
         families: BTreeSet::new(),
         derived: Some(Bytes::from_static(b"the original R26 witness")),
+        text_statistics_partition_limit: true,
     };
     let page = RankedPage {
         rows: vec![(row.clone(), F64(0.5))],

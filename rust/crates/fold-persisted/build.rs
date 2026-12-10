@@ -60,6 +60,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        if symbol == "TEXT_EPOCHS_SNAPSHOT" {
+            let mut unpartitioned = canonical;
+            unpartitioned.file[0].message_type[0].field.retain(|field| field.number() == 1);
+            let id: [u8; 32] = Sha256::digest(unpartitioned.encode_to_vec()).into();
+            writeln!(schemas, "pub const UNPARTITIONED_TEXT_EPOCHS_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
     }
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
     // The extern `rtdb.tx` and `rtdb.format.trie` packages generate nothing here.

@@ -12,6 +12,7 @@ use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope,
 use serde::{Deserialize, Serialize};
 
 use super::{filter::{Predicate, ValidSelect}, model::TableName};
+use crate::text::epochs::{EpochSelection, TextEpochs};
 
 /// A witness's read scope. It includes the temporal selector and every place the
 /// query may read, including family members not present at the captured cut.
@@ -54,6 +55,7 @@ pub struct WitnessEvidence {
 
 impl WitnessEvidence {
     const LIFETIME_MICROS: i64 = 5 * 60 * 1_000_000;
+    const ENCODING: &'static [u8] = b"rtdb.witness\x02";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: WitnessSelection,
@@ -93,16 +95,20 @@ impl WitnessEvidence {
 
     pub fn encode(&self) -> Result<Option<Vec<u8>>> {
         match witness_encoding().serialized_size(self) {
-            Ok(size) if size <= DerivedReadToken::MAX_BYTES as u64 =>
-                witness_encoding().serialize(self).map(Some).map_err(|_| DerivedReadToken::invalid()),
+            Ok(size) if size <= (DerivedReadToken::MAX_BYTES - Self::ENCODING.len()) as u64 => {
+                let mut bytes = Self::ENCODING.to_vec();
+                witness_encoding().serialize_into(&mut bytes, self).map_err(|_| DerivedReadToken::invalid())?;
+                Ok(Some(bytes))
+            }
             Ok(_) => Ok(None),
             Err(_) => Err(DerivedReadToken::invalid()),
         }
     }
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
+        let body = authenticated.strip_prefix(Self::ENCODING).ok_or_else(DerivedReadToken::invalid)?;
         witness_encoding().with_limit(DerivedReadToken::MAX_BYTES as u64)
-            .deserialize(authenticated).map_err(|_| DerivedReadToken::invalid())
+            .deserialize(body).map_err(|_| DerivedReadToken::invalid())
     }
 }
 
@@ -120,7 +126,7 @@ pub struct DerivedFootprint {
 struct ProjectionFootprint {
     sections: Arc<Sections>,
     keys: Arc<Footprint>,
-    epochs: Arc<BTreeMap<(SectionKey, Vec<u8>), Version>>,
+    epochs: Arc<TextEpochs>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,7 +151,7 @@ impl DerivedFootprint {
         }] }
     }
 
-    pub(crate) fn with_text_epochs(mut self, epochs: BTreeMap<(SectionKey, Vec<u8>), Version>) -> Self {
+    pub(crate) fn with_text_epochs(mut self, epochs: TextEpochs) -> Self {
         self.projections[0].epochs = Arc::new(epochs);
         self
     }
@@ -206,16 +212,16 @@ impl DerivedFootprint {
 }
 
 pub struct DerivedMatcher {
-    projections: Vec<(Arc<Sections>, Matcher, Arc<BTreeMap<(SectionKey, Vec<u8>), Version>>)>,
+    projections: Vec<(Arc<Sections>, Matcher, Arc<TextEpochs>)>,
 }
 
 impl DerivedMatcher {
     /// The epoch channel of the same matcher is independent of its posting ranges.
     pub fn first_epoch_change(
-        &self, mut changed: impl FnMut(&SectionKey, &[u8], Version) -> Option<Version>,
+        &self, mut changed: impl FnMut(&SectionKey, &[u8], &EpochSelection) -> Option<Version>,
     ) -> Option<Version> {
         self.projections.iter().flat_map(|(_, _, epochs)| epochs.iter())
-            .filter_map(|((section, place), at)| changed(section, place, *at)).min()
+            .filter_map(|((section, place), epochs)| changed(section, place, epochs)).min()
     }
 
     /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority
@@ -281,13 +287,17 @@ mod tests {
 
     #[test]
     fn epoch_witness_rechecks_only_its_postings_or_a_published_epoch() {
+        use crate::text::epochs::{CorpusDelta, PartitionedEpochs};
+
         let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let place = b"home".to_vec();
         let term = [ordered_place(&place), b"/posting/fox/".to_vec()].concat();
+        let epoch = PartitionedEpochs::from_corpora(Version(8), None, BTreeMap::from([(None, CorpusDelta::default())])).unwrap();
+        let selected = epoch.select(Version(8), Some([None]), &[], 1).unwrap().unwrap().epochs;
         let footprint = DerivedFootprint::new(
             BTreeMap::from([(section.clone(), BTreeSet::from([place.clone()]))]),
             Footprint::keys(vec![prefix_range(term.clone())]),
-        ).with_text_epochs(BTreeMap::from([((section.clone(), place.clone()), Version(8))]));
+        ).with_text_epochs(BTreeMap::from([((section.clone(), place.clone()), selected.clone())]));
         let writes = |suffix: &[u8]| BTreeMap::from([(section.clone(), vec![SignedEntry {
             key: [ordered_place(&place), suffix.to_vec()].concat(),
             version: VersionId { iid: [1; 16], system_from: 9, ordinal: 0 },
@@ -299,10 +309,10 @@ mod tests {
             let mut matcher = footprint.matcher(use_as);
             assert_eq!(matcher.commit(&unrelated, false, |_| true, |_| true), Effect::Stable);
             assert_eq!(matcher.first_epoch_change(|_, _, _| None), None);
-            assert_eq!(matcher.first_epoch_change(|key, logical_place, version| {
+            assert_eq!(matcher.first_epoch_change(|key, logical_place, epochs| {
                 assert_eq!(key, &section);
                 assert_eq!(logical_place, place.as_slice());
-                assert_eq!(version, Version(8));
+                assert_eq!(epochs, &selected);
                 Some(Version(10))
             }), Some(Version(10)));
             assert_eq!(matcher.commit(&posting, false, |_| true, |_| true), Effect::Recheck);

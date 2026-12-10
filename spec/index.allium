@@ -142,28 +142,32 @@ rule ReadTotal {
 -- Replacing an admitted version with a hidden version still retracts the admitted version's entry.
 -- A definition or erase invalidation is handled before examining signed ranges.
 
--- R27: a text statistics epoch is one immutable set of document count, total length and term frequencies for a place and projection.
--- Apply and replay publish the epoch from the complete signed corpus change at a commit.
--- The authenticated head section binds the published image and its accumulated live drift to the projection, table generation, place and cut.
+-- R27 and R36: a text statistics epoch is one immutable set of document count, total length and term frequencies for a projection, place and declared visibility label.
+-- Rows without a readable binary label form the unlabelled partition.
+-- Apply and replay partition both signs by the label of their source version and publish from the complete corpus change of each label at a commit.
+-- The authenticated head section binds the published image and its accumulated live drift to the projection generation, place, label and cut.
 -- Retained reads select the newest version of that image at or before their pinned cut.
 -- Restore keeps images through its surviving cap and derives the live corpus again before the first successor update.
 -- Installing a root that admits the epoch schema requires its authenticated checkpoint section.
 -- On each signed integer axis the live value lies within max(1, floor(epoch_axis / 64)) of the published value.
--- Above the one-count minimum this is at most 1/64 of the published document count, total length or term frequency per place.
+-- Above the one-count minimum this is at most 1/64 of the published document count, total length or term frequency in each partition.
 -- If the epoch has document count N and total length L, live average length lies between (L - radius(L)) / (N + radius(N)) and (L + radius(L)) / max(1, N - radius(N)), with the lower bound clamped to zero.
 -- Leaving the box or crossing zero on a scoring denominator publishes a new immutable epoch.
 -- A commit counts each admitted text posting once for document frequency regardless of its within-document term frequency.
--- BM25 uses the sum of the selected epoch statistics and scores the admitted postings at the read cut.
+-- BM25 uses the sum of the epochs of exactly the visibility partitions admitted by the read and scores admitted postings at the read cut.
+-- The summed axis error is bounded by the sum of the admitted partitions' radii for that axis.
+-- A write under an unreadable label cannot publish an epoch in a readable partition.
 -- Scores are exact and deterministic against those epoch statistics and their inputs have the stated drift bound against the live corpus.
 -- A witnessed guard or interest rechecks for an admitted posting change or an advance of any named epoch.
 -- Pattern terms also depend on their admitted dictionary range, and a query that can match with no operand depends on its admitted document candidates.
--- The whole admitted committed corpus of a non-expiring table with no valid-time slices can share one epoch per place.
--- Staged, label-restricted and temporal or expiring reads use exact statistics over their own admitted section view.
+-- A read combines at most 64 place and label partitions, counting admitted labels with no published image as zero-valued dependencies for a ready place.
+-- A read over that limit reports the fallback and scores its exact admitted section corpus.
+-- A private read overlay and temporal or expiring tables use exact statistics over their own admitted section view.
 -- A place with no published image at the requested cut uses that same exact corpus.
 -- A committed erase at an addressable typed place drops the affected epoch history and publishes a new image from the same commit's surviving versions.
 -- Neither the replacement image nor the active checkpoint may carry statistics from its erased versions.
 -- A reader with an ancestor mask ahead of the installed fold uses its exact admitted section corpus, and an affected witnessed epoch is stale.
--- The retained checkpoint contains private lineage-keyed term identities.
+-- The retained checkpoint contains private lineage-keyed label and term identities.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
 -- That coverage rule applies to Int64 and Decimal measures alike.
@@ -218,12 +222,12 @@ rule MatchDerivedCommit {
     -- The matcher tests assertions and retractions, and its verdict uses all the selected partitions of one commit.
     -- Scope and temporal admission apply to the writes before matching.
     -- Erase, generation and placement invalidations enter separately from key bytes.
-    -- E5: a text live witness compares accumulated signed corpus changes to its centered bounds on document count, average length and each query term's frequency.
+    -- E5: an exact-corpus text live witness compares accumulated signed corpus changes to its centered bounds on document count, average length and each query term's frequency.
     -- If the read has no candidate, corpus drift alone cannot change it; a candidate write still wakes it.
     -- The scorer and the bounds use the same BM25 factors.
     -- A pattern witness includes the term-key ranges in which a matching token may appear, even if the dictionary initially has no expansion.
     -- When absence alone can match, the document-key range is also a candidate dependency.
-    -- A mutation may use the numeric score, so unchanged guards the exact corpus statistics.
+    -- A mutation may use the numeric score, so unchanged guards the exact corpus statistics when used and the admitted epoch vector otherwise.
     when: DerivedCommitMatched(invalidated, candidate_change, live, outside_box, statistics_changed, recheck)
 
     ensures:

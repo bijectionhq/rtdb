@@ -57,6 +57,7 @@ impl Query {
         const RANK_OFFSET: f64 = 60.0;
         let derived = text_page.footprint.derived.take().zip(vector_page.footprint.derived.take())
             .map(|(text, vector)| text.combine(vector));
+        let text_statistics_partition_limit = text_page.footprint.text_statistics_partition_limit;
         let mut candidates = BTreeMap::new();
         for (page, is_text) in [(text_page, true), (vector_page, false)] {
             for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
@@ -77,6 +78,7 @@ impl Query {
         }
         let mut page = window.finish();
         page.footprint.derived = derived;
+        page.footprint.text_statistics_partition_limit = text_statistics_partition_limit;
         let RankedPage { rows, resume, footprint } = page;
         let rows = rows.into_iter().map(|((row, (extra, ranks)), score)| {
             (FusedHit { row: (row, extra), ranks }, score)

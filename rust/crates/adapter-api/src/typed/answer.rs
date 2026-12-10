@@ -407,6 +407,7 @@ fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint
             .map(|family| family.to_vec())
             .collect(),
         derived,
+        text_statistics_partition_limit: footprint.text_statistics_partition_limit,
     })
 }
 
@@ -533,6 +534,7 @@ mod tests {
                         places: BTreeSet::from([b"home".to_vec()]),
                         families: BTreeSet::new(),
                         derived: None,
+                        text_statistics_partition_limit: false,
                     },
                 },
                 served: VectorServed {
@@ -639,6 +641,7 @@ mod tests {
                 places: BTreeSet::new(),
                 families: BTreeSet::new(),
                 derived: None,
+                text_statistics_partition_limit: false,
             },
         };
         let ipc = fused_ipc(&def, &page).unwrap();

@@ -223,21 +223,23 @@ The typed refusal and ingress error carry `expected_calibration_bound` when the 
 
 ## Published text statistics
 
-R27 publishes immutable statistics for a text projection and logical place in the authenticated head's `TextEpochsSnapshot`.
-The ordered transaction stage and replay derive the same signed commit and update the same place checkpoint.
+R27 and R36 publish immutable statistics for each text projection, logical place and R18 visibility label in the authenticated head's `TextEpochsSnapshot`.
+Unlabelled rows occupy their own partition.
+The ordered transaction stage and replay derive the same signed commit and fold both signs by their own source version's label.
 A checkpoint holds the live corpus and the epoch selected at each retained cut.
-Each frequency axis is a private lineage-keyed identity under the projection and place.
+Label identifiers and frequency axes use private lineage-keyed digests.
 The root holds the epoch history independently of posting file flush, compaction and repair.
 A restore clips that history at the cap and seeds live drift from the surviving rows before the first successor update.
 A root predating admission of the epoch schema has no published corpus.
 A root that admits it must authenticate the checkpoint section.
 The publisher advances when any integer axis drifts beyond `max(1, floor(epoch_axis / 64))` or document count or total length crosses zero.
-BM25 scores cut-visible postings with that published statistics image.
+BM25 scores cut-visible postings with the sum of precisely the permitted label images.
 The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
 The same witnessed guard and live matcher observe posting changes and epoch advances.
-Staged, explicitly temporal, expiring and label-restricted reads still use their exact admitted corpus.
+A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
+Private overlays, valid-time tables and expiring tables use their exact admitted corpus.
 A new projection or place without a checkpoint uses its exact corpus until its first publication.
 At an addressable typed erase the fold discards the place's previous images, then initializes the checkpoint from the surviving staged and retained histories under the new mask.
 A loaded ancestor mask ahead of the installed fold disqualifies the published corpus for affected tables.
 The SHARD seam is the per-place `DbHead::text_epochs` and `install_text_epochs` checkpoint and the pinned `SectionSource::text_statistics` port.
-A place transfer has to carry the published history and live replay checkpoint alongside the signed sections, and expose epoch advances with the owner's ordered evidence.
+A place transfer has to carry its label directory, published histories and live replay checkpoints alongside the signed sections, and expose permitted epoch advances with the owner's ordered evidence.

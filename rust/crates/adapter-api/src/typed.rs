@@ -376,6 +376,7 @@ pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: Option<&[u8]>
         table: Some(table_to_wire(&footprint.table)), places: encode::keys_to_wire(&footprint.places),
         families: encode::keys_to_wire(&footprint.families),
         dependency: Some(dependency),
+        text_statistics_partition_limit: footprint.text_statistics_partition_limit,
     }
 }
 

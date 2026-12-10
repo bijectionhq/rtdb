@@ -1165,6 +1165,8 @@ message ReadFootprint {
     // Use the table, places and families to make a whole-place guard.
     Empty place_wide = 5;
   }
+  // The text ranking used exact admitted statistics after exceeding the epoch partition limit.
+  bool text_statistics_partition_limit = 6;
 }
 
 message VectorServed {

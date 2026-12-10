@@ -178,8 +178,10 @@
   "rtdb.fold.TextEpochsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "TextEpochs",
-   "schema_id": "proto:586509e8f1727482bdd66cf0ba0884efbfc671caa232765c459ec1a067b7040f",
-   "ancestors": [],
+   "schema_id": "proto:108de44391fbcc550ef121841379417e3185ac802680275fc812e8cb1db0df76",
+   "ancestors": [
+    "expr:UNPARTITIONED_TEXT_EPOCHS_ID"
+   ],
    "proto_scope": "rtdb.fold.TextEpochsSnapshot"
   },
   "rtdb.fold.TxBatch": {
@@ -3310,6 +3312,7 @@
    "rtdb.data.v1.ReadFootprint.place_wide=5",
    "rtdb.data.v1.ReadFootprint.places=2",
    "rtdb.data.v1.ReadFootprint.table=1",
+   "rtdb.data.v1.ReadFootprint.text_statistics_partition_limit=6",
    "rtdb.data.v1.ReadPage.answers=2",
    "rtdb.data.v1.ReadPage.complete=3",
    "rtdb.data.v1.ReadPage.cut=1",
@@ -4001,6 +4004,7 @@
    "rtdb.fold.TableDefinitionsEntry.table_schema=1",
    "rtdb.fold.TableSchemaEntry.declared=2",
    "rtdb.fold.TableSchemaEntry.open=1",
+   "rtdb.fold.TextEpochsSnapshot.partitions=2",
    "rtdb.fold.TextEpochsSnapshot.places=1",
    "rtdb.fold.TimeType.bit_width=2",
    "rtdb.fold.TimeType.unit=1",

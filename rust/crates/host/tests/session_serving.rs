@@ -1542,6 +1542,74 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
 }
 
 #[tokio::test]
+async fn restricted_text_scores_ignore_invisible_epoch_advances() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}, submit::{Mutation, Term}};
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    let declared = writer.transact(single(81, CatalogEffect::Declare {
+        table: notes().table_ref(), change: fixtures::fold::label_visibility("label"),
+    })).await.unwrap();
+    assert_eq!(declared.outcome, Outcome::Then);
+    let put = |id: &[u8], text, label| {
+        let mut mutation = note_write(id, Some(text));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(vec![label])));
+        mutation
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    let initial = submit_typed!(&writer, epoch, 1, vec![put(b"a", "fox", 1), put(b"b", "owl", 3)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let invisible = submit_typed!(&writer, epoch, 2, vec![put(b"hidden", "fox fox fox fox", 2)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let within = submit_typed!(&writer, epoch, 3, vec![put(b"c", "lynx", 3)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let outside = submit_typed!(&writer, epoch, 4, vec![put(b"d", "hare", 3)]);
+
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let probe = notes_query(Shape::Text {
+        index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None,
+    });
+    let scope = |labels| ReaderScope::scoped(LabelScope { read: labels, write: BTreeSet::new() });
+    let allowed = scope(BTreeSet::from([vec![1], vec![3]]));
+    let over_limit = scope((1..=66u8).filter(|label| *label != 2).map(|label| vec![label]).collect());
+    let mut scores = Vec::new();
+    for (cut, reader, limited) in [
+        (initial.basis, &allowed, false), (invisible.basis, &allowed, false), (within.basis, &allowed, false),
+        (outside.basis, &allowed, false), (within.basis, &over_limit, true),
+    ] {
+        let (read, _) = driver.adapter_read(
+            vec![probe.clone()], Some(cut.position()), NoEvidence, reader, &CancellationToken::new(),
+        ).await.unwrap();
+        let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].0.0.id, b"a");
+        assert_eq!(page.footprint.text_statistics_partition_limit, limited);
+        scores.push(page.rows[0].1);
+    }
+    assert_eq!(scores[0], scores[1]);
+    assert_eq!(scores[1], scores[2]);
+    assert!(scores[3] > scores[2]);
+    assert!(scores[4] > scores[2]);
+}
+
+#[tokio::test]
 async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}};

@@ -92,6 +92,14 @@ impl LineageKeys {
         context.sign()
     }
 
+    /// A private partition name with a domain disjoint from term axes.
+    pub fn text_statistics_label(&self, label: &[u8]) -> [u8; 32] {
+        let mut context = self.0.text_statistics.hmac.context();
+        context.update(b"rtdb.text-statistics.label\0");
+        context.update(label);
+        context.sign()
+    }
+
     /// The key this lineage's content-addressed objects are named under.
     pub fn object_names(&self) -> &ObjectNameKey { &self.0.object_names }
 

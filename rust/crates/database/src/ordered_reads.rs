@@ -87,15 +87,26 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn text_statistics(
-        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]],
-    ) -> Option<(rtdb_value::coord::Version, rtdb_typed::text::epochs::TextStatistics)> {
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
+    ) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
+        use rtdb_value::labels::RowAccess;
+
         if !self.head.meta.admits_text_statistics(&key.table, &self.erasures) {
-            return None;
+            return Ok(None);
         }
-        let epochs = self.head.meta.text_epochs(key, place)?;
+        let visibility = self.head.meta.visibility_at(&key.table, self.cut.system_time).map(|held| held.column.as_str());
+        let Some(epochs) = self.head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
+            return Ok(None);
+        };
         let lineage = self.head.snapshot().lineage_keys();
         let terms: Vec<_> = terms.iter().map(|term| lineage.text_statistics_term(&key.identity, place, term)).collect();
-        epochs.statistics(self.cut.basis.version(), &terms)
+        let allowed = match access {
+            RowAccess::All => None,
+            RowAccess::Labels(labels) => Some(labels.iter().filter(|label| !label.is_empty())
+                .map(|label| Some(lineage.text_statistics_label(label)))),
+            RowAccess::Hidden => return Ok(None),
+        };
+        epochs.select(self.cut.basis.version(), allowed, &terms, limit)
     }
 
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.

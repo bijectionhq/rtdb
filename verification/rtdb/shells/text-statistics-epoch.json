@@ -46,7 +46,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if matches!\\(access, RowAccess::All\\) && query\\.staged\\.is_empty\\(\\).*?captured\\.text_statistics\\(key, source\\.place, &terms\\)\\?;.*?text\\.combine_statistics\\(published\\.into_iter\\(\\)\\.map\\(\\|\\(_, _, local\\)\\| local\\),.*?\\(Some\\(epochs\\), corpus\\)"
+        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if query\\.staged\\.is_empty\\(\\).*?captured\\.text_statistics\\(key, source\\.place, &terms, access, remaining\\)\\?.*?remaining -= local\\.epochs\\.len\\(\\);.*?epochs\\.insert\\(place, local\\.epochs\\);\\s*local\\.statistics.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the same guard and live matcher include authenticated epoch advances": "(?s)let first = first_recheck\\(witness, use_as, part\\.commits\\)\\.into_iter\\(\\)\\.chain\\(part\\.router\\)\\.chain\\(part\\.epoch\\)\\.min\\(\\);.*?\\.first_epoch_change\\(\\|section, place, at\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}.*?meta\\.text_epochs\\(section, place\\).*?epochs\\.version_at\\(Version\\(since\\)\\) != Some\\(at\\).*?epochs\\.first_after\\(Version\\(since\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
+        "the same guard and live matcher include authenticated epoch advances": "(?s)let first = first_recheck\\(witness, use_as, part\\.commits\\)\\.into_iter\\(\\)\\.chain\\(part\\.router\\)\\.chain\\(part\\.epoch\\)\\.min\\(\\);.*?\\.first_epoch_change\\(\\|section, place, selected\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}.*?meta\\.text_epochs\\(section, place\\).*?epochs\\.first_change\\(selected, Version\\(since\\), Version\\(latest\\.max\\(since\\)\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "replacement statistics are rebuilt under complete staged and exact-version erase masks": "(?s)pub\\(crate\\) fn republish_erased_corpora.*?meta\\.clear_text_place_epochs\\(table, &place\\);.*?erasures\\.erase_through\\(&table, iid, EraseMark.*?erasures\\.erase_version\\(table, \\*iid, \\*version, cut\\.system_time\\);.*?let rows = place_after_erase\\(table, &place, write, snapshot, histories\\)\\?;.*?place_corpus\\(defined, &target, &place, cut, rows\\.values\\(\\)\\.cloned\\(\\), &erasures, snapshot\\)\\?;\\s*meta\\.install_text_epochs\\(target\\.key, place\\.clone\\(\\), epoch\\);"
+        "replacement statistics are rebuilt under complete staged and exact-version erase masks": "(?s)pub\\(crate\\) fn republish_erased_corpora.*?meta\\.clear_text_place_epochs\\(table, &place\\);.*?erasures\\.erase_through\\(&table, iid, EraseMark.*?erasures\\.erase_version\\(table, \\*iid, \\*version, cut\\.system_time\\);.*?let rows = place_after_erase\\(table, &place, write, snapshot, histories\\)\\?;.*?place_corpus\\(defined, &target, &place, cut, rows\\.values\\(\\)\\.cloned\\(\\), &erasures, snapshot, visibility\\.as_ref\\(\\)\\)\\?;\\s*meta\\.install_text_epochs\\(target\\.key, place\\.clone\\(\\), epoch\\);"
       }
     },
     {
@@ -78,7 +78,25 @@
         "rust/crates/database/src/ordered_reads.rs"
       ],
       "require": {
-        "an unapplied ancestor mask refuses the old text statistics": "if !self\\.head\\.meta\\.admits_text_statistics\\(&key\\.table, &self\\.erasures\\) \\{\\s*return None;\\s*\\}\\s*let epochs = self\\.head\\.meta\\.text_epochs\\(key, place\\)\\?;"
+        "an unapplied ancestor mask refuses the old text statistics": "if !self\\.head\\.meta\\.admits_text_statistics\\(&key\\.table, &self\\.erasures\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let visibility = self\\.head\\.meta\\.visibility_at\\([^;]*;\\s*let Some\\(epochs\\) = self\\.head\\.meta\\.text_epochs\\(key, place\\)\\.filter\\(\\|epochs\\| epochs\\.matches_visibility\\(visibility\\)\\)",
+        "a restricted corpus selects only readable label digests": "(?s)let allowed = match access \\{\\s*RowAccess::All => None,\\s*RowAccess::Labels\\(labels\\) => Some\\(labels\\.iter\\(\\)\\.filter\\(\\|label\\| !label\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|label\\| Some\\(lineage\\.text_statistics_label\\(label\\)\\)\\)\\),\\s*RowAccess::Hidden => return Ok\\(None\\),\\s*\\};\\s*epochs\\.select\\([^;]*, allowed, &terms, limit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/text/epochs.rs"
+      ],
+      "require": {
+        "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection": "(?s)let selected = match labels \\{\\s*Some\\(labels\\) => labels\\.into_iter\\(\\)\\.take\\(limit \\+ 1\\).*?for label in selected \\{\\s*let published = self\\.partitions\\.get\\(&label\\).*?let named = selected\\.versions\\.iter\\(\\).*?if !selected\\.all \\|\\| selected\\.versions\\.contains_key\\(label\\) \\{ return None; \\}.*?named\\.chain\\(unnamed\\)\\.min\\(\\)",
+        "only touched partitions publish from a complete signed label delta": "(?s)for \\(label, delta\\) in changes \\{\\s*let epoch = match self\\.partitions\\.get\\(&label\\) \\{\\s*Some\\(previous\\) => previous\\.apply\\(at, delta, floor\\)\\?,\\s*None => PlaceEpochs::from_corpus\\(at, delta\\)\\?,\\s*\\};\\s*next\\.partitions\\.insert\\(label, Arc::new\\(epoch\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, entries\\)\\?"
       }
     }
   ]

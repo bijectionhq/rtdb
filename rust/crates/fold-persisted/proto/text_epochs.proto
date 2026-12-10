@@ -5,5 +5,8 @@ package rtdb.fold;
 // The cut-bound published epochs and live replay checkpoints of text sections, by projection and place.
 // Term axes use private lineage-keyed identities.
 message TextEpochsSnapshot {
+  // The R27 unpartitioned checkpoint, read by the schema ancestor decoder.
   bytes places = 1;
+  // The R36 label directory and its checkpoints, by projection and place.
+  bytes partitions = 2;
 }

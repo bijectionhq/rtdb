@@ -12,7 +12,7 @@ use rtdb_text::{
     query::Query,
     score::{epoch::CorpusDelta, stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
 };
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_value::error::{Anomaly, Result};
 
 pub mod epochs;
 
@@ -95,7 +95,7 @@ impl RankedText<'_> {
     /// Certify the order through the lookahead, including any candidates skipped by a residual row check.
     pub fn footprint<'a>(
         self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>, prefix: usize,
-        epochs: Option<BTreeMap<(SectionKey, Vec<u8>), Version>>,
+        epochs: Option<epochs::TextEpochs>,
     ) -> DerivedFootprint {
         let mut candidates = Vec::new();
         let mut documents = Vec::new();

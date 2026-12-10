@@ -60,7 +60,10 @@ The page returns each queried table's definition at the cut.
 A ranked page contains at most 128 hits and carries the query's whole-place footprint even when empty.
 Internally a text page also carries its derived-key footprint in the exact section generations that served its selected places.
 For epoch-scored text, the ranker scores admitted postings using the published corpus held by the pinned section source.
-Its footprint includes the posting ranges and the epoch of each selected logical place.
+Its footprint includes the posting ranges and the vector of permitted label epochs at each selected logical place.
+An unreadable label neither contributes to the sum nor advances any dependency of a restricted read.
+An admitted label with no corpus at a ready place contributes zero and its first epoch invalidates the footprint.
+Text and fused replies report `ReadFootprint.text_statistics_partition_limit` when their ranking uses exact admitted statistics after exceeding 64 partitions.
 For reads requiring their own exact corpus, the ranker centers the text stability box from that admitted corpus and certifies the candidate order through lookahead.
 The typed matcher selects the footprint's generations and places from an ordered commit before passing admitted entries to the shared matcher.
 Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose and a five-minute expiry.

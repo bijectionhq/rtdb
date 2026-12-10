@@ -25,7 +25,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
-    coord::{TimedCut as Cut, Version},
+    coord::TimedCut as Cut,
     error::{Anomaly, Result},
     id::TableRef,
     index_key::{KeyRange, split_ordered_place, successor},
@@ -44,7 +44,7 @@ use crate::{
         VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     seek::{self as index, Index, ReadSeek},
-    text::{Document, Hit, TextRead},
+    text::{Document, Hit, TextRead, epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit, PublishedStatistics}},
     witness::DerivedFootprint,
 };
 
@@ -104,8 +104,8 @@ pub trait SectionSource: Sync {
     /// The published corpus this source holds at its pinned cut. A source
     /// without a published corpus serves the exact admitted section summary.
     fn text_statistics(
-        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]],
-    ) -> Option<(Version, crate::text::epochs::TextStatistics)> { None }
+        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]], _access: RowAccess<'_>, _limit: usize,
+    ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> { Ok(None) }
 
     fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
@@ -1021,26 +1021,43 @@ async fn text_answer<S: SectionSource>(
         places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections }))
     }).collect();
     text.expand(sources.iter().map(|(_, source)| source), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
-    let published = if matches!(access, RowAccess::All) && query.staged.is_empty()
+    let published = if query.staged.is_empty()
         && !defined.def.valid_time && !defined.def.expires
         && query.predicate.valid.section_window().from < query.predicate.valid.section_window().to
     {
         let terms: Vec<_> = text.terms().collect();
-        sources.iter().map(|(partition, source)| {
-            let (captured, _, _, _, key) = &inputs[*partition];
-            let (epoch, local) = captured.text_statistics(key, source.place, &terms)?;
-            Some(((key.clone(), source.place.to_vec()), epoch, local))
-        }).collect::<Option<Vec<_>>>()
+        (|| {
+            let mut remaining = MAX_STATISTICS_PARTITIONS;
+            if let RowAccess::Labels(labels) = access {
+                let per_place = labels.iter().filter(|label| !label.is_empty()).count();
+                if per_place.saturating_mul(sources.len()) > remaining { return Err(PartitionLimit); }
+            }
+            let mut published = Vec::new();
+            for (partition, source) in &sources {
+                let (captured, _, _, _, key) = &inputs[*partition];
+                let Some(local) = captured.text_statistics(key, source.place, &terms, access, remaining)? else {
+                    return Ok(None);
+                };
+                remaining -= local.epochs.len();
+                published.push(((key.clone(), source.place.to_vec()), local));
+            }
+            Ok(Some(published))
+        })()
     } else {
-        None
+        Ok(None)
     };
+    let text_statistics_partition_limit = published.is_err();
     let (epochs, corpus) = match published {
-        Some(published) => {
-            let epochs = published.iter().map(|(place, epoch, _)| (place.clone(), *epoch)).collect();
-            let corpus = text.combine_statistics(published.into_iter().map(|(_, _, local)| local), additions.iter().copied(), column);
+        Ok(Some(published)) => {
+            let mut epochs = BTreeMap::new();
+            let local = published.into_iter().map(|(place, local)| {
+                epochs.insert(place, local.epochs);
+                local.statistics
+            });
+            let corpus = text.combine_statistics(local, additions.iter().copied(), column);
             (Some(epochs), corpus)
         }
-        None => {
+        Ok(None) | Err(PartitionLimit) => {
             let local = sources.iter().map(|(_, source)| text.statistics(source, &query.staged));
             (None, text.combine_statistics(local, additions.iter().copied(), column))
         }
@@ -1094,6 +1111,7 @@ async fn text_answer<S: SectionSource>(
         }
     }
     let mut page = window.finish();
+    page.footprint.text_statistics_partition_limit = text_statistics_partition_limit;
     page.footprint.derived = Some(ranked.footprint(
         inputs.iter().map(|(_, places, _, _, key)| (key, text.ranges(places)))
             .chain(empty.iter().map(|(key, places)| (key, text.ranges(places)))),
