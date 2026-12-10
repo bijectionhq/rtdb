@@ -199,8 +199,14 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
         let Some(bound) = omitted_bound else { return Ok(self.finish()); };
-        if !matches!(self.mode, Nearness::Approximate { recall } if self.window.certifies_recall(bound, recall.0)) {
-            return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The open vector cells do not certify the requested recall"));
+        let uncalibrated = || Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The open vector cells do not certify the requested recall");
+        let Nearness::Approximate { recall } = self.mode else { return Err(uncalibrated()); };
+        if !self.window.certifies_recall(bound, recall.0) {
+            let error = uncalibrated();
+            return Err(match self.window.required_distance_bound(recall.0) {
+                Some(required) => error.with_expected_calibration_bound(required),
+                None => error,
+            });
         }
         Ok(Answer::Nearest {
             page: self.window.finish(),

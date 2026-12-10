@@ -521,7 +521,7 @@ mod tests {
         let visible = [vector_row(b"a", b"p", [1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        for row in &visible { ranking.add(row, &(), None).unwrap(); }
+        for (row, extra) in &visible { ranking.add(row, extra, None).unwrap(); }
         assert!(ranking.certifies_first_page(0.5));
         let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(0.5)).unwrap() else { unreachable!() };
         assert_eq!(page.rows[0].1, F64(0.0));
@@ -533,9 +533,16 @@ mod tests {
         *after = page.resume;
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
-        for row in &visible { ranking.add(row, &(), None).unwrap(); }
+        for (row, extra) in &visible { ranking.add(row, extra, None).unwrap(); }
         assert!(ranking.certifies_first_page(0.5));
-        assert!(ranking.finish_calibrated(Some(0.5)).is_err());
+        let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
+        assert_eq!(error.expected_calibration_bound(), Some(1.0));
+
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        ranking.add(&visible[0].0, &visible[0].1, None).unwrap();
+        let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
+        assert_eq!(error.expected_calibration_bound(), None);
     }
 
     #[test]

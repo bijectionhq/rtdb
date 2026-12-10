@@ -183,6 +183,15 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         self.best.iter().filter(|hit| hit.position.score.0 < omitted_bound).take(required).count() >= required
     }
 
+    /// An omitted-distance certificate must strictly exceed this score to certify the requested vector prefix.
+    pub(super) fn required_distance_bound(&self, recall: f64) -> Option<f64> {
+        let index = self.required_hits(recall).checked_sub(1)?;
+        if self.best.len() <= index { return None; }
+        let mut distances: Vec<_> = self.best.iter().map(|hit| hit.position.score).collect();
+        let (_, distance, _) = distances.select_nth_unstable(index);
+        Some(distance.0)
+    }
+
     pub(super) fn required_hits(&self, recall: f64) -> usize { (recall * self.limit as f64).ceil() as usize }
 
     pub fn finish(self) -> RankedPage<(Row, R)> {

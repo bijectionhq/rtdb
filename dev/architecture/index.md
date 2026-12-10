@@ -172,6 +172,7 @@ An unrestricted approximate read opens the active model's sections at its pinned
 Leave-one-out probes on the place's training population supply the initial cell budget.
 The angular separation of the remaining learned cells supplies a conservative cosine-distance bound, and the ranker certifies the requested prefix against that bound before returning an approximate page.
 It uses the same fixed candidate selection for a continuation and refuses if it cannot certify that page.
+When the required hit of the page is known, the refusal carries its distance as the threshold the omitted-cell bound must exceed.
 The read witness retains each selected place's flat vector range, so an affected derived entry can invalidate the result regardless of the cells scored.
 The explicit exact route and flat reads share the same candidate selection and ranker, and inspect at most 65,536 visible section candidates.
 `VectorCandidates::statistics` counts inspected and covered entries per place under the same mask and covered filters as `VectorCandidates::score`.

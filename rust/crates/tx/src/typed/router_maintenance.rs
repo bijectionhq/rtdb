@@ -177,10 +177,10 @@ pub async fn plan_router_maintenance(
             let entries = read
                 .scan_valid(&range, window, cut.system_time.0)
                 .map(|entry| {
-                    let (place, _) = sliced_entry_key(&entry.key)
+                    sliced_entry_key(&entry.key)
                         .and_then(split_ordered_place)
-                        .ok_or_else(invalid_router_record)?;
-                    Ok((place, entry.version))
+                        .map(|(place, _)| (place, entry.version))
+                        .ok_or_else(invalid_router_record)
                 });
             let mut entries = entries.peekable();
             while let Some(entry) = entries.next() {
