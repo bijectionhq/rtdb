@@ -380,7 +380,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     // Disposed: even with keeper time inside the hold window (a keeper that lost its media witnesses 500_000_000, so
     // the witnessed lower bound falls back below retain_until), a disposal tombstone refuses BasisRetired{Disposed}.
     cell.logs().replace_keeper(logkeeper_contract::KeeperId(1), 500_000_000);
-    CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None).await.unwrap();
+    CollectionRecords::new(cell.store().as_ref()).write_tombstone(db.0, None, rtdb_unit_store::collection::DisposalEnd::Unborn).await.unwrap();
     assert_eq!(
         authorized.sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
         Some(Reason::BasisRetired(BasisRetired {

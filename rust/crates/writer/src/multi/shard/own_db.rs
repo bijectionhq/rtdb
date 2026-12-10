@@ -70,24 +70,10 @@ impl LogShardDatabases {
     /// removes it last), no root object, no final retirement, and every admitted segment drop settled in both regions with
     /// the key leases it issued past their witnessed deadline (the records `resume_segment_drops` completes).
     async fn disposal_settled(&self, log: &DatabaseLog, database: Uuid) -> Result<bool> {
-        use rtdb_unit_store::collection::{CollectionRecords, SegmentRetirementState};
-        let records = CollectionRecords::new(self.store.as_ref());
-        if records.is_disposed(database).await? || records.has_final_retirement(database).await? {
-            return Ok(false);
-        }
-        let roots = rtdb_fold_persisted::placed_roots::roots_prefix_key(database)?;
-        if !self.store.list(Some(&roots)).await?.is_empty() {
-            return Ok(false);
-        }
-        let retirements = records.segment_retirements(database).await?;
-        if retirements.is_empty() {
-            return Ok(false);
-        }
+        let records = rtdb_unit_store::collection::CollectionRecords::new(self.store.as_ref());
+        let Some(settled) = records.disposal_settled(database).await? else { return Ok(false) };
         let now = rtdb_log::KeeperTime::new(log).bounded().await?;
-        Ok(retirements.iter().all(|(_, retirement)| match retirement.state {
-            SegmentRetirementState::Settled(until) => until.judge(now) == rtdb_log::Verdict::Past,
-            SegmentRetirementState::Pending => false,
-        }))
+        Ok(settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past)
     }
 
     pub fn new(

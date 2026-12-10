@@ -222,3 +222,17 @@ invariant QuarantineYieldsUnknownCensus {
     for s in ReclamationState:
         not s.quarantined implies s.census_register.version >= 1
 }
+
+entity DisposalSettled {
+    -- A checked disposal admission persists the final log position before collection can sweep its roots.
+    -- A disposed log with segments requires settled extents forming one contiguous tile from local genesis through that end.
+    -- A terminal head with no local segments or a checked unborn fence witnesses an empty tile.
+    -- A missing tombstone or a declared loss without a certified tail does not prove a settled disposal.
+    -- The collector persists the tile's maximum witnessed lease deadline before removing the tombstone.
+    -- It publishes the permanent, create-only receipt after the tombstone, roots and final retirement have gone.
+    -- A restarted collector can finish publication from the prepared receipt.
+    -- DisposalProgress and retired shard storage report Gone only from this receipt after its deadline is witnessed Past.
+    database: history/DatabaseId
+    end_position: Integer
+    lease_deadline_micros: Integer
+}

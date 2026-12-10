@@ -12,7 +12,8 @@
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
 //!   claims per object allowed; [`CollectionRecords::claim`] returns the [`Claimed<ObjectKey>`] ticket.
-//! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal marker naming `parent: Option<Uuid>`.
+//! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
+//! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
 use crate::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
@@ -215,6 +216,8 @@ pub enum CollectionKey {
     FinalRetirement { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
     Tombstone { database: Uuid, version: Uuid },
+    DisposalReady { database: Uuid },
+    DisposalSettled { database: Uuid },
 }
 
 impl CollectionKey {
@@ -226,7 +229,9 @@ impl CollectionKey {
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::Claim { database, .. }
-            | Self::Tombstone { database, .. } => database,
+            | Self::Tombstone { database, .. }
+            | Self::DisposalReady { database }
+            | Self::DisposalSettled { database } => database,
         }
     }
 
@@ -254,6 +259,8 @@ impl CollectionKey {
                     object.as_str(),
                 )
             }
+            Self::DisposalReady { database } => format!("disposal-ready/{}", database.simple()),
+            Self::DisposalSettled { database } => format!("disposal-settled/{}", database.simple()),
             Self::Tombstone { database, version } => {
                 format!("tombstone/{}/{}", database.simple(), version.simple())
             }
@@ -308,6 +315,14 @@ impl CollectionKey {
             "final-retirement" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid final-retirement database"))?;
                 Self::FinalRetirement { database }
+            }
+            "disposal-ready" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
+                Self::DisposalReady { database }
+            }
+            "disposal-settled" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid disposal database"))?;
+                Self::DisposalSettled { database }
             }
             "claims" => {
                 let mut parts = tail.splitn(4, '/');
@@ -537,17 +552,18 @@ impl Retirement {
 pub struct FinalRetirement {
     format: u8,
     pub database: Uuid,
+    pub ending: DisposalEnd,
     pub retired: BTreeSet<RetiredObject>,
 }
 
 impl FinalRetirement {
-    pub fn new(database: Uuid, retired: BTreeSet<RetiredObject>) -> Self {
-        Self { format: COLLECTION_FORMAT, database, retired }
+    pub fn new(database: Uuid, ending: DisposalEnd, retired: BTreeSet<RetiredObject>) -> Self {
+        Self { format: COLLECTION_FORMAT, database, ending, retired }
     }
 
-    pub fn from_keys(database: Uuid, retired: impl IntoIterator<Item = ObjectKey>) -> Result<Self> {
+    pub fn from_keys(database: Uuid, ending: DisposalEnd, retired: impl IntoIterator<Item = ObjectKey>) -> Result<Self> {
         let retired = retired.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
-        Ok(Self::new(database, retired))
+        Ok(Self::new(database, ending, retired))
     }
 
     pub fn retired_keys(&self) -> Vec<ObjectKey> {
@@ -620,12 +636,42 @@ impl<O> Claimed<O> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tombstone {
     key: ObjectKey,
+    database: Uuid,
+    admission: DisposalAdmission,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisposalEnd {
+    /// An admitted, checked drop at this final log position.
+    Dropped { end: u64 },
+    /// A checked unborn fence precludes any local log.
+    Unborn,
+    /// Object collection after a checked loss does not certify its volatile tail.
+    DeclaredLoss,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisposalAdmission {
     parent: Option<Uuid>,
+    ending: DisposalEnd,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisposalSettled {
+    pub end: u64,
+    pub lease_deadline: rtdb_log::WitnessedDeadline,
 }
 
 impl Tombstone {
     pub fn parent(&self) -> Option<Uuid> {
-        self.parent
+        self.admission.parent
+    }
+
+    pub fn ending(&self) -> DisposalEnd {
+        self.admission.ending
     }
 
     pub fn key(&self) -> &ObjectKey {
@@ -647,6 +693,17 @@ pub struct SegmentExtent {
     /// The segment's authenticated genesis starts this database's own log.
     #[serde(default)]
     pub begins_log: bool,
+}
+
+impl SegmentExtent {
+    pub fn fenced(genesis: &logkeeper_contract::SegmentGenesis, end: logkeeper_contract::Lsn) -> Self {
+        use logkeeper_contract::{Predecessor, RootBasis};
+
+        let begins_log = matches!(&genesis.predecessor, Predecessor::Empty | Predecessor::Root {
+            basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..
+        });
+        Self { base: genesis.base.0, end: end.0, begins_log }
+    }
 }
 
 /// Regional tombstones are durable once acknowledged.
@@ -718,6 +775,28 @@ pub fn segment_collection_frontier(
     through.min(unsettled).max(already_collected)
 }
 
+/// A whole-log tile must start with an authenticated local genesis and reach the exact admitted end.
+fn tiled_log_deadline(
+    end: u64, mut retirements: Vec<(Uuid, SegmentRetirement)>,
+) -> Option<rtdb_log::WitnessedDeadline> {
+    retirements.sort_unstable_by_key(|(_, record)| (record.extent.base, record.extent.end, !record.extent.begins_log));
+    let first = retirements.first()?.1.extent;
+    if !first.begins_log {
+        return None;
+    }
+    let mut through = first.base.checked_sub(1)?;
+    let mut lease_deadline = rtdb_log::WitnessedDeadline::from_micros(i64::MIN);
+    for (_, record) in retirements {
+        if record.extent.base != through.checked_add(1)? || record.extent.end > end {
+            return None;
+        }
+        let SegmentRetirementState::Settled(until) = record.state else { return None };
+        through = record.extent.end;
+        lease_deadline = lease_deadline.max(until);
+    }
+    (through == end).then_some(lease_deadline)
+}
+
 fn segment_retirement_prefix(database: Uuid) -> String {
     format!("collection/segment-drops/{}", database.simple())
 }
@@ -728,7 +807,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     /// All per-database prefixes under `collection/` swept during disposal.
-    pub fn sweep_prefixes(database: Uuid) -> [String; 6] {
+    pub fn sweep_prefixes(database: Uuid) -> [String; 5] {
         let id = database.simple();
         [
             format!("collection/roots/{id}"),
@@ -736,7 +815,6 @@ impl<'a> CollectionRecords<'a> {
             format!("collection/punctures/{id}"),
             format!("collection/final-retirement/{id}"),
             format!("collection/claims/{id}"),
-            segment_retirement_prefix(database),
         ]
     }
 
@@ -1058,9 +1136,11 @@ impl<'a> CollectionRecords<'a> {
 
     // --- Tombstone (create-only, one disposal-started fact) ---
 
-    pub async fn write_tombstone(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
+    pub async fn write_tombstone(&self, database: Uuid, parent: Option<Uuid>, ending: DisposalEnd) -> Result<()> {
+        let bytes = serde_json::to_vec(&DisposalAdmission { parent, ending }).map(Bytes::from)
+            .map_err(|_| malformed_disposal())?;
         let key = CollectionKey::Tombstone { database, version: Uuid::new_v4() }.encode()?;
-        match self.store.create(&key, Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes())).await? {
+        match self.store.create(&key, bytes).await? {
             CreateOutcome::Created(_) => Ok(()),
             CreateOutcome::Occupied => Err(StorageError::ConflictingObject(key.to_string()).into()),
         }
@@ -1077,10 +1157,8 @@ impl<'a> CollectionRecords<'a> {
             }
             match self.store.read_object(&listed.key, ObjectRead::Fresh).await {
                 Ok(bytes) => {
-                    let parent = Uuid::from_slice(&bytes).map_err(|_| {
-                        Anomaly::from_code(crate::errors::DISPOSAL_TOMBSTONE, "A disposal tombstone has a malformed parent id")
-                    })?;
-                    observed.push(Tombstone { key: listed.key, parent: (parent != database).then_some(parent) });
+                    let admission = serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?;
+                    observed.push(Tombstone { key: listed.key, database, admission });
                 }
                 Err(StorageError::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
@@ -1105,6 +1183,66 @@ impl<'a> CollectionRecords<'a> {
         Ok(())
     }
 
+    pub async fn disposal_settled(&self, database: Uuid) -> Result<Option<DisposalSettled>> {
+        self.read_disposal_completion(CollectionKey::DisposalSettled { database }).await
+    }
+
+    async fn read_disposal_completion(&self, key: CollectionKey) -> Result<Option<DisposalSettled>> {
+        match self.store.read_object(&key.encode()?, ObjectRead::Fresh).await {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).map_err(|_| malformed_disposal())?)),
+            Err(StorageError::MissingObject(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn write_disposal_completion(&self, key: CollectionKey, record: DisposalSettled) -> Result<()> {
+        let bytes = serde_json::to_vec(&record).map(Bytes::from).map_err(|_| malformed_disposal())?;
+        match self.store.create(&key.encode()?, bytes).await? {
+            CreateOutcome::Created(_) => Ok(()),
+            CreateOutcome::Occupied if self.read_disposal_completion(key).await? == Some(record) => Ok(()),
+            CreateOutcome::Occupied => Err(malformed_disposal()),
+        }
+    }
+
+    /// Preserves the settlement across a crash between removing the last tombstone and publishing the receipt.
+    /// The caller has completed the object sweep and released the lineage's references.
+    pub async fn prepare_disposal_completion(&self, tombstone: &Tombstone, empty_log: bool) -> Result<bool> {
+        let database = tombstone.database;
+        let end = match tombstone.ending() {
+            DisposalEnd::Dropped { end } => end,
+            DisposalEnd::Unborn => 0,
+            DisposalEnd::DeclaredLoss => return Ok(false),
+        };
+        let retirements = self.segment_retirements(database).await?;
+        let lease_deadline = if empty_log && retirements.is_empty() {
+            rtdb_log::WitnessedDeadline::from_micros(i64::MIN)
+        } else {
+            let Some(deadline) = tiled_log_deadline(end, retirements) else { return Ok(false) };
+            deadline
+        };
+        self.write_disposal_completion(CollectionKey::DisposalReady { database }, DisposalSettled { end, lease_deadline }).await?;
+        Ok(true)
+    }
+
+    /// Publishes only a previously prepared receipt, after the last tombstone and object roots have been removed.
+    pub async fn finish_disposal(&self, database: Uuid) -> Result<Option<DisposalSettled>> {
+        if let Some(record) = self.disposal_settled(database).await? {
+            return Ok(Some(record));
+        }
+        let Some(record) = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await? else {
+            return Ok(None);
+        };
+        if self.is_disposed(database).await?
+            || self.has_final_retirement(database).await?
+            || self.read_root_register(database).await?.is_some()
+            || !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()
+        {
+            return Ok(None);
+        }
+        self.write_disposal_completion(CollectionKey::DisposalSettled { database }, record).await?;
+        Ok(Some(record))
+    }
+
     /// Deletes the tombstone of a disposed `child` once `parent`'s lineage manifest and birth record no longer name it.
     pub async fn forget_left_child(&self, parent: Uuid, child: Uuid) -> Result<()> {
         let observed = self.tombstones(child).await?;
@@ -1115,9 +1253,13 @@ impl<'a> CollectionRecords<'a> {
         {
             return Ok(());
         }
-        let observed = observed.into_iter().filter(|tombstone| tombstone.parent == Some(parent)).collect();
+        let observed = observed.into_iter().filter(|tombstone| tombstone.parent() == Some(parent)).collect();
         self.forget_tombstones(observed).await
     }
+}
+
+fn malformed_disposal() -> Anomaly {
+    Anomaly::from_code(crate::errors::DISPOSAL_TOMBSTONE, "Malformed or conflicting disposal evidence")
 }
 
 #[cfg(test)]
@@ -1199,6 +1341,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disposal_receipt_requires_a_settled_tile_and_survives_tombstone_removal() {
+        use rtdb_log::WitnessedDeadline;
+
+        let store = crate::memory::units();
+        let db = Uuid::from_u128(1);
+        let beginnings = Uuid::from_u128(2);
+        let middle = Uuid::from_u128(3);
+        let tail = Uuid::from_u128(4);
+        let records = CollectionRecords::new(&store);
+        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        records.write_tombstone(db, None, DisposalEnd::Dropped { end: 15 }).await.unwrap();
+        let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
+
+        records.record_segment_drop(db, beginnings, SegmentExtent { base: 7, end: 10, begins_log: true }).await.unwrap();
+        records.record_segment_drop(db, tail, SegmentExtent { base: 12, end: 15, begins_log: false }).await.unwrap();
+        let first = WitnessedDeadline::from_micros(20);
+        let last = WitnessedDeadline::from_micros(40);
+        records.settle_segment_drop(db, beginnings, first).await.unwrap();
+        records.settle_segment_drop(db, tail, last).await.unwrap();
+        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+
+        records.record_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false }).await.unwrap();
+        assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        records.settle_segment_drop(db, middle, first).await.unwrap();
+        assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
+        assert!(records.finish_disposal(db).await.unwrap().is_none());
+        records.delete_tombstone(tombstone).await.unwrap();
+        assert!(records.disposal_settled(db).await.unwrap().is_none());
+
+        let reopened = CollectionRecords::new(&store);
+        let expected = DisposalSettled { end: 15, lease_deadline: last };
+        assert_eq!(reopened.finish_disposal(db).await.unwrap(), Some(expected));
+        assert_eq!(reopened.disposal_settled(db).await.unwrap(), Some(expected));
+        assert_eq!(records.finish_disposal(db).await.unwrap(), Some(expected));
+    }
+
+    #[tokio::test]
     async fn root_register_refuses_stale_writer_epoch_and_unknown_format() {
         let store = crate::memory::units();
         let records = CollectionRecords::new(&store);
@@ -1233,7 +1412,7 @@ mod tests {
         let store = crate::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(2);
-        let final_record = FinalRetirement::from_keys(db, [data]).unwrap();
+        let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, [data]).unwrap();
         records.write_final_retirement(&final_record).await.unwrap();
         assert_eq!(records.final_retirement(db).await.unwrap(), Some(final_record));
     }
@@ -1272,12 +1451,12 @@ mod tests {
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(4);
         let parent = Uuid::from_u128(5);
-        records.write_tombstone(db, Some(parent)).await.unwrap();
+        records.write_tombstone(db, Some(parent), DisposalEnd::Unborn).await.unwrap();
         let mut observed = records.tombstones(db).await.unwrap();
         assert_eq!(observed.len(), 1);
         let first_key = observed[0].key().clone();
         delete_missing_ok(&store, &first_key).await.unwrap();
-        records.write_tombstone(db, Some(parent)).await.unwrap();
+        records.write_tombstone(db, Some(parent), DisposalEnd::Unborn).await.unwrap();
         records.delete_tombstone(observed.pop().unwrap()).await.unwrap();
         assert_eq!(records.tombstones(db).await.unwrap().len(), 1);
 

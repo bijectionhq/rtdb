@@ -256,7 +256,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     collect_all(&cell).await;
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(cell.end(CHILD).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.retained_root(None).await.unwrap();
@@ -789,7 +789,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(3_000);
@@ -821,20 +821,20 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let erase_by = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
     drop(parent);
     drop(child);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
 
-    match Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap() {
+    match Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap() {
         rtdb_erasure::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
-        rtdb_erasure::DisposalProgress::Gone => panic!("the live child still reaches the inherited files"),
+        rtdb_erasure::DisposalProgress::Gone(_) => panic!("the live child still reaches the inherited files"),
     }
 
     let before = cell.storage.incidents().reached_past_deadline();
     cell.time.store(erase_by.0 + 1, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 - 10, erase_by.0 - 5);
-    assert!(Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
+    assert!(Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
     cell.time.store(erase_by.0 - 1_000, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 + 1, erase_by.0 + 5);
-    let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err();
+    let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(&cell.logs.observer(DATABASE)).await.unwrap_err();
     assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(cell.storage.incidents().reached_past_deadline() > before, "and is counted");
@@ -1424,19 +1424,19 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let erasure = cell.erasure();
     let collector = Collector::over(&erasure, cell.keeper_time(DATABASE));
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
-    collector.dispose(LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
-    assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
+    collector.dispose(&cell.logs.observer(CHILD), LogEnded::retired_unborn(&retirement, &retirement.receipt()).unwrap()).await.unwrap();
+    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     cell.plant(&object, bytes::Bytes::from_static(b"delayed staging object")).await;
-    assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
+    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert!(cell.stored(&object).await);
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     drop(writer);
     staged.close_expired(attempt, 51).await.unwrap();
     staged.drain(attempt, store).await.unwrap();
-    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
+    assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Gone(_)));
     assert!(collection.claims(CHILD).await.unwrap().is_empty());
     assert!(!cell.stored(&object).await);
 }
@@ -1501,10 +1501,10 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     assert!(erase.reached.contains(&CHILD));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     assert_eq!(LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap().retain_until(), Some(until));
-    assert_eq!(collector.dispose(ended).await.unwrap_err().code.name, "rtdb.multi/disposal-retained");
+    assert_eq!(collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.multi/disposal-retained");
 
     cell.set_keeper_interval(until.0, until.0 + 1);
-    collector.dispose(ended).await.unwrap();
+    collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
 }
@@ -1525,7 +1525,7 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, Some(until));
     cell.erasure().families().destroy(DATABASE).await.unwrap();
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, None);
-    collector.dispose(ended).await.unwrap();
+    collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
 }
 
 #[tokio::test]
@@ -2120,7 +2120,7 @@ async fn a_disposed_issuer_with_a_fork_child() -> Cell {
     parent.transact(erase(2, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
     drop(parent);
-    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     cell
 }
 
@@ -2420,14 +2420,14 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     let before = stored(store).await;
 
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
-    assert_eq!(collector.dispose(ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
+    assert_eq!(collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!cell.storage.disposed(DATABASE).await.unwrap(), "no tombstone is written over an uncertified gap");
     assert!(!CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
     assert_eq!(stored(store).await, before, "nothing of the dropped database is deleted");
 
     // Once the archive seals every generation past the newest root through the end, the disposal goes ahead.
     cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;
-    collector.dispose(ended).await.unwrap();
+    collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(
         cell.storage.disposed(DATABASE).await.unwrap() || placed_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
         "the certified drop is tombstoned, or already swept whole",
@@ -2451,6 +2451,6 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
     let writer = cell.writer(CHILD, 1).await;
     drop(writer);
     let ended = cell.end(CHILD).await;
-    Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(ended).await.unwrap();
+    Collector::over(&cell.erasure(), cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(!cell.stored(&object).await);
 }

@@ -657,7 +657,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
     assert!(present(&cell, &parent_files).await);
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     for file in parent_files {
         assert!(matches!(cell.raw(&file).await, Err(rtdb_blob::error::Error::MissingObject(_))));
@@ -751,7 +751,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     assert_eq!(aggregate.groups().len(), 0);
     assert_eq!(aggregate.ungrouped(), recount(rows.iter()));
 
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(DATABASE), cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(adapter_rows(&writer).await, expected);

@@ -13,7 +13,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
+        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+log:\\s*\\&DatabaseLog,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
       }
     },
     {

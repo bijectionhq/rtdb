@@ -276,12 +276,17 @@ async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retire
     }
     assert_eq!(read().await.collected_before, 0, "an unsettled retired database keeps the floor receipt pending");
 
-    // The disposal of the giver's database runs to its end, tombstone last, and the shard shows its collection.
-    for _ in 0..8 {
-        let progress = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(giver).await.unwrap();
-        if progress == rtdb_erasure::DisposalProgress::Gone { break; }
-        cell.at(240_000_000);
-    }
+    let retired_log = cell.logs.observer(giver);
+    let retired_head = retired_log.head().await.unwrap();
+    let ended = rtdb_store::directory::log_ended::LogEnded::checked(
+        giver, rtdb_store::directory::log_ended::EndWitness::Drop(&retired_head.value),
+    ).unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(giver)).dispose(&retired_log, ended).await.unwrap();
+    cell.at(240_000_000);
+    assert!(matches!(
+        Reclamation::over(&cell.passes, cell.keeper_time(giver)).collect_disposed(&retired_log).await.unwrap(),
+        rtdb_erasure::DisposalProgress::Gone(_),
+    ));
     for at in [300_000_000, 360_000_000, 420_000_000] {
         cell.at(at);
         writer.flush_read().collect().await.unwrap();

@@ -46,7 +46,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
+use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
 use rtdb_unit_store::crypt::{lineage, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -55,6 +55,7 @@ pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
 mod history_floor;
+mod disposed_log;
 
 pub use history_floor::ShardCollectionEvidence;
 
@@ -118,8 +119,8 @@ pub struct Audit {
 pub enum DisposalProgress {
     /// Something is left; `until` is the earliest instant more of it can go.
     Remaining { until: Timestamp },
-    /// Its registry, its prefixes, its erase ledger and its erasure patches are all gone.
-    Gone,
+    /// The permanent completion record, after its last segment key lease has expired.
+    Gone(DisposalSettled),
 }
 
 /// What one sweep of a disposed database's prefixes did.
@@ -176,7 +177,8 @@ impl ByReachability {
     }
 
     pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
-        let time = KeeperTime::new(&pool.database(ended.db()));
+        let log = pool.database(ended.db());
+        let time = KeeperTime::new(&log);
         let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
         let collector = Collector::over(storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
@@ -189,18 +191,16 @@ impl ByReachability {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
             let stored = disposal(storage.store().as_ref(), ended.db()).await?;
-            collector.drive_disposal(ended, stored, self.retirement.as_ref()).await
+            collector.drive_disposal(&log, ended, stored, self.retirement.as_ref()).await
         }.await;
         match disposed {
-            Ok(()) => {},
+            Ok(progress) => Ok(match progress {
+                DisposalProgress::Gone(_) => DisposalStep::Gone,
+                DisposalProgress::Remaining { until } => DisposalStep::Remaining { until },
+            }),
             Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => {
-                return Ok(DisposalStep::Deferred);
+                Ok(DisposalStep::Deferred)
             }
-            Err(error) => return Err(error),
-        }
-        match reclamation.collect_disposed(ended.db()).await {
-            Ok(DisposalProgress::Gone) => Ok(DisposalStep::Gone),
-            Ok(DisposalProgress::Remaining { until }) => Ok(DisposalStep::Remaining { until }),
             Err(error) if matches!(error.kind, Kind::Incorrect(IncorrectKind::NotDisposed) | Kind::Fault(FaultKind::DisposedMarkLost)) => {
                 Ok(DisposalStep::Deferred)
             }
@@ -589,7 +589,7 @@ impl Reclamation<'_> {
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(logkeeper_contract::Refusal::NotFound) => {
-                return self.collect_after_head(log.database(), false, None).await;
+                return self.collect_after_head(log.database(), false, None, Some(log)).await;
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
@@ -633,26 +633,28 @@ impl Reclamation<'_> {
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log).await?;
-        let mut collected = self.collect_after_head(log.database(), lost, Some(head)).await?;
+        let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
         if !lost && self.certify_history_collection(log, head, collected.pending, evidence).await? {
             collected.pending += 1;
         }
         Ok(collected)
     }
 
-    pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>) -> Result<Collected> {
+    pub(crate) async fn collect_after_head(
+        &self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>,
+    ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         match disposal(store, db).await? {
-            Disposal::Disposing => return Ok(self.dispose_pass(db).await?.0),
+            Disposal::Disposing => return Ok(self.dispose_pass(db, log).await?.0),
             Disposal::Absent => return Ok(Collected::default()),
             Disposal::Undisposed => {}
         }
-        if records.has_final_retirement(db).await? {
+        if let Some(final_record) = records.final_retirement(db).await? {
             let lineage = lineage::lineage(store, db).await?;
             if !lineage.has_live_children() && lineage.edges.is_empty() {
-                records.write_tombstone(db, lineage.parent()).await?;
-                return Ok(self.dispose_pass(db).await?.0);
+                records.write_tombstone(db, lineage.parent(), final_record.ending).await?;
+                return Ok(self.dispose_pass(db, log).await?.0);
             }
             records.delete_root_register(db).await?;
         } else if lost {
@@ -1108,20 +1110,35 @@ impl Reclamation<'_> {
     /// last of which retires everything its roots reached, deletes what it uploaded that nothing reaches, and once no
     /// fork child needs one of its pins sweeps its own prefixes, keeping what a member of its lineage still reaches.
     /// Its lineage manifest stays while it has fork children, which the last of them removes.
-    /// An id with no tombstone, no root object and no release is `Gone`: its disposal finished, the tombstone last.
-    pub async fn collect_disposed(&self, db_id: Uuid) -> Result<DisposalProgress> {
+    pub async fn collect_disposed(&self, log: &DatabaseLog) -> Result<DisposalProgress> {
+        let db_id = log.database();
         match disposal(self.storage.store().as_ref(), db_id).await? {
-            Disposal::Disposing => Ok(self.dispose_pass(db_id).await?.1),
-            Disposal::Absent => Ok(DisposalProgress::Gone),
+            Disposal::Disposing => Ok(self.dispose_pass(db_id, Some(log)).await?.1),
+            Disposal::Absent => self.disposal_progress(db_id).await,
             Disposal::Undisposed => Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database id is not disposed")),
         }
     }
 
-    async fn dispose_pass(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
-        self.collect_disposal(db_id).await
+    pub(super) async fn disposal_progress(&self, db_id: Uuid) -> Result<DisposalProgress> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
+        let Some(settled) = collection.finish_disposal(db_id).await? else {
+            return Ok(DisposalProgress::Remaining { until: self.next_disposal_pass() });
+        };
+        let now = self.time.bounded().await?;
+        if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past {
+            Ok(DisposalProgress::Gone(settled))
+        } else {
+            Ok(DisposalProgress::Remaining {
+                until: settled.lease_deadline.as_timestamp().max(self.next_disposal_pass()),
+            })
+        }
     }
 
-    async fn collect_disposal(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
+    async fn dispose_pass(&self, db_id: Uuid, log: Option<&DatabaseLog>) -> Result<(Collected, DisposalProgress)> {
+        self.collect_disposal(db_id, log).await
+    }
+
+    async fn collect_disposal(&self, db_id: Uuid, log: Option<&DatabaseLog>) -> Result<(Collected, DisposalProgress)> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // The deadline worker must observe or fence every admitted upload before we delete objects or their tags.
@@ -1163,7 +1180,7 @@ impl Reclamation<'_> {
             return Ok((collected, DisposalProgress::Remaining { until }));
         }
         let parent = collection.tombstones(db_id).await?.first().and_then(Tombstone::parent);
-        let (deleted, progress) = self.forget_ended(db_id).await?;
+        let (deleted, progress) = self.forget_ended(db_id, log).await?;
         collected.deleted += deleted;
         let mut ancestor = parent;
         while let Some(live) = ancestor {
@@ -1221,17 +1238,17 @@ impl Reclamation<'_> {
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach
     /// and every object its log tail claims beyond them.
-    pub(crate) async fn record_disposal(&self, db_id: Uuid) -> Result<()> {
+    pub(crate) async fn record_disposal(&self, db_id: Uuid, ending: DisposalEnd) -> Result<()> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         if !records.has_final_retirement(db_id).await? {
-            self.write_disposal_record(db_id).await?;
+            self.write_disposal_record(db_id, ending).await?;
         }
         Ok(())
     }
 
-    async fn write_disposal_record(&self, db_id: Uuid) -> Result<()> {
+    async fn write_disposal_record(&self, db_id: Uuid, ending: DisposalEnd) -> Result<()> {
         let retired = self.ended_reach(db_id).await?;
-        let record = FinalRetirement::from_keys(db_id, retired)?;
+        let record = FinalRetirement::from_keys(db_id, ending, retired)?;
         CollectionRecords::new(self.storage.store().as_ref()).write_final_retirement(&record).await
     }
 
@@ -1261,7 +1278,7 @@ impl Reclamation<'_> {
         let db_id = lost.db();
         match disposal(store, db_id).await? {
             Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),
-            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),
+            Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),
             Disposal::Absent | Disposal::Undisposed => {}
         }
         if !collection.has_final_retirement(db_id).await? {
@@ -1270,7 +1287,7 @@ impl Reclamation<'_> {
         } else {
             collection.delete_root_register(db_id).await?;
         }
-        Ok(self.collect_after_head(db_id, true, None).await?)
+        Ok(self.collect_after_head(db_id, true, None, None).await?)
     }
 
     pub async fn release_lost_to_dropped(
@@ -1299,7 +1316,7 @@ impl Reclamation<'_> {
         if !collection.has_final_retirement(db_id).await? {
             let mut retired = self.ended_reach(db_id).await?;
             retired.extend(rtdb_fold_persisted::placed_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
-            let record = FinalRetirement::from_keys(db_id, retired)?;
+            let record = FinalRetirement::from_keys(db_id, DisposalEnd::DeclaredLoss, retired)?;
             collection.write_final_retirement(&record).await?;
         }
         collection.delete_root_register(db_id).await
@@ -1418,11 +1435,11 @@ impl Reclamation<'_> {
     }
 
     /// Unlinks a swept leaf. The tombstone retains its parent for a retry of the predecessor's collection.
-    pub(crate) async fn forget_ended(&self, db_id: Uuid) -> Result<(usize, DisposalProgress)> {
+    pub(crate) async fn forget_ended(&self, db_id: Uuid, log: Option<&DatabaseLog>) -> Result<(usize, DisposalProgress)> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let tombstones = collection.tombstones(db_id).await?;
-        let Some(tombstone) = tombstones.first() else { return Ok((0, DisposalProgress::Gone)) };
+        let Some(tombstone) = tombstones.first() else { return Ok((0, self.disposal_progress(db_id).await?)) };
         let lineage = lineage::lineage(store, db_id).await?;
         if lineage.has_live_children() || !lineage.edges.is_empty() {
             return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
@@ -1474,10 +1491,21 @@ impl Reclamation<'_> {
         }
         let mut deleted = 0;
         if let Some(parent) = parent && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?) {
-            deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;
+            let parent_log = log.map(|log| log.sibling(parent));
+            deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;
             if !lineage::lineage(store, parent).await?.has_live_children()
                 && (collection.has_final_retirement(parent).await? || collection.is_disposed(parent).await?)
             {
+                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            }
+        }
+        if tombstone.ending() != DisposalEnd::DeclaredLoss {
+            let empty_log = match (tombstone.ending(), log) {
+                (DisposalEnd::Unborn, _) => true,
+                (DisposalEnd::Dropped { end }, Some(log)) => disposed_log::retire(&collection, log, logkeeper_contract::Lsn(end)).await?,
+                (DisposalEnd::Dropped { .. } | DisposalEnd::DeclaredLoss, _) => false,
+            };
+            if !collection.prepare_disposal_completion(tombstone, empty_log).await? {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
             }
         }
@@ -1487,7 +1515,7 @@ impl Reclamation<'_> {
         } else {
             collection.forget_tombstones(tombstones).await?;
         }
-        Ok((deleted, DisposalProgress::Gone))
+        Ok((deleted, self.disposal_progress(db_id).await?))
     }
 
     /// The pages and published files each root reaches.

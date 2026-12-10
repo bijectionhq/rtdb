@@ -909,7 +909,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let ended = rtdb_store::directory::log_ended::LogEnded::checked(
         CHILD, rtdb_store::directory::log_ended::EndWitness::Drop(&ended.value),
     ).unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(ended).await.unwrap();
+    Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(archive.cut(later).await.unwrap().is_none());
 }
 

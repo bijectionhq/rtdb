@@ -281,7 +281,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None, None).await.unwrap(), Collected::default());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
     assert!(cell.raw.holds(&object).await);
 }
@@ -343,7 +343,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     let collection = CollectionRecords::new(store);
     lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
     lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
-    collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
+    collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
     // Tombstone remains while lineage or birth records still reference the child.
     collection.forget_left_child(DATABASE, CHILD).await.unwrap();
@@ -352,7 +352,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
-    Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD, None).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
 }
 
@@ -361,10 +361,10 @@ async fn a_child_disposal_resumes_its_parents_sweep_after_the_loss_marker_goes()
     let (cell, store) = fixture();
     let store = store.as_ref();
     let collection = CollectionRecords::new(store);
-    collection.write_tombstone(DATABASE, None).await.unwrap();
-    collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
+    collection.write_tombstone(DATABASE, None, DisposalEnd::Unborn).await.unwrap();
+    collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
-    Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).forget_ended(CHILD, None).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
     assert!(!collection.is_disposed(DATABASE).await.unwrap());
 }
@@ -385,7 +385,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     cell.raw.plant(&upload, Bytes::new()).await;
     let record = Retirement::from_keys(1, [0; 32], [upload.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
-    let result = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None).await.unwrap();
+    let result = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!(result.pending, 0);
     assert!(!cell.raw.holds(&upload).await);
 }
@@ -394,11 +394,11 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
 async fn a_stale_tombstone_observation_leaves_the_replacement_intact() {
     let store = rtdb_unit_store::memory::units();
     let collection = CollectionRecords::new(&store);
-    collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
+    collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
     let mut observed = collection.tombstones(CHILD).await.unwrap();
     let old = store.list(None).await.unwrap().pop().unwrap();
     delete_missing_ok(&store, &old.key).await.unwrap();
-    collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
+    collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
     collection.delete_tombstone(observed.pop().unwrap()).await.unwrap();
     assert_eq!(collection.tombstones(CHILD).await.unwrap().len(), 1);
@@ -435,7 +435,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
         "an undisposed database never enters leaf birth release"
     );
 
-    collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
+    collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
     lineage::record_child(store_ref, CHILD, grandchild, lineage::Birth::Fork { at: 2, as_of: None }).await.unwrap();
     assert!(
@@ -464,13 +464,13 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    assert_eq!(reclamation.collect_after_head(CHILD, false, None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
     assert!(cell.raw.holds(&object).await);
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     collection.write_root_register(CHILD, 1, [], None).await.unwrap();
     assert!(!collection.has_registered_root(CHILD).await.unwrap());
-    assert_eq!(reclamation.collect_after_head(CHILD, false, None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
     assert!(cell.raw.holds(&object).await);
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
@@ -493,7 +493,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
     let claims = BTreeMap::new();
 
-    let foreign_record = FinalRetirement::from_keys(DATABASE, [foreign_root.clone()]).unwrap();
+    let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, [foreign_root.clone()]).unwrap();
     let err = reclamation
         .settle_final_retirement(&mut family, CHILD, &foreign_record, false)
         .await

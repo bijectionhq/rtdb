@@ -103,7 +103,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "disposal records retirement before writing the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*let\\s+parent\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s*Reclamation::over\\(&self\\.storage,\\s*self\\.time\\.clone\\(\\)\\)\\.record_disposal\\(plan\\.database\\)\\.await\\?;\\s*rtdb_unit_store::collection::CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.write_tombstone\\(plan\\.database,\\s*parent\\)\\.await\\?;\\s*Reclamation::over\\(&self\\.storage,\\s*self\\.time\\.clone\\(\\)\\)\\.with_retirement_opt\\(retirement\\)\\.collect_disposed\\(plan\\.database\\)\\.await\\?;\\s*\\}"
+        "disposal records retirement before writing the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*let\\s+parent\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s*let\\s+log_end\\s*=\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?\\};\\s*reclamation\\.record_disposal\\(plan\\.database,\\s*log_end\\)\\.await\\?;\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;\\s*return\\s+reclamation\\.collect_disposed\\(log\\)\\.await;\\s*\\}"
       }
     }
   ]

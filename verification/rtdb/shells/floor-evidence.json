@@ -38,7 +38,7 @@
       "require": {
         "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(history\\.collected_before\\)\\)",
         "a shard database is gone only on RTDB's settled disposal records, never on a NotFound head (SHARD-v2 R1)": "Err\\(Refusal::NotFound\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,[\\s\\S]*?Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,",
-        "disposal settles only with no tombstone, no root, no final retirement and every segment drop settled past its lease deadline (SHARD-v2 R1)": "records\\.is_disposed\\(database\\)\\.await\\?\\s+\\|\\|\\s+records\\.has_final_retirement\\(database\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(false\\);[\\s\\S]*?roots_prefix_key\\(database\\)\\?[\\s\\S]*?\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);[\\s\\S]*?retirements\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);[\\s\\S]*?SegmentRetirementState::Settled\\(until\\)\\s+=>\\s+until\\.judge\\(now\\)\\s+==\\s+rtdb_log::Verdict::Past,\\s+SegmentRetirementState::Pending\\s+=>\\s+false,"
+        "the shard reads only the permanent disposal marker and judges its lease deadline": "async fn disposal_settled\\([\\s\\S]*?let\\s+Some\\(settled\\)\\s*=\\s*records\\.disposal_settled\\(database\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(false\\)\\s*\\};\\s*let\\s+now\\s*=\\s*rtdb_log::KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?;\\s*Ok\\(settled\\.lease_deadline\\.judge\\(now\\)\\s*==\\s*rtdb_log::Verdict::Past\\)"
       },
       "forbid": {
         "a NotFound head is never Gone by itself (SHARD-v2 R1)": "NotFound\\)\\s+=>\\s+Ok\\(OwnStorage::Gone\\)",
@@ -76,6 +76,15 @@
       ],
       "require": {
         "collection passes the shards' evidence to the confirmed pass (SHARD-v2 R1)": "\\.collect_confirmed_with_shard_evidence\\(log,\\s+head,\\s+evidence\\)\\.await\\.map\\(drop\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/collection.rs"
+      ],
+      "require": {
+        "the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail": "fn tiled_log_deadline\\([\\s\\S]*?if\\s+!first\\.begins_log\\s*\\{\\s*return\\s+None;\\s*\\}[\\s\\S]*?if\\s+record\\.extent\\.base\\s*!=\\s*through\\.checked_add\\(1\\)\\?\\s*\\|\\|\\s*record\\.extent\\.end\\s*>\\s*end\\s*\\{\\s*return\\s+None;\\s*\\}\\s*let\\s+SegmentRetirementState::Settled\\(until\\)\\s*=\\s*record\\.state\\s*else\\s*\\{\\s*return\\s+None\\s*\\};\\s*through\\s*=\\s*record\\.extent\\.end;\\s*lease_deadline\\s*=\\s*lease_deadline\\.max\\(until\\);\\s*\\}\\s*\\(through\\s*==\\s*end\\)\\.then_some\\(lease_deadline\\)",
+        "the marker publication requires prepared evidence and absence of tombstones, final retirement and roots": "let\\s+Some\\(record\\)\\s*=\\s*self\\.read_disposal_completion\\(CollectionKey::DisposalReady\\s*\\{\\s*database\\s*\\}\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\};\\s*if\\s+self\\.is_disposed\\(database\\)\\.await\\?\\s*\\|\\|\\s*self\\.has_final_retirement\\(database\\)\\.await\\?\\s*\\|\\|\\s*self\\.read_root_register\\(database\\)\\.await\\?\\.is_some\\(\\)\\s*\\|\\|\\s*!self\\.store\\.list\\(Some\\(&ObjectKey::new\\(format!\\(\"db/\\{database\\}/roots\"\\)\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.write_disposal_completion\\(CollectionKey::DisposalSettled\\s*\\{\\s*database\\s*\\},\\s*record\\)\\.await\\?;"
       }
     }
   ]

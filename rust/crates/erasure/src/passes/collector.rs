@@ -1,5 +1,6 @@
 use rtdb_keys::KeyRetirement;
-use rtdb_log::KeeperTime;
+use rtdb_log::{DatabaseLog, KeeperTime};
+use rtdb_unit_store::collection::{CollectionRecords, DisposalEnd};
 use rtdb_reclaim::{
     AwaitReason, CheckedEnding, CondemnedSeries, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, Witness, disposal_verdict, retention_hold_active,
@@ -8,7 +9,7 @@ use rtdb_store::directory::log_ended::{EndKind, LogEnded};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::collection::{Disposal, Reclamation};
+use super::collection::{Disposal, DisposalProgress, Reclamation};
 
 /// The code of a disposal the kernel awaits because a generation of the ended database's range is uncertified.
 
@@ -67,28 +68,36 @@ impl Collector {
     /// Records everything the roots of the database whose log `ended` reached as retired, marks it disposed, and runs its
     /// first disposal pass; repeatable.
     /// The record goes before the tombstone, so a tombstone means the record was written, and a repeat never recomputes
-    /// it from roots whose pages a pass has deleted since. An id whose tombstone has already gone with the rest of its
-    /// disposal is done.
+    /// it from roots whose pages a pass has deleted since. A finished disposal is recorded separately from its tombstone.
     /// Its own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
     /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
-    pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
+    pub async fn dispose(&self, log: &DatabaseLog, ended: LogEnded) -> Result<()> {
         if self.retained_disposal_until(ended).await.is_some() {
             return Err(Anomaly::from_code(crate::errors::DISPOSAL_RETAINED,
                 "The database's terminal retention hold has not expired"));
         }
         let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
-        self.drive_disposal(ended, stored, None).await
+        self.drive_disposal(log, ended, stored, None).await.map(drop)
     }
 
     pub(super) async fn drive_disposal(
         &self,
+        log: &DatabaseLog,
         ended: LogEnded,
         stored: Disposal,
         retirement: Option<&KeyRetirement<CondemnedSeries>>,
-    ) -> Result<()> {
+    ) -> Result<DisposalProgress> {
         let database = ended.db();
+        if log.database() != database {
+            return Err(Anomaly::from_code(rtdb_store::errors::NOT_ENDED, "The disposal witness names another database"));
+        }
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement);
+        if records.finish_disposal(database).await?.is_some() {
+            return reclamation.disposal_progress(database).await;
+        }
         let ending = Self::checked_ending(ended)?;
         let tombstone_present = matches!(stored, Disposal::Disposing);
         let (lineage_destroyed, witness) = self.hold_evidence(ended, tombstone_present).await;
@@ -98,8 +107,8 @@ impl Collector {
             self.storage.store().as_ref(), self.storage.domain_name(), database,
         ).await?;
         let coverage = match stored {
-            Disposal::Undisposed => generations.through_end(ending.end_position),
-            Disposal::Disposing | Disposal::Absent => generations.stored(),
+            Disposal::Undisposed | Disposal::Absent => generations.through_end(ending.end_position),
+            Disposal::Disposing => generations.stored(),
         };
         let evidence = DisposalEvidence {
             ending,
@@ -116,22 +125,13 @@ impl Collector {
             },
             has_fork_staging_writers: false,
             lineage: LineageEvidence::default(),
-            remaining_objects: !matches!(stored, Disposal::Absent),
+            remaining_objects: true,
             condemned_until: None,
-            progress_swept: matches!(stored, Disposal::Absent),
-            ledger_swept: matches!(stored, Disposal::Absent),
+            progress_swept: false,
+            ledger_swept: false,
         };
         match disposal_verdict(&evidence) {
-            DisposalVerdict::Gone(condemned) => {
-                if let Some(retirement) = retirement {
-                    let db_keys = rtdb_unit_store::crypt::database_keys::DatabaseKeys::new(
-                        std::sync::Arc::clone(self.storage.keys()),
-                        database,
-                        rtdb_fold_persisted::catalog::database_id(database),
-                    );
-                    db_keys.destroy_series(retirement, &condemned).await?;
-                }
-            }
+            DisposalVerdict::Gone(_) => {}
             DisposalVerdict::Await(AwaitReason::RetentionHeld { .. }) => {
                 return Err(Anomaly::from_code(
                     crate::errors::DISPOSAL_RETAINED,
@@ -146,15 +146,19 @@ impl Collector {
             DisposalVerdict::Await(_) => {}
             DisposalVerdict::Retire(plan) => {
                 let parent = rtdb_unit_store::crypt::lineage::lineage(self.storage.store().as_ref(), plan.database).await?.parent();
-                Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;
-                rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(plan.database, parent).await?;
-                Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement).collect_disposed(plan.database).await?;
+                let log_end = match ended.kind() {
+                    EndKind::Unborn => DisposalEnd::Unborn,
+                    EndKind::Dropped | EndKind::UnsealedFork => DisposalEnd::Dropped { end: ended.end().0 },
+                };
+                reclamation.record_disposal(plan.database, log_end).await?;
+                records.write_tombstone(plan.database, parent, log_end).await?;
+                return reclamation.collect_disposed(log).await;
             }
             DisposalVerdict::Sweep => {
-                Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement).collect_disposed(database).await?;
+                return reclamation.collect_disposed(log).await;
             }
         }
-        Ok(())
+        reclamation.disposal_progress(database).await
     }
 
     /// Raises [`ErasureIncident::DropUnreadableLate`](super::erasure::ErasureIncident::DropUnreadableLate) for the

@@ -1249,8 +1249,8 @@ class ShellTests(unittest.TestCase):
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
         steps = (
-            "Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;\n"
-            "                rtdb_unit_store::collection::CollectionRecords::new(self.storage.store().as_ref()).write_tombstone(plan.database, parent).await?;"
+            "reclamation.record_disposal(plan.database, log_end).await?;\n"
+            "                records.write_tombstone(plan.database, parent, log_end).await?;"
         )
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
@@ -1321,7 +1321,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "disposal records retirement before writing the tombstone",
-            "Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;",
+            "reclamation.record_disposal(plan.database, log_end).await?;",
             ("",),
         )
 
@@ -1934,9 +1934,9 @@ class ShellTests(unittest.TestCase):
             ("the child retains the tombstone's parent through unlink and collection",
              "let parent = tombstone.parent();", "let parent = lineage.parent();"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;", ""),
+             "deleted += Box::pin(self.collect_after_head(parent, true, None, parent_log.as_ref())).await?.deleted;", ""),
             ("the child retains the tombstone's parent through unlink and collection",
-             "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
+             "{\n                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));\n            }\n        }\n        if tombstone.ending()", "{}\n        }\n        if tombstone.ending()"),
             ("a child tombstone stays while the parent names the child",
              " || lineage::exists(self.store, child).await?", ""),
             ("the reverse reference excludes a child whose birth has been forgotten",
@@ -1947,8 +1947,8 @@ class ShellTests(unittest.TestCase):
              "CreateOutcome::Occupied => Err(StorageError::ConflictingObject(key.to_string()).into()),",
              "CreateOutcome::Occupied => Ok(()),"),
             ("only the observed immutable tombstone version is deleted",
-             "match self.store.create(&key, Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes())).await? {",
-             "match self.store.replace(&key, &rtdb_blob::Tag::new(\"\"), Bytes::copy_from_slice(parent.unwrap_or(database).as_bytes())).await? {"),
+             "match self.store.create(&key, bytes).await? {",
+             "match self.store.replace(&key, &rtdb_blob::Tag::new(\"\"), bytes).await? {"),
             ("a still marked disposal leaves its timer armed",
              "if opener.disposed(ended.db()).await? {", "if false {"),
         ):
@@ -3643,16 +3643,31 @@ class ShellTests(unittest.TestCase):
             shell, "a disposal that is not settled in the records is never Gone (SHARD-v2 R1)",
             "if self.disposal_settled(log, database).await? {",
             ("if true {",))
-        for original, mutant in (
-            ("records.is_disposed(database).await? || records.has_final_retirement(database).await? {", "records.is_disposed(database).await? && records.has_final_retirement(database).await? {"),
-            ("if !self.store.list(Some(&roots)).await?.is_empty() {", "if false {"),
-            ("if retirements.is_empty() {", "if false {"),
-            ("SegmentRetirementState::Pending => false,", "SegmentRetirementState::Pending => true,"),
-            ("until.judge(now) == rtdb_log::Verdict::Past,", "until.judge(now) != rtdb_log::Verdict::Future,"),
+        for law, original, mutant in (
+            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+             "if self.is_disposed(database).await?", "if false"),
+            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+             "|| self.has_final_retirement(database).await?", ""),
+            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+             '|| !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()', ""),
+            ("the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail",
+             "record.extent.base != through.checked_add(1)?", "record.extent.base < through.checked_add(1)?"),
+            ("the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail",
+             "let SegmentRetirementState::Settled(until) = record.state else { return None };",
+             "let until = rtdb_log::WitnessedDeadline::from_micros(0);"),
+            ("the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail",
+             "(through == end).then_some(lease_deadline)", "Some(lease_deadline)"),
+            ("the shard reads only the permanent disposal marker and judges its lease deadline",
+             "else { return Ok(false) };", "else { return Ok(true) };"),
+            ("the shard reads only the permanent disposal marker and judges its lease deadline",
+             "settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past",
+             "settled.lease_deadline.judge(now) != rtdb_log::Verdict::Future"),
         ):
-            self.check_rejected_replacements(
-                shell, "disposal settles only with no tombstone, no root, no final retirement and every segment drop settled past its lease deadline (SHARD-v2 R1)",
-                original, (mutant,))
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            "disposal-tombstone", "absent storage cannot report Gone without reading the completion marker",
+            "Disposal::Absent => self.disposal_progress(db_id).await,",
+            ("Disposal::Absent => Ok(DisposalProgress::Gone),",))
         self.check_rejected_replacements(
             shell, "a shard database's collected position is the one its head certifies",
             "OwnStorage::Collected(history.collected_before)",
@@ -6361,7 +6376,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "collection.delete_root_register(db_id).await?;\n        }\n        Ok(self.collect_after_head(db_id, true, None).await?)"
+        resume = "collection.delete_root_register(db_id).await?;\n        }\n        Ok(self.collect_after_head(db_id, true, None, None).await?)"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
             resume, (resume.replace("collection.delete_root_register(db_id).await?;", ""),),
@@ -6434,14 +6449,14 @@ class ShellTests(unittest.TestCase):
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if !lineage.has_live_children() && lineage.edges.is_empty() {"
-        absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
+        absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
             safety, (safety.replace("&&", "||"),),
         )
         self.check_rejected_replacements(
             "lost-roots", "a collected loss cannot restart the release",
-            absent, ("Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),",),
+            absent, ("Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),",),
         )
 
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
@@ -6865,7 +6880,7 @@ class ShellTests(unittest.TestCase):
              "LostEnd::checked(log.database(), &head.value)",
              "LostEnd::checked(Uuid::nil(), &head.value)"),
             ("collection gets its database from the log whose head it used",
-             "self.collect_after_head(log.database(), lost, Some(head)).await",
+             "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
              "self.collect_after_head(Uuid::nil(), lost, Some(head)).await"),
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.position())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
@@ -7798,8 +7813,8 @@ class ShellTests(unittest.TestCase):
              "ColdImage::of_cold_head(&observed.head.value).is_some()",
              "ColdImage::of_end_head(&observed.head.value).or(ColdImage::of_cold_head(&observed.head.value)).is_some()"),
             ("disposal projects coverage through the checked end before its tombstone and over what is stored after",
-             "Disposal::Undisposed => generations.through_end(ending.end_position),",
-             "Disposal::Undisposed => generations.stored(),"),
+             "Disposal::Undisposed | Disposal::Absent => generations.through_end(ending.end_position),",
+             "Disposal::Undisposed | Disposal::Absent => generations.stored(),"),
             ("the disposal verdict judges the drop retention hold from the checked ending",
              "EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, ended.retain_until())),",
              "EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, None)),"),

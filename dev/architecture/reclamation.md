@@ -63,3 +63,14 @@ For an expired archive or another orphan without a retirement record, this settl
 The stored header gives a restarted pass the same seal to settle.
 An absent keyring satisfies only an unsealed upload claim.
 The regional layout itself is the storage record's ([storage.md](storage.md), "Recovery region").
+
+## Whole-log disposal
+
+The final retirement and the disposal tombstone record the checked terminal position before collection.
+Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
+A complete tile starts at an admitted local genesis, reaches the exact terminal position, and carries the maximum regional settlement lease deadline.
+A checked empty terminal head or unborn fence supplies the empty case.
+A declared loss can release its objects without certifying an unrecorded volatile log tail.
+The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
+It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
+Both disposal progress and retired shard storage require this receipt and a keeper witness past its lease deadline.

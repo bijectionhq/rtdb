@@ -56,7 +56,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
+        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+log:\\s*\\&DatabaseLog,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
       }
     },
     {
@@ -140,7 +140,7 @@
       ],
       "require": {
         "only a committed disposal or whole-database destroy releases the hold before the time check": "pub\\(super\\)\\s+async\\s+fn\\s+retained_disposal_until\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Option<Timestamp>\\s+\\{\\s+let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\.ok\\(\\)\\?;\\s+let\\s+tombstone_present\\s+=\\s+matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;\\s+retention_hold_active\\(\\&ending,\\s+tombstone_present,\\s+lineage_destroyed,\\s+witness\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+hold_evidence\\(\\&self,\\s+ended:\\s+LogEnded,\\s+tombstone_present:\\s+bool\\)\\s+\\->\\s+\\(bool,\\s+Option<Witness>\\)\\s+\\{\\s+if\\s+ended\\.retain_until\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+\\(false,\\s+None\\);\\s+\\}\\s+let\\s+lineage_destroyed\\s+=\\s+matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+witness\\s+=\\s+if\\s+tombstone_present\\s+\\|\\|\\s+lineage_destroyed\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.time\\.bounded\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s+Witness\\s+\\{\\s+lower:\\s+now\\.lower\\(\\),\\s+upper:\\s+now\\.upper\\(\\)\\s+\\}\\)\\s+\\};\\s+\\(lineage_destroyed,\\s+witness\\)\\s+\\}",
-        "the retention gate precedes disposal authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*self\\.drive_disposal\\(ended, stored, None\\)\\.await[\\s\\S]*?match disposal_verdict\\(&evidence\\)"
+        "the retention gate precedes disposal authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*self\\.drive_disposal\\(log, ended, stored, None\\)\\.await[\\s\\S]*?match disposal_verdict\\(&evidence\\)"
       }
     },
     {
