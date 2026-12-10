@@ -54,15 +54,18 @@ impl ShardWriter {
     /// inside this member, K2 to K8 alike, whose decision is the member's resolution, erasing the versions of its own history
     /// that carry one of the units. Its rows of the units that land within one append round after the issuer's
     /// acknowledgement are masked by the issuer's entry (R52) and erased by this one.
-    pub(crate) async fn derive_erase(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
-        let (key, _) = resolution.retry();
-        let units: Vec<[u8; 32]> = resolution.erase.units.iter().copied().collect();
-        let resolves = Some((resolution.erase.issuer, resolution.erase.position));
-        let scoped = self.freeze_family(units, scoped_plan(&key.key), resolves).await?;
-        let participants = self.scoped_participants(&scoped);
-        let kernel = Request::Resolve(resolution.clone());
-        let planned = self.family.mark();
-        self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: Some(&scoped) }, participants, 0).await
+    pub(crate) fn derive_erase<'a>(&'a mut self, resolution: &'a FamilyResolution) -> futures::future::BoxFuture<'a, Result<Receipt>> {
+        // A freeze orders through admission, which also holds the family.
+        Box::pin(async move {
+            let (key, _) = resolution.retry();
+            let units: Vec<[u8; 32]> = resolution.erase.units.iter().copied().collect();
+            let resolves = Some((resolution.erase.issuer, resolution.erase.position));
+            let scoped = self.freeze_family(units, scoped_plan(&key.key), resolves).await?;
+            let participants = self.scoped_participants(&scoped);
+            let kernel = Request::Resolve(resolution.clone());
+            let planned = self.family.mark();
+            self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: Some(&scoped) }, participants, 0).await
+        })
     }
 
     /// Freezes `units` under `plan` (K4) and reads their family after the freeze: the scope a scoped grant asks for.
