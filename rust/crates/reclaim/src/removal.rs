@@ -107,10 +107,18 @@ pub struct RootRankingInput {
     pub pin_floor: Option<Timestamp>,
     pub restorable_position: u64,
     pub restorable_time: Option<Timestamp>,
+    pub replacement: Option<RetainedRootReplacement>,
     pub fork_edge_roots: BTreeSet<(u64, [u8; 32])>,
     pub birth_roots: BTreeSet<(u64, [u8; 32])>,
     pub has_final_retirement: bool,
     pub checked_ending: Option<CheckedEnding>,
+}
+
+/// A checked recovery basis with a complete pruned image and the original seal at the floor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RetainedRootReplacement {
+    pub through: u64,
+    pub materialized_birth: Option<ObjectKey>,
 }
 
 /// Ranks `input.listed` ordered by `(through, epoch)` and returns a [`RemovalDecision`] for each root object.
@@ -171,9 +179,16 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
     let mut decisions = Vec::with_capacity(ordered.len());
     for (idx, info) in ordered.iter().enumerate() {
         let coord = info.coord();
+        let replaced = input.replacement.as_ref().is_some_and(|replacement| {
+            if info.is_birth_or_empty {
+                replacement.materialized_birth.as_ref() == Some(&info.key)
+            } else {
+                info.through < replacement.through
+            }
+        });
         let decision = if !own_roots_withheld && newest_index == Some(idx) {
             RemovalDecision::Keep(KeepReason::NewestRoot)
-        } else if !own_roots_withheld && previous_index.is_some_and(|previous| previous <= idx)
+        } else if !own_roots_withheld && !replaced && previous_index.is_some_and(|previous| previous <= idx)
             && newest_index.is_some_and(|newest| idx < newest)
         {
             RemovalDecision::Keep(KeepReason::PreviousRoot)
@@ -191,9 +206,9 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
             RemovalDecision::Keep(KeepReason::Pinned)
         } else if input.claimed_keys.contains(&info.key) {
             RemovalDecision::Keep(KeepReason::LiveClaim)
-        } else if !own_roots_withheld && restorable_anchor_index == Some(idx) {
+        } else if !own_roots_withheld && !replaced && restorable_anchor_index == Some(idx) {
             RemovalDecision::Keep(KeepReason::RestorableFloor)
-        } else if !own_roots_withheld && !below_restorable(info) {
+        } else if !own_roots_withheld && !replaced && !below_restorable(info) {
             if input.scoped_hold_floor.is_some_and(|hold| info.system_time_through.is_some_and(|t| t > hold)) {
                 RemovalDecision::Keep(KeepReason::ScopedHold)
             } else if input.pin_floor.is_some_and(|pin| info.system_time_through.is_some_and(|t| t > pin)) {
@@ -440,6 +455,27 @@ mod tests {
             ..RootRankingInput::default()
         };
         assert_eq!(retired_keys(&input), vec![objects[0].key.clone(), objects[2].key.clone()]);
+    }
+
+    #[test]
+    fn a_pruned_recovery_basis_replaces_only_unheld_prior_roots() {
+        let held = root(10, 0, 1, 100);
+        let superseded = root(20, 0, 2, 200);
+        let newest = root(30, 0, 3, 300);
+        let input = RootRankingInput {
+            database: DB,
+            listed: vec![held.clone(), superseded.clone(), newest.clone()],
+            roots: RootSet {
+                published: BTreeSet::from([held.coord().unwrap(), superseded.coord().unwrap(), newest.coord().unwrap()]),
+                ..RootSet::default()
+            },
+            pinned_roots: BTreeSet::from([held.coord().unwrap()]),
+            restorable_position: 20,
+            restorable_time: Some(Timestamp(200)),
+            replacement: Some(RetainedRootReplacement { through: newest.through, materialized_birth: None }),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(retired_keys(&input), vec![superseded.key]);
     }
 
     #[test]

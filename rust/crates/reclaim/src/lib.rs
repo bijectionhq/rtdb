@@ -28,6 +28,6 @@ pub use physical::{
 };
 pub use reach::{BirthReleaseCheck, MissingEvidence, ReachEvidence, ReachReaders, kept_covered_by_birth, reach};
 pub use removal::{
-    KeepReason, RemovalDecision, RootRankingInput, claim_collectable, decide_object_removal,
+    KeepReason, RemovalDecision, RetainedRootReplacement, RootRankingInput, claim_collectable, decide_object_removal,
     rank_root_objects,
 };

@@ -6463,7 +6463,11 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
             ("root retirement excludes the restore basis at the floor",
-             "} else if !own_roots_withheld && restorable_anchor_index == Some(idx) {", "} else if false {"),
+             "} else if !own_roots_withheld && !replaced && restorable_anchor_index == Some(idx) {", "} else if false {"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             "&& present_recovery_basis(head, newest)?", "&& true"),
+            ("replacing the prior root requires a pruned recovery basis and archived floor seal",
+             ".cut(raised.position.min(restorable.position)).await?.is_some()", ".cut(raised.position.min(restorable.position)).await?.is_none()"),
             ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
              "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",

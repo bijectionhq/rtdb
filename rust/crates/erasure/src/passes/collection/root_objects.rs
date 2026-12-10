@@ -7,6 +7,8 @@
 //! - A root object is ranked by [`rtdb_reclaim::rank_root_objects`]: never the newest published root's nor the one before it, never
 //!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
+//!   An explicit raise can replace the old recovery and restore bases once the pruned root is the checked recovery
+//!   basis, the floor's seal is archived, and the old roots have no remaining references.
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
 //!   objects that have lost their upload tag. A root object written for an `RootPublish` that never landed keeps its tag,
 //!   is never retired here, and leaves through that tag once its writer epoch has ended.
@@ -18,9 +20,10 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
-use rtdb_reclaim::{RootObjectInfo, RootRankingInput, rank_root_objects};
+use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, rank_root_objects};
 
 use super::*;
+use super::history_floor::{root_identity, root_serves_pruned_floor};
 use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
@@ -80,6 +83,26 @@ pub(super) async fn retire_root_objects(
             },
         })
         .collect();
+    let replacement = if let Some(raised) = meta.as_ref().and_then(|meta| meta.raised_floor())
+        && catalog.shard_roots().is_empty()
+        && meta.as_ref().is_some_and(|meta| meta.shard_placement().shards().next().is_none())
+        && restorable.time_micros.is_some_and(|time| time >= raised.time.0)
+        && scoped_hold_floor.is_none_or(|held| held >= raised.time)
+        && pin_floor.is_none_or(|held| held >= raised.time)
+        && present_recovery_basis(head, newest)?
+        && root_serves_pruned_floor(newest, &catalog, raised.position.min(restorable.position), raised.time).await?
+        && rtdb_unit_store::seal_archive::Archive::new(store.as_ref(), domain, db)
+            .cut(raised.position.min(restorable.position)).await?.is_some()
+    {
+        let materialized_birth = if meta.as_ref().is_some_and(|meta| meta.fork_edge().is_none()) {
+            objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_)).then(|| key.clone()))
+        } else {
+            None
+        };
+        Some(RetainedRootReplacement { through: newest.through.0, materialized_birth })
+    } else {
+        None
+    };
     let ranking = RootRankingInput {
         database: db,
         listed,
@@ -96,6 +119,7 @@ pub(super) async fn retire_root_objects(
         pin_floor,
         restorable_position: restorable.position,
         restorable_time,
+        replacement,
         fork_edge_roots,
         birth_roots,
         has_final_retirement: records.has_final_retirement(db).await?,
@@ -118,6 +142,26 @@ pub(super) async fn retire_root_objects(
         deleted += 1;
     }
     Ok(deleted)
+}
+
+/// The pruned root must have become a checked recovery basis before it can replace an older one.
+fn present_recovery_basis(head: &Versioned<Head>, newest: &placed_roots::RootRef) -> Result<bool> {
+    let matches_checkpoint = |checkpoint: &logkeeper_contract::Checkpoint| -> Result<bool> {
+        let body = ColdRoot::Root(newest.clone()).encode()?;
+        Ok(checkpoint.through == newest.through && checkpoint.root == logkeeper_contract::root_digest(&body))
+    };
+    match &head.value {
+        Head::Hot { genesis, .. } => match &genesis.predecessor {
+            logkeeper_contract::Predecessor::Checkpoint(checkpoint)
+            | logkeeper_contract::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => matches_checkpoint(checkpoint),
+            _ => Ok(false),
+        },
+        Head::Cold(image) => match ColdRoot::decode(&image.root)? {
+            ColdRoot::Root(current) => Ok(root_identity(&current) == root_identity(newest)),
+            _ => Ok(false),
+        },
+        Head::End { .. } => Ok(false),
+    }
 }
 
 /// The read floor the newest root's `RootPublish` would have folded with no pin in force (`FoldImage::fold_publish`):

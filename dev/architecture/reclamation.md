@@ -7,7 +7,10 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 `rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts; `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
-A raised history floor (`RaiseFloor`, history.md) is what purges retained history on request: the raise moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together, so `retire_root_objects` ranks every root below it retirable but the newest at or below it, the covered log segments drop, and compaction drops the versions below it.
+A raised history floor moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together.
+Compaction prunes the complete catalogs and covered log segments drop.
+Once a pruned root is the checked recovery basis and the floor's original seal is archived, collection can release the prior recovery and restore bases.
+Registered roots, claims, open fork edges and birth references continue to protect their roots.
 Collection checks the observed head against its log and takes the target database from that same log.
 A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
 The collection catalog records each admitted log drop by database, segment identity and fenced extent.

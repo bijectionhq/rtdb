@@ -178,6 +178,43 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
 }
 
 #[tokio::test]
+async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases() {
+    use rtdb_log::restorable_floor::RetainedHistory;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let raised = writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let read = || async {
+        RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap()
+    };
+    assert_eq!(read().await.in_force, raised.floor);
+    assert_eq!(read().await.collected_before, 0);
+
+    drop(writer);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    cell.logs.compact_all(DATABASE, &mut successor).await.unwrap();
+    let active = successor.db_log.seat().unwrap().segment();
+    let parked = successor.seat_lifecycle().park_cold().await.unwrap();
+    let cold = successor.seat_lifecycle().seal_parked(parked).await.unwrap();
+    successor.write_view().drop_parked_history(&log, &active, cold.value.checkpoint().unwrap()).await.unwrap();
+    drop(successor);
+    assert_eq!(read().await.collected_before, 0);
+
+    cell.at(120_000_000);
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+    assert_eq!(read().await.collected_before, 0);
+    let roots = root_objects(&cell, DATABASE).await;
+    assert!(roots.iter().all(|(_, through, _)| *through >= raised.floor.position));
+
+    cell.at(180_000_000);
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap().pending, 0);
+    assert_eq!(read().await.collected_before, raised.floor.position);
+}
+
+#[tokio::test]
 async fn a_raise_advances_the_restorable_floor_once() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

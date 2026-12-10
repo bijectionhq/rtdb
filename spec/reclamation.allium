@@ -111,7 +111,10 @@ rule CollectUnreachableObjects {
 
 rule CollectBelowARaisedFloor {
     -- A raised history floor (history.allium RaisedFloor) releases what lies below it: the raise moves the head annex's restorable floor and the catalog's read floor, and publishes a root whose reader lease and writer history floors are raised with them.
-    -- Collection then ranks every root below that floor retirable but the newest at or below it, drops the covered log segments, and compaction drops the versions below it; no live pin, scoped hold, pinned read or fork child's birth lies below it, because the raise was clamped to them.
+    -- Collection drops covered log segments and compaction drops the versions below the floor.
+    -- No live pin, scoped hold, pinned read or fork child's birth lies below it because the raise was clamped to them.
+    -- The prior recovery and restore bases can be retired after the complete pruned root becomes the checked recovery basis and the original seal at the floor is archived.
+    -- Live root registrations, claims, fork edges and incoming birth references still protect the roots they name.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
     -- Completion requires a complete pruned image, release of superseded copies, a gap-free prefix of admitted drops whose regional settlements and key leases have finished, and the minimum of the certified frontiers of active and retired shard storage.
     -- A clean pass records a candidate on the observed head.
