@@ -25,12 +25,14 @@ use rtdb_writer::{
     DatabaseOpener, Parked, WriterCore, WriterHandle,
     plane::{CursorCover, CursorPinOrder, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
+    turns::TurnAuthority,
     writer::{Origin, Reply, SealJob},
 };
 use super::{
     DeadlineSink, Handoff, LogShardDatabases, MarkVector, Marks, SeatCandidates, SeatIntents, SeatedFactory,
     SectionSource, ShardReads, ShardRequest, ShardServing, Sharded,
     ShardReply,
+    HomeTurns,
     own_db::OwnDbCore, runtime::RuntimeCore, seated::SeatedCore, sharded::ShardedCore, stream_merge::MergeCore,
 };
 
@@ -208,6 +210,14 @@ impl Plane for ShardPlane {
         let Some(sharded) = core.sharded() else { return Ok(CursorCover::local()) };
         let source = SectionSource::new(Arc::clone(&core.buffers), Arc::clone(&core.options.memory));
         sharded.cover_cursor(&source, after).await
+    }
+
+    async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> {
+        // One path at every N: home's durable book where shards run, the writer's own book at N = 1.
+        Ok(match core.sharded() {
+            Some(sharded) => Arc::new(HomeTurns::new(Arc::clone(sharded.home()))),
+            None => core.local_turns(),
+        })
     }
 
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {

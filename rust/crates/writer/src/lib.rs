@@ -24,7 +24,7 @@ pub use multi::seat::SeatStatus;
 pub use multi::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};
 pub use multi::{AppendAuthority, WriterCore};
-pub use multi::{adapter_submit, cut_evidence, erasure, expiry, flush, plane, read_pins, sequencer, writer};
+pub use multi::{adapter_submit, cut_evidence, erasure, expiry, flush, plane, read_pins, sequencer, turns, writer};
 #[cfg(test)]
 use multi::test_support;
 #[cfg(test)]

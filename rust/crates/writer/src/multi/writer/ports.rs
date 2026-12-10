@@ -34,6 +34,7 @@ use crate::publication::StagedPart;
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
     Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
+    Turns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<super::super::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
@@ -174,6 +175,11 @@ impl WriterControl {
             Self::Plane { request, reply } => {
                 let plane = db.plane();
                 let result = plane.call(db, request).await;
+                finish(db, status, reply, result);
+            }
+            Self::Turns(reply) => {
+                let plane = db.plane();
+                let result = plane.turns(db).await;
                 finish(db, status, reply, result);
             }
             Self::StartShards { shards, reply } => {
@@ -609,6 +615,14 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
         self.call_after_cut(|reply| AfterCutControl::AbandonParts { admission, id, manifest, reply }).await
+    }
+
+    /// The authority over the database's one reservation book (SHARD-v2 R40): home's durable book at N > 1, this writer's own at
+    /// N = 1 ([`Plane::turns`](super::super::plane::Plane::turns)). Fetched between two of the writer's requests; its calls run
+    /// outside the writer task. The adapter's reserve verb, its check of a submit's turn and its end of a settled attempt's turn
+    /// are this authority's.
+    pub async fn turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
+        self.call_control(WriterControl::Turns).await
     }
 
     /// Starts shard ownership under the same ordering as cursor-pin admission.

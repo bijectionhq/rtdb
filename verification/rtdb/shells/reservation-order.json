@@ -138,6 +138,64 @@
       "forbid": {
         "a follower never reserves, checks or ends a turn: the reservation calls are a shard writer's (SHARD-v2 R40)": "FOLLOWER_CALLS: \\[&str; \\d+\\] = \\[[^\\]]*\\b(?:RESERVE|CHECK_TURN|END_TURN)\\b"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/turns.rs"
+      ],
+      "require": {
+        "the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)": "async\\ fn\\ reserve\\(\\&self,\\ conflict:\\ AfterConflict,\\ class:\\ ClassToken,\\ deadline:\\ Timestamp\\)\\ \\->\\ Result<Grant>;[\\s\\S]*?fn\\ check_turn\\(\\&self,\\ principal:\\ Digest,\\ turn:\\ \\&Turn\\)\\ \\->\\ Result<Check>;",
+        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "let\\ now\\ =\\ \\(self\\.clock\\)\\(\\);\\s*let\\ mut\\ state\\ =\\ self\\.turns\\.lock\\(\\);\\s*let\\ Some\\(limits\\)\\ =\\ state\\.limits\\ else",
+        "an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)": "let\\ now\\ =\\ \\(self\\.clock\\)\\(\\);\\s*let\\ mut\\ state\\ =\\ self\\.turns\\.lock\\(\\);\\s*state\\.book\\.lapse\\(now\\);\\s*let\\ own\\ =\\ state\\.book\\.admit\\(self\\.database,\\ principal,\\ turn\\.attempt\\.as_ref\\(\\),\\ now\\)",
+        "an N = 1 turn is judged on the effects port's wall clock floored at the keepers' witnessed lower bound (SHARD-v2 R40)": "Timestamp\\(wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.max\\(lower\\)",
+        "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "state\\.book\\.reserve\\(self\\.database,\\ self\\.incarnation,\\ conflict,\\ class,\\ now,\\ deadline,\\ limits\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/reservation.rs"
+      ],
+      "require": {
+        "a requester's deadline only shortens its own turn: the lapse is the earlier of the deadline and the attempt lease from the book's now (SHARD-v2 R40)": "let\\ lapse\\ =\\ deadline\\.min\\(Timestamp\\(now\\.0\\.saturating_add\\(lease\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/turns.rs"
+      ],
+      "require": {
+        "home's authority reserves on its own clock, floored by home at the keepers' witness, and the requester's deadline only shortens its turn (SHARD-v2 R40)": "self\\.home\\.reserve\\(conflict,\\ class,\\ \\(self\\.clock\\)\\(\\),\\ deadline\\)\\.await",
+        "home's authority checks a turn on its own clock (SHARD-v2 R40)": "self\\.home\\.check_turn\\(self\\.home\\.database_id\\(\\),\\ principal,\\ turn,\\ \\(self\\.clock\\)\\(\\)\\)",
+        "home's authority ends a settled attempt's turn in home's durable book (SHARD-v2 R40)": "fn\\ end_turn\\(\\&self,\\ ticket:\\ \\&Ticket\\)\\ \\{\\ self\\.home\\.finish_turn\\(ticket\\)\\ \\}",
+        "the runtime's authority reads no clock: the keepers' witness alone judges a lapse (SHARD-v2 R40)": "Self::with_clock\\(home,\\ Arc::new\\(\\|\\|\\ Timestamp::MIN\\)\\)"
+      },
+      "forbid": {
+        "home's authority reads no wall clock (SHARD-v2 R40)": "SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|\\bnow_micros\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the plane hands out home's durable book where shards run and the writer's own book at N = 1: one path at every N (SHARD-v2 R40)": "Some\\(sharded\\)\\ =>\\ Arc::new\\(HomeTurns::new\\(Arc::clone\\(sharded\\.home\\(\\)\\)\\)\\),\\s*None\\ =>\\ core\\.local_turns\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/plane.rs"
+      ],
+      "require": {
+        "a writer with no shard runtime answers the reservation authority from its own book (SHARD-v2 R40)": "async\\ fn\\ turns\\(\\&self,\\ core:\\ \\&mut\\ WriterCore\\)\\ \\->\\ Result<Arc<dyn\\ TurnAuthority>>\\ \\{\\ Ok\\(core\\.local_turns\\(\\)\\)\\ \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "the writer hands out its plane's reservation authority between two of its requests (SHARD-v2 R40)": "Self::Turns\\(reply\\)\\ =>\\ \\{\\s*let\\ plane\\ =\\ db\\.plane\\(\\);\\s*let\\ result\\ =\\ plane\\.turns\\(db\\)\\.await;"
+      }
     }
   ]
 }

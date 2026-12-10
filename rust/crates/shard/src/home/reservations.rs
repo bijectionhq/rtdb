@@ -270,6 +270,9 @@ impl Home {
     /// Changes whenever a turn ends, settled or lapsed: what a deferred submission's waiter watches.
     pub fn turns_changed(&self) -> watch::Receiver<u64> { self.lock().reservations.changed.subscribe() }
 
+    /// The database this home orders reservations of.
+    pub fn database_id(&self) -> [u8; 16] { self.lock().meta.cut().basis.database_id() }
+
     /// The newest reservation sequence home issued.
     pub fn reservation_sequence(&self) -> u64 { self.lock().reservations.sequence() }
 

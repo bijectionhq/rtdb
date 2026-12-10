@@ -28,6 +28,7 @@ use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
 use super::{Parked, WriterCore, writer::{Origin, SealJob}};
+use super::turns::TurnAuthority;
 use crate::reclaim::{ShardEvidence, WriterReclaim};
 
 /// A request of the shard runtime's own handle, carried to the writer's actor task and interpreted by [`Plane::call`].
@@ -160,6 +161,13 @@ pub trait Plane: Send + Sync + 'static {
     /// before the earlier cut's hold is released. At one shard it is [`CursorCover::local`].
     async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover>;
 
+    /// The authority over the database's one reservation book (SHARD-v2 R40): the public reserve verb, the check of a decision's
+    /// turn and the end of a settled attempt's turn. At N > 1 it is home's durable book, tenure-bound to the home this writer runs;
+    /// at N = 1 the writer's own book ([`WriterCore::local_turns`]), so the adapter reaches it the same way at every N. It is
+    /// handed out between two of the writer's requests and used outside the actor: a reservation that waits for home's lease
+    /// renewal blocks no writer request.
+    async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -203,6 +211,7 @@ impl Plane for NoPlane {
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
     async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
+    async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> { Ok(core.local_turns()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

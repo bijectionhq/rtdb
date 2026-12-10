@@ -53,6 +53,7 @@ pub(crate) mod test_support;
 pub mod writer;
 pub mod sequencer;
 pub mod plane;
+pub mod turns;
 pub mod read_pins;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
 pub mod suspension;
@@ -310,6 +311,8 @@ pub struct WriterCore {
     plane_state: Option<Box<dyn std::any::Any + Send + Sync>>,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
     read_pins: Arc<read_pins::ReadPins>,
+    /// The reservation book of a database of one shard (SHARD-v2 R40); at N > 1 home's durable book answers instead.
+    turns: Arc<turns::LocalTurns>,
 }
 
 impl WriterCore {
@@ -363,6 +366,7 @@ impl WriterCore {
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             plane_state: None,
             read_pins: Arc::default(),
+            turns: Arc::default(),
         })
     }
 

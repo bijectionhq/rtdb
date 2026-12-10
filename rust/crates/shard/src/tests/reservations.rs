@@ -217,3 +217,64 @@ async fn unique_claims_travel_from_every_owner_of_the_keys_to_the_xacts_decision
     let missing = crate::assemble_unique_claims(&heads[..1], &database.home.placement(), &locator, before, &keys, |_, _| Ok(Vec::new()));
     assert!(missing.is_err(), "an owner whose head was not collected refuses the whole set");
 }
+
+/// SHARD-v2 R40 at N > 1: the writer's authority over home's durable book (`Plane::turns`, [`crate::HomeTurns`]) reserves,
+/// checks and ends a turn in home's one sequence, on the authority's own clock: the requester names only its deadline, which
+/// shortens its turn and never lengthens the lease; a lapsed turn is judged on the authority's time, not on anything the request
+/// carried. (Guessed fixture: `booked()`'s home has witnessed nothing, so the ticked clock alone judges.)
+#[tokio::test]
+async fn the_writers_authority_reserves_checks_and_ends_a_turn_in_homes_book_on_its_own_time() {
+    use rtdb_writer::turns::TurnAuthority;
+    let database = booked().await;
+    let ticks = Arc::new(std::sync::atomic::AtomicI64::new(10));
+    let read = Arc::clone(&ticks);
+    let authority = crate::HomeTurns::with_clock(
+        Arc::clone(&database.home), Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst))),
+    );
+    let (early, late) = (ClassToken([1; 32]), ClassToken([2; 32]));
+    let first = authority.reserve(conflict(1, b"a"), early, Timestamp(50_000)).await.unwrap();
+    assert_eq!(first.lapse, Timestamp(1_010), "a deadline past the attempt lease cannot lengthen the turn");
+    let second = authority.reserve(conflict(2, b"a"), late, Timestamp(100)).await.unwrap();
+    assert_eq!(second.lapse, Timestamp(100), "the requester's deadline shortens its own turn");
+    assert_eq!(database.home.live_turns(), vec![first.ticket.sequence(), second.ticket.sequence()], "both turns are in home's book");
+
+    let queued = Turn { attempt: Some(second.ticket.clone()), yields_to: [early].into() };
+    let check = authority.check_turn([2; 32], &queued).unwrap();
+    assert_eq!(check.rivals.iter().map(|rival| rival.sequence).collect::<Vec<_>>(), vec![first.ticket.sequence()],
+        "home's book answers the earlier live turn the later attempt yields to");
+    authority.end_turn(&first.ticket);
+    assert_eq!(database.home.live_turns(), vec![second.ticket.sequence()], "EndTurn ends the settled attempt's turn in home's book");
+
+    ticks.store(200, std::sync::atomic::Ordering::SeqCst);
+    let lapsed = authority.check_turn([2; 32], &queued).unwrap_err();
+    assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED, "the authority's own time lapses the turn");
+    recorded(&database, |event| matches!(event, ReservationEvent::Lapsed)).await;
+}
+
+/// SHARD-v2 R40: a turn lapses on the time the effects port gives floored at the keepers' witness. The runtime's authority
+/// reads no clock (`HomeTurns::new`), so a caller cannot keep a turn alive past the witnessed bound whatever time it names.
+/// (Guessed fixture: `booked()` over a home whose log's witnessed lower bound a test moves, as
+/// `home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_bound_shows_late` does.)
+#[tokio::test]
+async fn a_caller_whose_clock_stands_still_cannot_keep_a_turn_alive_past_the_witnessed_bound() {
+    use rtdb_writer::turns::TurnAuthority;
+    let lower = Arc::new(std::sync::atomic::AtomicI64::new(10));
+    let read = Arc::clone(&lower);
+    let log = Arc::new(crate::MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
+        .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn crate::HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        DbHead::genesis([1; 16]));
+    let database = Database::over(home, log);
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.port(ShardId(1)).await;
+    database.home.ensure_lease().await.unwrap();
+    database.home.set_reservation_limits(limits());
+
+    let authority = crate::HomeTurns::new(Arc::clone(&database.home));
+    let held = authority.reserve(conflict(1, b"a"), ClassToken([1; 32]), Timestamp(500)).await.unwrap();
+    let turn = Turn { attempt: Some(held.ticket.clone()), yields_to: Default::default() };
+    assert!(authority.check_turn([1; 32], &turn).is_ok(), "live below the witnessed bound");
+    lower.store(600, std::sync::atomic::Ordering::SeqCst);
+    let lapsed = authority.check_turn([1; 32], &turn).unwrap_err();
+    assert_eq!(lapsed.code, rtdb_tx::errors::RESERVATION_EXPIRED, "the witnessed bound lapses a turn whatever clock the caller reads");
+}
