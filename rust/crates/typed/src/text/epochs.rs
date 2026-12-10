@@ -1,6 +1,6 @@
 //! Text statistics carried by the owner of one logical place's signed section.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_text::score::epoch::{CorpusChange, StatisticsCheckpoint, StatisticsEpoch, StatisticsPublisher};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, labels::RowAccess};
@@ -238,6 +238,42 @@ impl PlaceEpochs {
         selected.versions.keys().filter_map(|label| self.expiry.get(label)?.earliest(at)).min()
     }
 
+    /// Label partitions whose corpus has an unapplied expiry or valid-time transition.
+    pub fn due_partitions(&self, time: i64) -> BTreeSet<TextLabel> {
+        self.expiry.iter()
+            .filter(|(_, timeline)| timeline.earliest(self.through()).is_some_and(|deadline| deadline <= time))
+            .map(|(label, _)| *label)
+            .collect()
+    }
+
+    /// Replaces only the rebuilt partitions. Retained cuts keep their images and deadline observations.
+    pub fn replace_partitions(
+        &mut self, at: Version, floor: Version, partitions: BTreeMap<TextLabel, PartitionDelta>,
+    ) -> Result<()> {
+        for (label, delta) in partitions {
+            let mut epoch = CorpusEpochs::from_corpus(at, delta.corpus)?;
+            if let Some(previous) = self.images.partitions.get(&label) {
+                epoch = previous.with_restored_successor(epoch);
+                if let Some((&baseline, _)) = epoch.older.range(..=floor).next_back() {
+                    epoch.older = epoch.older.split_off(&baseline);
+                }
+            }
+            self.images.partitions.insert(label, Arc::new(epoch));
+            let mut timeline = ExpiryTimeline::empty().apply(at, delta.expiries, floor)?;
+            if let Some(previous) = self.expiry.get(&label) {
+                let earliest = timeline.earliest(at);
+                timeline.minima.clone_from(&previous.minima);
+                timeline.minima.insert(at, earliest);
+                if let Some((&baseline, _)) = timeline.minima.range(..=floor).next_back() {
+                    timeline.minima = timeline.minima.split_off(&baseline);
+                }
+            }
+            self.expiry.insert(label, Arc::new(timeline));
+        }
+        self.images.through = at;
+        Ok(())
+    }
+
     pub fn apply(&self, at: Version, time: i64, changes: BTreeMap<TextLabel, PartitionDelta>, floor: Version) -> Result<Self> {
         let mut next = self.clone();
         next.images.through = at;
@@ -439,6 +475,26 @@ mod tests {
             if place == b"b" { return Ok(None); }
             select(place, access, limit)
         }).unwrap().is_none());
+    }
+
+    #[test]
+    fn replacing_due_partitions_preserves_the_other_labels_and_retained_cuts() {
+        let visible = Some([1; 32]);
+        let moving = Some([2; 32]);
+        let corpus = |documents| CorpusDelta { documents, length: documents * 3, frequencies: BTreeMap::new() };
+        let mut epochs = PlaceEpochs::from_partitions(Version(10), Some("label"), BTreeMap::from([
+            (visible, delta(corpus(12))),
+            (moving, PartitionDelta { corpus: corpus(2), expiries: BTreeMap::from([(20, 1)]) }),
+        ])).unwrap();
+        let before = epochs.select(Version(10), 10, Some([visible]), &[], 64).unwrap().unwrap();
+        assert_eq!(epochs.due_partitions(20), BTreeSet::from([moving]));
+        assert!(epochs.select(Version(10), 20, Some([moving]), &[], 64).unwrap().is_none());
+        epochs.replace_partitions(Version(11), Version(0), BTreeMap::from([(moving, delta(corpus(3)))])).unwrap();
+        let after = epochs.select(Version(11), 20, Some([visible]), &[], 64).unwrap().unwrap();
+        assert_eq!(after.epochs, before.epochs);
+        assert_eq!(after.statistics, before.statistics);
+        assert_eq!(epochs.select(Version(10), 10, Some([moving]), &[], 64).unwrap().unwrap().statistics.documents, 2);
+        assert_eq!(epochs.select(Version(11), 20, Some([moving]), &[], 64).unwrap().unwrap().statistics.documents, 3);
     }
 
     #[test]

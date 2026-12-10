@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::{
     index::{section_missing, sql::{SEARCH_KIND, captured_sections, captured_target}},
     persisted::admit_index_versions,
-    read::published_text_statistics,
+    read::published_text_statistics_at_clock,
 };
 use rtdb_plan::{ColumnId, Expr, Relation, RelationNode, ScalarId, Scan, TemporalFilter};
 use rtdb_text::{
@@ -276,7 +276,7 @@ fn select_epochs<'a>(
     let terms: Vec<_> = terms.iter().map(|term| term.as_bytes()).collect();
     let cut = read.cut();
     epochs::admit(access, std::iter::once(place), |place, access, limit| {
-        published_text_statistics(read.head(), read.snapshot().lineage_erasures(), key, place,
-            &terms, access, cut.basis.version(), valid_at, limit)
+        published_text_statistics_at_clock(read.head(), read.snapshot().lineage_erasures(), key, place,
+            &terms, access, cut.basis.version(), cut.system_time, valid_at, limit)
     })
 }

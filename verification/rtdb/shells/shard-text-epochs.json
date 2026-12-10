@@ -53,7 +53,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a head's published statistics are the admitted label partitions at the cut, within the read's remaining cap (SHARD-v2 ix-stats, R36)": "epochs\\.select\\(at, system_time\\.0, allowed, &terms, limit\\)"
+        "a head's published statistics are the admitted label partitions at the cut, within the read's remaining cap (SHARD-v2 ix-stats, R36)": "epochs\\.select\\(at, clock\\.0, allowed, &terms, limit\\)"
       }
     },
     {

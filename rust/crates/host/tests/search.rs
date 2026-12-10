@@ -332,6 +332,40 @@ fn corpus_score<const N: usize>(query: &str, body: &str, documents: u64, tokens:
 }
 
 #[tokio::test]
+async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid_boundary() {
+    let placed = placed(options(), services()).await;
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let first = placed.transact("xtdb", vec![
+        search_index("docs", "docs_body", &["body"], false),
+        put("docs", (0..128).map(|id| doc(id, [("body", text("alpha"))])).collect(), None),
+    ]).await;
+    assert!(committed(&first));
+    let future = Timestamp(first.system_time.0 + 1_000_000);
+    assert!(committed(&placed.transact("xtdb", vec![
+        put("docs", vec![doc(128, [("body", text("alpha"))])], None),
+        put("docs", vec![doc(129, [("body", text("beta"))])], valid(future, None)),
+    ]).await));
+    let statement = "SELECT SEARCH_SCORE(body, 'alpha') AS score FROM docs WHERE _id = 0 ORDER BY score DESC LIMIT 1";
+    let cursor = session.query_sql(statement, vec![]).await.unwrap();
+    assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint::default()));
+    assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 128, 128, [("alpha", 128)]))]]);
+
+    placed.clock.set(future.0);
+    let cursor = session.query_sql(statement, vec![]).await.unwrap();
+    assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint {
+        exact_statistics: true, text_statistics_partition_limit: false,
+    }));
+    assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 130, 130, [("alpha", 129)]))]]);
+
+    assert!(committed(&placed.put("xtdb", "docs", vec![doc(130, [("body", text("alpha"))])]).await));
+    let cursor = session.query_sql(statement, vec![]).await.unwrap();
+    assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint::default()));
+    assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 131, 131, [("alpha", 130)]))]]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn compaction_publishes_each_trie_with_its_signed_search_section() {
     let options = options();
     let placed = placed(options, services()).await;

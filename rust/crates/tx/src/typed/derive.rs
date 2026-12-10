@@ -46,7 +46,7 @@ use {
     rtdb_typed::{index::router::CommittedRouter, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value}},
 };
 
-mod sql;
+pub(crate) mod sql;
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
@@ -219,7 +219,7 @@ pub fn derive_write(
     let routers = if snapshot.contains_table(&router_tables[0]) && (!typed.is_empty() || sql_routes()) {
         committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
     } else { Vec::new() };
-    let mut delta = sql::derive_write(write, histories, snapshot, meta, &routers)?;
+    let mut delta = sql::derive_write(write, at, histories, snapshot, meta, &routers)?;
     if typed.is_empty() { return Ok(delta); }
     let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();

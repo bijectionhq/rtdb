@@ -41,7 +41,7 @@ fn history(include_hidden: bool) -> Result<Snapshot> {
 }
 
 async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &str) -> Result<Vec<Vec<Value>>> {
-    let (cursor, _) = open(snapshot, labels, sql).await?;
+    let (cursor, _) = open(snapshot, labels, sql, false).await?;
     let mut cursor = cursor;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
@@ -57,7 +57,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     Ok(rows)
 }
 
-async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &str) -> Result<(rtdb_query::QueryCursor, Option<rtdb_query::TextStatisticsFootprint>)> {
+async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &str, publish: bool) -> Result<(rtdb_query::QueryCursor, Option<rtdb_query::TextStatisticsFootprint>)> {
     use rtdb_value::coord::{Cut, SpaceId, TimedCut};
 
     let memory = MemoryBudget::new(1 << 24);
@@ -76,12 +76,28 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
         kind: rtdb_fold_persisted::index::sql::SEARCH_KIND, columns: vec!["body".into()], partition_columns: vec![],
         spec: rtdb_text::spec::SearchSpec { analyzer: rtdb_text::Analyzer::Simple, history: false }.encode(),
     };
+    let key = rtdb_fold_persisted::index::sql::targets(&declaration, 0)?.remove(0).key;
     let definition = BranchTable {
         side_indexes: [(declaration.name.clone(), declaration)].into(),
         visibility: Some(rtdb_value::labels::Visibility { column: "label".into() }),
         ..BranchTable::default()
     };
-    let meta = head.meta.advance(cut)?.define(docs(), definition, Timestamp::MIN)?;
+    let mut meta = head.meta.advance(cut)?.define(docs(), definition, Timestamp::MIN)?;
+    if publish {
+        use rtdb_typed::text::epochs::{CorpusDelta, PlaceEpochs};
+
+        let lineage = snapshot.lineage_keys();
+        let report = lineage.text_statistics_term(&key.identity, b"", b"report").to_vec();
+        let partition = |label, documents, length| (
+            Some(lineage.text_statistics_label(&[label])),
+            CorpusDelta { documents, length, frequencies: BTreeMap::from([(report.clone(), documents)]) },
+        );
+        let epochs = PlaceEpochs::from_corpora(cut.basis.version(), Some("label"), BTreeMap::from([
+            partition(1, 1, 2),
+            partition(2, 1, 3),
+        ]))?;
+        meta.install_text_epochs(key, Vec::new(), epochs);
+    }
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let read = read::read(&head.with_snapshot(governed).with_meta(Arc::new(meta)), None, cut)?;
     let catalog = CatalogSnapshot::new(
@@ -107,7 +123,12 @@ async fn label_visibility_precedes_expression_errors_and_scopes_the_exact_corpus
     assert_eq!(expected_rank.len(), 1);
     assert_eq!(expected_rank[0][0], Value::I64(1));
     assert_ne!(query(&mixed, [1, 2], rank).await?, expected_rank);
-    let (_, footprint) = open(&mixed, 1..=65, rank).await?;
+    let (ranked, footprint) = open(&mixed, [1], rank, true).await?;
+    assert_eq!(footprint, Some(rtdb_query::TextStatisticsFootprint::default()));
+    let mut ranked = ranked;
+    let batch = ranked.next_batch().await?.unwrap();
+    assert_eq!(rtdb_columnar::read_value(batch.as_record_batch().schema_ref().field(1), batch.as_record_batch().column(1).as_ref(), 0)?, expected_rank[0][1]);
+    let (_, footprint) = open(&mixed, 1..=65, rank, true).await?;
     assert_eq!(footprint, Some(rtdb_query::TextStatisticsFootprint {
         exact_statistics: true, text_statistics_partition_limit: true,
     }));

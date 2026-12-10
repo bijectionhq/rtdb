@@ -240,6 +240,13 @@ impl TransactState {
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
+                if snapshot.contains_table(table)
+                    && sql.is_some_and(|definition| crate::typed::derive::sql::needs_epoch_rows(
+                        &self.head.meta, definition, table, tx.receipt.system_time.0,
+                    ).unwrap_or(true))
+                {
+                    keys.insert(whole_table(table));
+                }
                 typed_rows |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }

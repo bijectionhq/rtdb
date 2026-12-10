@@ -41,6 +41,10 @@ entity SearchIndex {
 -- A signed document section includes rows whose score is zero or null.
 -- Historical and current SQL search share the same signed projection regardless of the declaration's history option.
 -- An admitted search whose grammar cannot use a term intersection nominates candidates from the signed document section for exact SQL evaluation.
+-- Home SQL apply and replay publish text statistics epochs from the signed changes under the label of each source version.
+-- The next valid-time boundary of each label partition is authenticated with its epoch.
+-- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.
+-- A home SQL erase clears the affected table's epochs, and reads use the exact signed corpus under its erase mask until the next publication.
 
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
 -- Capacity refusal propagates as a typed read anomaly.

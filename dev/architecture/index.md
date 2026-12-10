@@ -268,6 +268,8 @@ Later and historical reads without an applicable curve can use the generation's 
 ## Published text statistics
 
 R27 and R36 publish immutable statistics for each text projection, logical place and R18 visibility label in the authenticated head's `TextEpochsSnapshot`.
+Home SQL and typed text projections share the corpus checkpoint, publisher and per-read label partition budget.
+SQL uses each partition's deadline timeline for tagged valid-slice boundaries and checks those boundaries against its statement valid clock.
 Unlabelled rows occupy their own partition.
 The ordered transaction stage and replay derive the same signed commit and fold both signs by their own source version's label.
 A checkpoint holds the live corpus and the epoch selected at each retained cut.

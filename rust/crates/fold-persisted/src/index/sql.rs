@@ -273,6 +273,27 @@ pub fn write_entries(
     )
 }
 
+/// Materializes the current valid coverage of one SQL row history for an epoch checkpoint rebuild.
+/// The retained-event fold supplies the same slices as apply and file repair.
+pub fn current_text_entries(
+    target: &IndexTarget<'_>, events: &[StoredEvent], at: u64, time: i64,
+) -> Result<Vec<rtdb_typed::index::section::SignedEntry>> {
+    use rtdb_typed::{derive::{Asserted, signed}, index::section::Sign};
+
+    let mut events: Vec<_> = events.iter().collect();
+    events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
+    let mut current: Vec<Asserted<_>> = Vec::new();
+    for event in events {
+        super::derive::derive_event(&mut current, event, SqlImage::retained(event, target.key.generation)?,
+            None, std::slice::from_ref(target), &mut IndexDelta::new());
+    }
+    let mut entries = Vec::new();
+    for row in current {
+        signed(target, (at, time), &row.image, Sign::Plus, &row.remaining, true, &mut entries);
+    }
+    Ok(entries)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

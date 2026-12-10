@@ -156,6 +156,16 @@ pub fn published_text_statistics(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_typed::index::section::SectionKey, place: &[u8],
     terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version, system_time: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
+    published_text_statistics_at_clock(head, erasures, key, place, terms, access, at, system_time, system_time, limit)
+}
+
+/// Admits one place's epochs at its captured cut. Its next validity or expiry boundary is checked
+/// against the read's clock, while the visibility declaration is always selected at the system cut.
+pub fn published_text_statistics_at_clock(
+    head: &HeadState, erasures: &LineageErasures, key: &rtdb_typed::index::section::SectionKey, place: &[u8],
+    terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, at: rtdb_value::coord::Version,
+    system_time: Timestamp, clock: Timestamp, limit: usize,
+) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
     use rtdb_value::labels::RowAccess;
 
     if !head.meta.admits_text_statistics(&key.table, erasures) {
@@ -173,7 +183,7 @@ pub fn published_text_statistics(
             .map(|label| Some(lineage.text_statistics_label(label)))),
         RowAccess::Hidden => return Ok(None),
     };
-    epochs.select(at, system_time.0, allowed, &terms, limit)
+    epochs.select(at, clock.0, allowed, &terms, limit)
 }
 
 impl Read {

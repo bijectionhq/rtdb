@@ -701,8 +701,8 @@ class ShellTests(unittest.TestCase):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(
             shell, "a restricted corpus selects only readable label digests",
-            "epochs.select(at, system_time.0, allowed, &terms, limit)",
-            ("epochs.select(at, system_time.0, None, &terms, limit)",),
+            "epochs.select(at, clock.0, allowed, &terms, limit)",
+            ("epochs.select(at, clock.0, None, &terms, limit)",),
         )
         self.check_rejected_replacements(
             shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",
@@ -6963,9 +6963,10 @@ class ShellTests(unittest.TestCase):
              "self.remaining = self.remaining.saturating_sub(epochs.len());",
              ("self.remaining = self.remaining.saturating_sub(0);", "")),
             (f"a head's published statistics are the admitted label partitions at the cut, within the read's remaining cap ({r36})",
-             "epochs.select(at, system_time.0, allowed, &terms, limit)",
-             ("epochs.select(at, system_time.0, None::<[Option<[u8; 32]>; 0]>, &terms, limit)",
-              "epochs.select(at, system_time.0, allowed, &terms, usize::MAX)")),
+             "epochs.select(at, clock.0, allowed, &terms, limit)",
+             ("epochs.select(at, clock.0, None::<[Option<[u8; 32]>; 0]>, &terms, limit)",
+              "epochs.select(at, clock.0, allowed, &terms, usize::MAX)",
+              "epochs.select(at, system_time.0, allowed, &terms, limit)")),
             (f"a single database's read sums through the same function as an owner of a pinned cut ({r36})",
              "head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,",
              ("head, erasures, key, place, terms, RowAccess::All, cut.basis.version(), cut.system_time, limit,",
