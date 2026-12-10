@@ -86,7 +86,8 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-identity` owns certificate identity.
 `rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client.
 `rtdb-tls` decodes PEM key material, the runtime's only key format, and validates certificate paths.
-`rtdb-net` owns the `Network` port (`TcpNetwork`, `MemoryNetwork` running rustls mTLS over duplex streams), the passive stream fault decorator `faulty::Faulty<N>`, and the network contract suite.
+`rtdb-net` owns the `Network` byte transport, name resolution, listener supervision, and TLS handshakes over TCP and memory streams.
+The `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
 `rtdb-outbound` owns verified outbound TLS/plaintext transport security, node egress policy (`EgressPolicy`/`Destination`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 The `rtdb-log` Logkeeper adapter implements the identity subject codec for its transport.

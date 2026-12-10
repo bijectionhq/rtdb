@@ -283,6 +283,11 @@ rule LeafLivesAtMostFiveMinutes {
         leaf.bound = true
 }
 
+-- Byte listeners accept connections independently of TLS handshakes.
+-- Each admitted handshake runs within a monotonic deadline, and accept failures back off on the same clock.
+-- TLS peer identity uses the presented certificate chain, and the connection proof is derived from the leaf only when needed.
+-- Transport faults apply to handshake bytes as well as application bytes.
+
 rule ListenerKeyMaterialIsPem {
     -- The runtime reads TLS key material as PEM only: a certificate chain, leaf first, and its unencrypted private key, which no group or other user can read.
     -- No JKS or PKCS#12 keystore is decoded at runtime; the offline import tool converts one to PEM once.

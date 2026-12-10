@@ -9,26 +9,28 @@ pub mod listen;
 pub mod memory;
 pub mod tcp;
 
+mod tls;
+
 use std::{
-    fmt, io,
+    fmt, future::Future, io,
     net::SocketAddr,
     pin::Pin,
+    str::FromStr,
     sync::Arc,
     task::{Context, Poll},
+    time::Duration,
 };
 
 use async_trait::async_trait;
 use rtdb_crypto::ConnectionProof;
-use rtdb_value::error::Result;
-use rustls::{ClientConfig, ServerConfig};
-use rustls_pki_types::ServerName;
-use tokio::{
-    io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf},
-    net::TcpStream,
-};
+use rtdb_effects::Monotonic;
+use rtdb_value::error::{Anomaly, Result};
+use rustls_pki_types::CertificateDer;
+use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 
 pub use memory::MemoryNetwork;
 pub use tcp::TcpNetwork;
+pub use tls::{Acceptance, Hello, HelloPolicy};
 
 /// Address of a listener or dial target on a [`Network`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -76,71 +78,72 @@ impl fmt::Display for NetAddress {
     }
 }
 
-/// Transport-erased async stream carrying TLS peer metadata when negotiated.
-pub trait TransportStream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl FromStr for NetAddress {
+    type Err = Anomaly;
+
+    fn from_str(address: &str) -> Result<Self> {
+        if let Some(name) = address.strip_prefix("mem://").filter(|name| !name.is_empty()) {
+            return Ok(Self::memory(name));
+        }
+        address.parse::<SocketAddr>().map(Self::Tcp).map_err(|error| {
+            Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid network address {address}: {error}"))
+        })
+    }
+}
+
+/// Byte I/O erased inside a network stream.
+trait TransportStream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> TransportStream for T {}
+
+struct TlsFacts {
+    chain: Option<Vec<CertificateDer<'static>>>,
+    sni: Option<String>,
+    alpn: Option<Vec<u8>>,
+}
 
 /// A connected bidirectional stream returned by [`Network::dial`] or [`BoundListener::accept`].
 pub struct NetStream {
     inner: Box<dyn TransportStream>,
     peer: NetAddress,
-    proof: ConnectionProof,
-    sni: Option<String>,
-    alpn: Option<Vec<u8>>,
-    tls: bool,
+    monotonic: Arc<dyn Monotonic>,
+    tls: Option<TlsFacts>,
+    permit: Option<OwnedSemaphorePermit>,
 }
 
 impl NetStream {
-    pub fn new(
-        inner: impl TransportStream + 'static,
+    pub fn plain(
+        inner: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
         peer: NetAddress,
-        proof: ConnectionProof,
-        sni: Option<String>,
-        alpn: Option<Vec<u8>>,
-        tls: bool,
+        monotonic: Arc<dyn Monotonic>,
     ) -> Self {
-        Self {
-            inner: Box::new(inner),
-            peer,
-            proof,
-            sni,
-            alpn,
-            tls,
-        }
-    }
-
-    pub fn plain_tcp(stream: TcpStream, peer: SocketAddr) -> Self {
-        Self::new(stream, NetAddress::Tcp(peer), ConnectionProof::Anonymous, None, None, false)
-    }
-
-    pub fn plain_memory(stream: DuplexStream, peer: NetAddress) -> Self {
-        Self::new(stream, peer, ConnectionProof::Anonymous, None, None, false)
+        Self { inner: Box::new(inner), peer, monotonic, tls: None, permit: None }
     }
 
     pub fn peer_addr(&self) -> &NetAddress {
         &self.peer
     }
 
-    pub fn connection_proof(&self) -> &ConnectionProof {
-        &self.proof
+    pub fn peer_chain(&self) -> Option<&[CertificateDer<'static>]> {
+        self.tls.as_ref()?.chain.as_deref()
+    }
+
+    pub fn connection_proof(&self) -> Result<ConnectionProof> {
+        match self.peer_chain().and_then(|chain| chain.first()) {
+            Some(cert) => ConnectionProof::from_x509_der(cert.as_ref()),
+            None => Ok(ConnectionProof::Anonymous),
+        }
     }
 
     pub fn server_name(&self) -> Option<&str> {
-        self.sni.as_deref()
+        self.tls.as_ref()?.sni.as_deref()
     }
 
     pub fn alpn_protocol(&self) -> Option<&[u8]> {
-        self.alpn.as_deref()
+        self.tls.as_ref()?.alpn.as_deref()
     }
 
     pub fn is_tls(&self) -> bool {
-        self.tls
-    }
-
-    pub(crate) fn into_parts(
-        self,
-    ) -> (Box<dyn TransportStream>, NetAddress, ConnectionProof, Option<String>, Option<Vec<u8>>, bool) {
-        (self.inner, self.peer, self.proof, self.sni, self.alpn, self.tls)
+        self.tls.is_some()
     }
 }
 
@@ -179,62 +182,71 @@ pub trait BoundListener: Send + Sync {
     async fn accept(&mut self) -> Result<NetStream>;
 }
 
-/// Port trait for binding listeners and dialing peers with optional rustls mTLS.
+/// Passive byte transport. Accepting and dialing always return plain streams.
 #[async_trait]
 pub trait Network: Send + Sync {
-    async fn bind(
-        &self,
-        addr: NetAddress,
-        tls: Option<Arc<ServerConfig>>,
-    ) -> Result<Box<dyn BoundListener>>;
-
-    async fn dial(
-        &self,
-        addr: &NetAddress,
-        server_name: Option<ServerName<'static>>,
-        tls: Option<Arc<ClientConfig>>,
-    ) -> Result<NetStream>;
+    fn monotonic(&self) -> &Arc<dyn Monotonic>;
+    async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>>;
+    async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream>;
+    async fn resolve(&self, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>>;
 }
 
 #[async_trait]
 impl<N: Network + ?Sized> Network for Arc<N> {
-    async fn bind(
-        &self,
-        addr: NetAddress,
-        tls: Option<Arc<ServerConfig>>,
-    ) -> Result<Box<dyn BoundListener>> {
-        (**self).bind(addr, tls).await
+    fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        (**self).monotonic()
     }
 
-    async fn dial(
-        &self,
-        addr: &NetAddress,
-        server_name: Option<ServerName<'static>>,
-        tls: Option<Arc<ClientConfig>>,
-    ) -> Result<NetStream> {
-        (**self).dial(addr, server_name, tls).await
+    async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>> {
+        (**self).bind(addr).await
+    }
+
+    async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream> {
+        (**self).dial(addr, within).await
+    }
+
+    async fn resolve(&self, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>> {
+        (**self).resolve(host, port, within).await
     }
 }
 
-pub(crate) fn extract_proof_from_server(
-    conn: &rustls::ServerConnection,
-) -> Result<(ConnectionProof, Option<String>, Option<Vec<u8>>)> {
-    let proof = match conn.peer_certificates().and_then(|chain| chain.first()) {
-        Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
-        None => ConnectionProof::Anonymous,
-    };
-    let sni = conn.server_name().map(str::to_owned);
-    let alpn = conn.alpn_protocol().map(|p| p.to_vec());
-    Ok((proof, sni, alpn))
+/// Resolve and try an advertised endpoint within one budget. Callers that admit a
+/// destination by IP must use `resolve` and `dial` separately.
+pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -> Result<NetStream> {
+    if let Ok(addr) = address.parse() {
+        return network.dial(&addr, within).await;
+    }
+
+    let (host, port) = address.rsplit_once(':')
+        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
+        .filter(|(host, _)| !host.is_empty() && !host.contains([':', '/']))
+        .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {address}")))?;
+    let clock = network.monotonic();
+    let deadline = clock.now().saturating_add(within);
+    let addrs = network.resolve(host, port, within).await?;
+    let mut last_error = Anomaly::from_code(errors::DIAL_FAILED, format!("No reachable address for {address}"));
+    for addr in addrs {
+        let remaining = deadline - clock.now();
+        if remaining.is_zero() {
+            break;
+        }
+        match network.dial(&addr, remaining).await {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = error,
+        }
+    }
+    Err(last_error)
 }
 
-pub(crate) fn extract_proof_from_client(
-    conn: &rustls::ClientConnection,
-) -> Result<(ConnectionProof, Option<Vec<u8>>)> {
-    let proof = match conn.peer_certificates().and_then(|chain| chain.first()) {
-        Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
-        None => ConnectionProof::Anonymous,
-    };
-    let alpn = conn.alpn_protocol().map(|p| p.to_vec());
-    Ok((proof, alpn))
+/// Waits for an operation using the supplied effects clock.
+pub async fn timeout<T>(
+    monotonic: &dyn Monotonic,
+    within: Duration,
+    operation: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = monotonic.sleep(within) => None,
+        result = operation => Some(result),
+    }
 }

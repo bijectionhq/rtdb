@@ -62,7 +62,7 @@ pub async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effe
     }
     let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     let sources = rtdb_host::default_source_kinds();
     Ok(Providers::Node(NodeProviders {
         effects,
@@ -86,7 +86,7 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
     let registers = register_store(deployment, &effects).await?;
     let key_home = key_home(deployment).await?;
     let storage = worker_storage_media(deployment, &key_home, &identity.scope(), &effects).await?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Worker(WorkerProviders {
         effects,
         identity,
@@ -115,7 +115,7 @@ pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: 
     let scope = identity.scope();
     let storage = worker_storage_media(deployment, &key_home, &scope, &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Follower(FollowerProviders {
         effects,
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -137,7 +137,7 @@ pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: 
 pub async fn ingress_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
     let trust = trust(deployment)?;
     let registers = register_store(deployment, &effects).await?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Ingress(IngressProviders {
         effects,
         trust,
@@ -151,7 +151,7 @@ pub async fn ingress_providers(deployment: &Deployment, effects: Effects) -> Res
 pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Control(ControlProviders {
         effects,
         identity,

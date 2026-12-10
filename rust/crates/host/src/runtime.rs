@@ -1,9 +1,9 @@
-use rtdb_net::listen::{AcceptConfig, AcceptLoop, AcceptMetrics, ListenerMode};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_metrics::Registry;
+use rtdb_net::{Acceptance, NetAddress, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -62,12 +62,12 @@ type Tls = Arc<tokio_rustls::rustls::ServerConfig>;
 
 enum ListenerAccept {
     Pgwire {
-        accept: AcceptLoop,
+        accept: Listening,
         handle: rtdb_pgwire::ServerHandle,
         memory: Arc<MemoryBudget>,
     },
     Flight {
-        accept: AcceptLoop,
+        accept: Listening,
         handle: rtdb_flight_sql::ServerHandle,
     },
 }
@@ -80,11 +80,13 @@ impl ListenerAccept {
                     move |conn| {
                         let handle = handle.clone();
                         async move {
-                            let (stream, peer, encrypted, proof) = conn.into_permitted();
-                            let _ = handle.serve_connection(stream, peer, encrypted, proof);
+                            if let (Some(peer), Ok(proof)) = (conn.peer_addr().as_tcp(), conn.connection_proof()) {
+                                let encrypted = conn.is_tls();
+                                let _ = handle.serve_connection(conn, peer, encrypted, proof);
+                            }
                         }
                     },
-                    move |mut stream, _peer| {
+                    move |mut stream| {
                         let memory = Arc::clone(&memory);
                         async move {
                             let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await;
@@ -97,11 +99,13 @@ impl ListenerAccept {
                     move |conn| {
                         let handle = handle.clone();
                         async move {
-                            let (stream, peer, _encrypted, proof) = conn.into_permitted();
-                            let _ = handle.serve_connection(Box::new(stream), Some(peer), proof);
+                            if let Ok(proof) = conn.connection_proof() {
+                                let peer = conn.peer_addr().as_tcp();
+                                let _ = handle.serve_connection(Box::new(conn), peer, proof);
+                            }
                         }
                     },
-                    |_stream, _peer| async {},
+                    |_stream| async {},
                 ).await
             }
         }
@@ -132,6 +136,7 @@ impl ServerDriver {
     }
 
     async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, session_state: rtdb_session::portable::SessionStateKeyring, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
+        let network = TcpNetwork::new(Arc::clone(effects.monotonic()));
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
@@ -203,8 +208,8 @@ impl ServerDriver {
                     Some(tls) => rtdb_pgwire::ListenerTransport::Tls(tls),
                     None => rtdb_pgwire::ListenerTransport::Plain,
                 };
-                let listener = bind_listener(address(&settings.host, port).await?).await?;
-                let bound = listener.local_addr().map_err(listener_error)?;
+                let listener = network.bind(address(&network, &settings.host, port).await?).await?;
+                let bound = socket_address(listener.local_addr())?;
                 let mut configuration = rtdb_pgwire::ServerConfig { address: bound, maximum_connections: settings.connections,
                     pending_connections: settings.connections, read_only, transport,
                     gateway_listener: true, ..Default::default() };
@@ -217,11 +222,12 @@ impl ServerDriver {
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address()); } else { addresses.pgwire = Some(handle.address()); }
-                let accept = AcceptLoop::new(
+                let accept = Listening::new(
                     listener,
                     ListenerMode::Plain,
                     AcceptConfig { max_connections: settings.connections, ..AcceptConfig::default() },
                     Arc::new(AcceptMetrics::default()),
+                    Arc::clone(effects.monotonic()),
                     cancellation.child_token(),
                 );
                 accept_loops.push(ListenerAccept::Pgwire { accept, handle: handle.clone(), memory: Arc::clone(node.memory()) });
@@ -232,8 +238,8 @@ impl ServerDriver {
         if let Some(settings) = &config.flight_sql
             && settings.port >= 0
         {
-            let listener = bind_listener(address(&settings.host, settings.port).await?).await?;
-            let bound = listener.local_addr().map_err(listener_error)?;
+            let listener = network.bind(address(&network, &settings.host, settings.port).await?).await?;
+            let bound = socket_address(listener.local_addr())?;
             let transport = rtdb_flight_sql::FlightTransport {
                 address: bound,
                 transaction_idle_timeout: settings.transaction_idle_timeout,
@@ -260,8 +266,7 @@ impl ServerDriver {
                     let mut tls = tls.as_ref().clone();
                     tls.alpn_protocols = vec![b"h2".to_vec()];
                     ListenerMode::Tls {
-                        acceptor: tokio_rustls::TlsAcceptor::from(Arc::new(tls)),
-                        expected_sni: None,
+                        acceptance: Acceptance::Tls(Arc::new(tls)),
                         alpn_protocols: vec![b"h2".to_vec()],
                     }
                 }
@@ -306,11 +311,12 @@ impl ServerDriver {
                 })
             };
             addresses.flight_sql = Some(handle.address());
-            let accept = AcceptLoop::new(
+            let accept = Listening::new(
                 listener,
                 mode,
                 AcceptConfig::default(),
                 Arc::new(AcceptMetrics::default()),
+                Arc::clone(effects.monotonic()),
                 cancellation.child_token(),
             );
             accept_loops.push(ListenerAccept::Flight { accept, handle: handle.clone() });
@@ -318,7 +324,7 @@ impl ServerDriver {
         }
         let health = match &config.health {
             Some(settings) if settings.port >= 0 => {
-                let configuration = HealthConfig { address: address(&settings.host, settings.port).await?, ..Default::default() };
+                let configuration = HealthConfig { address: socket_address(address(&network, &settings.host, settings.port).await?)?, ..Default::default() };
                 let (handle, driver) = HealthDriver::bind(configuration, node.clone(), metrics.clone(), &cancellation).await?;
                 addresses.health = Some(handle.address());
                 Some((handle, driver))
@@ -399,15 +405,13 @@ impl ServerDriver {
 struct ShutdownGuard { node: Node, cancellation: CancellationToken }
 impl Drop for ShutdownGuard { fn drop(&mut self) { self.cancellation.cancel(); self.node.shutdown(); } }
 
-async fn bind_listener(address: SocketAddr) -> Result<tokio::net::TcpListener> {
-    tokio::net::TcpListener::bind(address).await.map_err(listener_error)
+fn socket_address(address: NetAddress) -> Result<SocketAddr> {
+    address.as_tcp().ok_or_else(|| Anomaly::from_code(crate::errors::SERVER_LISTENER, "Expected a socket listener address"))
 }
-fn listener_error(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(crate::errors::SERVER_LISTENER, error.to_string())
-}
-async fn address(host: &str, port: i32) -> Result<SocketAddr> {
+
+async fn address(network: &dyn Network, host: &str, port: i32) -> Result<NetAddress> {
     let port = u16::try_from(port).map_err(|_| Anomaly::from_code(crate::errors::PORT, "Listener port is outside the unsigned 16-bit range"))?;
-    tokio::net::lookup_host((host, port)).await.map_err(|error| Anomaly::from_code(crate::errors::HOST, error.to_string()))?.next()
+    network.resolve(host, port, Duration::from_secs(10)).await?.into_iter().next()
         .ok_or_else(|| Anomaly::from_code(crate::errors::HOST, "Listener hostname resolved to no addresses"))
 }
 fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, error.to_string()))? }

@@ -1,7 +1,9 @@
 //! Reusable behavioural contract suite for [`Network`] implementations and decorators
 //! (Pass O §3.2, N10(b), N23).
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+const WITHIN: Duration = Duration::from_secs(5);
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -11,10 +13,10 @@ use crate::{NetAddress, Network};
 /// over any [`Network`] implementation (memory, TCP, or decorated under an empty fault plan).
 pub async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_addr: NetAddress) {
     // Dialing an unbound address fails.
-    assert!(network.dial(&missing_addr, None, None).await.is_err());
+    assert!(network.dial(&missing_addr, WITHIN).await.is_err());
 
     // Ephemeral / named bind + dial + full-duplex echo + shutdown.
-    let mut listener = network.bind(bind_addr, None).await.expect("bind succeeds");
+    let mut listener = network.bind(bind_addr).await.expect("bind succeeds");
     let bound = listener.local_addr();
 
     let server = tokio::spawn(async move {
@@ -28,7 +30,7 @@ pub async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_
     });
 
     let mut client = network
-        .dial(&bound, None, None)
+        .dial(&bound, WITHIN)
         .await
         .expect("dial succeeds");
     client.write_all(b"hello-rtdb!").await.expect("write request");
@@ -41,8 +43,6 @@ pub async fn exercise(network: Arc<dyn Network>, bind_addr: NetAddress, missing_
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
     use rtdb_crypto::ConnectionProof;
     use rtdb_effects::deterministic::{
@@ -54,10 +54,12 @@ mod tests {
     };
     use rustls_pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 
-    use super::*;
-    use crate::{MemoryNetwork, faulty::Faulty};
+    use tokio_util::sync::CancellationToken;
 
-    fn test_mtls_configs() -> (Arc<ServerConfig>, Arc<ClientConfig>, ConnectionProof) {
+    use super::*;
+    use crate::{Acceptance, Hello, MemoryNetwork, faulty::Faulty, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+
+    fn test_mtls_configs() -> (Arc<ServerConfig>, Arc<ClientConfig>, Vec<rustls_pki_types::CertificateDer<'static>>) {
         let ca_key = KeyPair::generate().unwrap();
         let mut ca_params = CertificateParams::default();
         ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -71,8 +73,7 @@ mod tests {
         let client_key = KeyPair::generate().unwrap();
         let client_params = CertificateParams::new(vec!["client.rtdb.internal".to_owned()]).unwrap();
         let client_cert = client_params.signed_by(&client_key, &issuer).unwrap();
-        let expected_client_proof =
-            ConnectionProof::from_x509_der(client_cert.der().as_ref()).unwrap();
+        let chain = vec![client_cert.der().clone(), ca_cert.der().clone()];
 
         let mut roots = RootCertStore::empty();
         roots.add(ca_cert.der().clone()).unwrap();
@@ -97,12 +98,12 @@ mod tests {
             .unwrap()
             .with_root_certificates(roots)
             .with_client_auth_cert(
-                vec![client_cert.der().clone()],
+                chain.clone(),
                 PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(client_key.serialize_der())),
             )
             .unwrap();
 
-        (Arc::new(server_cfg), Arc::new(client_cfg), expected_client_proof)
+        (Arc::new(server_cfg), Arc::new(client_cfg), chain)
     }
 
     #[test]
@@ -111,7 +112,7 @@ mod tests {
         let effects = det.effects();
         let consultation = det.consultation();
         det.block_on(async move {
-            let mem = MemoryNetwork::new(Arc::clone(effects.wall()));
+            let mem = MemoryNetwork::new(Arc::clone(effects.monotonic()));
             exercise(
                 Arc::new(mem.clone()),
                 NetAddress::ephemeral_memory(),
@@ -134,19 +135,24 @@ mod tests {
     fn memory_network_runs_real_rustls_mtls_and_extracts_spki_proof() {
         let det = DeterministicEffects::new(Seed(2), FaultPlan::empty()).unwrap();
         let effects = det.effects();
-        let (server_cfg, client_cfg, expected_proof) = test_mtls_configs();
+        let (server_cfg, client_cfg, expected_chain) = test_mtls_configs();
         det.block_on(async move {
-            let mem = Arc::new(MemoryNetwork::new(Arc::clone(effects.wall())));
+            let mem = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
             let mut listener = mem
-                .bind(NetAddress::memory("node-1"), Some(server_cfg))
+                .bind(NetAddress::memory("node-1:7000"))
                 .await
                 .unwrap();
             let bound = listener.local_addr();
+            assert_eq!(mem.resolve("node-1", 7000, WITHIN).await.unwrap(), vec![bound.clone()]);
+            assert!(mem.resolve("missing", 7000, WITHIN).await.is_err());
 
             let server = tokio::spawn(async move {
-                let mut stream = listener.accept().await.unwrap();
+                let mut stream = listener.accept().await.unwrap()
+                    .secure_server(&Acceptance::Tls(server_cfg), WITHIN).await.unwrap();
                 assert!(stream.is_tls());
-                assert_eq!(stream.connection_proof(), &expected_proof);
+                assert_eq!(stream.peer_chain().unwrap(), expected_chain.as_slice());
+                assert_eq!(stream.connection_proof().unwrap(),
+                    ConnectionProof::from_x509_der(expected_chain[0].as_ref()).unwrap());
                 assert_eq!(stream.server_name(), Some("node.rtdb.internal"));
                 let mut buf = [0u8; 4];
                 stream.read_exact(&mut buf).await.unwrap();
@@ -155,13 +161,9 @@ mod tests {
             });
 
             let mut client = mem
-                .dial(
-                    &bound,
-                    Some(ServerName::try_from("node.rtdb.internal").unwrap()),
-                    Some(client_cfg),
-                )
-                .await
-                .unwrap();
+                .dial(&bound, WITHIN).await.unwrap()
+                .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_cfg, WITHIN)
+                .await.unwrap();
             assert!(client.is_tls());
             client.write_all(b"ping").await.unwrap();
             let mut buf = [0u8; 4];
@@ -195,21 +197,26 @@ mod tests {
         let consultation = det.consultation();
 
         det.block_on(async move {
-            let mem = MemoryNetwork::new(Arc::clone(effects.wall()));
-            let mut listener = mem.bind(NetAddress::memory("svc"), None).await.unwrap();
+            let mem = MemoryNetwork::new(Arc::clone(effects.monotonic()));
+            let mut listener = mem.bind(NetAddress::memory("svc")).await.unwrap();
+            let effects_clock = effects.monotonic().clone();
             let server = tokio::spawn(async move {
-                let _ = listener.accept().await;
+                let _stream = listener.accept().await.unwrap();
+                effects_clock.sleep(WITHIN).await;
             });
 
             let faulty = Faulty::new(mem, consultation, ProcessIdentity::new("client-1"));
             let start = effects.wall().now();
-            let mut stream = faulty
-                .dial(&NetAddress::memory("svc"), None, None)
+            let stream = faulty
+                .dial(&NetAddress::memory("svc"), WITHIN)
                 .await
                 .unwrap();
             assert_eq!(effects.wall().now().as_micros(), start.as_micros() + 15_000);
-            let err = stream.write_all(b"boom").await.unwrap_err();
-            assert_eq!(err.kind(), std::io::ErrorKind::ConnectionReset);
+            let (_, client, _) = test_mtls_configs();
+            let Err(error) = stream.secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client, WITHIN).await else {
+                panic!("TLS succeeded despite the severed ClientHello write");
+            };
+            assert_eq!(error.code, crate::errors::TLS_DIAL_FAILED);
             server.await.unwrap();
         });
 
@@ -224,5 +231,97 @@ mod tests {
                 && e.operation == "write"
                 && e.outcome == TraceOutcome::Sever
         }));
+    }
+
+    #[test]
+    fn by_hello_refuses_wrong_sni_without_sending_server_bytes() {
+        let det = DeterministicEffects::new(Seed(4), FaultPlan::empty()).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let (server_config, client_config, _) = test_mtls_configs();
+        det.block_on(async move {
+            let net = MemoryNetwork::new(clock);
+            let mut listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let address = listener.local_addr();
+            let policy = move |hello: &Hello<'_>| {
+                if hello.server_name == Some("node.rtdb.internal") {
+                    Ok(server_config.clone())
+                } else {
+                    Err(rtdb_value::error::Anomaly::from_code(crate::errors::TLS_ACCEPT_FAILED, "Wrong SNI"))
+                }
+            };
+            let server = tokio::spawn(async move {
+                let stream = listener.accept().await.unwrap();
+                assert!(stream.secure_server(&Acceptance::ByHello(Arc::new(policy)), WITHIN).await.is_err());
+            });
+            let mut stream = net.dial(&address, WITHIN).await.unwrap();
+            let mut client = rustls::ClientConnection::new(client_config, ServerName::try_from("wrong.rtdb.internal").unwrap()).unwrap();
+            let mut hello = Vec::new();
+            client.write_tls(&mut hello).unwrap();
+            stream.write_all(&hello).await.unwrap();
+            assert_eq!(stream.read(&mut [0; 1]).await.unwrap(), 0);
+            server.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn slow_client_hello_does_not_stop_later_accepts() {
+        let det = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let (server_config, client_config, _) = test_mtls_configs();
+        det.block_on(async move {
+            let net = MemoryNetwork::new(clock.clone());
+            let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let addr = listener.local_addr();
+            let shutdown = CancellationToken::new();
+            let metrics = Arc::new(AcceptMetrics::default());
+            let listening = Listening::new(
+                listener,
+                ListenerMode::Tls { acceptance: Acceptance::Tls(server_config), alpn_protocols: Vec::new() },
+                AcceptConfig { handshake_timeout: WITHIN, ..Default::default() },
+                metrics.clone(),
+                clock.clone(),
+                shutdown.clone(),
+            );
+            let server = tokio::spawn(listening.run(
+                |mut stream| async move { stream.write_all(b"ready").await.unwrap() },
+                |_| async {},
+            ));
+            let start = clock.now();
+            let mut stalled = net.dial(&addr, WITHIN).await.unwrap();
+            let mut ready = net.dial(&addr, WITHIN).await.unwrap()
+                .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_config, WITHIN).await.unwrap();
+            let mut reply = [0; 5];
+            ready.read_exact(&mut reply).await.unwrap();
+            assert_eq!(&reply, b"ready");
+            assert!(clock.now() - start < WITHIN);
+            assert_eq!(stalled.read(&mut [0; 1]).await.unwrap(), 0);
+            assert_eq!(clock.now() - start, WITHIN);
+            assert_eq!(metrics.handshake_failures(), 1);
+            shutdown.cancel();
+            server.await.unwrap().unwrap();
+        });
+    }
+
+    #[test]
+    fn faulty_dial_delay_is_bounded_by_virtual_time() {
+        let plan = FaultPlan::empty().with_stream_rule(StreamRule {
+            process: None,
+            domain: "network".into(),
+            operation: Some("dial".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: StreamFault::Delay(WITHIN * 2),
+        });
+        let det = DeterministicEffects::new(Seed(6), plan).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let consultation = det.consultation();
+        det.block_on(async move {
+            let net = Faulty::new(MemoryNetwork::new(clock.clone()), consultation, ProcessIdentity::new("client"));
+            let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let start = clock.now();
+            let Err(error) = net.dial(&listener.local_addr(), WITHIN).await else { panic!("delayed dial succeeded") };
+            assert_eq!(error.code, crate::errors::DIAL_FAILED);
+            assert_eq!(clock.now() - start, WITHIN);
+        });
     }
 }

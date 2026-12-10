@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    time::Duration,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -8,20 +9,11 @@ use std::{
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_effects::WallClock;
+use rtdb_effects::Monotonic;
 use rtdb_value::error::{Anomaly, Result};
-use rustls::{ClientConfig, ServerConfig};
-use rustls_pki_types::ServerName;
-use tokio::{
-    io::DuplexStream,
-    sync::mpsc,
-};
-use tokio_rustls::{TlsAcceptor, TlsConnector};
+use tokio::{io::DuplexStream, sync::mpsc};
 
-use crate::{
-    BoundListener, NetAddress, NetStream, Network, extract_proof_from_client,
-    extract_proof_from_server,
-};
+use crate::{BoundListener, NetAddress, NetStream, Network};
 
 const DUPLEX_CAPACITY_BYTES: usize = 64 * 1024;
 
@@ -34,10 +26,10 @@ struct Switchboard {
     listeners: Mutex<HashMap<String, mpsc::UnboundedSender<Incoming>>>,
     next_ephemeral: AtomicU64,
     next_client: AtomicU64,
-    wall: Arc<dyn WallClock>,
+    monotonic: Arc<dyn Monotonic>,
 }
 
-/// Shared in-memory network switchboard running the exact same rustls mTLS over duplex streams.
+/// Shared in-memory network switchboard connecting duplex streams.
 ///
 /// Ordinary, always-compiled item beside [`Network`] with no fault hook (Pass O §3.2, N5).
 #[derive(Clone)]
@@ -46,27 +38,24 @@ pub struct MemoryNetwork {
 }
 
 impl MemoryNetwork {
-    pub fn new(wall: Arc<dyn WallClock>) -> Self {
+    pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
         Self {
             board: Arc::new(Switchboard {
                 listeners: Mutex::new(HashMap::new()),
                 next_ephemeral: AtomicU64::new(1),
                 next_client: AtomicU64::new(1),
-                wall,
+                monotonic,
             }),
         }
     }
 
-    pub fn wall(&self) -> &Arc<dyn WallClock> {
-        &self.board.wall
-    }
+
 }
 
 struct MemoryBoundListener {
     board: Arc<Switchboard>,
     name: String,
     incoming: mpsc::UnboundedReceiver<Incoming>,
-    acceptor: Option<TlsAcceptor>,
 }
 
 impl Drop for MemoryBoundListener {
@@ -85,27 +74,17 @@ impl BoundListener for MemoryBoundListener {
         let incoming = self.incoming.recv().await.ok_or_else(|| {
             Anomaly::from_code(crate::errors::LISTENER_CLOSED, "Memory listener is closed")
         })?;
-        match &self.acceptor {
-            None => Ok(NetStream::plain_memory(incoming.stream, incoming.peer)),
-            Some(acceptor) => {
-                let tls = acceptor
-                    .accept(incoming.stream)
-                    .await
-                    .map_err(|err| Anomaly::from_code(crate::errors::TLS_ACCEPT_FAILED, err.to_string()))?;
-                let (proof, sni, alpn) = extract_proof_from_server(tls.get_ref().1)?;
-                Ok(NetStream::new(tls, incoming.peer, proof, sni, alpn, true))
-            }
-        }
+        Ok(NetStream::plain(incoming.stream, incoming.peer, self.board.monotonic.clone()))
     }
 }
 
 #[async_trait]
 impl Network for MemoryNetwork {
-    async fn bind(
-        &self,
-        addr: NetAddress,
-        tls: Option<Arc<ServerConfig>>,
-    ) -> Result<Box<dyn BoundListener>> {
+    fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        &self.board.monotonic
+    }
+
+    async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>> {
         let raw_name = match addr {
             NetAddress::Memory(name) => name,
             NetAddress::Tcp(socket) => socket.to_string(),
@@ -128,16 +107,13 @@ impl Network for MemoryNetwork {
             board: Arc::clone(&self.board),
             name,
             incoming: rx,
-            acceptor: tls.map(TlsAcceptor::from),
         }))
     }
 
-    async fn dial(
-        &self,
-        addr: &NetAddress,
-        server_name: Option<ServerName<'static>>,
-        tls: Option<Arc<ClientConfig>>,
-    ) -> Result<NetStream> {
+    async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream> {
+        if within.is_zero() {
+            return Err(Anomaly::from_code(crate::errors::DIAL_FAILED, format!("Dial to {addr} timed out")));
+        }
         let name = match addr {
             NetAddress::Memory(name) => name.clone(),
             NetAddress::Tcp(socket) => socket.to_string(),
@@ -155,20 +131,17 @@ impl Network for MemoryNetwork {
         .map_err(|_| {
             Anomaly::from_code(crate::errors::CONNECTION_REFUSED, format!("Memory listener at {addr} has closed"))
         })?;
-        match tls {
-            None => Ok(NetStream::plain_memory(client_stream, addr.clone())),
-            Some(config) => {
-                let server = server_name.ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::MISSING_SERVER_NAME, "TLS dial requires a server name")
-                })?;
-                let connector = TlsConnector::from(config);
-                let tls_stream = connector
-                    .connect(server, client_stream)
-                    .await
-                    .map_err(|err| Anomaly::from_code(crate::errors::TLS_DIAL_FAILED, err.to_string()))?;
-                let (proof, alpn) = extract_proof_from_client(tls_stream.get_ref().1)?;
-                Ok(NetStream::new(tls_stream, addr.clone(), proof, None, alpn, true))
+        Ok(NetStream::plain(client_stream, addr.clone(), self.board.monotonic.clone()))
+    }
+
+    async fn resolve(&self, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>> {
+        if !within.is_zero() {
+            let name = format!("{host}:{port}");
+            let listeners = self.board.listeners.lock();
+            if listeners.contains_key(&name) {
+                return Ok(vec![NetAddress::memory(name)]);
             }
         }
+        Err(Anomaly::from_code(crate::errors::RESOLVE_FAILED, format!("No memory address for {host}:{port}")))
     }
 }

@@ -13,3 +13,4 @@ pub const TLS_DIAL_FAILED: Code = Code::new("rtdb.net/tls-dial-failed", Kind::Un
 pub const ACCEPT_FAILED: Code = Code::new("rtdb.net/accept-failed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const BIND_FAILED: Code = Code::new("rtdb.net/bind-failed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DIAL_FAILED: Code = Code::new("rtdb.net/dial-failed", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const RESOLVE_FAILED: Code = Code::new("rtdb.net/resolve-failed", Kind::Unavailable(UnavailableKind::Unavailable));

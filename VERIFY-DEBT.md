@@ -49,6 +49,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(typed): extract the shared typed read engine` (p3-rtdb-typed R3). Built: no. From repo root, run `cargo test --locked -p rtdb-typed`, `cargo test --locked -p rtdb-host --test session_serving typed_`, and `cargo build --locked -p rtdb-typed --target wasm32-wasip1`.
+- `refactor(net): separate byte transport from TLS` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-net`.
 
 - `fix(fold-core): keep the reference Kafka fence test-only` (p3-rtdb-typed R1). Built: no. From repo root, run `cargo test --locked -p rtdb-fold-core kafka`.
 

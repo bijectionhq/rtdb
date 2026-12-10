@@ -64,7 +64,7 @@ impl MemoryMedia {
     pub fn new(effects: Effects) -> Result<Self> {
         let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
         let (keepers, ports) = rtdb_log::memory::in_process(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), Arc::clone(effects.wall()))?;
-        let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.wall())));
+        let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
         let authority = LocalAuthority::serving(
             Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, LogkeeperSubjectCodec, ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,

@@ -5,14 +5,15 @@ use std::{
     io,
     pin::Pin,
     sync::Arc,
+    time::Duration,
     task::{Context, Poll},
 };
 
 use async_trait::async_trait;
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
 use rtdb_value::error::Result;
-use rustls::{ClientConfig, ServerConfig};
-use rustls_pki_types::ServerName;
+use rtdb_effects::Monotonic;
+use rtdb_value::error::Anomaly;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{BoundListener, NetAddress, NetStream, Network, TransportStream};
@@ -62,11 +63,11 @@ impl BoundListener for FaultyListener {
 
 #[async_trait]
 impl<N: Network + Send + Sync> Network for Faulty<N> {
-    async fn bind(
-        &self,
-        addr: NetAddress,
-        tls: Option<Arc<ServerConfig>>,
-    ) -> Result<Box<dyn BoundListener>> {
+    fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        self.inner.monotonic()
+    }
+
+    async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>> {
         let site = StreamSite::new("network", "bind", addr.to_string());
         if self
             .consultation
@@ -75,7 +76,7 @@ impl<N: Network + Send + Sync> Network for Faulty<N> {
         {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::STREAM_SEVERED, format!("Deterministic fault severed bind on {addr}")));
         }
-        let listener = self.inner.bind(addr, tls).await?;
+        let listener = self.inner.bind(addr).await?;
         Ok(Box::new(FaultyListener {
             inner: listener,
             consultation: self.consultation.clone(),
@@ -83,39 +84,44 @@ impl<N: Network + Send + Sync> Network for Faulty<N> {
         }))
     }
 
-    async fn dial(
-        &self,
-        addr: &NetAddress,
-        server_name: Option<ServerName<'static>>,
-        tls: Option<Arc<ClientConfig>>,
-    ) -> Result<NetStream> {
+    async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream> {
+        let start = self.monotonic().now();
         let site = StreamSite::new("network", "dial", addr.to_string());
-        if self
-            .consultation
-            .consult_stream_async(&self.process, &site)
-            .await
-        {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::STREAM_SEVERED, format!("Deterministic fault severed dial to {addr}")));
-        }
-        let stream = self.inner.dial(addr, server_name, tls).await?;
+        self.pass_site(&site, within, crate::errors::DIAL_FAILED).await?;
+        let remaining = within.saturating_sub(self.monotonic().now() - start);
+        let stream = self.inner.dial(addr, remaining).await?;
         Ok(wrap_stream(stream, self.consultation.clone(), self.process.clone()))
+    }
+
+    async fn resolve(&self, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>> {
+        let start = self.monotonic().now();
+        let site = StreamSite::new("network", "resolve", format!("{host}:{port}"));
+        self.pass_site(&site, within, crate::errors::RESOLVE_FAILED).await?;
+        let remaining = within.saturating_sub(self.monotonic().now() - start);
+        self.inner.resolve(host, port, remaining).await
     }
 }
 
-fn wrap_stream(
-    stream: NetStream,
-    consultation: Consultation,
-    process: ProcessIdentity,
-) -> NetStream {
-    let (inner, peer, proof, sni, alpn, tls) = stream.into_parts();
-    let wrapped = FaultyStream {
-        inner,
-        peer_label: peer.to_string(),
+impl<N: Network> Faulty<N> {
+    async fn pass_site(&self, site: &StreamSite, within: Duration, deadline_code: rtdb_value::error::Code) -> Result<()> {
+        let consulted = self.consultation.consult_stream_async(&self.process, site);
+        match crate::timeout(self.monotonic().as_ref(), within, consulted).await {
+            Some(false) => Ok(()),
+            Some(true) => Err(Anomaly::from_code(crate::errors::STREAM_SEVERED, "Deterministic network fault severed operation")),
+            None => Err(Anomaly::from_code(deadline_code, "Network operation timed out")),
+        }
+    }
+}
+
+fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: ProcessIdentity) -> NetStream {
+    stream.inner = Box::new(FaultyStream {
+        inner: stream.inner,
+        peer_label: stream.peer.to_string(),
         consultation,
         process,
         severed: false,
-    };
-    NetStream::new(wrapped, peer, proof, sni, alpn, tls)
+    });
+    stream
 }
 
 struct FaultyStream {
