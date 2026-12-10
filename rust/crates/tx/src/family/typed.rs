@@ -12,7 +12,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use crate::adapter_request::{
-    AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, EraseUnits, Guard,
+    AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard,
     HistoryWindow, Hold, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
     RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
@@ -544,6 +544,11 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             hold: erase.hold.as_ref().map(|hold| proto::LegalHold { id: Some(hold.id.clone()), place: Some(hold.place.clone()) }),
         }),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
+        Mutation::SweepExpired(entries) => Kind::SweepExpired(proto::mutation::SweepExpired {
+            entries: entries.iter().map(|entry| proto::mutation::sweep_expired::Entry {
+                table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
+            }).collect(),
+        }),
     };
     proto::Mutation { kind: Some(kind) }
 }
@@ -570,6 +575,12 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             })).transpose()?,
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
+        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
+            Ok(crate::adapter_request::ExpiryEntry {
+                table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
+                expires: required(entry.expires, "an expiry's instant")?,
+            })
+        }).collect::<Result<_>>()?),
     })
 }
 
@@ -824,12 +835,14 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
 
 /// `write` as a submit frame carries it.
 pub(crate) fn write(write: &Write) -> proto::Write {
-    use proto::write::{Define, Delete, Erase, Kind, Put};
+    use proto::write::{Define, Delete, EndExpiries, Erase, Kind, Put};
     let kind = match write {
         Write::Define { def, lineage: stands } => Kind::Define(Define { def: Some(table_def(def)), lineage: Some(lineage(stands)) }),
         Write::Drop(dropped) => Kind::Drop(table(dropped)),
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
-        Write::Delete { table: written, key } => Kind::Delete(Delete { table: Some(table(written)), key: Some(key.clone()) }),
+        Write::Delete { table: written, key, valid } => Kind::Delete(Delete {
+            table: Some(table(written)), key: Some(key.clone()), all_valid_time: *valid == DeleteValidTime::All,
+        }),
         Write::Erase { table: written, key, permit, units, versions, ends_visible } => Kind::Erase(Erase {
             table: Some(table(written)),
             key: Some(key.clone()),
@@ -837,6 +850,9 @@ pub(crate) fn write(write: &Write) -> proto::Write {
             units: set(units),
             versions: versions.iter().map(version_at).collect(),
             ends_visible: Some(*ends_visible),
+        }),
+        Write::EndExpiries { table: ended, key, expiries } => Kind::EndExpiries(EndExpiries {
+            table: Some(table(ended)), key: Some(key.clone()), expiries: expiries.iter().copied().collect(),
         }),
     };
     proto::Write { kind: Some(kind) }
@@ -848,7 +864,10 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         Kind::Define(define) => Write::Define { def: table_def_of(define.def)?, lineage: lineage_of(define.lineage)? },
         Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
-        Kind::Delete(delete) => Write::Delete { table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")? },
+        Kind::Delete(delete) => Write::Delete {
+            table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
+            valid: if delete.all_valid_time { DeleteValidTime::All } else { DeleteValidTime::FromCommit },
+        },
         Kind::Erase(erase) => Write::Erase {
             table: table_name_of(erase.table)?,
             key: required(erase.key, "an erase's key")?,
@@ -857,6 +876,17 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             versions: erase.versions.into_iter().map(version_at_of).collect::<Result<_>>()?,
             ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
         },
+        Kind::EndExpiries(ended) => {
+            // The instants travel ascending and distinct, at least one.
+            if ended.expiries.is_empty() || ended.expiries.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err(invalid("A write's ended expiries are ascending, distinct and present"));
+            }
+            Write::EndExpiries {
+                table: table_name_of(ended.table)?,
+                key: required(ended.key, "an ended expiry's key")?,
+                expiries: ended.expiries.into_iter().collect(),
+            }
+        }
     })
 }
 
@@ -956,6 +986,22 @@ mod tests {
         })) }];
         for refused in [empty_window, twice, unknown_schema] {
             assert_eq!(submit_of(Some(refused)).unwrap_err().code.name, super::super::INVALID);
+        }
+    }
+
+    #[test]
+    fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
+        let sweep = Submit::sweep([3; 32], 2, vec![crate::adapter_request::ExpiryEntry {
+            table: notes(), key: rtdb_format::place::row_key(b"place", b"key"), expires: -5,
+        }]);
+        let bytes = submit(&sweep).encode_to_vec();
+        assert_eq!(submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap(), sweep);
+        let ended = Write::EndExpiries { table: notes(), key: b"k".to_vec(), expiries: [-3, 7].into() };
+        assert_eq!(write_of(write(&ended)).unwrap(), ended);
+        let proto::Write { kind: Some(proto::write::Kind::EndExpiries(entries)) } = write(&ended) else { panic!("ended entries") };
+        for expiries in [vec![7, -3], vec![7, 7], Vec::new()] {
+            let refused = proto::Write { kind: Some(proto::write::Kind::EndExpiries(proto::write::EndExpiries { expiries, ..entries.clone() })) };
+            assert_eq!(write_of(refused).unwrap_err().code, super::super::INVALID);
         }
     }
 }

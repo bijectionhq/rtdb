@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/adapter.rs"],
+      "require": {
+        "only the writer submits a canonical sweep on its own": "if let Some\\(mutation\\) = submit\\.names_sweep\\(\\)\\s*&& \\(principal != SWEEP_PRINCIPAL \\|\\| submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
+        "the page waits for its assigned commit time": "entries\\.iter\\(\\)\\.any\\(\\|entry\\| entry\\.expires > view\\.time\\)",
+        "every visible version must be expired for the ordinary delete over all valid time": "let removes = !versions\\.is_empty\\(\\) && versions\\.iter\\(\\)\\.all\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\);\\s*if removes \\{\\s*writes\\.push\\(Write::Delete \\{ table: table\\.clone\\(\\), key: key\\.clone\\(\\), valid: DeleteValidTime::All \\}\\);",
+        "entries still carried by a version of a kept row remain": "filter\\(\\|expires\\| removes \\|\\| versions\\.iter\\(\\)\\.all\\(\\|row\\| row\\.expires != Some\\(\\*expires\\)\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/adapter_request.rs"],
+      "require": {
+        "a sweep page is nonempty and bounded": "!entries\\.is_empty\\(\\) && entries\\.len\\(\\) <= SWEEP_PAGE_SIZE"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "expiry entry ends lower to ordinary deletes over all valid time": "index::Entry::End \\{ index, key \\} => RowEffect::Delete \\{\\s*table: index, ids: vec!\\[entity_id\\(&key\\)\\], valid: Some\\(ValidTime::Literal\\(rtdb_value::time::Interval::ALL\\)\\),",
+        "a guard ignores before images already expired at its basis": "changes\\.images\\.extend\\(before\\.into_iter\\(\\)\\.filter\\(\\|row\\| row\\.live_at\\(after\\.0\\)\\)"
+      }
+    }
+  ]
+}

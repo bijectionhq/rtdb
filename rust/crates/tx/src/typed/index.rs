@@ -145,6 +145,24 @@ pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
     [ordered_place(place).as_slice(), &ordered_instant(expires), id].concat()
 }
 
+/// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
+pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
+    let (place, rest) = split_ordered_place(key)?;
+    let instant = u64::from_be_bytes(rest.get(..8)?.try_into().ok()?) ^ (1 << 63);
+    Some((place, instant as i64, &rest[8..]))
+}
+
+/// Whether `table` holds a typed table's `expires` index ([`Index::Expires`]): a catalog that holds one holds a typed
+/// table, whose rows a sweep may find expired.
+pub fn is_expiry_index(table: &TableRef) -> bool { table.table.ends_with(&format!("${}", Index::Expires.suffix())) }
+
+/// The `expires` entries at `expiries` that name the row at storage key `key`, which a sweep ends
+/// ([`crate::adapter_request::Write::EndExpiries`]).
+pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> Vec<Entry> {
+    let Some((place, id)) = split_key(key) else { return Vec::new() };
+    expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id) }).collect()
+}
+
 /// The `expires` entries at `place` whose expiry lies in `[from, to)`, either end open where `None`.
 pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange {
     let prefix = ordered_place(place);
@@ -190,6 +208,8 @@ pub enum Entry {
     Put { index: TableRef, key: Vec<u8>, row: Vec<u8> },
     /// Erases the entry at `key` of `index`.
     Erase { index: TableRef, key: Vec<u8> },
+    /// Ends the entry at `key` of `index` from the batch on, as a delete ends a row: reads at earlier cuts keep it.
+    End { index: TableRef, key: Vec<u8> },
 }
 
 /// The entries a put of `row` into `table` by the batch at `position` writes.

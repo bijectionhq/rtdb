@@ -22,6 +22,17 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 `rtdb_tx::adapter::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
 Expiry is one rule, `rtdb_tx::typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).
 `BoundedAdd.expires` is absolute (`rtdb.data.v1.BoundedAdd.expires_at_micros`) and admitted only in a table with a lifetime: a row the add creates takes it, and a live row keeps the later of its own and the add's, so an expiry only rises.
+The writer removes expired rows with an ordered sweep page (`rtdb_tx::adapter_request::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
+The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
+If the assigned commit time precedes any entry's expiry, the whole page waits without a write.
+The judge deletes a row when every visible version has expired at the commit time, so a re-extended row survives.
+This uses the normal row delete, change entry and row-deadline release, with a tombstone spanning all valid time.
+The sweep ends each nominated entry of a removed row or whose expiry no visible version carries.
+An entry still carried by a version of a kept row remains available to guards.
+An `Unchanged` guard ignores a before-image already expired at its basis.
+A guest's delete of an expired row remains a no-op.
+Replay applies the recorded effects and verifies the frame's delete scope.
+Compaction's horizon rewrite reclaims the versions the sweep supersedes once their history passes the safe horizon.
 A put or add whose resulting row is already expired at the commit refuses `Expired` (`rtdb.data.v1.Refusal.Expired`, `ConflictKind::Expired`, `ERROR_KIND_CONFLICT_EXPIRED`), and inside `Condition::Adds` the same case is false; `Submit.within` bounds a late write to its window.
 A row-deadline set or move arms only a row present at the commit, in the batch's own overlay at its commit time: a row the batch puts or adds to counts, and one never put, one the batch removes (in either order) or one expired then refuses the batch `RowAbsent` (`rtdb.data.v1.Refusal.RowAbsent`, `ConflictKind::RowAbsent`, `ERROR_KIND_CONFLICT_ROW_ABSENT`).
 The transaction fold derives row removals from the record's row effects and table declarations, including ordinary deletes and fork-family resolutions.

@@ -618,8 +618,10 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
                 changes.images.push((at(event), cells::row(defined, id, event.valid_time, stored)?));
             }
         }
+        // A version already expired at the basis was absent to the guard there, so a later removal of it (a sweep's
+        // above all) changes nothing the guard saw.
         let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| event.system_from <= after))?;
-        changes.images.extend(before.into_iter().map(|row| (first, row)));
+        changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
     }
     if def.expires {
         changes.expiring = expiring_rows(view, defined, predicate, after)?;
@@ -862,6 +864,9 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
             ops.push(LoweredOp::Row(match entry {
                 index::Entry::Put { index, key, row } => put(index, &key, StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))])),
                 index::Entry::Erase { index, key } => RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
+                index::Entry::End { index, key } => RowEffect::Delete {
+                    table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+                },
             }));
         }
     };
@@ -897,8 +902,12 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
                 ops.push(LoweredOp::Row(op));
                 entries(&mut ops, index::put_entries(table, row, position), None);
             }
-            adapter::Write::Delete { table, key } => {
-                ops.push(LoweredOp::Row(RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None }));
+            adapter::Write::Delete { table, key, valid } => {
+                let valid = match valid {
+                    adapter::DeleteValidTime::FromCommit => None,
+                    adapter::DeleteValidTime::All => Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+                };
+                ops.push(LoweredOp::Row(RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid }));
                 entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
@@ -910,6 +919,7 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
                 });
                 entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit));
             }
+            adapter::Write::EndExpiries { table, key, expiries } => entries(&mut ops, index::expiry_ends(table, key, expiries), None),
         }
     }
     Ok(ops)
@@ -951,8 +961,31 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     {
         return Err(invalid_record());
     }
+    if submit.names_sweep().is_some() && (
+        *principal != adapter::SWEEP_PRINCIPAL
+        || !submit.sweep_entries().is_some_and(|entries| entries.iter().all(|entry| entry.expires <= receipt.system_time.0))
+        || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, .. })
+    ) {
+        return Err(invalid_record());
+    }
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, row_deadlines, cancelled, erasures } => {
+            let page = submit.sweep_entries();
+            for write in writes {
+                let allowed = match (page, write) {
+                    (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
+                        entries.iter().any(|entry| entry.table == *table && entry.key == *key)
+                    }
+                    (Some(entries), adapter::Write::EndExpiries { table, key, expiries }) => {
+                        expiries.iter().all(|&expires| entries.iter().any(|entry|
+                            entry.table == *table && entry.key == *key && entry.expires == expires))
+                    }
+                    (None, adapter::Write::EndExpiries { .. } | adapter::Write::Delete { valid: adapter::DeleteValidTime::All, .. })
+                    | (Some(_), _) => false,
+                    (None, _) => true,
+                };
+                if !allowed { return Err(invalid_record()); }
+            }
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
@@ -988,31 +1021,39 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             // Each cancelled deadline's row is one the frame's writes remove: deleted, its visible version erased, or its
             // table dropped.
             let removes = |table: &TableRef, key: &[u8]| writes.iter().any(|write| match write {
-                adapter::Write::Delete { table: removed, key: row } | adapter::Write::Erase { table: removed, key: row, ends_visible: true, .. } =>
+                adapter::Write::Delete { table: removed, key: row, .. } | adapter::Write::Erase { table: removed, key: row, ends_visible: true, .. } =>
                     removed.table_ref() == *table && row.as_slice() == key,
                 adapter::Write::Drop(dropped) => dropped.table_ref() == *table,
-                adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. } | adapter::Write::Define { .. } => false,
+                adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. }
+                | adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } => false,
             });
             if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
                 return Err(invalid_record());
             }
-            // Each row the frame puts (0), deletes (1) or erases (2) is exactly a row effect; declarations add metadata.
+            // Match deletes over their exact valid-time interval as well as their keys.
+            let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
             let closed = closed_units(&submit, *branch)?;
             let written = lower(writes, &closed, applied.cut.through.0)?.iter().flat_map(|op| match op {
-                LoweredOp::Row(RowEffect::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8)).collect::<Vec<_>>(),
-                LoweredOp::CloseUnits(units) => units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0)).collect(),
-                LoweredOp::Row(RowEffect::Delete { table, ids, .. }) => ids.iter().map(|id| (table.clone(), id.clone(), 1)).collect(),
-                LoweredOp::Row(RowEffect::Erase { table, ids, .. }) => ids.iter().map(|id| (table.clone(), id.clone(), 2)).collect(),
-                LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2)],
+                LoweredOp::Row(RowEffect::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8, None)).collect::<Vec<_>>(),
+                LoweredOp::CloseUnits(units) => units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0, None)).collect(),
+                LoweredOp::Row(RowEffect::Delete { table, ids, valid }) => {
+                    let interval = match valid {
+                        Some(ValidTime::Literal(interval)) => *interval,
+                        _ => from_commit,
+                    };
+                    ids.iter().map(|id| (table.clone(), id.clone(), 1, Some((interval.lower(), interval.upper())))).collect()
+                }
+                LoweredOp::Row(RowEffect::Erase { table, ids, .. }) => ids.iter().map(|id| (table.clone(), id.clone(), 2, None)).collect(),
+                LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2, None)],
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
             let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
-                    Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0)),
+                    Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0, None)),
                     _ => Err(invalid_record()),
                 },
-                Effect::Delete { table, id, .. } => Ok((table.clone(), id.clone(), 1)),
-                Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => Ok((table.clone(), id.clone(), 2)),
+                Effect::Delete { table, id, valid } => Ok((table.clone(), id.clone(), 1, Some((valid.lower(), valid.upper())))),
+                Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => Ok((table.clone(), id.clone(), 2, None)),
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
             if receipt.outcome != Outcome::Then || written != effected {
@@ -1111,7 +1152,7 @@ mod tests {
     fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only() {
         let key = row(b"a", &[], None).key();
         let place = b"tenant\0a".to_vec();
-        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone() }], &BTreeSet::new(), 8).unwrap();
+        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8).unwrap();
         assert_eq!(written(&deleted), BTreeSet::from([
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
@@ -1130,6 +1171,29 @@ mod tests {
             (Index::Changes.of(&table()), index::changes_key(&place, 9, b"a"), 0),
             (Index::Units.of(&table()), index::units_key(b"u1", &key), 2),
         ]));
+    }
+
+    #[test]
+    fn a_sweep_lowers_to_its_row_s_delete_and_change_and_ends_exactly_the_entries_it_names() {
+        let key = row(b"a", &[], None).key();
+        let place = b"tenant\0a".to_vec();
+        let swept = [
+            adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::All },
+            adapter::Write::EndExpiries { table: table(), key: key.clone(), expiries: [110, 300].into() },
+        ];
+        let lowered = lower(&swept, &BTreeSet::new(), 8).unwrap();
+        assert_eq!(written(&lowered), BTreeSet::from([
+            (table().table_ref(), key.clone(), 1),
+            (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
+            (Index::Expires.of(&table()), index::expires_key(&place, 110, b"a"), 1),
+            (Index::Expires.of(&table()), index::expires_key(&place, 300, b"a"), 1),
+        ]));
+        assert_eq!(index::split_expires_key(&index::expires_key(&place, -7, b"a")), Some((place.clone(), -7, &b"a"[..])));
+        for op in lowered {
+            if let LoweredOp::Row(RowEffect::Delete { valid, .. }) = op {
+                assert!(matches!(valid, Some(ValidTime::Literal(interval)) if interval == rtdb_value::time::Interval::ALL));
+            }
+        }
     }
 
     #[test]

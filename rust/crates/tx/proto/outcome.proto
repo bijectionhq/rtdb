@@ -776,6 +776,15 @@ message Mutation {
     optional bytes place = 2;
     optional bytes id = 3;
   }
+  // The writer's bounded page of expiry-index entries (transaction.allium SweepExpiredRows).
+  message SweepExpired {
+    message Entry {
+      optional TypedTable table = 1;
+      optional bytes key = 2;
+      optional sint64 expires = 3;
+    }
+    repeated Entry entries = 1;
+  }
   oneof kind {
     TypedTableDef define = 1;
     DropTable drop_table = 2;
@@ -784,6 +793,7 @@ message Mutation {
     BoundedAdd add = 5;
     EraseUnits erase = 6;
     RowDeadlineEdit row_deadline = 7;
+    SweepExpired sweep_expired = 8;
   }
 }
 
@@ -1091,6 +1101,7 @@ message Write {
   message Delete {
     optional TypedTable table = 1;
     optional bytes key = 2;
+    bool all_valid_time = 3;
   }
   message Erase {
     optional TypedTable table = 1;
@@ -1099,6 +1110,12 @@ message Write {
     repeated bytes units = 4;
     repeated VersionAt versions = 5;
     optional bool ends_visible = 6;
+  }
+  // A sweep's end of the `expires` entries at `expiries` (ascending, distinct, at least one) naming the row at `key`.
+  message EndExpiries {
+    optional TypedTable table = 1;
+    optional bytes key = 2;
+    repeated sint64 expiries = 3;
   }
   // A write to a declared ordered index's entries (wave 46 I1 removed it: a write's index entries are derived where it is
   // staged, never logged).
@@ -1110,6 +1127,7 @@ message Write {
     Put put = 4;
     Delete delete = 5;
     Erase erase = 6;
+    EndExpiries end_expiries = 7;
   }
 }
 

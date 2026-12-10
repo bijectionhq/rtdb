@@ -412,6 +412,8 @@ rule JudgeTypedGuards {
     -- whole table where it selects every place.
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
+    -- A before-image of a version already expired at since's time was absent to the predicate there, so removing it,
+    -- as a sweep does, fails no guard.
     -- Unchanged judges only the rows the change index names at its places after since, or anywhere in the table where
     -- it selects every place.
     -- Unchanged also fails at the predecessor when a row visible and live at since's time, at its places, with an expiry
@@ -423,6 +425,52 @@ rule JudgeTypedGuards {
     requires: submit.absent_match or submit.unchanged_conflict
     ensures:
         submit.applied = false
+}
+
+entity ExpirySweep {
+    -- One sweep of a database's expired typed rows: an ordered batch the writer submits under its own principal, decided
+    -- at its commit time against the predecessor like any other.
+    from_writer: Boolean
+    -- Its one operation is the sweep: no guard, no alternative, no window and no other mutation.
+    alone: Boolean
+    -- The rows it removes that have a visible version live at its commit time.
+    removed_live_rows: Integer
+    -- The records it writes: two per removed row and one per ended expiry entry.
+    records: Integer
+    applied: Boolean
+}
+
+rule SweepExpiredRows {
+    -- A page nominates at most 64 entries of the expires index and reads the stored versions of their rows.
+    -- If the assigned commit time T precedes the expiry of any nominated entry, the page waits without a write.
+    -- A row whose every visible version has _expires at or before T is deleted over all valid time.
+    -- The delete records the row's change and ends its deadlines.
+    -- A row with a version still live at T stays, including a row re-extended before T.
+    -- Nominated entries of a removed row end, as do entries that no visible version carries.
+    -- An entry still carried by a version of a kept row stays so a guard can find that version.
+    -- A follower and a replay apply the recorded deletes and ends, including the valid-time scope of the deletes.
+    -- Compaction's horizon rewrite reclaims superseded versions after the safe horizon passes them.
+    when: ExpirySweepJudged(sweep)
+    requires: sweep.from_writer and sweep.alone
+    ensures:
+        sweep.removed_live_rows = 0
+        sweep.records <= 192
+}
+
+rule RefuseSweepOutsideTheWriter {
+    -- A sweep from any principal but the writer's, or beside any guard, alternative, window or other mutation, refuses
+    -- the batch InvalidMutation naming it and records nothing.
+    when: ExpirySweepJudged(sweep)
+    requires: not sweep.from_writer or not sweep.alone
+    ensures:
+        sweep.applied = false
+}
+
+invariant ASweepNeverChangesAnAnswer {
+    -- Every row a sweep removes was already absent to every read and decision at or after its expiry, so no read at a
+    -- cut at or after the sweep, and no guard judged after it, answers differently than it would have without it.
+    for sweep in ExpirySweep:
+        sweep.removed_live_rows == 0
 }
 
 rule ApplyBoundedAdd {

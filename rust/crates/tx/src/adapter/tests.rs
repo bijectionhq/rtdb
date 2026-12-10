@@ -664,6 +664,128 @@ fn arming_a_deadline_on_a_row_expired_at_the_commit_refuses_row_absent() {
     assert_eq!(decide(&holding(counter_row(1, Some(120))), &submit(vec![arm(b"c", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
     assert!(matches!(decide(&holding(counter_row(1, Some(121))), &submit(vec![arm(b"c", 500)])), Ok(Resolution::Append(_))),
         "live strictly before its expiry");
+
+}
+
+fn expiring_row(id: &[u8], expires: Option<i64>) -> Row { Row { id: id.to_vec(), ..counter_row(1, expires) } }
+
+fn expiring(rows: Vec<(Vec<Row>, &[i64])>) -> (View, Vec<ExpiryEntry>) {
+    let mut view = with_lifetime();
+    let mut page = Vec::new();
+    for (versions, entries) in rows {
+        let key = versions[0].key();
+        page.extend(entries.iter().map(|&expires| ExpiryEntry { table: table(), key: key.clone(), expires }));
+        view.rows.insert((table(), key), versions);
+    }
+    (view, page)
+}
+
+fn sweep(view: &View, page: Vec<ExpiryEntry>) -> Result<Resolution, Refusal> {
+    decide_with_principal(view, SWEEP_PRINCIPAL, &Submit::sweep(DATABASE_ID.0, 5, page))
+}
+
+fn swept_writes(view: &View, page: Vec<ExpiryEntry>) -> Vec<Write> {
+    match sweep(view, page) {
+        Ok(Resolution::Append(batch)) => {
+            let BatchOutcome::Writes { writes, adds, row_deadlines, erasures, .. } = batch.into_outcome() else { panic!("writes") };
+            assert!(adds.is_empty() && row_deadlines.is_empty() && erasures.is_empty());
+            writes
+        }
+        other => panic!("an appended sweep: {other:?}"),
+    }
+}
+
+fn ends(id: &[u8], expiries: &[i64]) -> Write {
+    Write::EndExpiries { table: table(), key: expiring_row(id, None).key(), expiries: expiries.iter().copied().collect() }
+}
+
+fn removes(id: &[u8]) -> Write { Write::Delete { table: table(), key: expiring_row(id, None).key(), valid: DeleteValidTime::All } }
+
+#[test]
+fn a_sweep_removes_expired_rows_and_leaves_live_rows() {
+    let (view, page) = expiring(vec![
+        (vec![expiring_row(b"gone", Some(110))], &[110]),
+        (vec![expiring_row(b"edge", Some(120))], &[120]),
+        (vec![expiring_row(b"live", Some(130))], &[]),
+        (vec![expiring_row(b"kept", None)], &[]),
+    ]);
+    assert_eq!(swept_writes(&view, page), vec![removes(b"edge"), ends(b"edge", &[120]), removes(b"gone"), ends(b"gone", &[110])]);
+}
+
+#[test]
+fn a_sweep_waits_for_the_assigned_clock_to_reach_the_entries() {
+    let (view, page) = expiring(vec![(vec![expiring_row(b"live", Some(121))], &[121])]);
+    assert_eq!(sweep(&view, page).unwrap_err(), Refusal::OutsideWindow(crate::adapter_request::WindowSide::Early));
+}
+
+#[test]
+fn a_row_re_extended_before_the_sweep_commits_survives() {
+    let (view, page) = expiring(vec![
+        (vec![expiring_row(b"raised", Some(300))], &[110]),
+        (vec![expiring_row(b"unlimited", None)], &[110]),
+    ]);
+    assert_eq!(swept_writes(&view, page), vec![ends(b"raised", &[110]), ends(b"unlimited", &[110])]);
+}
+
+#[test]
+fn a_row_with_a_live_version_keeps_the_entry_of_its_expired_one() {
+    let early = Row { valid: ValidTime { from: 0, to: Some(50) }, ..expiring_row(b"split", Some(110)) };
+    let late = Row { valid: ValidTime { from: 50, to: None }, ..expiring_row(b"split", None) };
+    let (view, page) = expiring(vec![(vec![early, late], &[110])]);
+    assert!(matches!(sweep(&view, page), Ok(Resolution::Validated { .. })));
+}
+
+#[test]
+fn a_deleted_row_s_entry_ends_without_another_delete() {
+    let entry = ExpiryEntry { table: table(), key: expiring_row(b"deleted", None).key(), expires: 110 };
+    assert_eq!(swept_writes(&with_lifetime(), vec![entry]), vec![ends(b"deleted", &[110])]);
+}
+
+#[test]
+fn a_sweep_is_authorised_alone_and_bounded() {
+    let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
+    let swept = Submit::sweep(DATABASE_ID.0, 5, page.clone());
+    assert_eq!(decide(&view, &swept).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    let mut mixed = swept.clone();
+    mixed.ops.insert(0, put(b"b", "bob"));
+    assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &mixed).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
+    let mut guarded = swept;
+    guarded.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
+    assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &guarded).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    let too_many = (0..=crate::adapter_request::SWEEP_PAGE_SIZE)
+        .map(|index| ExpiryEntry { expires: index as i64, ..page[0].clone() }).collect();
+    assert_eq!(sweep(&view, too_many).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn a_guest_delete_of_an_expired_row_stays_a_no_op_beside_the_sweep_that_removes_it() {
+    let (view, page) = expiring(vec![(vec![expiring_row(b"gone", Some(110))], &[110])]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"gone".to_vec() };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![delete, put(b"b", "bob")])) else { panic!("writes") };
+    assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
+    assert_eq!(swept_writes(&view, page)[0], removes(b"gone"));
+}
+
+#[test]
+fn a_sweep_decides_and_replays_alike() {
+    let (view, page) = expiring(vec![
+        (vec![expiring_row(b"gone", Some(110))], &[110]),
+        (vec![expiring_row(b"raised", Some(300))], &[110]),
+    ]);
+    let decide = |page| match sweep(&view, page).unwrap() {
+        Resolution::Append(batch) => batch,
+        other => panic!("{other:?}"),
+    };
+    let first = decide(page.clone());
+    let second = decide(page.iter().cloned().rev().collect());
+    let frame = first.encode_frame().unwrap();
+    assert_eq!(frame, second.encode_frame().unwrap());
+    assert_eq!(SubmitFrame::decode(&frame).unwrap().outcome(), first.outcome());
+    assert_ne!(Submit::sweep(DATABASE_ID.0, 5, page.clone()).retry_key, Submit::sweep(DATABASE_ID.0, 6, page).retry_key);
+}
+
+fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Submit) -> Result<Resolution, Refusal> {
+    SubmitJudge::judge_at(view, principal, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }
 
 fn held(id: &[u8], role: &str, event: u128) -> (TableName, crate::adapter_request::HeldDeadline) {
@@ -747,4 +869,15 @@ fn a_decision_with_cancellations_is_deterministic_and_its_retry_replays_them() {
     let decoded = SubmitFrame::decode(&frame).unwrap();
     let crate::adapter_request::Evidence::Applied { cancelled, .. } = decoded.evidence(crate::adapter_request::batch_digest(&frame)) else { panic!("applied") };
     assert_eq!(cancelled.len(), 2, "the recorded receipt, which a retry replays, lists the cancellations");
+}
+
+#[test]
+fn a_sweep_cancels_deadlines_of_removed_rows_and_keeps_re_extended_rows_deadlines() {
+    let (mut view, page) = expiring(vec![
+        (vec![expiring_row(b"gone", Some(110))], &[110]),
+        (vec![expiring_row(b"raised", Some(300))], &[110]),
+    ]);
+    view.deadlines = vec![held(b"gone", "owner", 1), held(b"raised", "owner", 2)];
+    let Resolution::Append(batch) = sweep(&view, page).unwrap() else { panic!("applied sweep") };
+    assert_eq!(cancelled(batch.into_outcome()), vec![(0, row_key(b"home", b"gone"), "owner".to_owned(), 1)]);
 }

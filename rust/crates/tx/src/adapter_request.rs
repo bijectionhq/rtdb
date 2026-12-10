@@ -217,6 +217,22 @@ pub enum Mutation {
     Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
+    /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
+    SweepExpired(Vec<ExpiryEntry>),
+}
+
+/// The receipt scope reserved for system sweeps. Guest principals are derived by [`principal_digest`].
+pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
+
+/// Bounds the point reads and writes of a sweep batch. Each entry can write at most three row effects.
+pub const SWEEP_PAGE_SIZE: usize = 64;
+
+/// An expiry-index entry nominated by the writer, identified by its table, storage key and absolute expiry.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ExpiryEntry {
+    pub table: TableName,
+    pub key: Vec<u8>,
+    pub expires: i64,
 }
 
 /// Nonempty bounded adds on distinct cells, each refusing overflow.
@@ -385,6 +401,7 @@ impl Submit {
             match op {
                 Mutation::Define(def) => { tables.insert(def.table.clone()); }
                 Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } => { tables.insert(table.clone()); }
+                Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => {}
             }
         }
@@ -427,8 +444,10 @@ impl Submit {
         self.all_ops().filter_map(|op| match op {
             Mutation::Delete { table, place, id } => Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => None,
-        }).collect()
+            Mutation::Define(_) | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => None,
+        }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
+            .collect()
     }
 
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
@@ -443,10 +462,50 @@ impl Submit {
                         rows.insert((table, edit.address.key.bytes.to_vec()));
                     }
                 }
+                Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
+                Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
                 Mutation::Define(_) | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
         rows
+    }
+
+    /// A sweep page selected at `basis`. Repeating the selection at that cut keeps its retry key.
+    pub fn sweep(database_id: [u8; 32], basis: u64, mut entries: Vec<ExpiryEntry>) -> Self {
+        entries.sort();
+        entries.dedup();
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.typed.v1/expiry-page\0");
+        digest.update(database_id);
+        digest.update(basis.to_be_bytes());
+        for entry in &entries {
+            for part in [entry.table.schema.as_bytes(), entry.table.name.as_bytes(), entry.key.as_slice()] {
+                digest.update((part.len() as u64).to_be_bytes());
+                digest.update(part);
+            }
+            digest.update(entry.expires.to_be_bytes());
+        }
+        Self {
+            database_id, retry_key: digest.finalize().to_vec(), guards: Vec::new(),
+            ops: vec![Mutation::SweepExpired(entries)], alternative: None, within: None,
+        }
+    }
+
+    /// The entries of a nonempty, bounded, canonical sweep with no user operations or conditions.
+    pub fn sweep_entries(&self) -> Option<&[ExpiryEntry]> {
+        let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
+            && !entries.is_empty() && entries.len() <= SWEEP_PAGE_SIZE
+            && entries.windows(2).all(|pair| pair[0] < pair[1])
+            && entries.iter().all(|entry| rtdb_format::place::split_key(&entry.key).is_some_and(|(place, id)| {
+                let max = crate::typed::model::MAX_KEY_BYTES;
+                !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
+            }))).then_some(entries)
+    }
+
+    /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.
+    pub fn names_sweep(&self) -> Option<usize> {
+        self.all_ops().position(|op| matches!(op, Mutation::SweepExpired(_)))
     }
 }
 
@@ -728,8 +787,11 @@ pub enum Write {
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },
-    /// Ends the visible version of the row at storage key `key` ([`row_key`]).
-    Delete { table: TableName, key: Vec<u8> },
+    /// Ends the row at storage key `key` over the indicated valid time.
+    Delete { table: TableName, key: Vec<u8>, valid: DeleteValidTime },
+    /// Ends the `expires` entries at `expiries` naming the row at storage key `key`, and touches no row: a sweep's
+    /// ([`Mutation::SweepExpired`]), for a row it removes or a version no longer visible.
+    EndExpiries { table: TableName, key: Vec<u8>, expiries: BTreeSet<i64> },
     /// Erases exactly `versions` of the row at storage key `key`, the stored versions that carry an erased unit: each
     /// reads as a tombstone over its own valid-time slice from then on, and every other version of the row stays as it
     /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is
@@ -737,13 +799,20 @@ pub enum Write {
     Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool },
 }
 
+/// The valid-time interval the delete covers. Both forms take effect at the delete's system time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeleteValidTime {
+    FromCommit,
+    All,
+}
+
 impl Write {
     /// The row the write makes visible or ends, if it names one.
     pub fn row_key(&self) -> Option<(&TableName, Vec<u8>)> {
         match self {
             Self::Put { table, row } => Some((table, row.key())),
-            Self::Delete { table, key } | Self::Erase { table, key, .. } => Some((table, key.clone())),
-            Self::Define { .. } | Self::Drop(_) => None,
+            Self::Delete { table, key, .. } | Self::Erase { table, key, .. } => Some((table, key.clone())),
+            Self::Define { .. } | Self::Drop(_) | Self::EndExpiries { .. } => None,
         }
     }
 }

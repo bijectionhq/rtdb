@@ -286,7 +286,7 @@ mod tests {
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true };
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new() } },
-            Write::Delete { table: notes.clone(), key: b"k".to_vec() },
+            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: crate::adapter_request::DeleteValidTime::FromCommit },
             Write::Drop(notes),
         ];
         let bytes = applied(writes.clone(), vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]).encode_to_vec();
@@ -335,7 +335,7 @@ mod tests {
             armed: rtdb_log::deadline::row::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
         };
         let with = |ended: Vec<RowDeadlineCancelled>| {
-            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec() }], Vec::new());
+            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: crate::adapter_request::DeleteValidTime::FromCommit }], Vec::new());
             let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
             writes.cancelled = ended.iter().map(typed::row_deadline_cancelled).collect();
             frame.encode_to_vec()

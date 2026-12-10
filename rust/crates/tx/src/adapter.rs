@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write};
-use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value}};
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
+use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, IndexDef, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -305,6 +305,9 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
         judge_step::GuardRefusal::EvidenceUnavailable => Refusal::EvidenceUnavailable,
         judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard },
     })?;
+    if let Some(entries) = submit.sweep_entries() {
+        return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
+    }
     let Some(alternative) = &submit.alternative else {
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
@@ -459,9 +462,9 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                 self.put.insert(table.clone());
                 self.rows.insert((table.clone(), row.key()), Some(row.clone()));
             }
-            Write::Delete { table, key } => { self.rows.insert((table.clone(), key.clone()), None); }
+            Write::Delete { table, key, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
             Write::Erase { table, key, ends_visible: true, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
-            Write::Erase { .. } => {}
+            Write::Erase { .. } | Write::EndExpiries { .. } => {}
         }
     }
 }
@@ -553,7 +556,7 @@ impl Cancellations {
     /// Records what `write`, of operation `mutation`, removes.
     fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
         match write {
-            Write::Delete { table, key } | Write::Erase { table, key, ends_visible: true, .. } => {
+            Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } => {
                 if self.tables.contains(table) || !self.rows.insert((table.clone(), key.clone())) { return Ok(()); }
                 self.cancel(view.row_deadlines(table, Some(key))?, mutation, table);
             }
@@ -564,7 +567,7 @@ impl Cancellations {
                     .collect();
                 self.cancel(held, mutation, table);
             }
-            Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. } => {}
+            Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. } | Write::EndExpiries { .. } => {}
         }
         Ok(())
     }
@@ -600,14 +603,16 @@ fn materialize<'v, V: Predecessor>(
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
     }).flatten().collect();
+    let mut cancellations = Cancellations::default();
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         unerased(view, &closing, &write, mutation)?;
+        // A sweep page is one operation. Conditional adds contribute only puts.
+        cancellations.removes(view, 0, &write)?;
         append(&mut overlay, &mut writes, write)?;
     }
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
-    let mut cancellations = Cancellations::default();
     let mut erasures = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
@@ -673,7 +678,7 @@ fn materialize<'v, V: Predecessor>(
                 overlay.defined(table)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
-                    emitted.push(Write::Delete { table: table.clone(), key });
+                    emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::FromCommit });
                 }
             }
             Mutation::Add(add) => {
@@ -720,6 +725,8 @@ fn materialize<'v, V: Predecessor>(
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
             }
+            // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
+            Mutation::SweepExpired(_) => return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
             unerased(view, &closing, &write, mutation)?;
@@ -738,6 +745,32 @@ fn materialize<'v, V: Predecessor>(
         if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
     Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
+}
+
+/// Decides the writer's page of candidates at its assigned time over the stored versions.
+fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]) -> Result<Vec<Write>, Refusal> {
+    if entries.iter().any(|entry| entry.expires > view.time) {
+        return Err(Refusal::OutsideWindow(crate::adapter_request::WindowSide::Early));
+    }
+    let mut writes = Vec::new();
+    for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
+        let ExpiryEntry { table, key, .. } = &group[0];
+        if !view.definition(table)?.is_some_and(|defined| defined.def.expires) {
+            continue;
+        }
+        let versions = view.view.versions(table, key)?;
+        let removes = !versions.is_empty() && versions.iter().all(|row| !row.live_at(view.time));
+        if removes {
+            writes.push(Write::Delete { table: table.clone(), key: key.clone(), valid: DeleteValidTime::All });
+        }
+        let expiries: BTreeSet<_> = group.iter().map(|entry| entry.expires)
+            .filter(|expires| removes || versions.iter().all(|row| row.expires != Some(*expires)))
+            .collect();
+        if !expiries.is_empty() {
+            writes.push(Write::EndExpiries { table: table.clone(), key: key.clone(), expiries });
+        }
+    }
+    Ok(writes)
 }
 
 /// SHA-256 of the submission's `rtdb.tx.Submit` message, which has one encoding, under its domain tag.
@@ -791,6 +824,12 @@ impl SubmitJudge {
         }
         if !(16..=64).contains(&submit.retry_key.len()) {
             return Err(Refusal::InvalidKey);
+        }
+        // Only the writer sweeps, and a sweep is its submission's one operation.
+        if let Some(mutation) = submit.names_sweep()
+            && (principal != SWEEP_PRINCIPAL || submit.sweep_entries().is_none())
+        {
+            return Err(Refusal::InvalidMutation { mutation });
         }
         let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
             None => judge_step::ReceiptState::Absent,
